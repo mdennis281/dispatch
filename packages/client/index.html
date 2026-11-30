@@ -1377,6 +1377,38 @@
       #root.boot-reveal { animation: boot-splash-reveal 260ms ease-out both; }
       @keyframes boot-splash-reveal { from { opacity: 0; } to { opacity: 1; } }
 
+      /*
+       * THE SHELL'S ENTRANCE — the clock, and no animation.
+       *
+       * Nothing here moves anything. It is what an entrance for the app's
+       * chrome times itself against, published from the one place that knows
+       * the numbers; the lifecycle is in src/stores/shellEntrance.ts, which sets
+       * `data-shell-entrance` on <html> for the length of the entrance and says
+       * which way the shell came into view.
+       *
+       * `--boot-open-at` and `--boot-open-ms` are the iris: how long after
+       * `data-done` the hole starts to open, and how long it takes to reach the
+       * corners. They are COPIES of the delay and duration on
+       * `boot-splash-hole` / `boot-splash-open` above, restated because those
+       * rules are tuned as literals and are not this change's to rewrite —
+       * `shellEntrance.test.ts` fails if the two ever disagree.
+       *
+       * `--shell-entrance-at` is the one a choreography is written against: how
+       * long the shell is still COVERED, counted from the instant the attribute
+       * lands. Behind the iris that is the opening delay; when the shell instead
+       * replaces an in-app screen, long after the splash, nothing is covering it
+       * and it is zero. One set of offsets from this variable is therefore right
+       * on both routes, which is the reason it is a variable at all:
+       *
+       *   animation-delay: calc(var(--shell-entrance-at) + 80ms);
+       */
+      :root {
+        --boot-open-at: 480ms;
+        --boot-open-ms: 580ms;
+        --shell-entrance-at: 0ms;
+      }
+      html[data-shell-entrance="aperture"] { --shell-entrance-at: var(--boot-open-at); }
+
       @media (prefers-reduced-motion: reduce) {
         /* No drawing, no slide, no collapse — the whole point of the sequence is
            movement, and there is no quieter version of it that still means

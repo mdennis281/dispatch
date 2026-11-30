@@ -26,6 +26,7 @@ import { AppErrorBoundary } from "./components/ErrorBoundary.js";
 import { applyScrollAnchoring } from "./lib/scrollAnchoring.js";
 import { lockPageZoom } from "./lib/pageZoom.js";
 import { dismissBootSplashNow, startBootSplash } from "./lib/bootSplash.js";
+import { replayShellEntrance } from "./stores/shellEntrance.js";
 import { parseOAuthHash, useOAuthConsent } from "./stores/oauthConsent.js";
 import { openAppSettings } from "./stores/view.js";
 import { APP_SECTIONS } from "./components/settings/appSections.js";
@@ -112,6 +113,15 @@ if (isShell) startArtifactWindowHub();
 // booting: there is nothing to wait for and nothing to make an entrance about.
 if (isShell) startBootSplash();
 else dismissBootSplashNow();
+
+// Dev-only: `__dispatchShellEntrance.replay()` in the console plays the shell's
+// entrance again in place. The real trigger costs a reload and the splash's
+// 3.6s minimum per look, which is no way to tune a 400ms animation.
+if (import.meta.env.DEV && isShell) {
+  (window as unknown as { __dispatchShellEntrance?: unknown }).__dispatchShellEntrance = {
+    replay: replayShellEntrance,
+  };
+}
 
 // Wire the reactive data spine (active chat → transcript, active project → panels)
 // then open the WS. The backend's `hello` triggers the REST hydrate, so live data
