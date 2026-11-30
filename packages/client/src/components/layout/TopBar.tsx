@@ -115,7 +115,7 @@ function TitleBar({ compact, onSearch }: BarProps) {
   // The bar's height stays the same.
   const lightsLeft = controlsOnLeft();
   return (
-    <header className="cm-titlebar cm-topbar-tall @container/topbar flex shrink-0 overflow-hidden border-b border-line bg-surface">
+    <header data-shell-piece="bar" className="cm-titlebar cm-topbar-tall @container/topbar flex shrink-0 overflow-hidden border-b border-line bg-surface">
       {lightsLeft ? (
         // `min-w` is the lights' width, so even if the lockup were narrower the
         // readings to its right could never slide under them on line one.
@@ -169,7 +169,7 @@ function TitleBar({ compact, onSearch }: BarProps) {
  */
 function SlimBar({ compact, onSearch }: BarProps) {
   return (
-    <header className="@container/topbar flex shrink-0 flex-col border-b border-line bg-surface dp-safe-t">
+    <header data-shell-piece="bar" className="@container/topbar flex shrink-0 flex-col border-b border-line bg-surface dp-safe-t">
       <div
         className={
           compact

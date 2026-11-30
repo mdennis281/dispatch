@@ -375,7 +375,10 @@ export default function App() {
             </RegionErrorBoundary>
           </Drawer>
         )}
-        <main className="flex min-w-0 flex-1">
+        {/* `data-shell-piece` here and on the columns around it is what the boot
+            entrance addresses - see SHELL ENTRANCE in index.css. It names a BOX
+            the choreography moves as one; nothing reads it otherwise. */}
+        <main data-shell-piece="main" className="flex min-w-0 flex-1">
           {/* The main area is where the reported blank screen came from: hydrate
               auto-opens the remembered project's most recent chat a beat after
               the sidebar fills, so a transcript this build can't render used to

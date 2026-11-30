@@ -1766,7 +1766,10 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
         }
       >
     <div ref={deferBoxRef} className="border-t border-line bg-surface/80 px-4 py-3">
-      <div className="mx-auto w-full max-w-[860px]">
+      {/* The inner column, not the bar: the boot entrance moves the composer's
+          CONTENTS and leaves its border and fill where they are - see SHELL
+          ENTRANCE in index.css. */}
+      <div data-shell-piece="composer" className="mx-auto w-full max-w-[860px]">
       {/* Two different states, deliberately worded as such: a steered message is
           already inside the running turn's input and may be read at any moment,
           where a withheld one has not been handed over at all and cannot be seen

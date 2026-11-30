@@ -54,6 +54,17 @@
  * `MIN_MS` and the loop's period over there are set against each other, not
  * separately — see the note on the constant below.
  *
+ * AND THE SNAPSHOT IS STILL NOT THE SCREEN. `hydrated` means the LISTS are in —
+ * projects, chats, the attention queue. The open chat's transcript is a second
+ * request that `hydrateFromServer` only sends once those lists have told it
+ * which chat is open, so it is always one more round trip behind, and it is the
+ * most expensive read the server has. Whenever the snapshot itself outlasted
+ * `MIN_MS` — every boot on a loaded machine — the splash lifted the instant it
+ * landed, and the iris opened from the centre of the screen onto the one region
+ * guaranteed to be empty: "Loading the transcript…", in the middle of an
+ * otherwise finished app. `transcriptPending` holds the lift for that request
+ * too. It needs no deadline of its own; see the note on the field.
+ *
  * `MAX_MS` is the cap that keeps a promise from becoming a hang: past it we
  * uncover whatever is there, which is `ConnectingScreen` or a placeholder — both
  * of which say more about a stuck boot than a logo can.
@@ -62,6 +73,11 @@ import { useAuth } from "../stores/auth.js";
 import { useSetup } from "../stores/setup.js";
 import { useConnection } from "../stores/connection.js";
 import { noteSplashLifted } from "../stores/shellEntrance.js";
+import { useChats } from "../stores/chats.js";
+import { useProjects } from "../stores/projects.js";
+import { useMessages } from "../stores/messages.js";
+import { useLayout } from "../stores/layout.js";
+import { visibleChat } from "../stores/navigation.js";
 
 declare global {
   interface Window {
@@ -232,6 +248,19 @@ export interface BootState {
   hydrating: boolean;
   /** Dev-only: the offline mock was seeded instead, which is also real content. */
   mockSeeded: boolean;
+  /**
+   * The chat the shell will open on has its transcript request in flight, and
+   * nothing is covering the place it will render.
+   *
+   * True only for a fetch that is demonstrably OUTSTANDING (`load: "loading"`),
+   * never for one that has not been asked for — "no chat selected" and a failed
+   * load are both finished screens, and waiting on either waits for nothing.
+   *
+   * It has no deadline of its own because it does not need one: the request
+   * goes out in the same breath `hydrated` is set, which is a milestone, so the
+   * cap gives it one stall window from there and then lifts regardless.
+   */
+  transcriptPending: boolean;
 }
 
 /**
@@ -262,7 +291,7 @@ export function isBootReady(s: BootState): boolean {
   if (s.unreachable) return true;
   if (s.setupPending === null) return false;
   if (s.setupPending) return true;
-  return s.hydrated || s.mockSeeded;
+  return (s.hydrated || s.mockSeeded) && !s.transcriptPending;
 }
 
 /**
@@ -299,6 +328,12 @@ export function isBootReady(s: BootState): boolean {
  * can treat "the number went up" as the whole test. A reconnect can take
  * `socketOpen` down again, but by then `hydrated` is set and the splash is long
  * gone.
+ *
+ * The transcript's checkpoint is the one that CAN dip: a `#chat=` deep link
+ * switches the open chat 400ms into the boot and puts a second request in
+ * flight. That is safe for the same reason, from the other side — the caller
+ * compares against the highest count it has SEEN, so coming back up to a level
+ * already reached is not counted as getting anywhere new.
  */
 export function bootMilestones(s: BootState): number {
   return (
@@ -306,7 +341,8 @@ export function bootMilestones(s: BootState): number {
     (s.setupPending !== null ? 1 : 0) +
     (s.socketOpen ? 1 : 0) +
     (s.hydrating || s.hydrated ? 1 : 0) +
-    (s.hydrated ? 1 : 0)
+    (s.hydrated ? 1 : 0) +
+    (s.hydrated && !s.transcriptPending ? 1 : 0)
   );
 }
 
@@ -342,10 +378,31 @@ export function capExtension(
   return Math.min(stall, remaining);
 }
 
+/**
+ * Is the open chat's transcript still on its way to somewhere it will be seen?
+ *
+ * `visibleChat`, not `activeChatId`: `App` renders the transcript through that
+ * same selector, so a selection it refuses to show (another project's chat, an
+ * id the store has not seen) is one whose transcript is not on screen either.
+ *
+ * NOT ON A PHONE'S FIRST SCREEN. At `sm` a boot lands on the chat picker, drawn
+ * full-width over the transcript (`openPicker` in `hydrateFromServer`). Holding
+ * the splash there would spend a round trip — on the link least able to spare
+ * one — waiting for rows that are behind a sheet when it lifts.
+ */
+function readTranscriptPending(): boolean {
+  const chat = visibleChat(useChats.getState(), useProjects.getState().activeProjectId);
+  if (!chat) return false;
+  const layout = useLayout.getState();
+  if (layout.mode === "sm" && layout.leftOpen) return false;
+  return useMessages.getState().pages[chat.id]?.load === "loading";
+}
+
 function readBootState(): BootState {
   const auth = useAuth.getState();
   const conn = useConnection.getState();
   return {
+    transcriptPending: readTranscriptPending(),
     authReady: auth.ready,
     unreachable: auth.unreachable,
     authEnabled: !!auth.status?.enabled,
@@ -510,7 +567,20 @@ export function startBootSplash(): void {
   // answer — see `isBootReady`. Without it the splash would sit until `MAX_MS`
   // on every load that got its hydrate after the setup probe, which is all of
   // them.
-  const stops = [useAuth.subscribe(check), useSetup.subscribe(check), useConnection.subscribe(check)];
+  //
+  // The other four are what `transcriptPending` is read from. `useMessages`
+  // changes on every streamed token once the app is running, which would make
+  // this an expensive thing to stay subscribed to — but `lift()` unsubscribes
+  // all of them, and nothing streams into a tab that is still behind its splash.
+  const stops = [
+    useAuth.subscribe(check),
+    useSetup.subscribe(check),
+    useConnection.subscribe(check),
+    useMessages.subscribe(check),
+    useChats.subscribe(check),
+    useProjects.subscribe(check),
+    useLayout.subscribe(check),
+  ];
   const unsubscribe = () => {
     for (const stop of stops) stop();
   };

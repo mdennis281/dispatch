@@ -35,6 +35,7 @@ const BOOTED: BootState = {
   socketOpen: true,
   hydrating: false,
   mockSeeded: false,
+  transcriptPending: false,
 };
 
 const state = (over: Partial<BootState> = {}): BootState => ({ ...BOOTED, ...over });
@@ -62,6 +63,31 @@ describe("isBootReady", () => {
     expect(isBootReady(state({ setupPending: false, hydrated: false, mockSeeded: true }))).toBe(
       true,
     );
+  });
+
+  it("holds the shell until the open chat's transcript has landed too", () => {
+    // The lists are in and the sidebar is full. The transcript is one more
+    // round trip behind them, and it is what the iris opens onto first — so
+    // lifting here uncovered a finished app around "Loading the transcript…".
+    expect(isBootReady(state({ transcriptPending: true }))).toBe(false);
+    expect(isBootReady(state({ transcriptPending: false }))).toBe(true);
+  });
+
+  it("holds the dev mock for its transcript on the same terms", () => {
+    expect(
+      isBootReady(state({ hydrated: false, mockSeeded: true, transcriptPending: true })),
+    ).toBe(false);
+  });
+
+  it("never waits on a transcript for a screen that is not the shell", () => {
+    // A stale `loading` page must not be able to pin the wizard, the sign-in
+    // form or the connection diagnosis behind the splash: none of them shows a
+    // transcript, and two of them have no socket to deliver one.
+    expect(isBootReady(state({ setupPending: true, transcriptPending: true }))).toBe(true);
+    expect(
+      isBootReady(state({ authEnabled: true, signedIn: false, transcriptPending: true })),
+    ).toBe(true);
+    expect(isBootReady(state({ unreachable: true, transcriptPending: true }))).toBe(true);
   });
 
   it("lifts onto the first-run wizard with no snapshot at all", () => {
@@ -169,6 +195,9 @@ describe("bootMilestones", () => {
     hydrated: false,
     socketOpen: false,
     hydrating: false,
+    // What `hydrateFromServer` leaves behind it: the transcript is requested in
+    // the same breath the snapshot lands.
+    transcriptPending: true,
   });
 
   it("rises once per checkpoint, over a whole healthy boot", () => {
@@ -179,8 +208,39 @@ describe("bootMilestones", () => {
       { ...nothing, authReady: true, setupPending: false, socketOpen: true },
       { ...nothing, authReady: true, setupPending: false, socketOpen: true, hydrating: true },
       { ...nothing, authReady: true, setupPending: false, socketOpen: true, hydrated: true },
+      {
+        ...nothing,
+        authReady: true,
+        setupPending: false,
+        socketOpen: true,
+        hydrated: true,
+        transcriptPending: false,
+      },
     ].map(bootMilestones);
-    expect(steps).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(steps).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it("counts the transcript landing, so the cap gives it a stall window of its own", () => {
+    // Without a checkpoint here the last progress the cap ever sees is the
+    // snapshot, and a transcript that arrives 4s later is 4s of "silence".
+    const snapshotIn = {
+      ...nothing,
+      authReady: true,
+      setupPending: false,
+      socketOpen: true,
+      hydrated: true,
+    };
+    expect(bootMilestones({ ...snapshotIn, transcriptPending: false })).toBeGreaterThan(
+      bootMilestones(snapshotIn),
+    );
+  });
+
+  it("does not count a transcript that is not pending before there is a snapshot", () => {
+    // `transcriptPending` is false for the whole early boot — no chat is
+    // selected yet. That must not read as a checkpoint already passed, or the
+    // real one could never register as a rise.
+    const early = { ...nothing, authReady: true, transcriptPending: false };
+    expect(bootMilestones(early)).toBe(bootMilestones({ ...early, transcriptPending: true }));
   });
 
   it("does not dip when the snapshot stops being in flight by LANDING", () => {
@@ -203,7 +263,7 @@ describe("bootMilestones", () => {
     expect(bootMilestones(stalled)).toBe(bootMilestones({ ...stalled }));
     expect(Object.keys(stalled).sort()).toEqual([
       "authEnabled", "authReady", "hydrated", "hydrating", "mockSeeded",
-      "setupPending", "signedIn", "socketOpen", "unreachable",
+      "setupPending", "signedIn", "socketOpen", "transcriptPending", "unreachable",
     ]);
   });
 });

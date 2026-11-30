@@ -334,6 +334,7 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
           that no longer extends under the keyboard would just be gone from the
           layout's point of view anyway. */}
       <nav
+        data-shell-piece="nav"
         aria-label="Main"
         // With the strip hidden this element is nothing but the home
         // indicator's inset — an empty landmark for a screen reader to announce

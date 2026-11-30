@@ -127,6 +127,7 @@ export function RightPanel({ chat }: { chat: Chat }) {
 
   return (
     <aside
+      data-shell-piece="panel"
       className={cn(
         "flex flex-col border-l border-line bg-surface",
         // Below `lg` this column is inside a `Drawer`, which owns the width —
