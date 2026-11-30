@@ -61,6 +61,7 @@
 import { useAuth } from "../stores/auth.js";
 import { useSetup } from "../stores/setup.js";
 import { useConnection } from "../stores/connection.js";
+import { noteSplashLifted } from "../stores/shellEntrance.js";
 
 declare global {
   interface Window {
@@ -417,6 +418,12 @@ function dismiss(el: HTMLElement): void {
   window.__dispatchBootMark?.onExit?.();
   window.__dispatchBootMark?.releaseSplash();
   document.getElementById("root")?.classList.add("boot-reveal");
+  // In the SAME TASK as `data-done`, not a tick later. If the shell is what is
+  // behind the plate this starts its entrance, and a CSS animation's clock
+  // starts when it is applied — so sharing this task with the attribute above
+  // is what makes "80ms after the iris starts to open" a thing a stylesheet can
+  // say and have come out true. See stores/shellEntrance.ts.
+  noteSplashLifted();
   setTimeout(() => {
     el.remove();
     document.getElementById("root")?.classList.remove("boot-reveal");
@@ -443,6 +450,9 @@ export function dismissBootSplashNow(): void {
   // removed canvas at 60fps for every one of them.
   window.__dispatchBootMark?.stopCanvas?.();
   element()?.remove();
+  // No shell in these windows, so no entrance comes of it — but "the splash is
+  // up" must not stay true of a document it has been removed from.
+  noteSplashLifted();
 }
 
 /**
@@ -452,7 +462,11 @@ export function dismissBootSplashNow(): void {
  */
 export function startBootSplash(): void {
   const el = element();
-  if (!el) return;
+  // Nothing to lift, so nothing will ever report it lifted — and the shell's
+  // entrance waits on that report (stores/shellEntrance.ts). Left unsaid, a
+  // document served without the splash markup would hold the entrance pending
+  // for the life of the page.
+  if (!el) return noteSplashLifted();
 
   // With reduced motion the entrance is suppressed by the stylesheet, so there
   // is no animation to wait out — only the data. `MIN_MS` would be a second and

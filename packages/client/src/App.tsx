@@ -50,6 +50,7 @@ import { useAuth } from "./stores/auth.js";
 import { SetupWizard } from "./components/setup/SetupWizard.js";
 import { useSetup, shouldProbeSetup } from "./stores/setup.js";
 import { ViewportDebug } from "./components/layout/ViewportDebug.js";
+import { ShellEntranceMark } from "./components/layout/ShellEntranceMark.js";
 import { startViewportTracking } from "./stores/viewport.js";
 import { cn } from "./lib/cn.js";
 import { RegionErrorBoundary } from "./components/ErrorBoundary.js";
@@ -282,6 +283,10 @@ export default function App() {
         <BootScreen caption="Loading projects and chats…" />
       ) : (
       <>
+      {/* Renders nothing. It is how the shell's entrance learns the shell is in
+          the document, and it sits in THIS branch because this branch is the
+          shell — see stores/shellEntrance.ts for the two routes it arrives by. */}
+      <ShellEntranceMark />
       {/* `100dvh`, not `100vh`. On mobile Safari `vh` is pinned to the LARGEST
           viewport (URL bar retracted), so a `h-screen` app column is taller than
           the window whenever the bar is showing — and since this column is
