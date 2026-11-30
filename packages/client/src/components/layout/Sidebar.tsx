@@ -1623,6 +1623,7 @@ export function Sidebar() {
   return (
     <aside
       data-popover-right-boundary
+      data-shell-piece="rail"
       // The desktop flyout sits one layer below this opaque column, which is
       // what makes its full-width translated panel genuinely emerge from
       // underneath instead of being revealed by a growing mask.

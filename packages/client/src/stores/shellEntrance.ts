@@ -83,12 +83,17 @@ export const BOOT_APERTURE_OPEN_MS = 580;
 /**
  * How long a choreography may run once the shell is uncovered.
  *
- * A budget rather than a measurement, because nothing is choreographed yet. It
- * is the ceiling the entrance is designed UNDER: raise it with the animation
- * that needs longer, since anything still moving when the window closes is cut
- * off mid-flight when the attribute goes.
+ * The ceiling the choreography in index.css (SHELL ENTRANCE) is written UNDER,
+ * not a description of it: anything still moving when the window closes is cut
+ * off mid-flight when the attribute goes. The longest thing there is the brand
+ * mark letting go of the ring's colour, 1290ms after the shell is uncovered —
+ * `shellEntrance.test.ts` adds that block up and fails if it outgrows this.
+ *
+ * The slack on top is deliberately small. The attribute is also what holds a
+ * `transform` on five regions of the shell, each one a containing block for
+ * any `position: fixed` descendant, so it should not outstay the motion.
  */
-export const SHELL_ENTRANCE_BUDGET_MS = 1_200;
+export const SHELL_ENTRANCE_BUDGET_MS = 1_500;
 
 export type ShellEntranceVia = "aperture" | "direct";
 
