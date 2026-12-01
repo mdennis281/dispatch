@@ -25,13 +25,7 @@ import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Database } from "lucide-react";
 import type { MetricDimension } from "@dispatch/shared";
-import {
-  METRIC_CATEGORY_LABELS,
-  METRIC_DIMENSION_LABELS,
-  METRIC_OTHER_KEY,
-} from "@dispatch/shared";
-import { Button } from "../ui/Button.js";
-import { Spinner } from "../ui/Spinner.js";
+import { METRIC_CATEGORY_LABELS, METRIC_DIMENSION_LABELS } from "@dispatch/shared";
 import {
   isBarChart,
   isTimeChart,
@@ -40,11 +34,21 @@ import {
 } from "../../stores/metrics.js";
 import { ChartLegend, MetricsChart, type ChartShareRow } from "./MetricsChart.js";
 import { FacetRow } from "./MetricsFilters.js";
-import { Card, CoarseNote, Hero, StatTile, ago, compact, count } from "./chrome.js";
+import {
+  BreakdownKey,
+  Card,
+  ChartCard,
+  CoarseNote,
+  Hero,
+  MetricsPage,
+  StatTile,
+  ago,
+  compact,
+  count,
+} from "./chrome.js";
 import { ChartControls } from "./ChartControls.js";
 import { useMetricLabel, useMetricLabels } from "./labels.js";
 import { colorFor, useChartPalette } from "./palette.js";
-import { cn } from "../../lib/cn.js";
 
 /** Dimensions offered as pick-lists, in the order they read. */
 const FILTERABLE: readonly MetricDimension[] = [
@@ -114,59 +118,28 @@ function Breakdown() {
         </tr>
       </thead>
       <tbody>
-        {totals.totals.map((row, i) => {
-          const other = row.key === METRIC_OTHER_KEY;
-          const swatch = (
-            // `inline-block`, not bare `size-2`: width/height do nothing on an
-            // inline element, and `Button`'s icon slot is a plain `<span>` — so
-            // the swatch collapsed to nothing there while the identical one in
-            // the legend (a flex child, blockified) rendered fine.
-            <span
-              aria-hidden
-              className="inline-block size-2 shrink-0 rounded-sm"
-              style={{ background: colorFor(palette, row.key, i) }}
-            />
-          );
-          return (
-            <tr key={row.key} className="border-t border-line-soft">
-              <td className="px-2 py-1.5">
-                {/* Filtering to a row is a link BUTTON, not a click handler on
-                    the row: a clickable row is unreachable by keyboard, and this
-                    table is the page's accessible fallback for the three light-
-                    mode series colours that don't clear 3:1. Making the fallback
-                    itself keyboard-hostile would defeat the point.
-                    "Other" is a fold rather than a value, so it has nothing to
-                    filter to and stays inert text. */}
-                {other ? (
-                  <span className="flex items-center gap-2">
-                    {swatch}
-                    <span className="min-w-0 truncate text-muted">{row.label}</span>
-                  </span>
-                ) : (
-                  <Button
-                    variant="link"
-                    leftIcon={swatch}
-                    onClick={() => toggle(groupBy, row.key)}
-                    title={`Filter to ${label(row.key, row.label)}`}
-                    className="max-w-full text-secondary"
-                  >
-                    <span className="min-w-0 truncate">{label(row.key, row.label)}</span>
-                  </Button>
-                )}
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-primary tabular-nums">
-                {count(row.count)}
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
-                {Math.round((row.count / grand) * 100)}%
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
-                {count(row.chats)}
-              </td>
-              <td className="px-2 py-1.5 text-right text-muted">{ago(row.lastAt)}</td>
-            </tr>
-          );
-        })}
+        {totals.totals.map((row, i) => (
+          <tr key={row.key} className="border-t border-line-soft">
+            <td className="px-2 py-1.5">
+              <BreakdownKey
+                itemKey={row.key}
+                label={label(row.key, row.label)}
+                color={colorFor(palette, row.key, i)}
+                onFilter={() => toggle(groupBy, row.key)}
+              />
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-primary tabular-nums">
+              {count(row.count)}
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
+              {Math.round((row.count / grand) * 100)}%
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
+              {count(row.chats)}
+            </td>
+            <td className="px-2 py-1.5 text-right text-muted">{ago(row.lastAt)}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
@@ -298,104 +271,86 @@ export function UsageMetrics() {
   );
 
   return (
-    <div className="mx-auto flex max-w-[1100px] flex-col gap-3 p-3">
-      {/* Filters: one row, above everything they scope. */}
-      <FacetRow
-        rangeId={rangeId}
-        setRange={setRange}
-        dims={FILTERABLE}
-        dimLabels={METRIC_DIMENSION_LABELS}
-        facets={facets?.facets}
-        filter={filter}
-        toggle={toggleFilter}
-        clear={clearFilter}
-        label={labels}
-      />
+    <MetricsPage
+      // Filters: one row, above everything they scope.
+      toolbar={
+        <FacetRow
+          rangeId={rangeId}
+          setRange={setRange}
+          dims={FILTERABLE}
+          dimLabels={METRIC_DIMENSION_LABELS}
+          facets={facets?.facets}
+          filter={filter}
+          toggle={toggleFilter}
+          clear={clearFilter}
+          label={labels}
+        />
+      }
+      error={error}
+      loading={loading}
+      refetching={refetching}
+    >
+      {/* Hero figure + supporting tiles. Exactly one hero on the page. */}
+      <div className="flex flex-wrap items-end gap-3">
+        <Hero label="Uses in this window" value={compact(windowTotal)} />
+        <StatTile
+          label={METRIC_DIMENSION_LABELS[groupBy]}
+          value={count(totals?.groups ?? 0)}
+        />
+        {/* The server's own COUNT(DISTINCT chat_id) over the filtered set.
+            Folding it out of the breakdown rows would be wrong in both
+            directions — one chat appears under many groups. */}
+        <StatTile label="Chats" value={count(totals?.chats ?? 0)} />
+      </div>
 
-      {error && (
-        <div className="rounded-lg border border-danger-line bg-danger-ghost px-3 py-2 text-xs text-danger">
-          {error}
+      {/* The configurable chart. */}
+      <ChartCard
+        controls={
+          <ChartControls
+            kinds={CHART_KINDS}
+            chart={chart}
+            setChart={setChart}
+            dims={GROUPABLE}
+            dimLabels={METRIC_DIMENSION_LABELS}
+            groupBy={groupBy}
+            setGroupBy={setGroupBy}
+            timeForm={timeForm}
+            bucket={bucket}
+            setBucket={setBucket}
+            limit={limit}
+            setLimit={setLimit}
+          />
+        }
+        // Time forms only: `truncated` counts the SERIES fold, and the share
+        // forms draw `totals` instead, so it would describe a chart not shown.
+        note={timeForm && series?.truncated ? `${series.truncated} more folded into Other` : null}
+        legend={<ChartLegend entries={legend} label={label} format={count} color={color} />}
+        caption={timeForm && <CoarseNote coarsened={coarsened} bars={isBarChart(chart)} />}
+      >
+        <MetricsChart
+          kind={chart}
+          time={series}
+          share={shareRows}
+          label={label}
+          format={count}
+          color={color}
+          height={300}
+        />
+      </ChartCard>
+
+      {/* The breakdown. Load-bearing for accessibility — see the file header
+          of MetricsChart before removing it. */}
+      <Card title={`Breakdown by ${METRIC_DIMENSION_LABELS[groupBy].toLowerCase()}`}>
+        <div className="p-1">
+          <Breakdown />
         </div>
-      )}
+      </Card>
 
-      {loading ? (
-        <div className="flex h-[360px] items-center justify-center">
-          <Spinner />
+      <Card title="Recent activity" icon={<Database />}>
+        <div className="p-1">
+          <Activity />
         </div>
-      ) : (
-        // While a refetch is in flight the previous render is HELD at reduced
-        // opacity — no skeleton, no layout jump, no flash of an empty chart.
-        <div className={cn("flex flex-col gap-3 transition-opacity", refetching && "opacity-60")}>
-          {/* Hero figure + supporting tiles. Exactly one hero on the page. */}
-          <div className="flex flex-wrap items-end gap-3">
-            <Hero label="Uses in this window" value={compact(windowTotal)} />
-            <StatTile
-              label={METRIC_DIMENSION_LABELS[groupBy]}
-              value={count(totals?.groups ?? 0)}
-            />
-            {/* The server's own COUNT(DISTINCT chat_id) over the filtered set.
-                Folding it out of the breakdown rows would be wrong in both
-                directions — one chat appears under many groups. */}
-            <StatTile label="Chats" value={count(totals?.chats ?? 0)} />
-          </div>
-
-          {/* The configurable chart. */}
-          <Card
-            controls={
-              <ChartControls
-                kinds={CHART_KINDS}
-                chart={chart}
-                setChart={setChart}
-                dims={GROUPABLE}
-                dimLabels={METRIC_DIMENSION_LABELS}
-                groupBy={groupBy}
-                setGroupBy={setGroupBy}
-                timeForm={timeForm}
-                bucket={bucket}
-                setBucket={setBucket}
-                limit={limit}
-                setLimit={setLimit}
-              />
-            }
-            note={
-              // Never let the page bound what it shows without saying so — an
-              // unexplained fold reads as "that's all there was". (A coarsened
-              // bucket says so under the chart; see `CoarseNote`.)
-              timeForm && series?.truncated ? `${series.truncated} more folded into Other` : null
-            }
-          >
-            <div className="p-3">
-              <MetricsChart
-                kind={chart}
-                time={series}
-                share={shareRows}
-                label={label}
-                format={count}
-                color={color}
-                height={300}
-              />
-              <div className="mt-3">
-                <ChartLegend entries={legend} label={label} format={count} color={color} />
-              </div>
-              {timeForm && <CoarseNote coarsened={coarsened} bars={isBarChart(chart)} />}
-            </div>
-          </Card>
-
-          {/* The breakdown. Load-bearing for accessibility — see the file header
-              of MetricsChart before removing it. */}
-          <Card title={`Breakdown by ${METRIC_DIMENSION_LABELS[groupBy].toLowerCase()}`}>
-            <div className="p-1">
-              <Breakdown />
-            </div>
-          </Card>
-
-          <Card title="Recent activity" icon={<Database />}>
-            <div className="p-1">
-              <Activity />
-            </div>
-          </Card>
-        </div>
-      )}
-    </div>
+      </Card>
+    </MetricsPage>
   );
 }

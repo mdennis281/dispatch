@@ -27,10 +27,9 @@ import {
 } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
 import { Select } from "../ui/Select.js";
-import { Spinner } from "../ui/Spinner.js";
 import { RANGE_PRESETS } from "../../stores/metrics.js";
 import { useLimitMetrics } from "../../stores/metrics-limits.js";
-import { Card, Hero, StatTile, ago, compact, count } from "./chrome.js";
+import { Card, Hero, MetricsPage, StatTile, ago, compact, count } from "./chrome.js";
 import { colorFor, useChartPalette } from "./palette.js";
 import { WEAK_POINTS, YieldChart, formatPerPoint, gaugeWindows, usd } from "./YieldChart.js";
 import { cn } from "../../lib/cn.js";
@@ -405,158 +404,149 @@ export function LimitMetrics() {
   }, [report, events]);
 
   return (
-    <div className="mx-auto flex max-w-[1100px] flex-col gap-3 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
-          options={RANGE_PRESETS.map((r) => ({ value: r.id, label: r.label }))}
-          value={rangeId}
-          onChange={setRange}
-          label="Range"
-          width={170}
+    <MetricsPage
+      toolbar={
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            options={RANGE_PRESETS.map((r) => ({ value: r.id, label: r.label }))}
+            value={rangeId}
+            onChange={setRange}
+            label="Range"
+            width={170}
+          />
+          <span className="text-2xs text-faint">
+            {report?.oldest ? `Tracking since ${stamp(report.oldest)}` : "Tracking starts with the first read"}
+            {" · "}every account is read every 5–15 minutes, and just after each announced reset
+          </span>
+        </div>
+      }
+      error={error}
+      loading={loading}
+      refetching={refetching}
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <Hero
+          label="Unexpected changes in this window"
+          value={count(unexpected.length)}
+          hint="Early resets, drops inside a window, moved reset times, plan changes"
         />
-        <span className="text-2xs text-faint">
-          {report?.oldest ? `Tracking since ${stamp(report.oldest)}` : "Tracking starts with the first read"}
-          {" · "}every account is read every 5–15 minutes, and just after each announced reset
-        </span>
+        <StatTile label="Resets" value={count(resets.length)} />
+        <StatTile label="Accounts" value={count(accounts.length)} />
+        <StatTile label="Readings stored" value={count(report?.sampleRows ?? 0)} />
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-danger-line bg-danger-ghost px-3 py-2 text-xs text-danger">
-          {error}
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex h-[360px] items-center justify-center">
-          <Spinner />
-        </div>
-      ) : (
-        <div className={cn("flex flex-col gap-3 transition-opacity", refetching && "opacity-60")}>
-          <div className="flex flex-wrap items-end gap-3">
-            <Hero
-              label="Unexpected changes in this window"
-              value={count(unexpected.length)}
-              hint="Early resets, drops inside a window, moved reset times, plan changes"
-            />
-            <StatTile label="Resets" value={count(resets.length)} />
-            <StatTile label="Accounts" value={count(accounts.length)} />
-            <StatTile label="Readings stored" value={count(report?.sampleRows ?? 0)} />
-          </div>
-
-          {accounts.map((a) => (
-            <Card
-              key={a.id}
-              title={a.status?.label ?? a.windows[0]?.subscriptionLabel ?? a.id}
-              icon={<Clock />}
-              note={
-                a.status ? (
-                  <span className={cn(a.status.error && "text-warn")}>
-                    {a.status.planType ? `${a.status.planType} · ` : ""}
-                    {a.status.resetCredits !== null ? `${a.status.resetCredits} reset credit(s) · ` : ""}
-                    {a.status.error
-                      ? `last read failed (${a.status.error})`
-                      : a.status.lastOkAt
-                        ? `read ${ago(a.status.lastOkAt)}`
-                        : "not read yet"}
-                    {a.status.nextAt ? ` · next ${until(a.status.nextAt)}` : ""}
-                  </span>
-                ) : (
-                  "no longer sampled"
-                )
-              }
-            >
-              <div className="p-3">
-                {a.windows.length ? (
-                  <AccountChart windows={a.windows} events={a.events} from={from} to={to} />
-                ) : (
-                  <p className="text-xs text-muted">No readings yet.</p>
-                )}
-              </div>
-            </Card>
-          ))}
-
-          <Card
-            title="What 1% buys"
-            icon={<Coins />}
-            controls={
-              <Select
-                options={(Object.keys(PERIOD_LABELS) as LimitPeriod[]).map((p) => ({
-                  value: p,
-                  label: PERIOD_LABELS[p],
-                }))}
-                value={period}
-                onChange={(v) => setPeriod(v as LimitPeriod)}
-                label="Per"
-                width={130}
-              />
-            }
-            note="API value per point of each window · a turn's spend is spread over the time it ran · hover a bar for its figures"
-          >
-            <YieldChart
-              yields={report?.yields ?? NO_YIELDS}
-              windows={report?.windows ?? NO_WINDOWS}
-              period={report?.period ?? period}
-              from={from}
-              to={to}
-              truncatedBefore={report?.yieldsTruncatedBefore ?? null}
-            />
-            <details className="group cm-hairline-t">
-              <summary className="cursor-pointer select-none px-3 py-2 text-2xs text-muted hover:text-secondary">
-                Per-period table
-              </summary>
-              <YieldTable yields={report?.yields ?? NO_YIELDS} period={report?.period ?? period} />
-            </details>
-          </Card>
-
-          <Card
-            title="Resets and changes"
-            icon={<Info />}
-            note="A change seen between two reads is shown as that span — it happened somewhere inside it"
-          >
-            {events.length ? (
-              <div className="overflow-x-auto p-1">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-2xs text-muted">
-                      <th className="px-2 py-1.5 text-left font-medium">When</th>
-                      <th className="px-2 py-1.5 text-left font-medium">Account</th>
-                      <th className="px-2 py-1.5 text-left font-medium">Window</th>
-                      <th className="px-2 py-1.5 text-left font-medium">What</th>
-                      <th className="px-2 py-1.5 text-left font-medium">Detail</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {events.map((e) => (
-                      <tr key={e.seq} className="border-t border-line-soft">
-                        <td className="whitespace-nowrap px-2 py-1.5 text-muted">{when(e)}</td>
-                        <td className="px-2 py-1.5 text-secondary">
-                          {accounts.find((a) => a.id === e.subscriptionId)?.status?.label ??
-                            report?.windows.find((w) => w.subscriptionId === e.subscriptionId)
-                              ?.subscriptionLabel ??
-                            e.subscriptionId}
-                        </td>
-                        <td className="px-2 py-1.5 text-secondary">{e.title}</td>
-                        <td className={cn("px-2 py-1.5", isUnexpected(e) ? "text-warn" : "text-muted")}>
-                          <span className="inline-flex items-center gap-1">
-                            {isUnexpected(e) && <AlertTriangle className="size-3" />}
-                            {LIMIT_EVENT_LABELS[e.kind]}
-                          </span>
-                        </td>
-                        <td className="cm-mono px-2 py-1.5 text-muted">{describe(e)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+      {accounts.map((a) => (
+        <Card
+          key={a.id}
+          title={a.status?.label ?? a.windows[0]?.subscriptionLabel ?? a.id}
+          icon={<Clock />}
+          note={
+            a.status ? (
+              <span className={cn(a.status.error && "text-warn")}>
+                {a.status.planType ? `${a.status.planType} · ` : ""}
+                {a.status.resetCredits !== null ? `${a.status.resetCredits} reset credit(s) · ` : ""}
+                {a.status.error
+                  ? `last read failed (${a.status.error})`
+                  : a.status.lastOkAt
+                    ? `read ${ago(a.status.lastOkAt)}`
+                    : "not read yet"}
+                {a.status.nextAt ? ` · next ${until(a.status.nextAt)}` : ""}
+              </span>
             ) : (
-              <p className="px-3 py-3 text-xs text-muted">
-                Nothing yet. Resets show up here as they happen — this history starts now and
-                can't be filled in backwards.
-              </p>
+              "no longer sampled"
+            )
+          }
+        >
+          <div className="p-3">
+            {a.windows.length ? (
+              <AccountChart windows={a.windows} events={a.events} from={from} to={to} />
+            ) : (
+              <p className="text-xs text-muted">No readings yet.</p>
             )}
-          </Card>
-        </div>
-      )}
-    </div>
+          </div>
+        </Card>
+      ))}
+
+      <Card
+        title="What 1% buys"
+        icon={<Coins />}
+        controls={
+          <Select
+            options={(Object.keys(PERIOD_LABELS) as LimitPeriod[]).map((p) => ({
+              value: p,
+              label: PERIOD_LABELS[p],
+            }))}
+            value={period}
+            onChange={(v) => setPeriod(v as LimitPeriod)}
+            label="Per"
+            width={130}
+          />
+        }
+        note="API value per point of each window · a turn's spend is spread over the time it ran · hover a bar for its figures"
+      >
+        <YieldChart
+          yields={report?.yields ?? NO_YIELDS}
+          windows={report?.windows ?? NO_WINDOWS}
+          period={report?.period ?? period}
+          from={from}
+          to={to}
+          truncatedBefore={report?.yieldsTruncatedBefore ?? null}
+        />
+        <details className="group cm-hairline-t">
+          <summary className="cursor-pointer select-none px-3 py-2 text-2xs text-muted hover:text-secondary">
+            Per-period table
+          </summary>
+          <YieldTable yields={report?.yields ?? NO_YIELDS} period={report?.period ?? period} />
+        </details>
+      </Card>
+
+      <Card
+        title="Resets and changes"
+        icon={<Info />}
+        note="A change seen between two reads is shown as that span — it happened somewhere inside it"
+      >
+        {events.length ? (
+          <div className="overflow-x-auto p-1">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-2xs text-muted">
+                  <th className="px-2 py-1.5 text-left font-medium">When</th>
+                  <th className="px-2 py-1.5 text-left font-medium">Account</th>
+                  <th className="px-2 py-1.5 text-left font-medium">Window</th>
+                  <th className="px-2 py-1.5 text-left font-medium">What</th>
+                  <th className="px-2 py-1.5 text-left font-medium">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((e) => (
+                  <tr key={e.seq} className="border-t border-line-soft">
+                    <td className="whitespace-nowrap px-2 py-1.5 text-muted">{when(e)}</td>
+                    <td className="px-2 py-1.5 text-secondary">
+                      {accounts.find((a) => a.id === e.subscriptionId)?.status?.label ??
+                        report?.windows.find((w) => w.subscriptionId === e.subscriptionId)
+                          ?.subscriptionLabel ??
+                        e.subscriptionId}
+                    </td>
+                    <td className="px-2 py-1.5 text-secondary">{e.title}</td>
+                    <td className={cn("px-2 py-1.5", isUnexpected(e) ? "text-warn" : "text-muted")}>
+                      <span className="inline-flex items-center gap-1">
+                        {isUnexpected(e) && <AlertTriangle className="size-3" />}
+                        {LIMIT_EVENT_LABELS[e.kind]}
+                      </span>
+                    </td>
+                    <td className="cm-mono px-2 py-1.5 text-muted">{describe(e)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="px-3 py-3 text-xs text-muted">
+            Nothing yet. Resets show up here as they happen — this history starts now and
+            can't be filled in backwards.
+          </p>
+        )}
+      </Card>
+    </MetricsPage>
   );
 }
