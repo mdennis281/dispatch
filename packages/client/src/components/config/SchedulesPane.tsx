@@ -59,7 +59,7 @@ import { api } from "../../lib/api.js";
 import { cn } from "../../lib/cn.js";
 import { EFFORT_OPTIONS } from "../../lib/efforts.js";
 import { relTime } from "../../lib/format.js";
-import { useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
+import { modelOptionsFor, providerRuntimeHint, useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
 import { selectChat } from "../../stores/navigation.js";
 import { Button } from "../ui/Button.js";
 import { Chip } from "../ui/Chip.js";
@@ -533,23 +533,14 @@ function ScheduleEditor({
   const { harnesses, catalogs } = useProviderCatalogs();
   const providerOptions: SelectOption<string>[] = [
     { value: "", label: "Same as the project", hint: "follows it" },
-    ...providerIds().map((kind) => {
-      const runtime = harnesses.find((h) => h.kind === kind)?.runtime;
-      return {
-        value: kind,
-        label: providerFor(kind).label,
-        hint: !harnesses.length ? undefined : runtime?.available ? (runtime.version ?? runtime.source) : "not installed",
-      };
-    }),
+    ...providerIds().map((kind) => ({
+      value: kind,
+      label: providerFor(kind).label,
+      hint: providerRuntimeHint(harnesses, kind),
+    })),
   ];
   const catalog = draft.harness ? (catalogs[draft.harness] ?? []) : [];
-  const modelOptions: SelectOption<string>[] = [
-    { value: "", label: "Provider default", hint: "unpinned" },
-    ...catalog.map((m) => ({ value: m.value, label: m.label, hint: m.hint })),
-    ...(draft.model && !catalog.some((m) => m.value === draft.model)
-      ? [{ value: draft.model, label: draft.model, hint: "not in catalog" }]
-      : []),
-  ];
+  const modelOptions: SelectOption<string>[] = modelOptionsFor(catalog, draft.model);
   const personaOptions: SelectOption<string>[] = [
     { value: "", label: "None" },
     ...personas.map((p) => ({ value: p.id, label: p.name, hint: p.scope })),

@@ -5,6 +5,7 @@
  */
 import type { GitChangeStatus } from "@dispatch/shared";
 import type { Tone } from "../ui/Chip.js";
+import { agoOrDate } from "../../lib/format.js";
 
 export interface StatusMeta {
   /** Single-letter badge, matching git's own porcelain letters. */
@@ -40,14 +41,5 @@ export function splitPath(path: string): { name: string; dir: string } {
 
 /** "2m ago" / "3d ago" — the same shape the memory list uses. */
 export function relTime(ms?: number): string {
-  if (typeof ms !== "number" || !ms) return "";
-  const diff = Date.now() - ms;
-  if (diff < 60_000) return "just now";
-  const min = Math.floor(diff / 60_000);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  if (day < 30) return `${day}d ago`;
-  return new Date(ms).toLocaleDateString();
+  return typeof ms === "number" && ms ? agoOrDate(ms) : "";
 }

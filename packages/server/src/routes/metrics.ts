@@ -77,6 +77,7 @@ import {
 } from "@dispatch/shared";
 import type { MetricsReadMethod, MetricsReadMethods } from "../services/metrics-read-api.js";
 import { MetricsReadAborted } from "../services/metrics-reader.js";
+import { streamNdjson } from "./ndjson.js";
 
 /** The window + filter every read shares. */
 const ScopeSchema = z.object({
@@ -311,38 +312,15 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
       const project = await store.getProject(projectId);
       if (!project) return reply.code(404).send({ error: "project not found" });
 
-      reply.hijack();
-      const raw = reply.raw;
-      raw.writeHead(200, {
-        "content-type": "application/x-ndjson; charset=utf-8",
-        "cache-control": "no-store",
-        // Nothing between here and the browser may hold frames back: a proxy
-        // that buffers the body turns the progress bar back into a spinner.
-        "x-accel-buffering": "no",
-      });
-      const send = (frame: GrowthFrame): void => {
-        if (!raw.writableEnded && !raw.destroyed) raw.write(`${JSON.stringify(frame)}\n`);
-      };
-
-      // A closed socket cancels the git walk; nobody is going to read it.
-      const abort = new AbortController();
-      raw.once("close", () => abort.abort());
-
-      try {
+      await streamNdjson<GrowthFrame>(reply, async (send, signal) => {
         const report = await growth.walk({
           projectId,
           repoPath: project.repoPath,
-          signal: abort.signal,
+          signal,
           onProgress: (progress) => send({ type: "progress", progress }),
         });
         send({ type: "result", report });
-      } catch (err) {
-        if (!abort.signal.aborted) {
-          send({ type: "error", error: err instanceof Error ? err.message : String(err) });
-        }
-      } finally {
-        if (!raw.writableEnded) raw.end();
-      }
+      });
     },
   );
 }

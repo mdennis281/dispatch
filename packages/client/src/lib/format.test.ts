@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPct, countdown, dur, numberField } from "./format.js";
+import { agoOrDate, clampPct, countdown, dur, numberField } from "./format.js";
 
 describe("dur", () => {
   it("keeps sub-second and sub-minute spans as they were", () => {
@@ -71,5 +71,26 @@ describe("clampPct", () => {
   it("turns a 0/0 NaN into an empty bar, and x/0 into a full one", () => {
     expect(clampPct(NaN)).toBe(0);
     expect(clampPct(Infinity)).toBe(100);
+  });
+});
+
+describe("agoOrDate", () => {
+  const now = Date.UTC(2026, 11, 1, 12);
+  const MIN = 60_000;
+
+  it("floors, so an hour is never claimed before it has passed", () => {
+    expect(agoOrDate(now - 30_000, now)).toBe("just now");
+    expect(agoOrDate(now - 59 * MIN, now)).toBe("59m ago");
+    expect(agoOrDate(now - 60 * MIN, now)).toBe("1h ago");
+    expect(agoOrDate(now - 29 * 24 * 60 * MIN, now)).toBe("29d ago");
+  });
+
+  it("reads a clock-skewed future stamp as just now, not a negative age", () => {
+    expect(agoOrDate(now + 5 * MIN, now)).toBe("just now");
+  });
+
+  it("gives the date once a month has gone by", () => {
+    const old = now - 45 * 24 * 60 * MIN;
+    expect(agoOrDate(old, now)).toBe(new Date(old).toLocaleDateString());
   });
 });

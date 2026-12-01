@@ -15,7 +15,7 @@
  * Models are live from each runtime's own list, which works on subscription auth
  * with no API key. See packages/plugins/claude/src/models.ts.
  */
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   SubscriptionListSchema,
   providerFor,
@@ -23,6 +23,7 @@ import {
   subscriptionFor,
 } from "@dispatch/shared";
 import { accountOf, subscriptionStatuses } from "../services/subscriptions.js";
+import { refuseNonOwner } from "./owner-only.js";
 import { AccountLoginError } from "../services/account-login.js";
 
 /**
@@ -30,13 +31,10 @@ import { AccountLoginError } from "../services/account-login.js";
  * a plugin is: an invited user or an integration token must not be able to
  * re-point an account's directory at their own login.
  */
-function refuseNonOwner(req: FastifyRequest, reply: FastifyReply): FastifyReply | null {
-  const who = req.authIdentity;
-  if (!who) return null;
-  if (who.kind !== "user") return reply.code(403).send({ error: "Integration tokens cannot sign accounts in." });
-  if (!who.user.owner) return reply.code(403).send({ error: "Only the owner can sign accounts in." });
-  return null;
-}
+const SIGN_IN_REFUSALS = {
+  token: "Integration tokens cannot sign accounts in.",
+  member: "Only the owner can sign accounts in.",
+};
 
 function loginFailure(reply: FastifyReply, err: unknown): FastifyReply {
   if (err instanceof AccountLoginError) return reply.code(err.status).send({ error: err.message });
@@ -114,7 +112,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   });
 
   app.post<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseNonOwner(req, reply)) return reply;
+    if (refuseNonOwner(req, reply, SIGN_IN_REFUSALS)) return reply;
     try {
       return await app.services.accountLogins.start(req.params.id);
     } catch (err) {
@@ -123,7 +121,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   });
 
   app.get<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseNonOwner(req, reply)) return reply;
+    if (refuseNonOwner(req, reply, SIGN_IN_REFUSALS)) return reply;
     // "None ran" is an answer, not an error: the pane asks on every visit, and
     // a 404 per account was a console full of red for nothing.
     return { flow: app.services.accountLogins.get(req.params.id) ?? null };
@@ -132,7 +130,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string }; Body: { code?: unknown } }>(
     "/api/subscriptions/:id/login/code",
     async (req, reply) => {
-      if (refuseNonOwner(req, reply)) return reply;
+      if (refuseNonOwner(req, reply, SIGN_IN_REFUSALS)) return reply;
       const code = req.body?.code;
       if (typeof code !== "string" || !code.trim() || code.length > 4096) {
         return reply.code(400).send({ error: "A code is required." });
@@ -146,7 +144,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   );
 
   app.delete<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseNonOwner(req, reply)) return reply;
+    if (refuseNonOwner(req, reply, SIGN_IN_REFUSALS)) return reply;
     app.services.accountLogins.cancel(req.params.id);
     return { ok: true };
   });

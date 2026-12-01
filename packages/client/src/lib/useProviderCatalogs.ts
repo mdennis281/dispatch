@@ -38,3 +38,34 @@ export function useProviderCatalogs() {
   }, []);
   return { harnesses, catalogs };
 }
+
+/**
+ * The hint a provider row wears in a picker: its version (or where it was
+ * found), "not installed", or nothing until the list has loaded — "not
+ * installed" flashing on every provider for the length of a fetch reads as a
+ * broken install. Five panes spelled this out, and one had lost the guard.
+ */
+export function providerRuntimeHint(harnesses: HarnessInfo[], kind: HarnessKind): string | undefined {
+  if (!harnesses.length) return undefined;
+  const runtime = harnesses.find((h) => h.kind === kind)?.runtime;
+  return runtime?.available ? (runtime.version ?? runtime.source) : "not installed";
+}
+
+/**
+ * One provider's model picker rows: the unpinned default, its catalog, and a
+ * pin the catalog no longer lists (a retired model, a hand-edited id). That pin
+ * is still what the config says, so it is shown flagged rather than as a blank
+ * chip implying nothing is pinned.
+ */
+export function modelOptionsFor(
+  catalog: readonly ModelOption[],
+  pinned?: string,
+): { value: string; label: string; hint?: string }[] {
+  return [
+    { value: "", label: "Provider default", hint: "unpinned" },
+    ...catalog.map((m) => ({ value: m.value, label: m.label, hint: m.hint })),
+    ...(pinned && !catalog.some((m) => m.value === pinned)
+      ? [{ value: pinned, label: pinned, hint: "not in catalog" }]
+      : []),
+  ];
+}

@@ -11,6 +11,7 @@
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { textResult } from "./tool-result.js";
 import * as z from "zod";
 import {
   ARTIFACT_ASSETS_MAX_FILES,
@@ -21,6 +22,7 @@ import {
   formatArtifactRef,
   latestArtifactVersion,
   artifactAssetsBytes,
+  formatBytes,
   type ArtifactAsset,
   type ArtifactMeta,
   type ArtifactType,
@@ -53,10 +55,6 @@ export interface ManagerMcpArtifacts {
    * project checkout and its worktrees. Omitted or empty → no `path` at all.
    */
   roots?: () => Promise<string[]>;
-}
-
-function textResult(text: string, isError = false): CallToolResult {
-  return { content: [{ type: "text", text }], isError };
 }
 
 function failure(err: unknown): CallToolResult {
@@ -259,12 +257,6 @@ function describeAssets(assets: Record<string, ArtifactAsset>): string {
   const lines = entries.slice(0, ASSET_LIST_MAX).map(([path, a]) => `- ${path} (${formatBytes(a.size)}, ${a.type})`);
   if (entries.length > ASSET_LIST_MAX) lines.push(`- …and ${entries.length - ASSET_LIST_MAX} more`);
   return `Assets (${entries.length}, ${formatBytes(artifactAssetsBytes(assets))}):\n${lines.join("\n")}`;
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function createArtifactTools(ctx: { artifacts?: ManagerMcpArtifacts }) {

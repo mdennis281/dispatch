@@ -14,6 +14,24 @@ export function relTime(ts: number, now = Date.now()): string {
 }
 
 /**
+ * "just now" / "5m ago" / "3d ago", then the calendar date once it is a month
+ * old — for lists (memories, commits, stashes, metrics) where "214d ago" says
+ * less than the date does. Floors, unlike `relTime`: "1h ago" must not appear
+ * at 59 minutes. Three components each carried a private copy of this.
+ */
+export function agoOrDate(ts: number, now = Date.now()): string {
+  const diff = now - ts;
+  if (diff < 60_000) return "just now";
+  const min = Math.floor(diff / 60_000);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return `${day}d ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+/**
  * Ultra-compact adaptive "age" for tight spots (chat list): `now`, then `5m`,
  * `1h`, `5h`, `1d`, `1w`, `3mo`, `2y` — one unit, no suffix. Steps up through
  * seconds → minutes → hours → days → weeks → months → years. Months use `mo`
