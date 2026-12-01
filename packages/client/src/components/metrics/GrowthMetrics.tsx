@@ -39,7 +39,18 @@ import {
 } from "../../stores/growth.js";
 import { GrowthChart } from "./GrowthChart.js";
 import { ChartLegend } from "./MetricsChart.js";
-import { Card, CoarseNote, Hero, StatTile, ago, compact, count } from "./chrome.js";
+import {
+  Card,
+  ChartCard,
+  CoarseNote,
+  ErrorBanner,
+  HeldBody,
+  Hero,
+  StatTile,
+  ago,
+  compact,
+  count,
+} from "./chrome.js";
 import {
   firstPlausible,
   shapeGrowth,
@@ -395,17 +406,13 @@ export function GrowthMetrics() {
         </Button>
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-danger-line bg-danger-ghost px-3 py-2 text-xs text-danger">
-          {error}
-        </div>
-      )}
+      <ErrorBanner error={error} />
 
       {loading && !report && <Progress />}
       {loading && report && <Progress compactRow />}
 
       {report && shape && (
-        <div className={cn("flex flex-col gap-3 transition-opacity", loading && "opacity-60")}>
+        <HeldBody dim={loading}>
           <div className="flex flex-wrap items-end gap-3">
             {/* Capped, or the hero's hint sets the row's width and pushes the
                 tiles onto a second line. Two hint lines: what the number IS,
@@ -447,7 +454,7 @@ export function GrowthMetrics() {
             />
           </div>
 
-          <Card
+          <ChartCard
             controls={
               <>
                 <Select
@@ -499,23 +506,14 @@ export function GrowthMetrics() {
             ]
               .filter(Boolean)
               .join(" · ") || null}
+            legend={<ChartLegend entries={legend} label={growthLabel} format={count} color={color} />}
+            // "Size" is an area, so it has points; "churn" draws bars.
+            caption={<CoarseNote coarsened={shape.coarsened} bars={measure === "churn"} />}
           >
-            <div className="p-3">
-              <div style={{ height: 320 }}>
-                <GrowthChart measure={measure} shape={shape} palette={palette} color={color} height={320} />
-              </div>
-              <div className="mt-3">
-                <ChartLegend
-                  entries={legend}
-                  label={growthLabel}
-                  format={count}
-                  color={color}
-                />
-              </div>
-              {/* "Size" is an area, so it has points; "churn" draws bars. */}
-              <CoarseNote coarsened={shape.coarsened} bars={measure === "churn"} />
+            <div style={{ height: 320 }}>
+              <GrowthChart measure={measure} shape={shape} palette={palette} color={color} height={320} />
             </div>
-          </Card>
+          </ChartCard>
 
           <Card
             title={
@@ -544,7 +542,7 @@ export function GrowthMetrics() {
               <Notable report={report} />
             </div>
           </Card>
-        </div>
+        </HeldBody>
       )}
     </div>
   );

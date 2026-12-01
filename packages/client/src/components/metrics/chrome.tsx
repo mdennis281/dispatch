@@ -8,7 +8,14 @@
  * only in what they put in it.
  */
 import type { ReactNode } from "react";
-import { METRIC_BUCKET_ADJECTIVE, type BucketCoarsening } from "@dispatch/shared";
+import {
+  METRIC_BUCKET_ADJECTIVE,
+  METRIC_OTHER_KEY,
+  type BucketCoarsening,
+} from "@dispatch/shared";
+import { Button } from "../ui/Button.js";
+import { Spinner } from "../ui/Spinner.js";
+import { cn } from "../../lib/cn.js";
 
 const num = new Intl.NumberFormat();
 
@@ -118,5 +125,160 @@ export function CoarseNote({
       Showing {METRIC_BUCKET_ADJECTIVE[shown]} — {METRIC_BUCKET_ADJECTIVE[wanted]} would be{" "}
       {count(wantedBuckets)} {bars ? "bars" : "points"}
     </p>
+  );
+}
+
+/* ------------------------------------------------------------- page frame */
+
+/**
+ * A failed load, said in red above whatever is still on screen. It sits
+ * OUTSIDE the held body on purpose: a refetch that failed keeps the last good
+ * numbers visible, and the banner is what stops them reading as current.
+ */
+export function ErrorBanner({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <div className="rounded-lg border border-danger-line bg-danger-ghost px-3 py-2 text-xs text-danger">
+      {error}
+    </div>
+  );
+}
+
+/**
+ * The page body, HELD at reduced opacity while a refetch is in flight — no
+ * skeleton, no layout jump, no flash of an empty chart. Growth uses it on its
+ * own because its first load shows walk progress rather than a spinner.
+ */
+export function HeldBody({ dim, children }: { dim: boolean; children: ReactNode }) {
+  return (
+    <div className={cn("flex flex-col gap-3 transition-opacity", dim && "opacity-60")}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The column a ledger tab lives in: its own controls on top, then the error
+ * banner, then a spinner on the FIRST load and the held body after it.
+ *
+ * Usage, Runtime, Tokens and Limits each carried an identical copy — spinner
+ * height, banner classes, the 60% hold — so changing how a ledger tab loads
+ * was four edits that had to stay in step. What goes inside stays the tab's
+ * business; this only owns the load states.
+ */
+export function MetricsPage({
+  toolbar,
+  error,
+  loading,
+  refetching,
+  children,
+}: {
+  toolbar: ReactNode;
+  error: string | null;
+  /** Nothing loaded yet: there is no previous render to hold, so spin. */
+  loading: boolean;
+  refetching: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="mx-auto flex max-w-[1100px] flex-col gap-3 p-3">
+      {toolbar}
+      <ErrorBanner error={error} />
+      {loading ? (
+        <div className="flex h-[360px] items-center justify-center">
+          <Spinner />
+        </div>
+      ) : (
+        <HeldBody dim={refetching}>{children}</HeldBody>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The configurable chart's card: controls in the header, the chart, its legend
+ * under it, then an optional caption (the `CoarseNote`).
+ *
+ * The chart is `children` rather than props forwarded to `MetricsChart`
+ * because that is exactly where the tabs differ — Runtime needs a duration
+ * tick ladder, Tokens swaps formatter by measure, Growth draws a different
+ * chart entirely — and a card that knew about any of it would grow a flag per
+ * tab. `note` is where a fold into "Other" gets said; never let the card bound
+ * what it shows silently.
+ */
+export function ChartCard({
+  controls,
+  note,
+  legend,
+  caption,
+  children,
+}: {
+  controls: ReactNode;
+  note?: ReactNode;
+  legend: ReactNode;
+  caption?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Card controls={controls} note={note}>
+      <div className="p-3">
+        {children}
+        <div className="mt-3">{legend}</div>
+        {caption}
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * The first cell of a breakdown row: colour swatch and name, and a way to
+ * filter the page to that row.
+ *
+ * Filtering is a link BUTTON, not a click handler on the row: a clickable row
+ * is unreachable by keyboard, and the breakdown is the page's accessible
+ * fallback for the three light-mode series colours that don't clear 3:1 —
+ * making the fallback keyboard-hostile would defeat the point. "Other" is a
+ * fold rather than a value, so it has nothing to filter to and stays inert.
+ */
+export function BreakdownKey({
+  itemKey,
+  label,
+  color,
+  onFilter,
+}: {
+  itemKey: string;
+  label: string;
+  color: string;
+  onFilter: () => void;
+}) {
+  const swatch = (
+    // `inline-block`, not bare `size-2`: width/height do nothing on an inline
+    // element, and `Button`'s icon slot is a plain `<span>` — so the swatch
+    // collapsed to nothing there while the identical one in the legend (a flex
+    // child, blockified) rendered fine.
+    <span
+      aria-hidden
+      className="inline-block size-2 shrink-0 rounded-sm"
+      style={{ background: color }}
+    />
+  );
+  if (itemKey === METRIC_OTHER_KEY) {
+    return (
+      <span className="flex items-center gap-2">
+        {swatch}
+        <span className="min-w-0 truncate text-muted">{label}</span>
+      </span>
+    );
+  }
+  return (
+    <Button
+      variant="link"
+      leftIcon={swatch}
+      onClick={onFilter}
+      title={`Filter to ${label}`}
+      className="max-w-full text-secondary"
+    >
+      <span className="min-w-0 truncate">{label}</span>
+    </Button>
   );
 }

@@ -25,7 +25,6 @@ import {
 } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
 import { Select } from "../ui/Select.js";
-import { Spinner } from "../ui/Spinner.js";
 import {
   isBarChart,
   isTimeChart,
@@ -35,7 +34,17 @@ import { useTokenMetrics } from "../../stores/metrics-tokens.js";
 import { useProjects } from "../../stores/projects.js";
 import { ChartLegend, MetricsChart, type ChartShareRow } from "./MetricsChart.js";
 import { FacetRow } from "./MetricsFilters.js";
-import { Card, CoarseNote, Hero, StatTile, ago, compact, count } from "./chrome.js";
+import {
+  Card,
+  ChartCard,
+  CoarseNote,
+  Hero,
+  MetricsPage,
+  StatTile,
+  ago,
+  compact,
+  count,
+} from "./chrome.js";
 import { ChartControls } from "./ChartControls.js";
 import type { DimLabeller } from "./labels.js";
 import { colorFor, useChartPalette } from "./palette.js";
@@ -270,109 +279,98 @@ export function TokenMetrics() {
   const t = report?.totals;
 
   return (
-    <div className="mx-auto flex max-w-[1100px] flex-col gap-3 p-3">
-      <FacetRow
-        rangeId={rangeId}
-        setRange={setRange}
-        dims={DIMS}
-        dimLabels={TOKEN_DIMENSION_LABELS}
-        facets={report?.facets}
-        filter={filter}
-        toggle={toggleFilter}
-        clear={clearFilter}
-        label={labels}
-      />
+    <MetricsPage
+      toolbar={
+        <FacetRow
+          rangeId={rangeId}
+          setRange={setRange}
+          dims={DIMS}
+          dimLabels={TOKEN_DIMENSION_LABELS}
+          facets={report?.facets}
+          filter={filter}
+          toggle={toggleFilter}
+          clear={clearFilter}
+          label={labels}
+        />
+      }
+      error={error}
+      loading={loading}
+      refetching={refetching}
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <Hero
+          label="Tokens in this window"
+          value={compact(t?.total ?? 0)}
+          hint="Input + output + cache read + cache write"
+        />
+        {/* The runtime's figure is API list price. On a subscription it is
+            not a bill, and "Cost" read as $16k of spend on a flat-rate plan. */}
+        <StatTile label="API equivalent value" value={usd(t?.costUsd ?? null)} />
+        <StatTile label="Input" value={compact(t?.input ?? 0)} />
+        <StatTile label="Output" value={compact(t?.output ?? 0)} />
+        <StatTile label="Cache read" value={compact(t?.cacheRead ?? 0)} />
+        <StatTile label="Cache write" value={compact(t?.cacheWrite ?? 0)} />
+        <StatTile label="Turns" value={count(t?.turns ?? 0)} />
+      </div>
 
-      {error && (
-        <div className="rounded-lg border border-danger-line bg-danger-ghost px-3 py-2 text-xs text-danger">
-          {error}
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex h-[360px] items-center justify-center">
-          <Spinner />
-        </div>
-      ) : (
-        <div className={cn("flex flex-col gap-3 transition-opacity", refetching && "opacity-60")}>
-          <div className="flex flex-wrap items-end gap-3">
-            <Hero
-              label="Tokens in this window"
-              value={compact(t?.total ?? 0)}
-              hint="Input + output + cache read + cache write"
-            />
-            {/* The runtime's figure is API list price. On a subscription it is
-                not a bill, and "Cost" read as $16k of spend on a flat-rate plan. */}
-            <StatTile label="API equivalent value" value={usd(t?.costUsd ?? null)} />
-            <StatTile label="Input" value={compact(t?.input ?? 0)} />
-            <StatTile label="Output" value={compact(t?.output ?? 0)} />
-            <StatTile label="Cache read" value={compact(t?.cacheRead ?? 0)} />
-            <StatTile label="Cache write" value={compact(t?.cacheWrite ?? 0)} />
-            <StatTile label="Turns" value={count(t?.turns ?? 0)} />
-          </div>
-
-          <Card
-            controls={
-              <ChartControls
-                kinds={CHART_KINDS}
-                chart={chart}
-                setChart={setChart}
-                extra={
-                  <Select
-                    options={MEASURES.map((m) => ({
-                      value: m,
-                      label: TOKEN_MEASURE_LABELS[m],
-                    }))}
-                    value={measure}
-                    onChange={(v) => setMeasure(v as TokenMeasure)}
-                    label="Measure"
-                    width={180}
-                  />
-                }
-                dims={DIMS}
-                dimLabels={TOKEN_DIMENSION_LABELS}
-                groupBy={groupBy}
-                setGroupBy={setGroupBy}
-                splitWidth={170}
-                timeForm={timeForm}
-                bucket={bucket}
-                setBucket={setBucket}
-                limit={limit}
-                setLimit={setLimit}
+      <ChartCard
+        controls={
+          <ChartControls
+            kinds={CHART_KINDS}
+            chart={chart}
+            setChart={setChart}
+            extra={
+              <Select
+                options={MEASURES.map((m) => ({
+                  value: m,
+                  label: TOKEN_MEASURE_LABELS[m],
+                }))}
+                value={measure}
+                onChange={(v) => setMeasure(v as TokenMeasure)}
+                label="Measure"
+                width={180}
               />
             }
-            note={report?.truncated ? `${report.truncated} more folded into Other` : null}
-          >
-            <div className="p-3">
-              <MetricsChart
-                kind={chart}
-                time={time}
-                share={share}
-                label={label}
-                format={format}
-                color={color}
-                height={300}
-              />
-              <div className="mt-3">
-                <ChartLegend entries={legend} label={label} format={format} color={color} />
-              </div>
-              {timeForm && <CoarseNote coarsened={coarsened} bars={isBarChart(chart)} />}
-            </div>
-          </Card>
+            dims={DIMS}
+            dimLabels={TOKEN_DIMENSION_LABELS}
+            groupBy={groupBy}
+            setGroupBy={setGroupBy}
+            splitWidth={170}
+            timeForm={timeForm}
+            bucket={bucket}
+            setBucket={setBucket}
+            limit={limit}
+            setLimit={setLimit}
+          />
+        }
+        // Every form: unlike Usage and Runtime, the share forms here are
+        // built from the same folded series, so the count is true for both.
+        note={report?.truncated ? `${report.truncated} more folded into Other` : null}
+        legend={<ChartLegend entries={legend} label={label} format={format} color={color} />}
+        caption={timeForm && <CoarseNote coarsened={coarsened} bars={isBarChart(chart)} />}
+      >
+        <MetricsChart
+          kind={chart}
+          time={time}
+          share={share}
+          label={label}
+          format={format}
+          color={color}
+          height={300}
+        />
+      </ChartCard>
 
-          <Card
-            title="By account and model"
-            icon={<Info />}
-            // History imported from transcripts can't know two things a live row
-            // does; saying so beats a table that quietly guesses.
-            note="Turns before tracking began: account is the chat's current one, model is the main loop's"
-          >
-            <div className="p-1">
-              <Breakdown />
-            </div>
-          </Card>
+      <Card
+        title="By account and model"
+        icon={<Info />}
+        // History imported from transcripts can't know two things a live row
+        // does; saying so beats a table that quietly guesses.
+        note="Turns before tracking began: account is the chat's current one, model is the main loop's"
+      >
+        <div className="p-1">
+          <Breakdown />
         </div>
-      )}
-    </div>
+      </Card>
+    </MetricsPage>
   );
 }

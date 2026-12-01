@@ -36,14 +36,8 @@ import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Clock, Database } from "lucide-react";
 import type { MetricSpan, MetricSpanDimension, MetricState } from "@dispatch/shared";
-import {
-  METRIC_OTHER_KEY,
-  METRIC_SPAN_DIMENSION_LABELS,
-  METRIC_STATE_LABELS,
-} from "@dispatch/shared";
-import { Button } from "../ui/Button.js";
+import { METRIC_OTHER_KEY, METRIC_SPAN_DIMENSION_LABELS, METRIC_STATE_LABELS } from "@dispatch/shared";
 import { Select } from "../ui/Select.js";
-import { Spinner } from "../ui/Spinner.js";
 import {
   isBarChart,
   isTimeChart,
@@ -53,7 +47,17 @@ import { SPAN_SORT_LABELS, useSpanMetrics, type SpanSort } from "../../stores/me
 import { ChartLegend, MetricsChart, type ChartShareRow } from "./MetricsChart.js";
 import { FacetRow } from "./MetricsFilters.js";
 import { TimeSplit } from "./TimeSplit.js";
-import { Card, CoarseNote, Hero, StatTile, ago, count } from "./chrome.js";
+import {
+  BreakdownKey,
+  Card,
+  ChartCard,
+  CoarseNote,
+  Hero,
+  MetricsPage,
+  StatTile,
+  ago,
+  count,
+} from "./chrome.js";
 import { ChartControls } from "./ChartControls.js";
 import {
   axisDuration,
@@ -65,7 +69,6 @@ import {
 } from "./duration.js";
 import { useSpanLabel, useSpanLabels } from "./labels.js";
 import { spanColorFor, useChartPalette } from "./palette.js";
-import { cn } from "../../lib/cn.js";
 
 /** Dimensions offered as pick-lists, in the order they read. */
 const FILTERABLE: readonly MetricSpanDimension[] = [
@@ -178,64 +181,37 @@ function Breakdown() {
         </tr>
       </thead>
       <tbody>
-        {rows.map((row) => {
-          const other = row.key === METRIC_OTHER_KEY;
-          const swatch = (
-            // `inline-block`, not bare `size-2`: width/height do nothing on an
-            // inline element, and `Button`'s icon slot is a plain span.
-            <span
-              aria-hidden
-              className="inline-block size-2 shrink-0 rounded-sm"
-              style={{ background: spanColorFor(palette, groupBy, row.key, row.slot) }}
-            />
-          );
-          return (
-            <tr key={row.key} className="border-t border-line-soft">
-              <td className="px-2 py-1.5">
-                {/* Filtering to a row is a link BUTTON, not a click handler on
-                    the row: a clickable row is unreachable by keyboard, and this
-                    table is the page's accessible fallback for the three light-
-                    mode series colours that don't clear 3:1. "Other" is a fold
-                    rather than a value, so it has nothing to filter to. */}
-                {other ? (
-                  <span className="flex items-center gap-2">
-                    {swatch}
-                    <span className="min-w-0 truncate text-muted">{row.label}</span>
-                  </span>
-                ) : (
-                  <Button
-                    variant="link"
-                    leftIcon={swatch}
-                    onClick={() => toggle(groupBy, row.key)}
-                    title={`Filter to ${label(row.key, row.label)}`}
-                    className="max-w-full text-secondary"
-                  >
-                    <span className="min-w-0 truncate">{label(row.key, row.label)}</span>
-                  </Button>
-                )}
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-primary tabular-nums">
-                {formatDuration(row.ms)}
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-secondary tabular-nums">
-                {formatDuration(row.busyMs)}
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
-                {formatShare(row.ms, grand)}
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
-                {row.count ? formatDuration(row.ms / row.count) : "—"}
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
-                {count(row.count)}
-              </td>
-              <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
-                {count(row.actors)}
-              </td>
-              <td className="px-2 py-1.5 text-right text-muted">{ago(row.lastAt)}</td>
-            </tr>
-          );
-        })}
+        {rows.map((row) => (
+          <tr key={row.key} className="border-t border-line-soft">
+            <td className="px-2 py-1.5">
+              <BreakdownKey
+                itemKey={row.key}
+                label={label(row.key, row.label)}
+                color={spanColorFor(palette, groupBy, row.key, row.slot)}
+                onFilter={() => toggle(groupBy, row.key)}
+              />
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-primary tabular-nums">
+              {formatDuration(row.ms)}
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-secondary tabular-nums">
+              {formatDuration(row.busyMs)}
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
+              {formatShare(row.ms, grand)}
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
+              {row.count ? formatDuration(row.ms / row.count) : "—"}
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
+              {count(row.count)}
+            </td>
+            <td className="cm-mono px-2 py-1.5 text-right text-muted tabular-nums">
+              {count(row.actors)}
+            </td>
+            <td className="px-2 py-1.5 text-right text-muted">{ago(row.lastAt)}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
@@ -406,163 +382,141 @@ export function RuntimeMetrics() {
   const thinkingMs = summary?.byClass.thinking ?? 0;
 
   return (
-    <div className="mx-auto flex max-w-[1100px] flex-col gap-3 p-3">
-      {/* Filters: one row, above everything they scope. */}
-      <FacetRow
-        rangeId={rangeId}
-        setRange={setRange}
-        dims={FILTERABLE}
-        dimLabels={METRIC_SPAN_DIMENSION_LABELS}
-        facets={facets?.facets}
-        filter={filter}
-        toggle={toggleFilter}
-        clear={clearFilter}
-        label={labels}
-      />
+    <MetricsPage
+      // Filters: one row, above everything they scope.
+      toolbar={
+        <FacetRow
+          rangeId={rangeId}
+          setRange={setRange}
+          dims={FILTERABLE}
+          dimLabels={METRIC_SPAN_DIMENSION_LABELS}
+          facets={facets?.facets}
+          filter={filter}
+          toggle={toggleFilter}
+          clear={clearFilter}
+          label={labels}
+        />
+      }
+      error={error}
+      loading={loading}
+      refetching={refetching}
+    >
+      {/* Hero + supporting tiles. Exactly one hero on the page, and it is
+          the honest wall clock rather than the bigger number. */}
+      <div className="flex flex-wrap items-end gap-3">
+        <Hero
+          label="Busy time in this window"
+          value={formatDuration(busyMs)}
+          hint={`wall clock across ${count(summary?.actors ?? 0)} actor${
+            summary?.actors === 1 ? "" : "s"
+          } in ${count(summary?.chats ?? 0)} chat${summary?.chats === 1 ? "" : "s"}`}
+        />
+        <StatTile
+          label="Attributed"
+          value={formatDuration(attributedMs)}
+          hint="sum of every span"
+        />
+        <StatTile
+          label="Parallelism"
+          value={formatParallelism(attributedMs, busyMs)}
+          hint="attributed ÷ busy"
+        />
+        <StatTile
+          label="Generating"
+          value={formatDuration(thinkingMs)}
+          hint={`${Math.round(share(thinkingMs, attributedMs))}% of attributed`}
+        />
+        <StatTile label="Spans" value={count(summary?.spans ?? 0)} />
+        {/* Only when there is one. A permanent "Open 0" tile is a slot that
+            spends its whole life saying nothing. */}
+        {!!summary?.open && (
+          <StatTile
+            label="Open now"
+            value={count(summary.open)}
+            hint="clipped to this instant"
+          />
+        )}
+      </div>
 
-      {error && (
-        <div className="rounded-lg border border-danger-line bg-danger-ghost px-3 py-2 text-xs text-danger">
-          {error}
+      {/* The split. Attributed, and it says so. */}
+      <Card title="Where the time went" icon={<Clock />} note="attributed, not wall clock">
+        {summary ? (
+          <TimeSplit
+            summary={summary}
+            selectedStates={filter.state}
+            onPickState={(state: MetricState) => toggleFilter("state", state)}
+          />
+        ) : null}
+      </Card>
+
+      {/* The configurable chart. */}
+      <ChartCard
+        controls={
+          <ChartControls
+            kinds={CHART_KINDS}
+            chart={chart}
+            setChart={setChart}
+            dims={GROUPABLE}
+            dimLabels={METRIC_SPAN_DIMENSION_LABELS}
+            groupBy={groupBy}
+            setGroupBy={setGroupBy}
+            timeForm={timeForm}
+            bucket={bucket}
+            setBucket={setBucket}
+            limit={limit}
+            setLimit={setLimit}
+          />
+        }
+        // Time forms only, for the same reason as on the Usage tab.
+        note={timeForm && series?.truncated ? `${series.truncated} more folded into Other` : null}
+        legend={
+          <ChartLegend entries={legend} label={label} format={formatDuration} color={color} />
+        }
+        caption={timeForm && <CoarseNote coarsened={coarsened} bars={isBarChart(chart)} />}
+      >
+        <MetricsChart
+          kind={chart}
+          time={series}
+          share={shareRows}
+          label={label}
+          // The tooltip gets the readable form and the axis gets the terse
+          // one: several ticks stacked in a 52px gutter cannot each say
+          // "3h 12m", and a tooltip with room to spare should not say
+          // "3.2h". `ticker` then chooses the tick VALUES on real duration
+          // boundaries, which is the half a formatter cannot do.
+          format={formatDuration}
+          formatTick={axisDuration}
+          ticker={durationTicks}
+          color={color}
+          height={300}
+        />
+      </ChartCard>
+
+      {/* The breakdown. Load-bearing for accessibility — see the file header
+          of MetricsChart before removing it. */}
+      <Card
+        title={`Breakdown by ${METRIC_SPAN_DIMENSION_LABELS[groupBy].toLowerCase()}`}
+        controls={
+          <Select
+            options={SORTS.map((s) => ({ value: s, label: SPAN_SORT_LABELS[s] }))}
+            value={sort}
+            onChange={(v) => setSort(v as SpanSort)}
+            label="Sort"
+            width={150}
+          />
+        }
+        note={`top ${totals?.totals.length ?? 0} of ${count(totals?.groups ?? 0)} by total time`}
+      >
+        <div className="p-1">
+          <Breakdown />
         </div>
-      )}
+      </Card>
 
-      {loading ? (
-        <div className="flex h-[360px] items-center justify-center">
-          <Spinner />
+      <Card title="Recent spans" icon={<Database />}>
+        <div className="p-1">
+          <SpanTail />
         </div>
-      ) : (
-        // While a refetch is in flight the previous render is HELD at reduced
-        // opacity — no skeleton, no layout jump, no flash of an empty chart.
-        <div className={cn("flex flex-col gap-3 transition-opacity", refetching && "opacity-60")}>
-          {/* Hero + supporting tiles. Exactly one hero on the page, and it is
-              the honest wall clock rather than the bigger number. */}
-          <div className="flex flex-wrap items-end gap-3">
-            <Hero
-              label="Busy time in this window"
-              value={formatDuration(busyMs)}
-              hint={`wall clock across ${count(summary?.actors ?? 0)} actor${
-                summary?.actors === 1 ? "" : "s"
-              } in ${count(summary?.chats ?? 0)} chat${summary?.chats === 1 ? "" : "s"}`}
-            />
-            <StatTile
-              label="Attributed"
-              value={formatDuration(attributedMs)}
-              hint="sum of every span"
-            />
-            <StatTile
-              label="Parallelism"
-              value={formatParallelism(attributedMs, busyMs)}
-              hint="attributed ÷ busy"
-            />
-            <StatTile
-              label="Generating"
-              value={formatDuration(thinkingMs)}
-              hint={`${Math.round(share(thinkingMs, attributedMs))}% of attributed`}
-            />
-            <StatTile label="Spans" value={count(summary?.spans ?? 0)} />
-            {/* Only when there is one. A permanent "Open 0" tile is a slot that
-                spends its whole life saying nothing. */}
-            {!!summary?.open && (
-              <StatTile
-                label="Open now"
-                value={count(summary.open)}
-                hint="clipped to this instant"
-              />
-            )}
-          </div>
-
-          {/* The split. Attributed, and it says so. */}
-          <Card title="Where the time went" icon={<Clock />} note="attributed, not wall clock">
-            {summary ? (
-              <TimeSplit
-                summary={summary}
-                selectedStates={filter.state}
-                onPickState={(state: MetricState) => toggleFilter("state", state)}
-              />
-            ) : null}
-          </Card>
-
-          {/* The configurable chart. */}
-          <Card
-            controls={
-              <ChartControls
-                kinds={CHART_KINDS}
-                chart={chart}
-                setChart={setChart}
-                dims={GROUPABLE}
-                dimLabels={METRIC_SPAN_DIMENSION_LABELS}
-                groupBy={groupBy}
-                setGroupBy={setGroupBy}
-                timeForm={timeForm}
-                bucket={bucket}
-                setBucket={setBucket}
-                limit={limit}
-                setLimit={setLimit}
-              />
-            }
-            note={
-              // Never let the page bound what it shows without saying so — an
-              // unexplained fold reads as "that's all there was". (A coarsened
-              // bucket says so under the chart; see `CoarseNote`.)
-              timeForm && series?.truncated ? `${series.truncated} more folded into Other` : null
-            }
-          >
-            <div className="p-3">
-              <MetricsChart
-                kind={chart}
-                time={series}
-                share={shareRows}
-                label={label}
-                // The tooltip gets the readable form and the axis gets the terse
-                // one: several ticks stacked in a 52px gutter cannot each say
-                // "3h 12m", and a tooltip with room to spare should not say
-                // "3.2h". `ticker` then chooses the tick VALUES on real duration
-                // boundaries, which is the half a formatter cannot do.
-                format={formatDuration}
-                formatTick={axisDuration}
-                ticker={durationTicks}
-                color={color}
-                height={300}
-              />
-              <div className="mt-3">
-                <ChartLegend
-                  entries={legend}
-                  label={label}
-                  format={formatDuration}
-                  color={color}
-                />
-              </div>
-              {timeForm && <CoarseNote coarsened={coarsened} bars={isBarChart(chart)} />}
-            </div>
-          </Card>
-
-          {/* The breakdown. Load-bearing for accessibility — see the file header
-              of MetricsChart before removing it. */}
-          <Card
-            title={`Breakdown by ${METRIC_SPAN_DIMENSION_LABELS[groupBy].toLowerCase()}`}
-            controls={
-              <Select
-                options={SORTS.map((s) => ({ value: s, label: SPAN_SORT_LABELS[s] }))}
-                value={sort}
-                onChange={(v) => setSort(v as SpanSort)}
-                label="Sort"
-                width={150}
-              />
-            }
-            note={`top ${totals?.totals.length ?? 0} of ${count(totals?.groups ?? 0)} by total time`}
-          >
-            <div className="p-1">
-              <Breakdown />
-            </div>
-          </Card>
-
-          <Card title="Recent spans" icon={<Database />}>
-            <div className="p-1">
-              <SpanTail />
-            </div>
-          </Card>
-        </div>
-      )}
-    </div>
+      </Card>
+    </MetricsPage>
   );
 }
