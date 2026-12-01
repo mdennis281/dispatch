@@ -36,6 +36,7 @@ import { useSubscriptions } from "../../../stores/subscriptions.js";
 import { useView } from "../../../stores/view.js";
 import { Button } from "../../ui/Button.js";
 import type { AppPaneProps } from "./types.js";
+import { modelOptionsFor, providerRuntimeHint } from "../../../lib/useProviderCatalogs.js";
 
 /**
  * What a NEW chat starts as, and what every transcript shows.
@@ -139,14 +140,11 @@ export function ChatSection({ draft, patch, harnesses, catalogs }: AppPaneProps)
     // A real choice, not an error: with no default, a new chat has to name its
     // provider, and creation says so (#426).
     { value: "", label: "None", hint: "chats must pick one" },
-    ...listProviders().map((provider) => {
-      const runtime = harnesses.find((h) => h.kind === provider.id)?.runtime;
-      return {
-        value: provider.id,
-        label: provider.label,
-        hint: runtime?.available ? (runtime.version ?? runtime.source) : "not installed",
-      };
-    }),
+    ...listProviders().map((provider) => ({
+      value: provider.id,
+      label: provider.label,
+      hint: providerRuntimeHint(harnesses, provider.id),
+    })),
   ];
   // A default naming a provider nothing registers any more (its plugin is off)
   // is still the stored answer — show it, flagged, rather than a blank chip.
@@ -218,14 +216,7 @@ export function ChatSection({ draft, patch, harnesses, catalogs }: AppPaneProps)
             const efforts =
               harnesses.find((h) => h.kind === kind)?.capabilities.efforts ?? seedEfforts;
             const effortOptions = EFFORT_OPTIONS.filter((o) => efforts.includes(o.value));
-            const modelOptions: SelectOption<string>[] = [
-              { value: "", label: "Provider default", hint: "unpinned" },
-              ...(catalogs[kind] ?? []).map((m) => ({
-                value: m.value,
-                label: m.label,
-                hint: m.hint,
-              })),
-            ];
+            const modelOptions: SelectOption<string>[] = modelOptionsFor(catalogs[kind] ?? []);
             return (
               <div key={kind} className="rounded-md border border-line bg-inset/40 p-2.5">
                 <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-secondary [&_svg]:size-3.5">

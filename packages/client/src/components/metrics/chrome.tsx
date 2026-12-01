@@ -27,18 +27,8 @@ export function count(n: number): string {
   return num.format(n);
 }
 
-/** "3d ago" style stamp, matching the Memory view's. */
-export function ago(ms: number): string {
-  const diff = Date.now() - ms;
-  if (diff < 60_000) return "just now";
-  const min = Math.floor(diff / 60_000);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  if (day < 30) return `${day}d ago`;
-  return new Date(ms).toLocaleDateString();
-}
+/** "3d ago" style stamp, matching the Memory view's — the same function. */
+export { agoOrDate as ago } from "../../lib/format.js";
 
 /**
  * The one number the page leads with. Exactly one per view.

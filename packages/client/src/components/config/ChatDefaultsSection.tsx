@@ -29,7 +29,7 @@ import {
 import { postureSourceShort } from "../../lib/chatPosture.js";
 import { EFFORT_OPTIONS } from "../../lib/efforts.js";
 import { harnessLabel } from "../../lib/harness.js";
-import { useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
+import { modelOptionsFor, providerRuntimeHint, useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
 import { useProjects } from "../../stores/projects.js";
 import { useSettings } from "../../stores/settings.js";
 import {
@@ -104,14 +104,11 @@ export function ChatDefaultsSection({
   const injectedBeneath = resolveLayered({ app: app.showInjectedContext }, false);
   const autoApproveBeneath = resolveLayered({ app: app.spawnChat?.autoApprove }, false);
 
-  const harnessOptions: SelectOption<HarnessKind>[] = listProviders().map((p) => {
-    const runtime = harnesses.find((h) => h.kind === p.id)?.runtime;
-    return {
-      value: p.id,
-      label: p.label,
-      hint: !harnesses.length ? undefined : runtime?.available ? (runtime.version ?? runtime.source) : "not installed",
-    };
-  });
+  const harnessOptions: SelectOption<HarnessKind>[] = listProviders().map((p) => ({
+    value: p.id,
+    label: p.label,
+    hint: providerRuntimeHint(harnesses, p.id),
+  }));
   const efforts =
     harnesses.find((h) => h.kind === provider)?.capabilities.efforts ??
     listProviders().find((p) => p.id === provider)?.efforts ??
@@ -132,15 +129,9 @@ export function ChatDefaultsSection({
   }
   // No provider resolved (none pinned here, none in Settings) has no catalogue.
   const catalog = (provider && catalogs[provider]) || [];
-  const modelOptions: SelectOption<string>[] = [
-    // The chip has to say SOMETHING when no model is pinned anywhere; picking
-    // this row is the same as the inherit row, so it wears the same hint.
-    { value: "", label: "Provider default", hint: "unpinned" },
-    ...catalog.map((m) => ({ value: m.value, label: m.label, hint: m.hint })),
-    ...(posture.model.effective && !catalog.some((m) => m.value === posture.model.effective)
-      ? [{ value: posture.model.effective, label: posture.model.effective, hint: "not in catalog" }]
-      : []),
-  ];
+  // Its "Provider default" row is what the chip says when no model is pinned
+  // anywhere; picking it is the same as the inherit row, so it wears the same hint.
+  const modelOptions: SelectOption<string>[] = modelOptionsFor(catalog, posture.model.effective);
   const modelLabelOf = (m: string | undefined) =>
     m ? (catalog.find((c) => c.value === m)?.label ?? m) : "Provider default";
 

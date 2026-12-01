@@ -6,6 +6,7 @@ import { useMemory, useProjectMemories } from "../../stores/memory.js";
 import { loadProjectMemory } from "../../stores/index.js";
 import { useActiveProject } from "../../stores/projects.js";
 import { api } from "../../lib/api.js";
+import { agoOrDate } from "../../lib/format.js";
 import { Button } from "../ui/Button.js";
 import { IconButton } from "../ui/IconButton.js";
 import { Chip } from "../ui/Chip.js";
@@ -55,20 +56,6 @@ function scoreMemory(m: ProjectMemory, tokens: string[], q: string): number {
 }
 
 /** "3d ago" / "just now" style stamp for a memory's last write. */
-function relativeTime(ms?: number): string | null {
-  if (typeof ms !== "number") return null;
-  const diff = Date.now() - ms;
-  if (diff < 0) return "just now";
-  const min = Math.floor(diff / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  if (day < 30) return `${day}d ago`;
-  return new Date(ms).toLocaleDateString();
-}
-
 /* --------------------------------------------------------------------- rows */
 
 function MemoryRow({
@@ -108,7 +95,7 @@ function MemoryViewer({
   onDelete: () => void;
 }) {
   const meta = TYPE_META[memory.type];
-  const stamp = relativeTime(memory.updatedAt);
+  const stamp = typeof memory.updatedAt === "number" ? agoOrDate(memory.updatedAt) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">

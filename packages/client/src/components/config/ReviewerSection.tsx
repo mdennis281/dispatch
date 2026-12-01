@@ -62,7 +62,7 @@ import {
 } from "@dispatch/shared";
 import { api } from "../../lib/api.js";
 import { harnessLabel } from "../../lib/harness.js";
-import { useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
+import { modelOptionsFor, providerRuntimeHint, useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
 import { useSettings } from "../../stores/settings.js";
 import { EFFORT_OPTIONS } from "../../lib/efforts.js";
 import { Button } from "../ui/Button.js";
@@ -206,35 +206,17 @@ export function ReviewerSection({
       label: "Same as the project",
       hint: projectHarness ? harnessLabel(projectHarness) : "follows it",
     },
-    ...providerIds().map((kind) => {
-      const runtime = harnesses.find((h) => h.kind === kind)?.runtime;
-      return {
-        value: kind,
-        label: providerFor(kind).label,
-        // Only once the list has loaded: "not installed" flashing on every
-        // provider for the length of a fetch reads as a broken install.
-        hint: !harnesses.length
-          ? undefined
-          : runtime?.available
-            ? (runtime.version ?? runtime.source)
-            : "not installed",
-      };
-    }),
+    ...providerIds().map((kind) => ({
+      value: kind,
+      label: providerFor(kind).label,
+      hint: providerRuntimeHint(harnesses, kind),
+    })),
   ];
   // A model is only pinnable once the provider is: model ids belong to one
   // provider, and a pin that followed the project's provider would name a model
   // the reviewer's runtime doesn't have the day the project switched.
   const catalog = resolved.harness ? (catalogs[resolved.harness] ?? []) : [];
-  const modelOptions = [
-    { value: "", label: "Provider default", hint: "unpinned" },
-    ...catalog.map((m) => ({ value: m.value, label: m.label, hint: m.hint })),
-    // A pin the catalog no longer lists (a retired model, a hand-edited id) is
-    // still what the manifest says; render it rather than showing a blank chip
-    // that implies the reviewer is unpinned.
-    ...(resolved.model && !catalog.some((m) => m.value === resolved.model)
-      ? [{ value: resolved.model, label: resolved.model, hint: "not in catalog" }]
-      : []),
-  ];
+  const modelOptions = modelOptionsFor(catalog, resolved.model);
 
   return (
     <div className="space-y-4">
