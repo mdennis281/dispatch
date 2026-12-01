@@ -22,6 +22,7 @@
 import type { FastifyInstance } from "fastify";
 import { ChatSchema, type ChatMessage, type ChatSearchFrame } from "@dispatch/shared";
 import { createChat } from "./dispatch.js";
+import { streamNdjson } from "./ndjson.js";
 import { ProviderUnavailableError, providerUnavailableBody } from "../harness/index.js";
 import { leanRows } from "../services/transcript-lean.js";
 import { searchChatsByAge } from "../services/chat-search.js";
@@ -78,35 +79,13 @@ export function registerChatRoutes(app: FastifyInstance): void {
     const q = (req.query.q ?? "").trim();
     if (!q) return reply.code(400).send({ error: "q required" });
 
-    reply.hijack();
-    const raw = reply.raw;
-    raw.writeHead(200, {
-      "content-type": "application/x-ndjson; charset=utf-8",
-      "cache-control": "no-store",
-      // A buffering proxy would hold every frame to the end, which turns a
-      // list that grows into one that appears all at once, late.
-      "x-accel-buffering": "no",
-    });
-    const send = (frame: ChatSearchFrame): void => {
-      if (!raw.writableEnded && !raw.destroyed) raw.write(`${JSON.stringify(frame)}
-`);
-    };
-    const abort = new AbortController();
-    raw.once("close", () => abort.abort());
-
-    try {
+    await streamNdjson<ChatSearchFrame>(reply, async (send, signal) => {
       const walk = searchChatsByAge(
         { listChats: () => store.listChats(), findChats: (fq) => app.services.inspect.findChats(fq) },
-        { query: q, signal: abort.signal },
+        { query: q, signal },
       );
       for await (const frame of walk) send(frame);
-    } catch (err) {
-      if (!abort.signal.aborted) {
-        send({ type: "error", error: err instanceof Error ? err.message : String(err) });
-      }
-    } finally {
-      if (!raw.writableEnded) raw.end();
-    }
+    });
   });
 
   app.post("/api/chats", async (req, reply) => {

@@ -3,7 +3,7 @@
  * rendering live in services/chat-tree.ts; this is only the tool, kept out of
  * manager-mcp.ts for the same reason attention-tools.ts is.
  */
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { textResult } from "./tool-result.js";
 import * as z from "zod";
 import { renderChatTree, type ChatTree } from "../chat-tree.js";
 import type { ManagerToolDefinition } from "./manager-mcp.js";
@@ -11,10 +11,6 @@ import type { ManagerToolDefinition } from "./manager-mcp.js";
 /** The family lookup (omitted → no `chat_tree`). Null for an unknown/invisible chat. */
 export interface ManagerMcpChatTree {
   tree(chatId: string, depth: number): Promise<ChatTree | null>;
-}
-
-function textResult(text: string, isError = false): CallToolResult {
-  return { content: [{ type: "text", text }], isError };
 }
 
 const shape = {

@@ -84,6 +84,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { PluginToolsBinding } from "../../plugins/tools.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { textResult } from "./tool-result.js";
 import * as z from "zod";
 import {
   activityClass,
@@ -2384,10 +2385,6 @@ function steeredResult(what: string, resume: string): CallToolResult {
       `Read and act on it before anything else. The wait did NOT complete: ${resume}\n` +
       JSON.stringify({ interrupted: true, done: false }),
   );
-}
-
-function textResult(text: string, isError = false): CallToolResult {
-  return { content: [{ type: "text", text }], isError };
 }
 
 /** One feed event as a scannable line; the JSON after it carries everything. */

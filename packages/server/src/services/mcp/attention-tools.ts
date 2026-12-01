@@ -13,6 +13,7 @@
  * the size where every addition costs a reviewer a scroll.
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { textResult } from "./tool-result.js";
 import * as z from "zod";
 import {
   AttentionItemSchema,
@@ -222,10 +223,6 @@ export async function buildAttentionEntries(
       };
     }),
   );
-}
-
-function textResult(text: string, isError = false): CallToolResult {
-  return { content: [{ type: "text", text }], isError };
 }
 
 function tool<Shape extends z.ZodRawShape>(

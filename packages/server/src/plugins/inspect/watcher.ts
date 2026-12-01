@@ -28,6 +28,7 @@ import {
   type PluginUpdateStatus,
 } from "@dispatch/shared";
 import type { PluginInspector } from "./index.js";
+import { startDelayedSweep } from "../../services/sweep-timer.js";
 
 const HOUR = 3_600_000;
 
@@ -111,8 +112,8 @@ export function providersFirst(rows: readonly PluginInfo[]): PluginInfo[] {
 }
 
 export class PluginUpdateWatcher {
-  private firstTimer: NodeJS.Timeout | null = null;
-  private timer: NodeJS.Timeout | null = null;
+  /** Cancels the armed sweep; null while none is (never started, or stopped). */
+  private cancelSweep: (() => void) | null = null;
   private inFlight: Promise<void> | null = null;
   private stopped = false;
   private lastRunAt?: number;
@@ -131,22 +132,16 @@ export class PluginUpdateWatcher {
   }
 
   start(): void {
-    if (this.opts.intervalHours <= 0 || this.timer || this.stopped) return;
+    if (this.opts.intervalHours <= 0 || this.cancelSweep || this.stopped) return;
     const first = this.opts.firstCheckMs ?? 2 * 60_000;
     this.nextRunAt = this.now() + first;
-    this.firstTimer = setTimeout(() => void this.run().catch(() => {}), first);
-    this.firstTimer.unref?.();
-    const every = this.opts.intervalHours * HOUR;
-    this.timer = setInterval(() => void this.run().catch(() => {}), every);
-    this.timer.unref?.();
+    this.cancelSweep = startDelayedSweep(() => this.run(), first, this.opts.intervalHours * HOUR);
   }
 
   stop(): void {
     this.stopped = true;
-    if (this.firstTimer) clearTimeout(this.firstTimer);
-    if (this.timer) clearInterval(this.timer);
-    this.firstTimer = null;
-    this.timer = null;
+    this.cancelSweep?.();
+    this.cancelSweep = null;
   }
 
   /** Let a pass that is mid-update land before the host goes away under it. */
@@ -159,7 +154,7 @@ export class PluginUpdateWatcher {
       intervalHours: this.opts.intervalHours,
       running: !!this.inFlight,
       ...(this.lastRunAt ? { lastRunAt: this.lastRunAt } : {}),
-      ...(this.nextRunAt && this.timer ? { nextRunAt: this.nextRunAt } : {}),
+      ...(this.nextRunAt && this.cancelSweep ? { nextRunAt: this.nextRunAt } : {}),
       checks: { ...this.checks },
       applied: { ...this.applied },
     };
@@ -171,7 +166,7 @@ export class PluginUpdateWatcher {
     this.inFlight ??= this.pass().finally(() => {
       this.inFlight = null;
       this.lastRunAt = this.now();
-      if (this.timer) this.nextRunAt = this.lastRunAt + this.opts.intervalHours * HOUR;
+      if (this.cancelSweep) this.nextRunAt = this.lastRunAt + this.opts.intervalHours * HOUR;
     });
     return this.inFlight;
   }

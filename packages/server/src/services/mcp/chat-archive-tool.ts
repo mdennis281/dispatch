@@ -7,7 +7,7 @@
  * archived chat back. The rule on WHICH chats it may archive lives in
  * `ChannelChatService.setArchived`, beside the stop path that shares it.
  */
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { textResult } from "./tool-result.js";
 import * as z from "zod";
 import type { ManagerToolDefinition } from "./manager-mcp.js";
 
@@ -22,10 +22,6 @@ export interface ManagerMcpArchiveResult {
 /** Bound beside `chat_stop` on the integration mount (omitted → no `chat_archive`). Throws a sentence. */
 export interface ManagerMcpChatArchive {
   setArchived(chatId: string, archived: boolean): Promise<ManagerMcpArchiveResult>;
-}
-
-function textResult(text: string, isError = false): CallToolResult {
-  return { content: [{ type: "text", text }], isError };
 }
 
 const shape = {

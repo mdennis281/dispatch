@@ -38,6 +38,7 @@ import {
 import type { AppSettings } from "../../store/index.js";
 import { clampPluginUpdateHours } from "./watcher.js";
 import { PluginInspectError, parsePluginUrl } from "./url.js";
+import { startDelayedSweep } from "../../services/sweep-timer.js";
 import type { PluginInspector } from "./index.js";
 
 const HOUR = 3_600_000;
@@ -91,8 +92,8 @@ export class PluginCatalogService {
   private cache = new Map<string, CacheEntry>();
   private loaded: Promise<void> | null = null;
   private refreshing = new Map<string, Promise<void>>();
-  private firstTimer: NodeJS.Timeout | null = null;
-  private timer: NodeJS.Timeout | null = null;
+  /** Cancels the armed sweep; null while none is (never started, or stopped). */
+  private cancelSweep: (() => void) | null = null;
   private nextRunAt?: number;
   private stopped = false;
   private writeChain: Promise<void> = Promise.resolve();
@@ -107,24 +108,18 @@ export class PluginCatalogService {
   /* ---------------------------------------------------------- schedule */
 
   start(): void {
-    if (this.intervalHours <= 0 || this.timer || this.stopped) return;
+    if (this.intervalHours <= 0 || this.cancelSweep || this.stopped) return;
     // After the update watcher's first pass (2 min), not alongside it: both
     // fetch from the same hosts, and boot is not the moment to do it twice.
     const first = this.opts.firstRunMs ?? 3 * 60_000;
     this.nextRunAt = this.now() + first;
-    this.firstTimer = setTimeout(() => void this.refreshAll().catch(() => {}), first);
-    this.firstTimer.unref?.();
-    const every = this.intervalHours * HOUR;
-    this.timer = setInterval(() => void this.refreshAll().catch(() => {}), every);
-    this.timer.unref?.();
+    this.cancelSweep = startDelayedSweep(() => this.refreshAll(), first, this.intervalHours * HOUR);
   }
 
   stop(): void {
     this.stopped = true;
-    if (this.firstTimer) clearTimeout(this.firstTimer);
-    if (this.timer) clearInterval(this.timer);
-    this.firstTimer = null;
-    this.timer = null;
+    this.cancelSweep?.();
+    this.cancelSweep = null;
   }
 
   async drain(): Promise<void> {
@@ -238,7 +233,7 @@ export class PluginCatalogService {
       for (let c = queue.shift(); c && !this.stopped; c = queue.shift()) await this.refresh(c.id).catch(() => {});
     };
     await Promise.all([worker(), worker()]);
-    if (this.timer) this.nextRunAt = this.now() + this.intervalHours * HOUR;
+    if (this.cancelSweep) this.nextRunAt = this.now() + this.intervalHours * HOUR;
     return this.status();
   }
 
@@ -271,7 +266,7 @@ export class PluginCatalogService {
     const catalogs = await Promise.all((await this.configs()).map((c) => this.view(c)));
     return {
       intervalHours: this.intervalHours,
-      ...(this.nextRunAt && this.timer ? { nextRunAt: this.nextRunAt } : {}),
+      ...(this.nextRunAt && this.cancelSweep ? { nextRunAt: this.nextRunAt } : {}),
       catalogs,
     };
   }
