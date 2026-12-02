@@ -19,6 +19,7 @@ import { Container, Cpu, MessagesSquare, Monitor, TerminalSquare, Unplug } from 
 import {
   listProviders,
   projectHarnessOf,
+  providerFor,
   resolveChatPosture,
   resolveLayered,
   type Effort,
@@ -164,7 +165,9 @@ export function ChatDefaultsSection({
             description="Which agent runtime new chats in this repo start on. Existing chats keep theirs."
             pinned={value.harness !== undefined}
             source={layerOf(posture.harness.source)}
-            inheritedLabel={harnessLabel(beneathHarness.harness.effective)}
+            // The registry's full label, as the picker's own rows wear it — the
+            // short one read "Inheriting Claude" beside a chip saying "Claude Code".
+            inheritedLabel={providerFor(beneathHarness.harness.effective).label}
             inheritedSource={layerOf(beneathHarness.harness.source)}
             onReset={() => patch({ harness: undefined, model: undefined })}
             disabled={off}
@@ -179,7 +182,7 @@ export function ChatDefaultsSection({
               onChange={(harness) => patch({ harness, model: undefined })}
               options={harnessOptions}
               inherit={{
-                label: `Inherit · ${harnessLabel(beneathHarness.harness.effective)}`,
+                label: `Inherit · ${providerFor(beneathHarness.harness.effective).label}`,
                 hint: postureSourceShort(beneathHarness.harness.source),
                 active: value.harness === undefined,
                 onSelect: () => patch({ harness: undefined, model: undefined }),
