@@ -69,3 +69,25 @@ export function modelOptionsFor(
       : []),
   ];
 }
+
+/**
+ * {@link modelOptionsFor} for a LAYERED model picker, one that also has an
+ * "Inherit · …" row.
+ *
+ * Picking "Provider default" sends no model, and in a layered picker "no
+ * model" means "inherit". So with a model pinned BENEATH this layer (the app's
+ * Sonnet under a project pinned to Opus), that row didn't give you the
+ * provider's default: it cleared the pin and silently landed on Sonnet, while
+ * the inherit row right above it said exactly that, honestly. There is no
+ * value that pins "the provider's default" over a lower layer's model, so the
+ * row is only offered when it means what it says, i.e. nothing beneath pins a
+ * model and inheriting IS the provider's default.
+ */
+export function layeredModelOptionsFor(
+  catalog: readonly ModelOption[],
+  shown: string | undefined,
+  inherited: string | undefined,
+): { value: string; label: string; hint?: string }[] {
+  const rows = modelOptionsFor(catalog, shown);
+  return inherited === undefined ? rows : rows.filter((o) => o.value !== "");
+}

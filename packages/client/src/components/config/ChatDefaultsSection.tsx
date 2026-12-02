@@ -19,6 +19,7 @@ import { Container, Cpu, MessagesSquare, Monitor, TerminalSquare, Unplug } from 
 import {
   listProviders,
   projectHarnessOf,
+  providerFor,
   resolveChatPosture,
   resolveLayered,
   type Effort,
@@ -29,7 +30,11 @@ import {
 import { postureSourceShort } from "../../lib/chatPosture.js";
 import { EFFORT_OPTIONS } from "../../lib/efforts.js";
 import { harnessLabel } from "../../lib/harness.js";
-import { modelOptionsFor, providerRuntimeHint, useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
+import {
+  layeredModelOptionsFor,
+  providerRuntimeHint,
+  useProviderCatalogs,
+} from "../../lib/useProviderCatalogs.js";
 import { useProjects } from "../../stores/projects.js";
 import { useSettings } from "../../stores/settings.js";
 import {
@@ -130,8 +135,14 @@ export function ChatDefaultsSection({
   // No provider resolved (none pinned here, none in Settings) has no catalogue.
   const catalog = (provider && catalogs[provider]) || [];
   // Its "Provider default" row is what the chip says when no model is pinned
-  // anywhere; picking it is the same as the inherit row, so it wears the same hint.
-  const modelOptions: SelectOption<string>[] = modelOptionsFor(catalog, posture.model.effective);
+  // anywhere. Picking it is the same as the inherit row, so it is only offered
+  // when that is what inheriting gives: under the app's model it cleared this
+  // pin and silently landed on that model instead.
+  const modelOptions: SelectOption<string>[] = layeredModelOptionsFor(
+    catalog,
+    posture.model.effective,
+    beneath.model.effective,
+  );
   const modelLabelOf = (m: string | undefined) =>
     m ? (catalog.find((c) => c.value === m)?.label ?? m) : "Provider default";
 
@@ -154,7 +165,9 @@ export function ChatDefaultsSection({
             description="Which agent runtime new chats in this repo start on. Existing chats keep theirs."
             pinned={value.harness !== undefined}
             source={layerOf(posture.harness.source)}
-            inheritedLabel={harnessLabel(beneathHarness.harness.effective)}
+            // The registry's full label, as the picker's own rows wear it — the
+            // short one read "Inheriting Claude" beside a chip saying "Claude Code".
+            inheritedLabel={providerFor(beneathHarness.harness.effective).label}
             inheritedSource={layerOf(beneathHarness.harness.source)}
             onReset={() => patch({ harness: undefined, model: undefined })}
             disabled={off}
@@ -169,7 +182,7 @@ export function ChatDefaultsSection({
               onChange={(harness) => patch({ harness, model: undefined })}
               options={harnessOptions}
               inherit={{
-                label: `Inherit · ${harnessLabel(beneathHarness.harness.effective)}`,
+                label: `Inherit · ${providerFor(beneathHarness.harness.effective).label}`,
                 hint: postureSourceShort(beneathHarness.harness.source),
                 active: value.harness === undefined,
                 onSelect: () => patch({ harness: undefined, model: undefined }),

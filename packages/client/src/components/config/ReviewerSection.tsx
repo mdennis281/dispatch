@@ -71,7 +71,11 @@ import {
 } from "@dispatch/shared";
 import { api } from "../../lib/api.js";
 import { harnessLabel } from "../../lib/harness.js";
-import { modelOptionsFor, providerRuntimeHint, useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
+import {
+  layeredModelOptionsFor,
+  providerRuntimeHint,
+  useProviderCatalogs,
+} from "../../lib/useProviderCatalogs.js";
 import { useSettings } from "../../stores/settings.js";
 import { EFFORT_OPTIONS } from "../../lib/efforts.js";
 import { Button } from "../ui/Button.js";
@@ -321,11 +325,8 @@ export function ReviewerSection({
   const modelLabelOf = (m: string | undefined) =>
     m ? (catalog.find((c) => c.value === m)?.label ?? m) : "Provider default";
   // Its "Provider default" row only means that when nothing beneath pins a
-  // model. With the app's reviewer model inherited, picking it would clear the
-  // pin and land on THAT model — the inherit row already says so honestly.
-  const modelOptions = modelOptionsFor(catalog, modelShown).filter(
-    (o) => o.value !== "" || run.model.value === undefined,
-  );
+  // model. See `layeredModelOptionsFor`.
+  const modelOptions = layeredModelOptionsFor(catalog, modelShown, run.model.value);
   // The provider's own effort levels, like the project's chat Effort: a level
   // the reviewer's runtime doesn't have is not a choice. A pin outside the list
   // (a hand edit, a provider switch) stays shown rather than going blank.
