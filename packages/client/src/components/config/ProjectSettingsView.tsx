@@ -69,13 +69,18 @@ import { useSettings } from "../../stores/settings.js";
 import { useView } from "../../stores/view.js";
 import {
   chatDefaultsPatch,
+  overridesDirty,
+  pruneOverrides,
   useProjectSettingsDraft,
   type ChatDefaultsDraft,
 } from "../../stores/settingsDraft.js";
+import { enforceArtifactCacheLimits } from "../../lib/artifactCache.js";
 import { api } from "../../lib/api.js";
 import { WorkflowProfilePicker } from "./WorkflowProfilePicker.js";
 import { ReviewerSection } from "./ReviewerSection.js";
 import { ChatDefaultsSection } from "./ChatDefaultsSection.js";
+import { AgentContextPane } from "./AgentContextPane.js";
+import { ProjectRetentionPane, retentionInvalid } from "./ProjectRetentionPane.js";
 import { ConfigSectionPane } from "./ConfigSectionPane.js";
 import { sectionItems } from "./configItems.js";
 import { SECTIONS } from "./sections.js";
@@ -206,6 +211,10 @@ export function ProjectSettingsView() {
   const setDraft = useProjectSettingsDraft((s) => s.setWorkflow);
   const setFilterDraft = useProjectSettingsDraft((s) => s.setShellFilter);
   const setChatDraft = useProjectSettingsDraft((s) => s.setChatDefaults);
+  const agentDraft = useProjectSettingsDraft((s) => s.agentContext);
+  const setAgentDraft = useProjectSettingsDraft((s) => s.setAgentContext);
+  const retentionDraft = useProjectSettingsDraft((s) => s.retention);
+  const setRetentionDraft = useProjectSettingsDraft((s) => s.setRetention);
   const discard = useProjectSettingsDraft((s) => s.discard);
 
   const config = result?.config ?? null;
@@ -235,7 +244,14 @@ export function ProjectSettingsView() {
     filterDraft !== null && JSON.stringify(filterDraft) !== JSON.stringify(savedFilter);
   const chatDirty =
     chatDraft !== null && JSON.stringify(chatDraft) !== JSON.stringify(savedChat);
-  const dirty = workflowDirty || filterDirty || chatDirty;
+  // The two whole-block overrides. Their panes edit `draft ?? saved`, so the
+  // first edit starts from what is in project.yaml — see `agentContext` in the
+  // draft store for why that is load-bearing.
+  const savedAgent = config?.agentContext ?? null;
+  const savedRetention = config?.retention ?? null;
+  const agentDirty = overridesDirty(agentDraft, savedAgent);
+  const retentionDirty = overridesDirty(retentionDraft, savedRetention);
+  const dirty = workflowDirty || filterDirty || chatDirty || agentDirty || retentionDirty;
 
   const errors = result?.errors ?? [];
   const hasDir = !!result?.sourceDir;
@@ -274,6 +290,12 @@ export function ProjectSettingsView() {
 
   const saveWorkflow = useCallback(async () => {
     if (!projectId || !dirty || saving) return;
+    // Checked before anything is written, so a bad number on one pane can't
+    // leave the page half-saved across the others.
+    if (retentionDirty && retentionInvalid(retentionDraft)) {
+      pushToast({ level: "error", text: "A retention value is over its limit — see Retention." });
+      return;
+    }
     setSaving(true);
     try {
       let target: "manifest" | "store" | undefined;
@@ -299,6 +321,36 @@ export function ProjectSettingsView() {
         target = out.target;
         manifestPath = out.manifestPath;
       }
+      if (agentDirty && agentDraft) {
+        const block = pruneOverrides(agentDraft);
+        // A hand-written `houseRulesMode: append` says what absence says; the
+        // pane never pins it, and a save drops one it finds.
+        if (block.houseRulesMode === "append") delete block.houseRulesMode;
+        const out = await api.houseRules.saveProjectContext(
+          projectId,
+          Object.keys(block).length ? block : null,
+        );
+        target = "manifest";
+        manifestPath = out.manifestPath;
+      }
+      if (retentionDirty && retentionDraft) {
+        const block = pruneOverrides(retentionDraft);
+        const out = await api.projectConfig.saveRetention(
+          projectId,
+          Object.keys(block).length ? block : null,
+        );
+        target = out.target;
+        manifestPath = out.manifestPath;
+      }
+      // The overrides' baseline is the LOADED config, not the project row, so
+      // dropping the draft before the watcher's reload lands would flash the
+      // old values back for a beat. Wait for the file instead.
+      if (agentDirty || retentionDirty) await useConfig.getState().reload(projectId);
+      // A narrowed cache share applies now rather than at this project's next
+      // write — and only AFTER the reload: enforcement reads each project's
+      // share from `useConfig`, so run before it and it plans eviction against
+      // the old share, evicts nothing, and never runs again.
+      if (retentionDirty) void enforceArtifactCacheLimits();
       discard();
       pushToast({
         level: "info",
@@ -323,6 +375,10 @@ export function ProjectSettingsView() {
     chatDirty,
     chatDraft,
     savedChat,
+    agentDirty,
+    agentDraft,
+    retentionDirty,
+    retentionDraft,
     discard,
     pushToast,
   ]);
@@ -470,7 +526,9 @@ export function ProjectSettingsView() {
         dirty:
           (s.id === "workflow" && workflowDirty) ||
           (s.id === "reviewer" && workflowDirty) ||
-          (s.id === "chat" && (chatDirty || filterDirty)),
+          (s.id === "chat" && (chatDirty || filterDirty)) ||
+          (s.id === "agentContext" && agentDirty) ||
+          (s.id === "retention" && retentionDirty),
       }))}
       active={section}
       onSelect={setSection}
@@ -668,9 +726,28 @@ export function ProjectSettingsView() {
                 value={workflow}
                 onChange={setDraft}
                 projectId={projectId}
-                projectHarness={config?.defaults?.harness}
+                projectDefaults={config?.defaults}
                 fromManifest={hasDir}
                 inRepo={inRepo}
+                disabled={saving}
+              />
+            )}
+
+            {activeSection.id === "agentContext" && (
+              <AgentContextPane
+                projectId={projectId}
+                hasConfigDir={hasDir}
+                value={agentDraft ?? savedAgent}
+                onChange={setAgentDraft}
+                disabled={saving}
+              />
+            )}
+
+            {activeSection.id === "retention" && (
+              <ProjectRetentionPane
+                hasConfigDir={hasDir}
+                value={retentionDraft ?? savedRetention}
+                onChange={setRetentionDraft}
                 disabled={saving}
               />
             )}

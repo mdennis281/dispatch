@@ -4,6 +4,7 @@ import {
   AGENT_TASKS,
   DEFAULT_REVIEW_MAX_ROUNDS,
   DEFAULT_REVIEW_ROUNDS,
+  DEFAULT_EFFORT,
   DEFAULT_MODE_ID,
   GLOBAL_MODE,
   SHELL_TRANSCRIPT_CATEGORIES,
@@ -233,12 +234,24 @@ export function ChatSection({ draft, patch, harnesses, catalogs }: AppPaneProps)
                     />
                   </Field>
                   <Field label="Effort">
-                    <Select
+                    {/* Unset is a real choice, like Model's "Provider default":
+                        with only the levels on offer, the first pick here was a
+                        one-way door off the built-in default. */}
+                    <Select<Effort | "">
                       width={180}
                       className="w-full"
-                      value={defaults.effort ?? "medium"}
-                      onChange={(effort) => patchHarnessDefault(kind, { effort })}
-                      options={effortOptions}
+                      value={defaults.effort ?? ""}
+                      onChange={(effort) =>
+                        patchHarnessDefault(kind, { effort: effort || undefined })
+                      }
+                      options={[
+                        {
+                          value: "",
+                          label: `Default (${EFFORT_OPTIONS.find((o) => o.value === DEFAULT_EFFORT)?.label ?? DEFAULT_EFFORT})`,
+                          hint: "unpinned",
+                        },
+                        ...effortOptions,
+                      ]}
                     />
                   </Field>
                   {/* Per provider, beside the chat defaults, because a reviewer

@@ -5,88 +5,87 @@
  * why the deletion windows are not among them): how many chats load, and this
  * project's share of each browser's artifact cache and preload budget.
  *
- * Self-contained like AgentContextPane — its own draft, its own save — because
- * the block lands in `project.yaml` through its own endpoint. Seeded from what
- * is on disk, since the save is a whole-block replace and a draft that started
- * empty would drop every override it did not render.
+ * CONTROLLED, like AgentContextPane: it renders the page's store-held draft and
+ * the page's one Save writes it, so leaving the page keeps the edits and the
+ * rail carries the unsaved dot. `value` is the draft or else what is on disk,
+ * and every edit spreads it, because the save is a whole-block replace and a
+ * draft that started empty would drop every override it did not render.
  *
- * Every field is an OVERRIDE: blank inherits, and the placeholder names the
- * value inherited from the app rather than the shipped default.
+ * Every field is a `LayeredField`: the box shows what this project gets, the
+ * line under it whether that is its own pin or the app's value.
  */
-import { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
 import {
   ARTIFACT_CACHE_MB_CEILING,
   ARTIFACT_PRELOAD_MB_CEILING,
   MAX_CHATS_PER_PROJECT_CEILING,
   resolveRetention,
+  type Layered,
   type ProjectRetention,
 } from "@dispatch/shared";
-import { api, ApiError } from "../../lib/api.js";
-import { enforceArtifactCacheLimits } from "../../lib/artifactCache.js";
-import { numberField } from "../../lib/format.js";
 import { useSettings } from "../../stores/settings.js";
-import { Button } from "../ui/Button.js";
-import { Field, TextInput } from "../sidebar/Modal.js";
+import { LayeredField } from "./LayeredField.js";
+import { LayeredNumberInput } from "./LayeredNumberInput.js";
+
+/** Whether a draft breaks a ceiling. The page's Save refuses one that does. */
+export function retentionInvalid(draft: ProjectRetention | null): boolean {
+  const over = (v: number | undefined, max: number) => v != null && v > max;
+  return (
+    over(draft?.maxChatsPerProject, MAX_CHATS_PER_PROJECT_CEILING) ||
+    over(draft?.artifactCacheMb, ARTIFACT_CACHE_MB_CEILING) ||
+    over(draft?.artifactPreloadMb, ARTIFACT_PRELOAD_MB_CEILING)
+  );
+}
 
 export function ProjectRetentionPane({
-  projectId,
   hasConfigDir,
-  saved: savedBlock,
+  value,
+  onChange,
+  disabled,
 }: {
-  projectId: string;
   hasConfigDir: boolean;
-  /** The `retention:` block as it stands in `project.yaml`, or null. */
-  saved: ProjectRetention | null;
+  /** The draft if there is one, else the `retention:` block in `project.yaml`. */
+  value: ProjectRetention | null;
+  onChange: (next: ProjectRetention) => void;
+  disabled?: boolean;
 }) {
-  const app = resolveRetention(useSettings((s) => s.app.retention));
-  const [draft, setDraft] = useState<ProjectRetention>(savedBlock ?? {});
-  const [saved, setSaved] = useState<ProjectRetention>(savedBlock ?? {});
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-
-  // Re-seed when the config lands or reloads — only while clean, so a slow
-  // load cannot discard edits made before it arrived.
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-  useEffect(() => {
-    if (dirtyRef.current) return;
-    setDraft(savedBlock ?? {});
-    setSaved(savedBlock ?? {});
-  }, [savedBlock]);
-
-  const set = (p: Partial<ProjectRetention>) => {
-    setSavedAt(null);
-    setDraft((d) => ({ ...d, ...p }));
-  };
-
-  const over = (v: number | undefined, max: number) => v != null && v > max;
-  const invalid =
-    over(draft.maxChatsPerProject, MAX_CHATS_PER_PROJECT_CEILING) ||
-    over(draft.artifactCacheMb, ARTIFACT_CACHE_MB_CEILING) ||
-    over(draft.artifactPreloadMb, ARTIFACT_PRELOAD_MB_CEILING);
-
-  const save = async () => {
-    if (saving || !dirty || invalid) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await api.projectConfig.saveRetention(projectId, draft);
-      setSaved(draft);
-      setSavedAt(Date.now());
-      // A narrowed share applies now rather than at this project's next write.
-      void enforceArtifactCacheLimits();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save.");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const appLayer = useSettings((s) => s.app.retention);
+  const block = value ?? {};
+  // What each reset leads to: the app's value, or the shipped one under it.
+  const app = resolveRetention(appLayer);
+  const set = (p: Partial<ProjectRetention>) => onChange({ ...block, ...p });
+  const off = disabled || !hasConfigDir;
 
   const appCache = app.artifactCacheMb.effective;
-  const cacheAboveApp = draft.artifactCacheMb != null && appCache > 0 && draft.artifactCacheMb > appCache;
+  const cacheAboveApp = block.artifactCacheMb != null && appCache > 0 && block.artifactCacheMb > appCache;
+
+  const row = (
+    label: string,
+    description: string,
+    pin: number | undefined,
+    beneath: Layered<number>,
+    /** How a value reads — `0` means something different on each field. */
+    show: (n: number) => string,
+    onSet: (n: number | undefined) => void,
+  ) => (
+    <LayeredField
+      label={label}
+      description={description}
+      pinned={pin !== undefined}
+      source={pin !== undefined ? "project" : beneath.source}
+      inheritedLabel={show(beneath.effective)}
+      inheritedSource={beneath.source}
+      onReset={() => onSet(undefined)}
+      disabled={off}
+    >
+      <LayeredNumberInput
+        pin={pin}
+        inherited={beneath.effective}
+        onChange={onSet}
+        ariaLabel={label}
+        disabled={off}
+      />
+    </LayeredField>
+  );
 
   return (
     <div className="space-y-4">
@@ -94,7 +93,7 @@ export function ProjectRetentionPane({
         <h3 className="text-base font-semibold text-primary">Retention</h3>
         <p className="mt-1 text-xs leading-snug text-faint">
           How much of this repo loads, and how much of each browser&apos;s artifact cache it may
-          take. Overrides your app settings; anything left blank inherits them. Nothing here deletes
+          take. Each one inherits your app settings until this project pins it. Nothing here deletes
           anything on the server — how long chats and artifacts are KEPT is a machine-wide setting.
         </p>
       </div>
@@ -106,88 +105,51 @@ export function ProjectRetentionPane({
         </p>
       )}
 
-      {error && <p className="text-xs text-danger">{error}</p>}
-
-      <div className="space-y-2 border-b border-line-soft pb-3">
-        <Field
-          label="Chats loaded"
-          hint="0 = all"
-          className="w-44"
-        >
-          <TextInput
-            inputMode="numeric"
-            aria-label="Chats loaded for this project"
-            placeholder={`${app.maxChatsPerProject.effective || "all"} (app)`}
-            value={draft.maxChatsPerProject == null ? "" : String(draft.maxChatsPerProject)}
-            onChange={(e) => set({ maxChatsPerProject: numberField(e.target.value) })}
-          />
-        </Field>
-        <p className="text-xs leading-relaxed text-muted">
-          The newest chats by last activity. The rest stay on disk and load when you ask.
-        </p>
-      </div>
-
-      <div className="space-y-2 border-b border-line-soft pb-3">
-        <div className="flex flex-wrap gap-3">
-          <Field
-            label="Cache share, MB"
-            hint="0 = off"
-            className="w-44"
-          >
-            <TextInput
-              inputMode="numeric"
-              aria-label="Artifact cache share for this project (MB)"
-              placeholder={`${appCache} (app)`}
-              value={draft.artifactCacheMb == null ? "" : String(draft.artifactCacheMb)}
-              onChange={(e) => set({ artifactCacheMb: numberField(e.target.value) })}
-            />
-          </Field>
-          <Field
-            label="Preload files up to, MB"
-            hint="0 = page only"
-            className="w-52"
-          >
-            <TextInput
-              inputMode="numeric"
-              aria-label="Artifact preload limit for this project (MB)"
-              placeholder={`${app.artifactPreloadMb.effective} (app)`}
-              value={draft.artifactPreloadMb == null ? "" : String(draft.artifactPreloadMb)}
-              onChange={(e) => set({ artifactPreloadMb: numberField(e.target.value) })}
-            />
-          </Field>
-        </div>
-        {invalid && (
-          <p className="text-xs text-danger">
-            Limits: {MAX_CHATS_PER_PROJECT_CEILING.toLocaleString()} chats,{" "}
-            {ARTIFACT_CACHE_MB_CEILING.toLocaleString()} MB cache, {ARTIFACT_PRELOAD_MB_CEILING} MB
-            preload.
-          </p>
+      <div className="space-y-3">
+        {row(
+          "Chats loaded",
+          "The newest chats by last activity; 0 loads them all. The rest stay on disk and load when you ask.",
+          block.maxChatsPerProject,
+          app.maxChatsPerProject,
+          (n) => (n ? String(n) : "all"),
+          (maxChatsPerProject) => set({ maxChatsPerProject }),
         )}
-        {cacheAboveApp && (
-          <p className="text-xs text-warn">
-            Above the app&apos;s {appCache} MB total — the total still applies, so this project can
-            never hold more than that.
-          </p>
+        {row(
+          "Cache share, MB",
+          "This project's share of each browser's artifact cache; 0 keeps nothing.",
+          block.artifactCacheMb,
+          app.artifactCacheMb,
+          (n) => (n ? `${n} MB` : "off"),
+          (artifactCacheMb) => set({ artifactCacheMb }),
         )}
-        <p className="text-xs leading-relaxed text-muted">
-          A share can only narrow what this project keeps in each browser: the app&apos;s total is
-          always enforced too. Useful for a repo whose agents ship large builds you don&apos;t want
-          filling a phone. See what each browser holds under Settings → Browser storage.
-        </p>
+        {row(
+          "Preload files up to, MB",
+          "The largest artifact asset bundle fetched ahead of time; 0 preloads the page content only.",
+          block.artifactPreloadMb,
+          app.artifactPreloadMb,
+          (n) => (n ? `${n} MB` : "content only"),
+          (artifactPreloadMb) => set({ artifactPreloadMb }),
+        )}
       </div>
 
-      <div className="flex items-center gap-2">
-        <Button
-          size="sm"
-          variant="primary"
-          leftIcon={<Check />}
-          disabled={!dirty || saving || invalid || !hasConfigDir}
-          onClick={() => void save()}
-        >
-          Save to project.yaml
-        </Button>
-        {savedAt && !dirty && <span className="text-2xs text-success">Saved.</span>}
-      </div>
+      {retentionInvalid(block) && (
+        <p className="text-xs text-danger">
+          Limits: {MAX_CHATS_PER_PROJECT_CEILING.toLocaleString()} chats,{" "}
+          {ARTIFACT_CACHE_MB_CEILING.toLocaleString()} MB cache, {ARTIFACT_PRELOAD_MB_CEILING} MB
+          preload.
+        </p>
+      )}
+      {cacheAboveApp && (
+        <p className="text-xs text-warn">
+          Above the app&apos;s {appCache} MB total — the total still applies, so this project can
+          never hold more than that.
+        </p>
+      )}
+      <p className="text-xs leading-relaxed text-muted">
+        A share can only narrow what this project keeps in each browser: the app&apos;s total is
+        always enforced too. Useful for a repo whose agents ship large builds you don&apos;t want
+        filling a phone. See what each browser holds under Settings → Browser storage.
+      </p>
     </div>
   );
 }

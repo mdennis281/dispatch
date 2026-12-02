@@ -86,8 +86,8 @@ export const SECTIONS: SectionDef[] = [
       "The project layer of the chat settings: provider, model, effort, mode, whether sent " +
       "context is shown, which tool exchanges stay in the transcript, and whether spawned chats " +
       "need your approval. Each one is inherited from your app settings until this repo pins it, " +
-      "and every chat can still override it for itself. Committed with the repo, so the whole " +
-      "team's chats start the same way.",
+      "and every chat can still override it for itself. Saved in this project's config, which " +
+      "stays out of the repo unless you move it in to share with the team.",
     noun: "default",
     countable: false,
   },
@@ -153,8 +153,7 @@ export const SECTIONS: SectionDef[] = [
     blurb: "House rules and memory, on every turn",
     explainer:
       "This repo's always-on guidance, and how much durable memory surfaces per turn. " +
-      "Overrides your app settings for anyone working in this project; blank fields inherit " +
-      "them. Unlike Instructions below, it is capped and shown to you as a cost — because it " +
+      "Each setting inherits your app settings until this project pins it. Unlike Instructions below, it is capped and shown to you as a cost — because it " +
       "is paid on every turn of every chat.",
     noun: "setting",
     countable: false,
@@ -166,7 +165,7 @@ export const SECTIONS: SectionDef[] = [
     blurb: "Chats loaded, and this repo's share of the artifact cache",
     explainer:
       "How many of this repo's chats load at once, and how much of each browser's artifact " +
-      "cache its artifacts may take. Overrides your app settings; blank fields inherit them. " +
+      "cache its artifacts may take. Each inherits your app settings until this project pins it. " +
       "None of it deletes anything on the server.",
     noun: "setting",
     countable: false,

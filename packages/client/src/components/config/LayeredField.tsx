@@ -34,6 +34,13 @@ export interface LayeredFieldProps {
   inheritedLabel: string;
   /** Which layer that inherited value comes from. */
   inheritedSource: LayerSource;
+  /**
+   * Where the inherited value comes from, in words, when the three layer names
+   * are not specific enough — the reviewer's model can come from the app's
+   * per-provider REVIEWER default, the project's chat default or the app's chat
+   * default, and "from your app settings" can't tell the first from the last.
+   */
+  inheritedFrom?: string;
   /** The control, rendered over the effective value. */
   children: ReactNode;
   onReset: () => void;
@@ -48,6 +55,7 @@ export function LayeredField({
   source,
   inheritedLabel,
   inheritedSource,
+  inheritedFrom,
   children,
   onReset,
   disabled,
@@ -73,15 +81,22 @@ export function LayeredField({
                 leftIcon={<RotateCcw />}
                 disabled={disabled}
                 onClick={onReset}
-                title={`Inherit ${inheritedLabel} ${layerSourceLabel(inheritedSource)}`}
+                title={`Inherit ${inheritedLabel} ${inheritedFrom ?? layerSourceLabel(inheritedSource)}`}
               >
                 Inherit {inheritedLabel}
               </Button>
             </>
           ) : (
             <span>
-              Inheriting <span className="font-medium text-secondary">{inheritedLabel}</span>{" "}
-              {layerSourceLabel(source)}.
+              Inheriting <span className="font-medium text-secondary">{inheritedLabel}</span>
+              {/* "Inheriting 1000 built-in default." read as a typo on every
+                  field nothing pinned; the default gets its own clause. */}
+              {inheritedFrom
+                ? ` ${inheritedFrom}`
+                : source === "default"
+                  ? ", the built-in default"
+                  : ` ${layerSourceLabel(source)}`}
+              .
             </span>
           )}
         </div>
