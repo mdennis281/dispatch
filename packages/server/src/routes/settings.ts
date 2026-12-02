@@ -82,6 +82,16 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
       ...(current.plugins ? { plugins: current.plugins } : {}),
       // And the catalog list, owned by /api/plugin-catalogs — same reason.
       ...(current.pluginCatalogs ? { pluginCatalogs: current.pluginCatalogs } : {}),
+      // And the MCP pins, owned by the toggle in routes/mcp.ts — the same
+      // arrangement as `plugins`. Their only guard used to be that the Settings
+      // draft happened to round-trip them, and it didn't: the draft never named
+      // either key, so any Settings save turned every app-level pin back on.
+      // The server is the side that can't be stale, so it decides.
+      ...(current.mcpEnabled ? { mcpEnabled: current.mcpEnabled } : {}),
+      ...(current.mcpEnabledFor ? { mcpEnabledFor: current.mcpEnabledFor } : {}),
+      // Every key of AppSettingsSchema must be either preserved here or carried
+      // by the client's draft — see APP_SETTINGS_SERVER_KEPT_KEYS in shared,
+      // which routes/settings.test.ts holds this block to.
     });
     // The concurrency cap is held by the LIVE broker, not re-read per turn, so a
     // save has to hand it over or the new number means nothing until a restart —

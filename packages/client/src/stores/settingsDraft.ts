@@ -66,7 +66,7 @@ interface AppDraftPair {
  * stores them under one key.
  */
 const SECTION_SLICE: Record<
-  "chat" | "context" | "retention" | "storage" | "notifications" | "plugins",
+  "chat" | "context" | "agent-context" | "retention" | "storage" | "notifications" | "plugins",
   (s: AppSettings) => unknown
 > = {
   // The pane never edits the draft (its routes are targeted patches), so this
@@ -80,12 +80,21 @@ const SECTION_SLICE: Record<
     s.shellFilter,
     s.terminalLocations,
     s.spawnChat,
+    s.worktreeCleanup,
+    s.projectConfigLocation,
     s.issueWatcher,
     s.harness?.defaultHarness,
     s.harness?.defaults,
     s.reviewAgent,
   ],
-  context: (s) => [s.autoCompact, s.harness?.contextLimits, s.maxActiveSessions, s.reviewersSkipCap],
+  context: (s) => [
+    s.autoCompact,
+    s.harness?.contextLimits,
+    s.maxActiveSessions,
+    s.reviewersSkipCap,
+    s.idleSessionMinutes,
+  ],
+  "agent-context": (s) => s.agentContext,
   // One server block, two panes: the cache budgets are edited under Browser
   // storage, beside the meter they bound, so their dot belongs there.
   retention: (s) => {

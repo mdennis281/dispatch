@@ -29,3 +29,19 @@ describe("dirtyAppSections — terminalLocations", () => {
     expect([...dirtyAppSections({ saved, draft })]).toEqual(["chat"]);
   });
 });
+
+describe("dirtyAppSections — fields that had no dot", () => {
+  // Each of these was editable, unsaved and dotless: the save bar knew, the
+  // rail pointed nowhere.
+  const base = { theme: "dark" } as AppSettings;
+  const dotFor = (draft: Partial<AppSettings>) => [
+    ...dirtyAppSections({ saved: base, draft: { ...base, ...draft } as AppSettings }),
+  ];
+
+  it("routes each to the section that edits it", () => {
+    expect(dotFor({ agentContext: { houseRulesLimit: 100 } })).toEqual(["agent-context"]);
+    expect(dotFor({ idleSessionMinutes: 5 })).toEqual(["context"]);
+    expect(dotFor({ worktreeCleanup: { enabled: false } })).toEqual(["chat"]);
+    expect(dotFor({ projectConfigLocation: "repo" })).toEqual(["chat"]);
+  });
+});
