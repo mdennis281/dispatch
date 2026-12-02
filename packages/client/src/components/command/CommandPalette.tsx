@@ -444,11 +444,11 @@ export function CommandPalette({
       // MCP/agents/modes/memory) + reload / export / import.
       list.push({
         id: "project-config",
-        title: "Project config",
+        title: "Project settings",
         subtitle: `.dispatch/ for ${project.name}`,
         group: "Navigate",
         icon: <FileCog />,
-        keywords: "config Dispatch manifest instructions subapps mcp agents modes memory export import scaffold reload",
+        keywords: "config settings Dispatch manifest instructions subapps mcp agents modes memory export import scaffold reload",
         run: () => openProjectSettings(),
       });
       // One entry per subpage. This is what the modal couldn't do: its section
@@ -458,7 +458,7 @@ export function CommandPalette({
       for (const s of SECTIONS) {
         list.push({
           id: `project-config-${s.id}`,
-          title: `Project config › ${s.label}`,
+          title: `Project settings › ${s.label}`,
           subtitle: s.blurb,
           group: "Navigate",
           icon: <s.icon />,

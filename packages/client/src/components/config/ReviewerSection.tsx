@@ -489,7 +489,7 @@ export function ReviewerSection({
 
               <LayeredField
                 label="Effort"
-                description="Reviewing well is a reading job, so it runs high unless this project or Settings → Chat says otherwise."
+                description="Reviewing well is a reading job, so it runs high unless this project or Settings → Review & shipping says otherwise."
                 pinned={effortPin !== undefined}
                 source={effortPin !== undefined ? "project" : run.effort.source}
                 inheritedLabel={effortLabelOf(run.effort.value)}
@@ -517,7 +517,7 @@ export function ReviewerSection({
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft pt-2.5">
                 <label className="flex items-center gap-2">
                   <span className="text-2xs text-faint">Rounds</span>
-                  {/* Unset defers to Settings → Chat's round policy. */}
+                  {/* Unset defers to Settings → Review & shipping's round policy. */}
                   <Select
                     options={[
                       {

@@ -23,6 +23,7 @@ import {
   Brain,
   CalendarClock,
   CircleDot,
+  Drama,
   FileCog,
   GitPullRequest,
   KeyRound,
@@ -61,7 +62,16 @@ export interface SectionDef {
   manifestBacked?: boolean;
   /** False for sections whose contents aren't a countable list (workflow). */
   countable?: boolean;
+  /** The rail heading this section sits under. SECTIONS is ordered by it. */
+  group: SectionGroup;
 }
+
+/**
+ * The rail's three headings. Sixteen sections in one undivided list read as a
+ * wall of nouns; these sort them by the question you came with — how agents
+ * behave here, what they're told, what they can use.
+ */
+export type SectionGroup = "Behaviour" | "Context" | "Capabilities";
 
 export const SECTIONS: SectionDef[] = [
   {
@@ -76,6 +86,7 @@ export const SECTIONS: SectionDef[] = [
       "guard that refuses a push to the trunk.",
     noun: "workflow",
     countable: false,
+    group: "Behaviour",
   },
   {
     id: "chat",
@@ -90,6 +101,7 @@ export const SECTIONS: SectionDef[] = [
       "stays out of the repo unless you move it in to share with the team.",
     noun: "default",
     countable: false,
+    group: "Behaviour",
   },
   {
     id: "reviewer",
@@ -105,6 +117,7 @@ export const SECTIONS: SectionDef[] = [
     noun: "reviewer",
     manifestBacked: true,
     countable: false,
+    group: "Behaviour",
   },
   {
     id: "issues",
@@ -119,6 +132,7 @@ export const SECTIONS: SectionDef[] = [
     noun: "issue",
     manifestBacked: true,
     countable: false,
+    group: "Behaviour",
   },
   {
     id: "schedules",
@@ -131,20 +145,7 @@ export const SECTIONS: SectionDef[] = [
       "where the previous runs are, so it can build on what they found. Only the installed " +
       "app fires them; Run now works anywhere.",
     noun: "schedule",
-  },
-  {
-    id: "secrets",
-    icon: KeyRound,
-    label: "Secrets",
-    blurb: "API keys and tokens, referenced as ${secret:NAME}",
-    explainer:
-      "Credentials MCP servers and sub-apps need, kept out of the repo and out of every " +
-      "transcript. Write ${secret:NAME} in an MCP server's env or headers, or a sub-app's env, " +
-      "and Dispatch fills it in. Values are encrypted on this machine and never shown again — " +
-      "not here, not to agents. Saving one reloads whatever uses it: MCP servers reconnect in " +
-      "live chats and running sub-apps restart.",
-    noun: "secret",
-    countable: false,
+    group: "Behaviour",
   },
   {
     id: "agentContext",
@@ -157,18 +158,7 @@ export const SECTIONS: SectionDef[] = [
       "is paid on every turn of every chat.",
     noun: "setting",
     countable: false,
-  },
-  {
-    id: "retention",
-    icon: Archive,
-    label: "Retention",
-    blurb: "Chats loaded, and this repo's share of the artifact cache",
-    explainer:
-      "How many of this repo's chats load at once, and how much of each browser's artifact " +
-      "cache its artifacts may take. Each inherits your app settings until this project pins it. " +
-      "None of it deletes anything on the server.",
-    noun: "setting",
-    countable: false,
+    group: "Context",
   },
   {
     id: "instructions",
@@ -185,6 +175,33 @@ export const SECTIONS: SectionDef[] = [
       "rules (above) first for anything short and absolute: this section is uncapped, which " +
       "means nothing here is protecting you from a file long enough to get skimmed.",
     noun: "instruction",
+    group: "Context",
+  },
+  {
+    id: "memory",
+    icon: Brain,
+    label: "Memory",
+    blurb: "Durable facts carried between chats",
+    explainer:
+      "What agents have learned about this project and recorded for the next session — the " +
+      "kind of fact you'd otherwise re-explain every chat. Agents write it themselves through " +
+      "the remember/recall tools as they work; it's project-scoped, lives in the primary " +
+      "checkout, and (on the commit and review profiles) gets committed for you.",
+    noun: "memory",
+    group: "Context",
+  },
+  {
+    id: "retention",
+    icon: Archive,
+    label: "Retention",
+    blurb: "Chats loaded, and this repo's share of the artifact cache",
+    explainer:
+      "How many of this repo's chats load at once, and how much of each browser's artifact " +
+      "cache its artifacts may take. Each inherits your app settings until this project pins it. " +
+      "None of it deletes anything on the server.",
+    noun: "setting",
+    countable: false,
+    group: "Context",
   },
   {
     id: "agents",
@@ -197,15 +214,17 @@ export const SECTIONS: SectionDef[] = [
       "(this is your task, these are your tools); a mode is a how-much-freedom. If you're " +
       "describing work, you want an agent.",
     noun: "agent",
+    group: "Capabilities",
   },
   {
     id: "personas",
-    icon: Bot,
+    icon: Drama,
     label: "Personas",
     blurb: "Optional roles selected per chat",
     explainer: "Personas describe how a chat approaches its work. They start off and work with either provider. Project definitions override global definitions of the same name.",
     noun: "persona",
     countable: false,
+    group: "Capabilities",
   },
   {
     id: "skills",
@@ -218,6 +237,7 @@ export const SECTIONS: SectionDef[] = [
       "loaded, so they must stay short) a skill can be long, because it costs nothing until " +
       "it fires. Its description is the trigger, so write it as \"use when…\".",
     noun: "skill",
+    group: "Capabilities",
   },
   {
     id: "modes",
@@ -230,6 +250,7 @@ export const SECTIONS: SectionDef[] = [
       "Most projects never need a custom mode; reach for one when a recurring KIND of session " +
       "wants a different leash than the default.",
     noun: "mode",
+    group: "Capabilities",
   },
   {
     id: "mcp",
@@ -243,6 +264,7 @@ export const SECTIONS: SectionDef[] = [
       "setup. Keys belong in as ${secret:NAME} (see Secrets) or ${VAR} placeholders, never literals.",
     noun: "MCP server",
     manifestBacked: true,
+    group: "Capabilities",
   },
   {
     id: "subApps",
@@ -256,20 +278,31 @@ export const SECTIONS: SectionDef[] = [
       "run side by side.",
     noun: "sub-app",
     manifestBacked: true,
+    group: "Capabilities",
   },
   {
-    id: "memory",
-    icon: Brain,
-    label: "Memory",
-    blurb: "Durable facts carried between chats",
+    id: "secrets",
+    icon: KeyRound,
+    label: "Secrets",
+    blurb: "API keys and tokens, referenced as ${secret:NAME}",
     explainer:
-      "What agents have learned about this project and recorded for the next session — the " +
-      "kind of fact you'd otherwise re-explain every chat. Agents write it themselves through " +
-      "the remember/recall tools as they work; it's project-scoped, lives in the primary " +
-      "checkout, and (on the commit and review profiles) gets committed for you.",
-    noun: "memory",
+      "Credentials MCP servers and sub-apps need, kept out of the repo and out of every " +
+      "transcript. Write ${secret:NAME} in an MCP server's env or headers, or a sub-app's env, " +
+      "and Dispatch fills it in. Values are encrypted on this machine and never shown again — " +
+      "not here, not to agents. Saving one reloads whatever uses it: MCP servers reconnect in " +
+      "live chats and running sub-apps restart.",
+    noun: "secret",
+    countable: false,
+    group: "Capabilities",
   },
 ];
+
+export const SECTION_BY_ID = new Map(SECTIONS.map((s) => [s.id, s]));
+
+/** A section's def by id — every id is in SECTIONS, so this never misses. */
+export function sectionDef(id: ConfigSection): SectionDef {
+  return SECTION_BY_ID.get(id)!;
+}
 
 /**
  * The icon for a spawned chat's `purpose.kind` — which is the agent-task id that

@@ -262,7 +262,7 @@ async function editManifestOnly(
   const paths = isManifestBacked(project, externalDir) ? configPathsFor(project, externalDir) : null;
   if (!paths) {
     throw new Error(
-      "This project has no config dir yet. Create one (Project config → Create config) " +
+      "This project has no config dir yet. Create one (Project settings → Create config) " +
         `and ${what} will be written to its project.yaml.`,
     );
   }

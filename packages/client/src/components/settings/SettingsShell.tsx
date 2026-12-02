@@ -21,7 +21,7 @@
  * selected lives in the view store (see stores/view), so the command palette can
  * address a subpage directly and the choice survives a trip to a chat and back.
  */
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { Chip } from "../ui/Chip.js";
 import { IconButton } from "../ui/IconButton.js";
@@ -40,6 +40,12 @@ export interface ShellSection<Id extends string> {
   count?: number | null;
   /** Shows the unsaved-changes dot on this section's rail row. */
   dirty?: boolean;
+  /**
+   * A heading the rail prints above the first section of each run sharing
+   * it. Optional: a page with a dozen-plus sections reads as a wall of nouns
+   * without them, one with a handful doesn't need them.
+   */
+  group?: string;
 }
 
 export function SettingsShell<Id extends string>({
@@ -93,49 +99,61 @@ export function SettingsShell<Id extends string>({
     >
       <ScrollArea className="min-h-0 flex-1 p-2">
         <div className="space-y-0.5">
-          {sections.map((s) => {
+          {sections.map((s, i) => {
             const Icon = s.icon;
             const selected = !compact && s.id === active;
+            const heading = s.group && s.group !== sections[i - 1]?.group ? s.group : null;
             return (
-              <button
-                key={s.id}
-                type="button"
-                title={s.blurb}
-                // The rail is navigation, so "which one am I on" has to be
-                // available as more than a background colour. At `sm` nothing
-                // is current — the rail IS the index, and the detail it would
-                // point at isn't on screen.
-                aria-current={selected ? "page" : undefined}
-                onClick={() => {
-                  onSelect(s.id);
-                  setShowIndex(false);
-                }}
-                className={cn(
-                  // 44px minimum on the index, where these are thumb targets.
-                  "flex w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors [&_svg]:size-4",
-                  compact ? "min-h-11 py-2" : "py-1.5",
-                  selected
-                    ? "bg-accent-ghost text-accent"
-                    : "text-secondary hover:bg-panel-2 hover:text-primary",
+              <Fragment key={s.id}>
+                {heading && (
+                  <div
+                    className={cn(
+                      "px-2.5 pb-1 text-2xs font-semibold uppercase tracking-wide text-faint",
+                      i === 0 ? "pt-1" : "pt-3",
+                    )}
+                  >
+                    {heading}
+                  </div>
                 )}
-              >
-                <Icon className={cn("shrink-0", selected ? "text-accent" : "text-muted")} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{s.label}</span>
-                  {/* The blurb only earns its line on the index, where the row
-                      is the whole screen wide and there's nothing beside it to
-                      explain what the label means. */}
-                  {compact && (
-                    <span className="block truncate text-2xs text-faint">{s.blurb}</span>
+                <button
+                  type="button"
+                  title={s.blurb}
+                  // The rail is navigation, so "which one am I on" has to be
+                  // available as more than a background colour. At `sm` nothing
+                  // is current — the rail IS the index, and the detail it would
+                  // point at isn't on screen.
+                  aria-current={selected ? "page" : undefined}
+                  onClick={() => {
+                    onSelect(s.id);
+                    setShowIndex(false);
+                  }}
+                  className={cn(
+                    // 44px minimum on the index, where these are thumb targets.
+                    "flex w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors [&_svg]:size-4",
+                    compact ? "min-h-11 py-2" : "py-1.5",
+                    selected
+                      ? "bg-accent-ghost text-accent"
+                      : "text-secondary hover:bg-panel-2 hover:text-primary",
                   )}
-                </span>
-                {s.count != null && (
-                  <Chip tone={s.count ? "accent" : "muted"} mono>
-                    {s.count}
-                  </Chip>
-                )}
-                {s.dirty && <span className="size-1.5 shrink-0 rounded-full bg-warn" />}
-              </button>
+                >
+                  <Icon className={cn("shrink-0", selected ? "text-accent" : "text-muted")} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{s.label}</span>
+                    {/* The blurb only earns its line on the index, where the row
+                        is the whole screen wide and there's nothing beside it to
+                        explain what the label means. */}
+                    {compact && (
+                      <span className="block truncate text-2xs text-faint">{s.blurb}</span>
+                    )}
+                  </span>
+                  {s.count != null && (
+                    <Chip tone={s.count ? "accent" : "muted"} mono>
+                      {s.count}
+                    </Chip>
+                  )}
+                  {s.dirty && <span className="size-1.5 shrink-0 rounded-full bg-warn" />}
+                </button>
+              </Fragment>
             );
           })}
         </div>

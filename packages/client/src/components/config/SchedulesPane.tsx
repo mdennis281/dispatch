@@ -1,5 +1,5 @@
 /**
- * Project config → Scheduled chats.
+ * Project settings → Scheduled chats.
  *
  * Each schedule is a prompt the app launches as a FRESH chat on a cron, and the
  * file it lives in (`.dispatch/schedules/<id>.md`) is the source of truth — this
@@ -61,6 +61,8 @@ import { EFFORT_OPTIONS } from "../../lib/efforts.js";
 import { relTime } from "../../lib/format.js";
 import { modelOptionsFor, providerRuntimeHint, useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
 import { selectChat } from "../../stores/navigation.js";
+import { SectionHeader } from "./SectionHeader.js";
+import { sectionDef } from "./sections.js";
 import { Button } from "../ui/Button.js";
 import { Chip } from "../ui/Chip.js";
 import { Select, type SelectOption } from "../ui/Select.js";
@@ -196,27 +198,18 @@ export function SchedulesPane({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-3">
-      <div>
-        <div className="flex items-center gap-2 [&_svg]:size-4">
-          <CalendarClock className="shrink-0 text-accent" />
-          <h3 className="text-base font-semibold text-primary">Scheduled chats</h3>
-          <Chip tone={schedules.length ? "accent" : "muted"} mono>
-            {schedules.length}
-          </Chip>
-          {loading && <Spinner size={12} />}
-          {!editing && (
-            <Button className="ml-auto" variant="subtle" leftIcon={<Plus />} onClick={() => setEditing({ mode: "new" })}>
+      <SectionHeader
+        section={sectionDef("schedules")}
+        count={schedules.length}
+        loading={loading}
+        actions={
+          !editing ? (
+            <Button variant="subtle" leftIcon={<Plus />} onClick={() => setEditing({ mode: "new" })}>
               New schedule
             </Button>
-          )}
-        </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted">
-          A prompt Dispatch starts as a fresh chat on a schedule — a morning dependency audit, a weekly
-          flaky-test sweep. Each run is its own chat, and it is told where the previous runs are so it can
-          build on what they found. Saved as <code className="font-mono">.dispatch/schedules/&lt;id&gt;.md</code>,
-          committed with the repo.
-        </p>
-      </div>
+          ) : undefined
+        }
+      />
 
       {data && !data.active && (
         <p className="rounded-md border border-line-soft px-3 py-2 text-2xs text-faint">

@@ -16,7 +16,6 @@ import {
   Bell,
   BookMarked,
   KeyRound,
-  Layers,
   MessageSquare,
   Palette,
   Plug,
@@ -27,6 +26,8 @@ import {
   ShieldOff,
   ArrowUpCircle,
   HardDrive,
+  GitPullRequest,
+  Activity,
 } from "lucide-react";
 import type { AppSettingsSection } from "../../stores/view.js";
 import { useSlots, type Registered } from "../../plugins/slots.js";
@@ -64,6 +65,13 @@ export const APP_SECTIONS: AppSectionDef[] = [
       "a chat that already exists.",
   },
   {
+    id: "review",
+    icon: GitPullRequest,
+    label: "Review & shipping",
+    blurb: "Reviewer, review rounds, worktree cleanup",
+    explainer: "TODO",
+  },
+  {
     id: "permissions",
     icon: ShieldOff,
     label: "Permissions",
@@ -84,9 +92,12 @@ export const APP_SECTIONS: AppSectionDef[] = [
       "conversation. Which account a new chat starts on is set per provider under Chat.",
   },
   {
+    // The id stays `context` (palette, deep links); only the label moved. It was
+    // "Context" beside "Agent context", for a page that is mostly concurrency
+    // and idle retirement.
     id: "context",
-    icon: Layers,
-    label: "Context",
+    icon: Activity,
+    label: "Sessions",
     blurb: "How many chats run at once, and token limits",
     explainer:
       "How many chats Dispatch will run at the same time — the rest wait their turn as " +

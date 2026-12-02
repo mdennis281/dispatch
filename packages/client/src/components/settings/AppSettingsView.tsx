@@ -45,6 +45,7 @@ import { PluginSlot } from "../../plugins/PluginSlot.js";
 import { AppearanceSection } from "./sections/AppearanceSection.js";
 import { AccountsSection } from "./sections/AccountsSection.js";
 import { ChatSection } from "./sections/ChatSection.js";
+import { ReviewSection } from "./sections/ReviewSection.js";
 import { ContextSection, normalizeContextLimits } from "./sections/ContextSection.js";
 import { AgentContextSection } from "./sections/AgentContextSection.js";
 import { RetentionSection } from "./sections/RetentionSection.js";
@@ -267,6 +268,8 @@ export function AppSettingsView() {
           <AppearanceSection {...paneProps} />
         ) : section === "chat" ? (
           <ChatSection {...paneProps} />
+        ) : section === "review" ? (
+          <ReviewSection {...paneProps} />
         ) : section === "context" ? (
           <ContextSection {...paneProps} />
         ) : section === "agent-context" ? (

@@ -512,13 +512,14 @@ export function ProjectSettingsView() {
   return (
     <SettingsShell<ConfigSection>
       icon={<FileCog />}
-      title="Project config"
+      title="Project settings"
       subtitle={project ? `Dispatch config for ${project.name}` : undefined}
       sections={SECTIONS.map((s) => ({
         id: s.id,
         icon: s.icon,
         label: s.label,
         blurb: s.blurb,
+        group: s.group,
         count: s.countable === false || s.id === "personas" || s.id === "secrets" ? null : sectionItems(s.id, config, memories).length,
         // Every pane that edits a draft behind the ONE Save gets the warn dot.
         // Marking only Workflow meant reviewer edits looked saved from the

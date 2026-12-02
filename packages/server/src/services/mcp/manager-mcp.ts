@@ -2413,7 +2413,7 @@ export interface ManagerMcpIssues {
 
 const NO_ISSUE_SOURCE =
   "This project has no issue source: its `origin` isn't a remote any issue provider claims, " +
-  "and its config sets no `issues.source`. Set one in Project config → Issues.";
+  "and its config sets no `issues.source`. Set one in Project settings → Issues.";
 
 function issueLine(i: Issue): string {
   const labels = i.labels.length ? ` [${i.labels.join(", ")}]` : "";
