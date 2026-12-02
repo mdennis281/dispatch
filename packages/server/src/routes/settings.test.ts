@@ -89,6 +89,29 @@ describe("settings key ownership", () => {
     }
   });
 
+  it("a stale draft cannot resurrect a server-kept key its owner has since cleared", async () => {
+    // The draft round-trips `plugins` and the MCP pins and is hydrated once, so
+    // it can still hold a pin the MCP route has deleted since (the route clears
+    // the last pin to `undefined`). A preserve guarded on the stored value
+    // existing skipped exactly that case and let the stale body write the pin
+    // back — the server's answer has to win even when it is "nothing".
+    const store = await boot();
+    await store.saveSettings({ theme: "dark" });
+
+    const res = await app!.inject({
+      method: "PUT",
+      url: "/api/settings",
+      payload: { theme: "light", ...KEPT_SAMPLES, auth: undefined },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const after = await store.getSettings();
+    for (const key of APP_SETTINGS_SERVER_KEPT_KEYS) {
+      if (key === "auth") continue; // schema-defaulted by boot; covered above
+      expect(after[key], key).toBeUndefined();
+    }
+  });
+
   it("keeps the MCP pins and stores agentContext/projectConfigLocation from a draft-shaped PUT", async () => {
     const store = await boot();
     await store.saveSettings({

@@ -16,8 +16,8 @@
  *  - server `routes/settings.test.ts` — every key of `AppSettingsSchema` is in
  *    one list or the other, and every SERVER-kept key really survives a PUT
  *    that omits it;
- *  - client `settingsNormalize.test.ts` — `normalize()` returns exactly the
- *    DRAFT keys, each still defined.
+ *  - client `components/settings/normalizeAppSettings.test.ts` — `normalize()`
+ *    returns exactly the DRAFT keys, each still defined.
  *
  * Adding a settings field therefore fails a test until somebody decides which
  * side owns it. Here rather than in either package because neither can import
@@ -55,7 +55,8 @@ export const APP_SETTINGS_DRAFT_KEYS = [
  * Keys owned by some OTHER endpoint, which `PUT /api/settings` copies from the
  * stored settings instead of taking from the body. A key may be in both lists
  * (`plugins`, the MCP pins): the draft round-trips it for honesty about what it
- * holds, and the server wins so a draft loaded before a toggle cannot undo it.
+ * holds, and the server wins — unconditionally, absence included — so a draft
+ * loaded before a toggle can neither undo it nor resurrect a cleared value.
  */
 export const APP_SETTINGS_SERVER_KEPT_KEYS = [
   "auth",
