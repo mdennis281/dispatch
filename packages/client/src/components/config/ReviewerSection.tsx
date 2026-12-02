@@ -41,9 +41,14 @@ import {
   X,
 } from "lucide-react";
 import {
+  AGENT_TASKS,
   DEFAULT_REVIEW_MAX_ROUNDS,
   DEFAULT_REVIEW_ROUNDS,
+  listProviders,
+  projectHarnessOf,
+  providerDefaults,
   providerIds,
+  resolveChatPosture,
   applyReviewAgentDefaults,
   authorReviewerRoster,
   providerFor,
@@ -52,6 +57,9 @@ import {
   reviewRoundCap,
   type Effort,
   type HarnessKind,
+  type LayerSource,
+  type PostureProject,
+  type PostureSettings,
   type ReviewerCheck,
   type ReviewerIdentity,
   type ReviewerRosterEntry,
@@ -59,6 +67,7 @@ import {
   type ReviewerVerify,
   type ReviewRoundsPolicy,
   type WorkflowConfig,
+  type WorkflowReviewAgentConfig,
 } from "@dispatch/shared";
 import { api } from "../../lib/api.js";
 import { harnessLabel } from "../../lib/harness.js";
@@ -72,6 +81,96 @@ import { Spinner } from "../ui/Spinner.js";
 import { Switch } from "../ui/Switch.js";
 import { OptionCard, ToggleRow } from "../ui/ToggleRow.js";
 import { cn } from "../../lib/cn.js";
+import { LayeredField } from "./LayeredField.js";
+
+/* -------------------------------------------------- what the reviewer runs on */
+
+/** One reviewer field beneath the project's pin: its value, and where it is from. */
+interface ReviewerInherited<T> {
+  value: T;
+  source: LayerSource;
+  /** The provenance in words. The layer names alone can't tell the app's
+   *  REVIEWER default from its chat default, and both feed the reviewer. */
+  from: string;
+}
+
+export interface ReviewerRun {
+  /** The provider "Same as the project" means. */
+  projectProvider: ReviewerInherited<HarnessKind | undefined>;
+  /** The provider the review actually runs on: the pin, else the project's. */
+  provider: HarnessKind | undefined;
+  /** What an unpinned model resolves to on that provider (`undefined` = the
+   *  provider's own default). */
+  model: ReviewerInherited<string | undefined>;
+  /** What an unpinned effort resolves to on that provider. */
+  effort: ReviewerInherited<Effort>;
+}
+
+/**
+ * What a review launched on this project runs on, for each field the project
+ * did NOT pin — the same chain the server walks, so a blank here can say what
+ * it means. The pane used to say "Provider default · unpinned" while the app's
+ * per-provider reviewer model was the one that actually ran.
+ *
+ * The server's half, for when it changes: `runOn` (agent-tasks.ts) fills an
+ * unpinned model and effort from `harness.defaults[provider].reviewer`, for the
+ * provider the review ACTUALLY runs on; `launchAgentTask` bottoms effort out at
+ * the task's `defaultEffort`; and a model still unset there goes to
+ * `createChat`, which resolves it like any new chat — the project's chat model
+ * if the project runs that provider, else the app's chat model for it.
+ */
+export function resolveReviewerRun(
+  authored: WorkflowReviewAgentConfig | undefined,
+  project: PostureProject | undefined,
+  app: PostureSettings,
+): ReviewerRun {
+  const projectProvider = projectHarnessOf(project, app);
+  const provider = authored?.harness ?? projectProvider;
+  const name = provider ? harnessLabel(provider) : "";
+  const reviewer = provider ? providerDefaults(app.harness, provider).reviewer : undefined;
+
+  const providerSource: LayerSource = project?.harness
+    ? "project"
+    : app.harness?.defaultHarness
+      ? "app"
+      : "default";
+
+  let model: ReviewerRun["model"];
+  if (reviewer?.model) {
+    model = { value: reviewer.model, source: "app", from: `from your app's ${name} reviewer default` };
+  } else {
+    const chat = resolveChatPosture({ chat: { harness: provider }, project, settings: app }).model;
+    model = !chat.effective
+      ? { value: undefined, source: "default", from: "— the provider picks" }
+      : chat.source === "project"
+        ? { value: chat.effective, source: "project", from: "from this project's chat defaults" }
+        : { value: chat.effective, source: "app", from: `from your app's ${name} chat default` };
+  }
+
+  const effort: ReviewerRun["effort"] = reviewer?.effort
+    ? { value: reviewer.effort, source: "app", from: `from your app's ${name} reviewer default` }
+    : {
+        value: AGENT_TASKS["pr:review"].defaultEffort,
+        source: "default",
+        from: ", the reviewer's built-in default",
+      };
+
+  return {
+    projectProvider: {
+      value: projectProvider,
+      source: providerSource,
+      from:
+        providerSource === "project"
+          ? "from this project's chat defaults"
+          : providerSource === "app"
+            ? "from your app settings, like this project's chats"
+            : "— no provider is set anywhere",
+    },
+    provider,
+    model,
+    effort,
+  };
+}
 
 interface IdentityOption {
   id: ReviewerIdentity;
@@ -141,7 +240,7 @@ export function ReviewerSection({
   onChange,
   projectId,
   repo,
-  projectHarness,
+  projectDefaults,
   fromManifest,
   inRepo,
   disabled,
@@ -150,8 +249,12 @@ export function ReviewerSection({
   onChange: (next: WorkflowConfig) => void;
   /** Lets the setup check ask GitHub whether the account can actually be requested here. */
   projectId?: string;
-  /** The project's own provider, when it pins one — what "Same as the project" means. */
-  projectHarness?: HarnessKind;
+  /**
+   * The project's chat defaults as `project.yaml` has them: what "Same as the
+   * project" means, and — on that provider — the model a reviewer inherits
+   * when neither the project nor the app pins one for reviews.
+   */
+  projectDefaults?: PostureProject;
   /** `owner/name` when the view knows it — display only, for the setup steps. */
   repo?: string;
   fromManifest?: boolean;
@@ -169,7 +272,8 @@ export function ReviewerSection({
   // `resolveReviewer`: `resolveWorkflow` is pure and knows nothing about this
   // install, so without the overlay every control in this pane would render the
   // SHIPPED default while the reviewer actually ran on the app's.
-  const appDefaults = useSettings((st) => st.app.reviewAgent);
+  const app = useSettings((st) => st.app);
+  const appDefaults = app.reviewAgent;
   const authored = value.pr?.reviewAgent;
   const resolved = applyReviewAgentDefaults(pr.reviewAgent, authored, appDefaults);
   const rounds = resolved.rounds;
@@ -200,23 +304,40 @@ export function ReviewerSection({
   // dropped by JSON, read as "not mentioned", and merged back to the old pin.
 
   const { harnesses, catalogs } = useProviderCatalogs();
-  const providerOptions = [
-    {
-      value: "",
-      label: "Same as the project",
-      hint: projectHarness ? harnessLabel(projectHarness) : "follows it",
-    },
-    ...providerIds().map((kind) => ({
-      value: kind,
-      label: providerFor(kind).label,
-      hint: providerRuntimeHint(harnesses, kind),
-    })),
-  ];
+  const run = resolveReviewerRun(authored, projectDefaults, app);
+  // The registry label, as the picker's own rows wear it ("Claude Code", not "Claude").
+  const providerName = (k: HarnessKind | undefined) => (k ? providerFor(k).label : "none set");
+  const providerOptions = providerIds().map((kind) => ({
+    value: kind,
+    label: providerFor(kind).label,
+    hint: providerRuntimeHint(harnesses, kind),
+  }));
   // A model is only pinnable once the provider is: model ids belong to one
   // provider, and a pin that followed the project's provider would name a model
   // the reviewer's runtime doesn't have the day the project switched.
-  const catalog = resolved.harness ? (catalogs[resolved.harness] ?? []) : [];
-  const modelOptions = modelOptionsFor(catalog, resolved.model);
+  const catalog = run.provider ? (catalogs[run.provider] ?? []) : [];
+  const modelPin = authored?.model ?? undefined;
+  const modelShown = modelPin ?? run.model.value ?? "";
+  const modelLabelOf = (m: string | undefined) =>
+    m ? (catalog.find((c) => c.value === m)?.label ?? m) : "Provider default";
+  // Its "Provider default" row only means that when nothing beneath pins a
+  // model. With the app's reviewer model inherited, picking it would clear the
+  // pin and land on THAT model — the inherit row already says so honestly.
+  const modelOptions = modelOptionsFor(catalog, modelShown).filter(
+    (o) => o.value !== "" || run.model.value === undefined,
+  );
+  // The provider's own effort levels, like the project's chat Effort: a level
+  // the reviewer's runtime doesn't have is not a choice. A pin outside the list
+  // (a hand edit, a provider switch) stays shown rather than going blank.
+  const effortPin = authored?.effort ?? undefined;
+  const supported =
+    harnesses.find((h) => h.kind === run.provider)?.capabilities.efforts ??
+    listProviders().find((p) => p.id === run.provider)?.efforts ??
+    [];
+  const effortOptions = EFFORT_OPTIONS.filter(
+    (o) => !supported.length || supported.includes(o.value) || o.value === effortPin,
+  );
+  const effortLabelOf = (e: Effort) => EFFORT_OPTIONS.find((o) => o.value === e)?.label ?? e;
 
   return (
     <div className="space-y-4">
@@ -283,59 +404,117 @@ export function ReviewerSection({
             )}
 
             <div className="space-y-2.5 border-t border-line-soft px-3 py-2.5">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <label className="flex items-center gap-2">
-                  <span className="text-2xs text-faint">Provider</span>
+              {/* Provider, model and effort each show what the review will
+                  ACTUALLY run on, pinned here or not, and where an unpinned one
+                  comes from — see `resolveReviewerRun`. */}
+              <LayeredField
+                label="Provider"
+                description="The reviewer can run on a different provider than the project's own chats."
+                pinned={!!authored?.harness}
+                source={authored?.harness ? "project" : run.projectProvider.source}
+                inheritedLabel={`Same as the project (${providerName(run.projectProvider.value)})`}
+                inheritedSource={run.projectProvider.source}
+                inheritedFrom={run.projectProvider.from}
+                // `null`, not `undefined`: the save MERGES, so an omitted key
+                // keeps its old value and the old pin would stay in project.yaml.
+                // The model goes with it — it belonged to that provider.
+                onReset={() => patch({ harness: null, model: null })}
+                disabled={disabled}
+              >
+                <Select<HarnessKind | "">
+                  options={providerOptions}
+                  value={run.provider ?? ""}
+                  inherit={{
+                    label: `Same as the project · ${providerName(run.projectProvider.value)}`,
+                    hint: run.projectProvider.source === "default" ? "unset" : run.projectProvider.source,
+                    active: !authored?.harness,
+                    onSelect: () => patch({ harness: null, model: null }),
+                  }}
+                  // Switching provider drops the model with it — carrying a
+                  // Claude model id onto Codex is the mismatch this pairing
+                  // exists to prevent. Re-picking the same one keeps it.
+                  onChange={(v) => {
+                    const harness = (v || null) as HarnessKind | null;
+                    if (harness === (authored?.harness ?? null)) return;
+                    patch({ harness, model: null });
+                  }}
+                  leftIcon={<Cpu />}
+                  align="end"
+                  width={240}
+                />
+              </LayeredField>
+
+              <LayeredField
+                label="Model"
+                description={
+                  authored?.harness
+                    ? `From ${harnessLabel(authored.harness)}'s catalogue.`
+                    : "Pin a provider above to pick a model. Until then the reviewer runs this one."
+                }
+                pinned={modelPin !== undefined}
+                source={modelPin !== undefined ? "project" : run.model.source}
+                inheritedLabel={modelLabelOf(run.model.value)}
+                inheritedSource={run.model.source}
+                inheritedFrom={run.model.from}
+                onReset={() => patch({ model: null })}
+                disabled={disabled}
+              >
+                {authored?.harness ? (
                   <Select
-                    options={providerOptions}
-                    value={resolved.harness ?? ""}
-                    // Switching provider drops the model with it — carrying a
-                    // Claude model id onto Codex is the mismatch this pairing
-                    // exists to prevent. Re-picking the same one keeps it.
-                    onChange={(v) => {
-                      const harness = (v || null) as HarnessKind | null;
-                      if (harness === resolved.harness) return;
-                      // `null`, not `undefined`: the save MERGES, so an omitted
-                      // key keeps its old value and "Same as the project" would
-                      // silently leave the old pin in `project.yaml`.
-                      patch({ harness, model: null });
+                    options={modelOptions}
+                    value={modelShown}
+                    inherit={{
+                      label: `Inherit · ${modelLabelOf(run.model.value)}`,
+                      hint: run.model.source === "default" ? "provider" : run.model.source,
+                      active: modelPin === undefined,
+                      onSelect: () => patch({ model: null }),
                     }}
-                    leftIcon={<Cpu />}
-                    width={220}
+                    onChange={(v) => patch({ model: v || null })}
+                    align="end"
+                    width={240}
                   />
-                </label>
-                {resolved.harness && (
-                  <label className="flex items-center gap-2">
-                    <span className="text-2xs text-faint">Model</span>
-                    <Select
-                      options={modelOptions}
-                      value={resolved.model ?? ""}
-                      onChange={(v) => patch({ model: v || null })}
-                      width={220}
-                    />
-                  </label>
+                ) : (
+                  // Read-only: there is no pin to make without a provider, but
+                  // the model that WILL run is still the answer to show. Hiding
+                  // the row is how an app pin came to apply with nothing on
+                  // screen saying so.
+                  <span className="inline-flex h-6 items-center px-2 text-xs text-muted">
+                    {modelLabelOf(run.model.value)}
+                  </span>
                 )}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <label className="flex items-center gap-2">
-                  <span className="text-2xs text-faint">Effort</span>
-                  {/* Unset is a real choice: it defers to Settings → Chat's reviewer
-                      effort for whichever provider the review runs on. Reads the
-                      AUTHORED value — `resolved.effort` is never empty. */}
-                  <Select<Effort | "">
-                    options={[
-                      { value: "", label: "App default", hint: "per provider" },
-                      ...EFFORT_OPTIONS,
-                    ]}
-                    value={value.pr?.reviewAgent?.effort ?? ""}
-                    onChange={(v) => patch({ effort: v || null })}
-                    leftIcon={<Gauge />}
-                    width={170}
-                  />
-                </label>
+              </LayeredField>
+
+              <LayeredField
+                label="Effort"
+                description="Reviewing well is a reading job, so it runs high unless this project or Settings → Chat says otherwise."
+                pinned={effortPin !== undefined}
+                source={effortPin !== undefined ? "project" : run.effort.source}
+                inheritedLabel={effortLabelOf(run.effort.value)}
+                inheritedSource={run.effort.source}
+                inheritedFrom={run.effort.from}
+                onReset={() => patch({ effort: null })}
+                disabled={disabled}
+              >
+                <Select<Effort>
+                  options={effortOptions}
+                  value={effortPin ?? run.effort.value}
+                  inherit={{
+                    label: `Inherit · ${effortLabelOf(run.effort.value)}`,
+                    hint: run.effort.source === "default" ? "built-in" : run.effort.source,
+                    active: effortPin === undefined,
+                    onSelect: () => patch({ effort: null }),
+                  }}
+                  onChange={(v) => patch({ effort: v })}
+                  leftIcon={<Gauge />}
+                  align="end"
+                  width={200}
+                />
+              </LayeredField>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft pt-2.5">
                 <label className="flex items-center gap-2">
                   <span className="text-2xs text-faint">Rounds</span>
-                  {/* Unset defers to Settings → Chat, like Effort above. */}
+                  {/* Unset defers to Settings → Chat's round policy. */}
                   <Select
                     options={[
                       {
@@ -442,11 +621,8 @@ export function ReviewerSection({
                 </p>
               )}
               <p className="text-2xs leading-snug text-faint">
-                The reviewer can run on a different provider than the project&rsquo;s own chats —
-                a second model reading the diff catches what the first one wrote past. Reviewing
-                well is a reading job, so unless an effort is picked here or in Settings → Chat
-                it runs at high. The cap bounds
-                the fix-and-re-request cycle: a review is only spent on the code it read, so a
+                A second model reading the diff catches what the first one wrote past, which is
+                why the provider is pinnable here. The cap bounds the fix-and-re-request cycle: a review is only spent on the code it read, so a
                 push re-arms it — the cap is what stops a PR that never converges.{" "}
                 {rounds.mode === "dynamic"
                   ? "Scaled to the diff, it is recomputed on every sweep — so a branch that grows past the next bracket earns its extra round there and then."

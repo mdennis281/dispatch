@@ -5,112 +5,67 @@
  * question only a repo can answer: whether its house rules sit ALONGSIDE the
  * machine-wide ones or stand IN FOR them.
  *
- * Self-contained (its own draft, its own save) like IssuesPane, rather than
- * riding the page's shared save bar: this block lands in `project.yaml` through
- * its own endpoint, and the house-rules FILES are not part of that block at all
- * — they're files with their own writes and their own cap errors. Folding them
- * into one save button would make "Save" mean three different things.
+ * CONTROLLED for the `agentContext:` block: it renders the page's store-held
+ * draft and reports edits upward, so the page's one Save writes it and leaving
+ * the page keeps the edits. It used to hold its own draft behind its own
+ * "Save to project.yaml" button, which lost everything you typed the moment
+ * you glanced at a chat, and lit no dot on the rail while it waited. The
+ * house-rules FILE keeps its own save: it is a file, not a manifest field, with
+ * its own writes and its own cap errors.
  *
- * Every numeric field here is an OVERRIDE: blank means inherit, and the
- * placeholder shows what is inherited rather than the shipped default, so
- * clearing a field tells you where the value will come from instead of leaving
- * you to guess.
+ * Every override is a `LayeredField`: the box shows the number this project
+ * actually gets, the line under it says where that comes from, and "Inherit …"
+ * is the way back.
  */
-import { numberField } from "../../lib/format.js";
-import { useEffect, useRef, useState } from "react";
-import { Check, Layers2, Replace } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
-  DEFAULT_HOUSE_RULES_LIMIT,
-  DEFAULT_MEMORY_CHAR_BUDGET,
-  DEFAULT_MEMORY_FULL_LIMIT,
-  DEFAULT_MEMORY_SURFACE_LIMIT,
-  type AgentContextSettings,
+  DEFAULT_HOUSE_RULES_MODE,
+  resolveAgentContext,
   type HouseRules,
   type HouseRulesMode,
+  type Layered,
   type ProjectAgentContext,
 } from "@dispatch/shared";
 import { api, ApiError } from "../../lib/api.js";
-import { Button } from "../ui/Button.js";
-import { Field, TextInput } from "../sidebar/Modal.js";
+import { useSettings } from "../../stores/settings.js";
 import { HouseRulesEditor } from "../settings/HouseRulesEditor.js";
-import { cn } from "../../lib/cn.js";
+import { Select } from "../ui/Select.js";
+import { LayeredField } from "./LayeredField.js";
+import { LayeredNumberInput } from "./LayeredNumberInput.js";
 
-
-const MODES: { id: HouseRulesMode; label: string; hint: string; icon: typeof Layers2 }[] = [
-  {
-    id: "append",
-    label: "Alongside",
-    hint: "The machine-wide rules first, then this repo's.",
-    icon: Layers2,
-  },
-  {
-    id: "replace",
-    label: "Instead of",
-    hint: "This repo's rules only. The global file is not sent at all.",
-    icon: Replace,
-  },
+const MODES: { value: HouseRulesMode; label: string; hint: string }[] = [
+  { value: "append", label: "Alongside", hint: "global rules first, then this repo's" },
+  { value: "replace", label: "Instead of", hint: "the global file is not sent" },
 ];
+const modeLabel = (m: HouseRulesMode) => MODES.find((o) => o.value === m)?.label ?? m;
 
 export function AgentContextPane({
   projectId,
   hasConfigDir,
-  saved: savedBlock,
+  value,
+  onChange,
+  disabled,
 }: {
   projectId: string;
   hasConfigDir: boolean;
   /**
-   * The project's `agentContext:` block as it stands in `project.yaml`, or null
-   * when it authors none.
+   * The draft if there is one, else the `agentContext:` block as it stands in
+   * `project.yaml` (null when it authors none).
    *
-   * Load-bearing, not a convenience. The save is a WHOLE-BLOCK replace, so a
-   * draft that started empty would write an empty block over whatever was
-   * there: open this pane on a project with `houseRulesLimit: 3000`, click the
-   * mode toggle, press Save, and the 3000 is gone with nothing said. The draft
-   * has to start as what is already on disk.
+   * Load-bearing, not a convenience. The save is a WHOLE-BLOCK replace, so every
+   * edit here is `{ ...value, ...patch }`: open this pane on a project with
+   * `houseRulesLimit: 3000`, flip the mode, press Save, and the 3000 must still
+   * be in the file. A draft that started empty would write an empty block over
+   * it with nothing said.
    */
-  saved: ProjectAgentContext | null;
+  value: ProjectAgentContext | null;
+  onChange: (next: ProjectAgentContext) => void;
+  disabled?: boolean;
 }) {
   const [rules, setRules] = useState<HouseRules | null>(null);
-  // The app layer, so a blank override can name what it INHERITS rather than
-  // the shipped default. Fetched rather than passed in: this pane is mounted
-  // from a section registry that knows nothing about app settings, and a
-  // placeholder that lies about where a value comes from is worse than a
-  // placeholder that arrives a moment late.
-  const [app, setApp] = useState<AgentContextSettings>({});
-  // Both seeded from what is ON DISK, so `dirty` means "differs from the file"
-  // and a save carries every override — including the ones no field on this
-  // pane happens to render.
-  const [draft, setDraft] = useState<ProjectAgentContext | null>(savedBlock);
-  const [saved, setSaved] = useState<ProjectAgentContext | null>(savedBlock);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    // Best-effort: a failed settings read costs a placeholder its accuracy, not
-    // the pane its function, so it must not set the error banner.
-    api.settings
-      .get()
-      .then((s) => live && setApp(s.agentContext ?? {}))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  // The config arrives asynchronously on the page that mounts this, so the
-  // first render can legitimately see null. Re-seed when it lands — but only
-  // while the form is CLEAN, or a slow config load would discard edits that
-  // started before it arrived.
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-  useEffect(() => {
-    if (dirtyRef.current) return;
-    setDraft(savedBlock);
-    setSaved(savedBlock);
-  }, [savedBlock]);
+  const app = useSettings((s) => s.app.agentContext);
+  const off = disabled || !hasConfigDir;
 
   useEffect(() => {
     let live = true;
@@ -128,59 +83,63 @@ export function AgentContextPane({
       live = false;
     };
   }, [projectId]);
-  const patch = (p: Partial<ProjectAgentContext>) => {
-    setDraft((d) => ({ ...(d ?? {}), ...p }));
-    setSavedAt(null);
-  };
+
+  const block = value ?? {};
+  const patch = (p: Partial<ProjectAgentContext>) => onChange({ ...block, ...p });
   const patchMemory = (p: Partial<NonNullable<ProjectAgentContext["memory"]>>) =>
-    setDraft((d) => {
-      setSavedAt(null);
-      return { ...(d ?? {}), memory: { ...(d?.memory ?? {}), ...p } };
-    });
+    onChange({ ...block, memory: { ...block.memory, ...p } });
 
-  const save = async () => {
-    if (!draft || saving || !dirty) return;
-    setSaving(true);
-    setError(null);
-    try {
-      // `append` is the default, so writing it would put a line in project.yaml
-      // that says what absence already says. Dropped here rather than in the
-      // writer's prune, which can't know which value is the default.
-      const block: ProjectAgentContext = {
-        ...draft,
-        ...(draft.houseRulesMode === "append" ? { houseRulesMode: undefined } : {}),
-      };
-      await api.houseRules.saveProjectContext(projectId, block);
-      // `block`, not `draft` — what is on disk is what was sent, and the config
-      // reload that follows hands the same thing back as `savedBlock`.
-      setSaved(block);
-      setSavedAt(Date.now());
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save.");
-    } finally {
-      setSaving(false);
-    }
-  };
+  // Resolved with this project's draft as the project layer, and again with no
+  // project layer at all — the second is what each reset leads to.
+  const resolved = resolveAgentContext(app, block);
+  const beneath = resolveAgentContext(app, null);
 
-  const mode = draft?.houseRulesMode ?? "append";
+  const mode = resolved.houseRulesMode.effective;
   const replacing = mode === "replace" && Boolean(rules?.project?.text);
+
+  /** One numeric override, as a LayeredField row. */
+  const numberRow = (
+    label: string,
+    description: string,
+    pin: number | undefined,
+    resolvedBeneath: Layered<number>,
+    set: (n: number | undefined) => void,
+  ) => (
+    <LayeredField
+      label={label}
+      description={description}
+      pinned={pin !== undefined}
+      source={pin !== undefined ? "project" : resolvedBeneath.source}
+      inheritedLabel={String(resolvedBeneath.effective)}
+      inheritedSource={resolvedBeneath.source}
+      onReset={() => set(undefined)}
+      disabled={off}
+    >
+      <LayeredNumberInput
+        pin={pin}
+        inherited={resolvedBeneath.effective}
+        onChange={set}
+        ariaLabel={label}
+        disabled={off}
+      />
+    </LayeredField>
+  );
 
   return (
     <div className="space-y-4">
       <div>
         <h3 className="text-base font-semibold text-primary">Agent context</h3>
         <p className="mt-1 text-xs leading-snug text-faint">
-          What every chat in this repo is handed before it reads the task. Overrides your app
-          settings; anything left blank inherits them.
+          What every chat in this repo is handed before it reads the task. Each setting below
+          inherits your app settings until this project pins it.
         </p>
       </div>
 
       {!hasConfigDir && (
         <p className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs leading-snug text-secondary">
-          This project has no config dir, so the settings below have nowhere to be written.
-          Create one and they'll land in its <code className="cm-mono !text-2xs">project.yaml</code>{" "}
-          — committable, so everyone working in this repo gets them. The house-rules file itself
-          saves either way.
+          This project has no config dir, so the settings below have nowhere to be written. Create
+          one and they&apos;ll land in its <code className="cm-mono !text-2xs">project.yaml</code>.
+          The house-rules file itself saves either way.
         </p>
       )}
 
@@ -201,112 +160,68 @@ export function AgentContextPane({
         <p className="text-xs text-faint">Loading…</p>
       )}
 
-      <div className="space-y-2 border-t border-line-soft pt-3">
-        <div className="text-xs font-medium text-secondary">Against the global rules</div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {MODES.map((m) => {
-            const Icon = m.icon;
-            const active = mode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => patch({ houseRulesMode: m.id })}
-                className={cn(
-                  "flex flex-col gap-1 rounded-md border px-3 py-2 text-left transition-colors",
-                  active
-                    ? "border-accent bg-accent/10"
-                    : "border-line bg-panel-2/40 hover:border-line-strong",
-                )}
-              >
-                <span className="flex items-center gap-1.5 text-xs font-medium text-primary [&_svg]:size-3.5">
-                  <Icon className={active ? "text-accent" : "text-muted"} />
-                  {m.label}
-                </span>
-                <span className="text-2xs leading-snug text-faint">{m.hint}</span>
-              </button>
-            );
-          })}
-        </div>
+      <div className="space-y-3 border-t border-line-soft pt-3">
+        <LayeredField
+          label="Against the global rules"
+          description="Whether this repo's house rules are sent alongside the machine-wide file, or instead of it."
+          pinned={block.houseRulesMode !== undefined}
+          source={resolved.houseRulesMode.source}
+          inheritedLabel={modeLabel(DEFAULT_HOUSE_RULES_MODE)}
+          inheritedSource="default"
+          // There is no app layer for this — only a repo has rules to put
+          // instead of the global ones — so the reset IS picking the default.
+          onReset={() => patch({ houseRulesMode: undefined })}
+          disabled={off}
+        >
+          <Select<HouseRulesMode>
+            width={240}
+            align="end"
+            value={mode}
+            // Picking the default is the same as not pinning it, and writing
+            // `append` into project.yaml would only say what absence says.
+            onChange={(m) =>
+              patch({ houseRulesMode: m === DEFAULT_HOUSE_RULES_MODE ? undefined : m })
+            }
+            options={MODES}
+          />
+        </LayeredField>
         {mode === "replace" && !rules?.project?.text && (
           // Otherwise "replace" with an empty file reads as "this project has no
           // house rules", which is not what suppressing the global file means.
           <p className="text-2xs leading-snug text-warn">
-            Nothing to replace them with yet — while this project's file is empty the global
+            Nothing to replace them with yet — while this project&apos;s file is empty the global
             rules are still sent.
           </p>
         )}
-      </div>
 
-      <div className="space-y-2 border-t border-line-soft pt-3">
-        <div className="text-xs font-medium text-secondary">Overrides</div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Field
-            label="House-rules cap"
-            hint={`blank = ${app.houseRulesLimit ?? DEFAULT_HOUSE_RULES_LIMIT}`}
-          >
-            <TextInput
-              mono
-              inputMode="numeric"
-              value={draft?.houseRulesLimit != null ? String(draft.houseRulesLimit) : ""}
-              onChange={(e) => patch({ houseRulesLimit: numberField(e.target.value) })}
-              placeholder={String(app.houseRulesLimit ?? DEFAULT_HOUSE_RULES_LIMIT)}
-            />
-          </Field>
-          <Field
-            label="Memories per turn"
-            hint={`blank = ${app.memory?.surfaceLimit ?? DEFAULT_MEMORY_SURFACE_LIMIT}`}
-          >
-            <TextInput
-              mono
-              inputMode="numeric"
-              value={draft?.memory?.surfaceLimit != null ? String(draft.memory.surfaceLimit) : ""}
-              onChange={(e) => patchMemory({ surfaceLimit: numberField(e.target.value) })}
-              placeholder={String(app.memory?.surfaceLimit ?? DEFAULT_MEMORY_SURFACE_LIMIT)}
-            />
-          </Field>
-          <Field
-            label="Of those, in full"
-            hint={`blank = ${app.memory?.fullLimit ?? DEFAULT_MEMORY_FULL_LIMIT}`}
-          >
-            <TextInput
-              mono
-              inputMode="numeric"
-              value={draft?.memory?.fullLimit != null ? String(draft.memory.fullLimit) : ""}
-              onChange={(e) => patchMemory({ fullLimit: numberField(e.target.value) })}
-              placeholder={String(app.memory?.fullLimit ?? DEFAULT_MEMORY_FULL_LIMIT)}
-            />
-          </Field>
-          <Field
-            label="Char budget"
-            hint={`blank = ${app.memory?.charBudget ?? DEFAULT_MEMORY_CHAR_BUDGET}`}
-          >
-            <TextInput
-              mono
-              inputMode="numeric"
-              value={draft?.memory?.charBudget != null ? String(draft.memory.charBudget) : ""}
-              onChange={(e) => patchMemory({ charBudget: numberField(e.target.value) })}
-              placeholder={String(app.memory?.charBudget ?? DEFAULT_MEMORY_CHAR_BUDGET)}
-            />
-          </Field>
-        </div>
-        <p className="text-xs leading-snug text-faint">
-          Raising the cap here raises it for this project's file only — the global file is still
-          written against the app-level cap, because every other project reads it.
-        </p>
-      </div>
-
-      <div className="flex items-center gap-2 border-t border-line-soft pt-3">
-        <Button
-          size="sm"
-          variant="primary"
-          leftIcon={<Check />}
-          disabled={!dirty || saving || !hasConfigDir}
-          onClick={() => void save()}
-        >
-          Save to project.yaml
-        </Button>
-        {savedAt && !dirty && <span className="text-2xs text-success">Saved.</span>}
+        {numberRow(
+          "House-rules cap",
+          "Characters this project's file may hold. Raising it here raises it for this file only — the global file is still held to the app's cap, because every other project reads it.",
+          block.houseRulesLimit,
+          beneath.houseRulesLimit,
+          (houseRulesLimit) => patch({ houseRulesLimit }),
+        )}
+        {numberRow(
+          "Memories per turn",
+          "How many recorded memories may surface on one turn.",
+          block.memory?.surfaceLimit,
+          beneath.memory.surfaceLimit,
+          (surfaceLimit) => patchMemory({ surfaceLimit }),
+        )}
+        {numberRow(
+          "Of those, in full",
+          "How many of them arrive with their whole body rather than a one-line description.",
+          block.memory?.fullLimit,
+          beneath.memory.fullLimit,
+          (fullLimit) => patchMemory({ fullLimit }),
+        )}
+        {numberRow(
+          "Memory char budget",
+          "Characters the whole memory block may spend on one turn. The real limit — bodies are clipped to fit it.",
+          block.memory?.charBudget,
+          beneath.memory.charBudget,
+          (charBudget) => patchMemory({ charBudget }),
+        )}
       </div>
     </div>
   );

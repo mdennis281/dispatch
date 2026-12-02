@@ -48,6 +48,10 @@ export type AppLayer = Pick<
   // The browser artifact cache's budgets (`lib/artifactCache.ts`), resolved
   // against the project layer per artifact.
   | "retention"
+  // What a project's Agent context overrides inherit. The pane used to fetch
+  // `/api/settings` itself for this, so its "inheriting" numbers never
+  // followed an app-side save made while it was open.
+  | "agentContext"
 >;
 
 interface SettingsStore {
@@ -99,6 +103,7 @@ export const useSettings = create<SettingsStore>((set) => ({
         reviewAgent: settings.reviewAgent,
         terminalLocations: settings.terminalLocations,
         retention: settings.retention,
+        agentContext: settings.agentContext,
       },
     });
   },

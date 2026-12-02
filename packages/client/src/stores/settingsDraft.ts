@@ -15,7 +15,14 @@
  * make you decide anything at the moment you were trying to do something else.
  */
 import { create } from "zustand";
-import type { Effort, HarnessKind, ShellTranscriptFilter, WorkflowConfig } from "@dispatch/shared";
+import type {
+  Effort,
+  HarnessKind,
+  ProjectAgentContext,
+  ProjectRetention,
+  ShellTranscriptFilter,
+  WorkflowConfig,
+} from "@dispatch/shared";
 import type { AppSettings, ProjectDefaultsPatch } from "../lib/api.js";
 
 /* ---------------------------------------------------------------- app */
@@ -172,6 +179,38 @@ export function chatDefaultsPatch(
   return out;
 }
 
+/**
+ * A whole-block override (`agentContext:`, `retention:`) with every key that
+ * says nothing removed — `undefined`, and an object left empty by clearing all
+ * of its keys.
+ *
+ * Both blocks are edited by setting a key to `undefined` to go back to
+ * inheriting, so without this a project that authored nothing, after a pin and
+ * its reset, holds `{ memory: {} }` — which is not `null`, so the page would
+ * read as unsaved over an edit that changed nothing. `null` and `{}` are the
+ * same answer for the same reason.
+ */
+export function pruneOverrides<T extends object>(block: T | null | undefined): T {
+  const walk = (v: unknown): unknown => {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) {
+      const p = walk(x);
+      if (p === undefined) continue;
+      if (p && typeof p === "object" && !Array.isArray(p) && !Object.keys(p).length) continue;
+      out[k] = p;
+    }
+    return out;
+  };
+  return walk(block ?? {}) as T;
+}
+
+/** Whether a whole-block draft says anything different from the file. */
+export function overridesDirty<T extends object>(draft: T | null, saved: T | null | undefined): boolean {
+  if (draft === null) return false;
+  return JSON.stringify(pruneOverrides(draft)) !== JSON.stringify(pruneOverrides(saved));
+}
+
 interface ProjectDraftStore {
   /** Which project these edits belong to — switching projects drops them
    *  rather than carrying one project's workflow into another. */
@@ -183,26 +222,42 @@ interface ProjectDraftStore {
   shellFilter: ShellTranscriptFilter | undefined | null;
   /** null = untouched, like `workflow`. */
   chatDefaults: ChatDefaultsDraft | null;
+  /**
+   * `agentContext:` and `retention:` — null = untouched. Each is saved as a
+   * WHOLE block, so the first edit must start from what is in `project.yaml`
+   * (the panes patch `draft ?? saved`), or a save would drop every override
+   * the pane didn't happen to render.
+   */
+  agentContext: ProjectAgentContext | null;
+  retention: ProjectRetention | null;
   bind: (projectId: string | null) => void;
   setWorkflow: (workflow: WorkflowConfig) => void;
   setShellFilter: (filter: ShellTranscriptFilter | undefined) => void;
   setChatDefaults: (draft: ChatDefaultsDraft) => void;
+  setAgentContext: (draft: ProjectAgentContext) => void;
+  setRetention: (draft: ProjectRetention) => void;
   discard: () => void;
 }
 
-export const useProjectSettingsDraft = create<ProjectDraftStore>((set) => ({
-  projectId: null,
+/** Every project draft at "no local edits". One list, so a new draft can't be
+ *  left out of `bind` (and leak across projects) or `discard`. */
+const UNTOUCHED = {
   workflow: null,
   shellFilter: null,
   chatDefaults: null,
+  agentContext: null,
+  retention: null,
+} as const;
+
+export const useProjectSettingsDraft = create<ProjectDraftStore>((set) => ({
+  projectId: null,
+  ...UNTOUCHED,
   bind: (projectId) =>
-    set((s) =>
-      s.projectId === projectId
-        ? s
-        : { projectId, workflow: null, shellFilter: null, chatDefaults: null },
-    ),
+    set((s) => (s.projectId === projectId ? s : { projectId, ...UNTOUCHED })),
   setWorkflow: (workflow) => set({ workflow }),
   setShellFilter: (shellFilter) => set({ shellFilter }),
   setChatDefaults: (chatDefaults) => set({ chatDefaults }),
-  discard: () => set({ workflow: null, shellFilter: null, chatDefaults: null }),
+  setAgentContext: (agentContext) => set({ agentContext }),
+  setRetention: (retention) => set({ retention }),
+  discard: () => set(UNTOUCHED),
 }));

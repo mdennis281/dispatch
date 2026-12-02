@@ -175,8 +175,13 @@ const ALLOWED_DIR = join(SRC, "components", "ui");
  * 89 → 88: a turn's injected-context line (`ComposedParts`' old `InjectedRow`)
  * stopped expanding inline and became `SentContext.tsx`'s `ContextLine`, a
  * `RowButton` that opens the context modal.
+ *
+ * 88 → 87: `config/AgentContextPane`'s append/replace cards (the 87 → 88 entry
+ * above) became a `Select` inside a `LayeredField` row, like every other
+ * override on that pane — the cards were the one field on it with no
+ * "inheriting …" line and no way back.
  */
-const BASELINE = 88;
+const BASELINE = 87;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
