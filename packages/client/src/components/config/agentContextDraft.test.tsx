@@ -47,6 +47,15 @@ describe("the agent-context pane", () => {
     expect(html).not.toContain("Set for this project.");
   });
 
+  it("inherits 'in full' clamped to this project's own surface pin, and says when it is", () => {
+    // `resolveAgentContext` clamps fullLimit to surfaceLimit. Resolved with no
+    // project layer, the inherited 2 ignored a project surface pin of 1.
+    const html = render({ memory: { surfaceLimit: 1 } });
+    expect(html).toMatch(/<input[^>]*aria-label="Of those, in full"[^>]*value="1"/);
+    expect(html).toContain("Capped at 1 by Memories per turn");
+    expect(render(null)).not.toContain("Capped at");
+  });
+
   it("shows the authored mode rather than the resolved one", () => {
     // `GET /api/house-rules` reports the RESOLVED mode — "append" whether the
     // project chose it or chose nothing — so seeding from it would pin a

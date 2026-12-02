@@ -341,13 +341,16 @@ export function ProjectSettingsView() {
         );
         target = out.target;
         manifestPath = out.manifestPath;
-        // A narrowed share applies now rather than at this project's next write.
-        void enforceArtifactCacheLimits();
       }
       // The overrides' baseline is the LOADED config, not the project row, so
       // dropping the draft before the watcher's reload lands would flash the
       // old values back for a beat. Wait for the file instead.
       if (agentDirty || retentionDirty) await useConfig.getState().reload(projectId);
+      // A narrowed cache share applies now rather than at this project's next
+      // write — and only AFTER the reload: enforcement reads each project's
+      // share from `useConfig`, so run before it and it plans eviction against
+      // the old share, evicts nothing, and never runs again.
+      if (retentionDirty) void enforceArtifactCacheLimits();
       discard();
       pushToast({
         level: "info",

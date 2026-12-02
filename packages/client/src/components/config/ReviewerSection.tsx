@@ -478,8 +478,10 @@ export function ReviewerSection({
                   // the model that WILL run is still the answer to show. Hiding
                   // the row is how an app pin came to apply with nothing on
                   // screen saying so.
+                  // A hand-written `model` with no `harness` is honoured by the
+                  // server as-is, so a pin still wins here.
                   <span className="inline-flex h-6 items-center px-2 text-xs text-muted">
-                    {modelLabelOf(run.model.value)}
+                    {modelLabelOf(modelPin ?? run.model.value)}
                   </span>
                 )}
               </LayeredField>

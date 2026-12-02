@@ -20,6 +20,7 @@
 import { useEffect, useState } from "react";
 import {
   DEFAULT_HOUSE_RULES_MODE,
+  DEFAULT_MEMORY_FULL_LIMIT,
   resolveAgentContext,
   type HouseRules,
   type HouseRulesMode,
@@ -93,6 +94,23 @@ export function AgentContextPane({
   // project layer at all — the second is what each reset leads to.
   const resolved = resolveAgentContext(app, block);
   const beneath = resolveAgentContext(app, null);
+
+  // "Of those, in full" is clamped to the surface limit on resolve, and that
+  // limit may be THIS project's pin, which `beneath` (no project layer) can't
+  // see. Pinning surface 1 left the box saying "Inheriting 2" while chats got
+  // 1. So its reset target is resolved with everything but its own pin, and a
+  // number the clamp overrides says so.
+  const fullBeneath = resolveAgentContext(app, {
+    ...block,
+    memory: { ...block.memory, fullLimit: undefined },
+  }).memory.fullLimit;
+  const surface = resolved.memory.surfaceLimit.effective;
+  const fullAsked =
+    block.memory?.fullLimit ?? app?.memory?.fullLimit ?? DEFAULT_MEMORY_FULL_LIMIT;
+  const fullNote =
+    fullAsked > surface
+      ? ` Capped at ${surface} by Memories per turn: no more can arrive whole than surface.`
+      : "";
 
   const mode = resolved.houseRulesMode.effective;
   const replacing = mode === "replace" && Boolean(rules?.project?.text);
@@ -210,9 +228,9 @@ export function AgentContextPane({
         )}
         {numberRow(
           "Of those, in full",
-          "How many of them arrive with their whole body rather than a one-line description.",
+          `How many of them arrive with their whole body rather than a one-line description.${fullNote}`,
           block.memory?.fullLimit,
-          beneath.memory.fullLimit,
+          fullBeneath,
           (fullLimit) => patchMemory({ fullLimit }),
         )}
         {numberRow(
