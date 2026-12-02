@@ -256,11 +256,11 @@ export function WorkflowProfilePicker({
       )}
       {fromManifest && (
         <p className="border-t border-line-soft px-3 py-1.5 text-2xs text-faint">
-          Saving writes <span className="cm-mono">workflow:</span> into{" "}
+          {/* The writer preserves the file's comments and key order. */}
+          Saved to <span className="cm-mono">workflow:</span> in{" "}
           {inRepo ? "this repo’s " : "this project’s "}
           <span className="cm-mono">project.yaml</span>
-          {inRepo ? " — committable," : " outside the repo — private to this install,"} and your
-          comments and key order are preserved.
+          {inRepo ? " (committed with the repo)." : " (private to this install)."}
         </p>
       )}
     </div>

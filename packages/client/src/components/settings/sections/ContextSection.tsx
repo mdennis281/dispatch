@@ -149,15 +149,14 @@ export function ContextSection({ draft, patch, serverDefaults, catalogs }: AppPa
             placeholder={String(defaultCap)}
           />
         </Field>
+        {/* A chat holds a slot while generating, running a tool or a shell
+            command, and gives it back while blocked — on CI, a peer chat, a
+            sleep, or on you. Subagents count against their parent. Queued turns
+            start oldest first. Raising the cap drains the queue at once; lowering
+            it never interrupts a running chat, and an unblocked chat resumes even
+            if that briefly puts you over. */}
         <p className="text-xs leading-snug text-faint">
-          How many chats may be WORKING at once. A chat holds a slot while it's generating,
-          running a tool or running a shell command — and gives it back while it's blocked
-          on something else: waiting on CI, on a peer chat, on a sleep, or on you for a
-          permission or a question. A chat driving subagents still counts, because they're
-          working on its behalf. Past the cap a turn shows as Queued and starts as soon as a
-          slot frees, oldest first. Raising this drains the queue immediately; lowering it
-          never interrupts a chat that's already running, and a blocked chat resumes the
-          moment it's unblocked even if that briefly puts you over.
+          Chats that can be working at once. Extras queue.
         </p>
         <div className="flex items-center justify-between gap-3 pt-1">
           <span className="text-xs font-medium text-secondary">Reviewers skip the cap</span>
@@ -167,18 +166,18 @@ export function ContextSection({ draft, patch, serverDefaults, catalogs }: AppPa
             label={draft.reviewersSkipCap ? "On" : "Off"}
           />
         </div>
+        {/* A PR can't land until its review runs, so a busy install shouldn't
+            make it wait. Exempt reviewers still show in the scheduler, marked. */}
         <p className="text-xs leading-snug text-faint">
-          When on, PR reviewer chats don&apos;t count against the cap and never queue — a PR
-          can&apos;t land until its review runs, so a busy install doesn&apos;t make it wait.
-          They still show in the scheduler, marked as outside the cap.
+          PR reviewer chats don&apos;t count against the cap and never queue.
         </p>
       </div>
 
       <div className="space-y-2 border-b border-line-soft pb-3">
         <Field
-          label="Retire idle chats"
+          label="Stop idle runtimes after"
           hint={`minutes; blank = ${defaultIdle}, 0 = never`}
-          className="max-w-[12rem]"
+          className="max-w-[18rem]"
         >
           <TextInput
             mono
@@ -188,13 +187,14 @@ export function ContextSection({ draft, patch, serverDefaults, catalogs }: AppPa
             placeholder={String(defaultIdle)}
           />
         </Field>
+        {/* An idle chat keeps its runtime and every MCP server under it alive —
+            ~1.3 GB each, and nothing used to take it back. Retiring the tree
+            loses nothing: the next message resumes the session, just a little
+            slower. Background shells are left alone, so a dev server a chat
+            started for you to test against keeps running. */}
         <p className="text-xs leading-snug text-faint">
-          A chat you stop talking to keeps its runtime process and every MCP server under
-          it — around 1.3&nbsp;GB each, and nothing used to take it back. After this long
-          idle, that tree is retired. Nothing is lost: the transcript stays, and the next
-          message resumes the session with its context, so the only cost is that message
-          starting a little slower. Background shells are never touched — a chat parked for
-          you to test against a dev server it started still has the dev server.
+          Frees an idle chat&apos;s memory. The chat and its context stay; the next message
+          restarts it.
         </p>
       </div>
 
@@ -207,8 +207,7 @@ export function ContextSection({ draft, patch, serverDefaults, catalogs }: AppPa
         />
       </div>
       <p className="text-xs leading-snug text-faint">
-        When a session's context window fills, summarize the conversation and continue
-        automatically instead of erroring. Applies to new turns.
+        Summarize and continue when a chat&apos;s context fills, instead of erroring.
       </p>
 
       <div className="grid gap-2 sm:grid-cols-2">
@@ -260,11 +259,12 @@ export function ContextSection({ draft, patch, serverDefaults, catalogs }: AppPa
         )}
       >
         <span className="text-xs font-medium text-secondary">Compact threshold by model</span>
+        {/* All the way right stores nothing, so the runtime compacts when the
+            window actually fills. A value here beats the per-chat limit above
+            for that model, on every provider. */}
         <p className="text-xs leading-snug text-faint">
-          Compact a chat on this model once its context passes this many tokens. All the
-          way right is the model's own maximum — the runtime compacts when the window
-          actually fills. A value here beats the per-chat limit above for that model, and applies
-          to Claude and Codex alike.
+          Compact once a chat on this model passes this many tokens. Far right is the model&apos;s
+          maximum.
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           {listProviders().map(({ id: kind, label }, index) => {
@@ -335,13 +335,13 @@ export function ContextSection({ draft, patch, serverDefaults, catalogs }: AppPa
             placeholder="e.g. The task and its acceptance criteria, decisions already made, the PR number and branch, file paths still being edited."
           />
         </Field>
+        {/* Used by every compaction without a more specific focus — the meter's
+            Compact button, an agent's compact_context, the thresholds above —
+            and handed to Claude Code as its "Compact Instructions" so its own
+            auto-compaction reads them too. A focus typed on the button or passed
+            by the agent replaces this for that one compaction. */}
         <p className="text-xs leading-snug text-faint">
-          Standing instructions for the summary. Used whenever Dispatch compacts a chat
-          without a more specific focus — the meter's Compact button, an agent's
-          compact_context call, and the thresholds above — and handed to Claude Code as
-          its "Compact Instructions" so its own auto-compaction reads them too. A focus
-          typed on the button or passed by the agent replaces this for that one
-          compaction.
+          What the summary must keep. A one-off focus replaces it for that compaction.
         </p>
       </div>
     </div>

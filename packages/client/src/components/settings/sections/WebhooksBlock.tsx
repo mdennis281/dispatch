@@ -87,10 +87,8 @@ export function WebhooksBlock() {
         </Button>
       </div>
       <p className="mb-2 mt-2 text-xs leading-snug text-faint">
-        The signature is an HMAC-SHA256 over <code className="text-fg">{"<t>.<body>"}</code> with
-        the webhook's secret. Failed deliveries retry over the following forty minutes and a week
-        of history is kept per webhook; twenty deliveries that fail every retry pause it until you
-        turn it back on.
+        Signed with HMAC-SHA256 over <code className="text-fg">{"<t>.<body>"}</code> using the
+        webhook&apos;s secret. Twenty failed deliveries in a row pause it.
       </p>
       {error ? <InlineError message={error} /> : null}
       {subs === null && !error ? (

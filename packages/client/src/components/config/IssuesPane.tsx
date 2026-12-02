@@ -274,10 +274,10 @@ export function IssuesPane({ projectId, hasConfigDir }: { projectId: string; has
         title="Handle new issues"
         icon={<CircleDot />}
         disabled={loading}
+        // The existing backlog stays yours; hand any of it over from the list below.
         description={
           <>
-            Only issues opened <em>after</em> this is turned on are taken by the poll — the existing backlog
-            stays yours, and you hand any of it over from the list below.
+            Only issues opened <em>after</em> this is on. Hand over older ones from the list below.
           </>
         }
       >
@@ -397,8 +397,8 @@ export function IssuesPane({ projectId, hasConfigDir }: { projectId: string; has
           <div className="space-y-2 rounded-md border border-line-soft px-3 py-2.5">
             <div className="text-xs font-medium text-secondary">Which issues</div>
             <p className="text-2xs leading-snug text-faint">
-              An issue&rsquo;s text becomes an agent&rsquo;s brief, so by default only people the repo
-              already trusts get one. Every condition must pass.
+              Issue text becomes an agent&rsquo;s brief, so by default only trusted authors qualify.
+              All conditions must pass.
             </p>
             <div className="flex flex-wrap gap-1.5">
               {ISSUE_AUTHOR_TRUST.map((t) => {

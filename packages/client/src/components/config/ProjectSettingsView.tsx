@@ -634,9 +634,8 @@ export function ProjectSettingsView() {
               <FileCog className="mx-auto mb-1.5 size-5 text-faint" />
               <p className="text-sm text-secondary">No config dir for this project yet.</p>
               <p className="mx-auto mt-0.5 max-w-md text-xs text-faint">
-                The workflow profile still applies. Create one to add instructions, agents,
-                skills and the rest. It goes outside the repo by default, so nothing here has to
-                be committed — move it in later if you want to share it with the team.
+                The workflow profile still applies. Create one to add instructions, agents, skills
+                and more. It lives outside the repo unless you move it in.
               </p>
               <Button
                 className="mt-3"
@@ -704,9 +703,8 @@ export function ProjectSettingsView() {
                     <SlidersHorizontal /> Transcript visibility
                   </div>
                   <p className="mb-2 text-2xs leading-snug text-faint">
-                    Which tool exchanges and reasoning stay in the transcript for chats in this
-                    repo. Pinned here, this wins over your app settings; chats can still override
-                    it for themselves.
+                    Which tool calls and reasoning show in this repo&apos;s transcripts. Chats can
+                    override.
                   </p>
                   <ShellFilterPanel
                     value={shellFilter}

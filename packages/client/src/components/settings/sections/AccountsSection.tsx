@@ -271,8 +271,7 @@ export function AccountsSection() {
         <div className="border-t border-line-soft pt-3">
           <SectionLabel className="mb-1.5 px-0">Defaults</SectionLabel>
           <p className="mb-2 text-2xs leading-snug text-faint">
-            Providers with no account listed run on their default. Add an account for one to give
-            it a fallback &mdash; leave its directory blank and it stays the same default login.
+            These providers run on their default login. Add an account to give one a fallback.
           </p>
           <div className="space-y-1">
             {implicit.map((s) => {

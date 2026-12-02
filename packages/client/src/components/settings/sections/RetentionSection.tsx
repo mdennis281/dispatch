@@ -43,13 +43,11 @@ export function RetentionSection({ draft, patch }: AppPaneProps) {
             onChange={(e) => set({ maxChatsPerProject: numberField(e.target.value) })}
           />
         </Field>
+        {/* Nothing is deleted or hidden for good: the sidebar counts the rest and
+            loads them on request, and a chat opened by link or search is fetched
+            whether or not the cap reached it. A project can override this. */}
         <p className="text-xs leading-relaxed text-muted">
-          The newest chats of each project, by last activity. Nothing is deleted and nothing is
-          hidden permanently — the rest stay on disk, the sidebar says how many there are and loads
-          them when you ask, and a chat you open by link or find by search is fetched whether or not
-          the cap reached it. A project can set its own number in its{" "}
-          <code className="text-fg">project.yaml</code> under{" "}
-          <code className="text-fg">retention.maxChatsPerProject</code>.
+          The newest chats per project that load at once. Nothing is deleted.
         </p>
       </div>
 
@@ -92,10 +90,8 @@ export function RetentionSection({ draft, patch }: AppPaneProps) {
           />
         </Field>
         <p className="text-xs leading-relaxed text-muted">
-          These windows delete something DERIVED from a conversation, never the conversation: a
-          reviewer chat once its findings are on GitHub, images a tool returned, and the pages and
-          documents an agent published as artifacts. Images you attached yourself are never
-          expired.
+          These delete reviewer chats, tool screenshots and artifacts once they expire. Your
+          conversations and attachments are never touched.
         </p>
       </div>
 
@@ -122,15 +118,12 @@ export function RetentionSection({ draft, patch }: AppPaneProps) {
               <span className="text-warn">
                 Chats idle for {deleteDays} days will be deleted, with their transcripts.
               </span>{" "}
-              Skipped while a chat is running, has an unmerged pull request, or still has a worktree
-              on disk. A backlog drains over several passes rather than all at once.
+              Skips chats that are running, have an open PR or still have a worktree.
             </>
           ) : (
-            <>
-              Off. Chats are never deleted for being old — the setting above only controls how many
-              load at a time. Turn this on only if you want transcripts gone: once Claude Code&apos;s
-              own session cleanup has run, Dispatch&apos;s copy is the only one.
-            </>
+            // Worth saying when OFF too: once Claude Code's own session cleanup
+            // has run, Dispatch's copy is the only one left.
+            <>Off. Turning this on permanently deletes old transcripts.</>
           )}
         </p>
       </div>

@@ -136,12 +136,11 @@ export function ReviewSection({ draft, patch, harnesses, catalogs }: AppPaneProp
 
       <div className="border-t border-line-soft pt-3">
         <SectionLabel className="mb-1.5 px-0">Review rounds</SectionLabel>
+        {/* The cap is what stops a PR that never converges; scaling it to the
+            diff is so one number needn't serve both a typo fix and a 4,000-line
+            refactor. A project's Reviewer pane overrides any of it. */}
         <p className="mb-2 text-2xs leading-snug text-faint">
-          How many times Dispatch&rsquo;s own reviewer may go round on one pull request
-          before it stops. A project&rsquo;s Reviewer pane overrides any of this; what it
-          leaves alone lands here. The cap is what stops a PR that never converges &mdash;
-          and scaling it to the diff is the answer to a fixed number having to serve both a
-          typo fix and a 4,000-line refactor.
+          How many times Dispatch&rsquo;s reviewer may review one PR. Projects can override.
         </p>
         <Field label="Sizing" hint="how the per-PR cap is decided">
           <Select<ReviewRoundsMode>
@@ -230,11 +229,11 @@ export function ReviewSection({ draft, patch, harnesses, catalogs }: AppPaneProp
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="text-xs font-medium text-secondary">Clean up merged worktrees</div>
+            {/* Runs when the owning chat goes idle, and hourly for trees whose
+                chat never came back. */}
             <p className="mt-0.5 text-2xs leading-snug text-faint">
-              Removes a worktree once its branch has merged, the tree is clean, everything is
-              pushed and nothing is running in it — when the owning chat goes idle, and hourly
-              for the ones whose chat never came back. <span className="font-mono">git
-              worktree lock</span> keeps any tree permanently.
+              Deletes a worktree once its branch merges, if it&rsquo;s clean, pushed and idle.{" "}
+              <span className="font-mono">git worktree lock</span> keeps one.
             </p>
           </div>
           <Switch
@@ -254,9 +253,10 @@ export function ReviewSection({ draft, patch, harnesses, catalogs }: AppPaneProp
           <div className="mt-2.5 flex items-start justify-between gap-3 pl-3">
             <div className="min-w-0">
               <div className="text-xs font-medium text-secondary">Delete the branch too</div>
+              {/* `git worktree remove` leaves the local branch behind, so without
+                  this a drained backlog leaves one dead ref per tree. */}
               <p className="mt-0.5 text-2xs leading-snug text-faint">
-                <span className="font-mono">git worktree remove</span> leaves the local branch
-                behind, so without this a drained backlog leaves one dead ref per tree.
+                Also delete the merged local branch.
               </p>
             </div>
             <Switch
@@ -284,9 +284,8 @@ export function ReviewSection({ draft, patch, harnesses, catalogs }: AppPaneProp
           <div className="min-w-0">
             <div className="text-xs font-medium text-secondary">Start chats from new issues</div>
             <p className="mt-0.5 text-2xs leading-snug text-faint">
-              Polls the tracker of every project that opted in (Project settings → Issues) and
-              starts a chat for each batch of newly opened issues. Off here stops all of them,
-              whatever the projects say.
+              Off stops issue chats in every project. Each project opts in under Project settings →
+              Issues.
             </p>
           </div>
           <Switch

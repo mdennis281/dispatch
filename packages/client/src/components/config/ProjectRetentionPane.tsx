@@ -136,10 +136,10 @@ export function ProjectRetentionPane({
           never hold more than that.
         </p>
       )}
+      {/* Useful for a repo whose agents ship large builds you don't want filling a phone. */}
       <p className="text-xs leading-relaxed text-muted">
-        A share can only narrow what this project keeps in each browser: the app&apos;s total is
-        always enforced too. Useful for a repo whose agents ship large builds you don&apos;t want
-        filling a phone. See what each browser holds under Settings → Browser storage.
+        A share can only narrow the app&apos;s total. Settings → Browser storage shows what each
+        browser holds.
       </p>
     </div>
   );

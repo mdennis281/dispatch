@@ -348,11 +348,8 @@ export function ReviewerSection({
         <div className="flex items-start gap-2 rounded-md border border-warn-line bg-warn-ghost px-3 py-2">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" />
           <p className="text-2xs leading-snug text-secondary">
-            This project&rsquo;s workflow is{" "}
-            <span className="cm-mono">{value.profile}</span>, so nothing here opens a pull
-            request and there is nothing to review. Set the workflow to{" "}
-            <span className="font-medium">Review</span> first — these settings are saved either
-            way, and take effect when it is.
+            The workflow is <span className="cm-mono">{value.profile}</span>, which opens no PRs.
+            These apply once it is set to <span className="font-medium">Review</span>.
           </p>
         </div>
       )}
@@ -375,14 +372,9 @@ export function ReviewerSection({
           className="px-3 py-2.5"
           icon={<ScanEye />}
           title="Review PRs with a Dispatch agent"
-          description={
-            <>
-              When a review is requested on a PR here, Dispatch spawns a chat that reads the
-              diff and posts a real GitHub review — inline comments and all. This is on top of
-              the list above, not instead of it: off means PRs wait only for the reviewers
-              GitHub was asked for.
-            </>
-          }
+          // On top of the GitHub list above, not instead of it: off means PRs wait
+          // only for the reviewers GitHub was asked for.
+          description="A Dispatch chat reviews each PR and posts a GitHub review, in addition to the reviewers above."
         >
           <>
             <div className="grid grid-cols-2 gap-2 border-t border-line-soft p-2">
@@ -489,7 +481,7 @@ export function ReviewerSection({
 
               <LayeredField
                 label="Effort"
-                description="Reviewing well is a reading job, so it runs high unless this project or Settings → Review & shipping says otherwise."
+                description="Defaults to high. Settings → Review & shipping sets the app default."
                 pinned={effortPin !== undefined}
                 source={effortPin !== undefined ? "project" : run.effort.source}
                 inheritedLabel={effortLabelOf(run.effort.value)}
@@ -623,13 +615,12 @@ export function ReviewerSection({
                   {rounds.max}.
                 </p>
               )}
+              {/* A review is only spent on the code it read, so a push re-arms it;
+                  the cap is what stops a PR that never converges. Scaled to the
+                  diff it is recomputed every sweep, so a branch that grows past
+                  the next bracket earns its extra round there and then. */}
               <p className="text-2xs leading-snug text-faint">
-                A second model reading the diff catches what the first one wrote past, which is
-                why the provider is pinnable here. The cap bounds the fix-and-re-request cycle: a review is only spent on the code it read, so a
-                push re-arms it — the cap is what stops a PR that never converges.{" "}
-                {rounds.mode === "dynamic"
-                  ? "Scaled to the diff, it is recomputed on every sweep — so a branch that grows past the next bracket earns its extra round there and then."
-                  : "A fixed cap treats a typo fix and a 4,000-line refactor as the same reading job; scale it to the diff if that is wrong here."}
+                Each push re-requests review, up to this cap.
               </p>
 
               <ToggleRow
@@ -638,7 +629,7 @@ export function ReviewerSection({
                 disabled={disabled}
                 className="border-t border-line-soft pt-2.5"
                 title="Post to GitHub"
-                description="Off is a dry run: the reviewer reports its findings in its own chat and touches nothing. The honest way to see what it says before trusting it on a real PR."
+                description="Off is a dry run: findings stay in the reviewer's chat."
               />
 
               <div className="border-t border-line-soft pt-2.5">
@@ -646,8 +637,7 @@ export function ReviewerSection({
                   What to be strict about
                 </div>
                 <p className="mb-1.5 text-2xs leading-snug text-faint">
-                  Optional. Appended to the reviewer&rsquo;s briefing — the things this repo
-                  keeps getting wrong, and anything it should not waste a round on.
+                  Optional. Added to the reviewer&rsquo;s brief.
                 </p>
                 <textarea
                   value={value.pr?.reviewAgent?.instructions ?? ""}
@@ -669,10 +659,11 @@ export function ReviewerSection({
 
       {fromManifest && (
         <p className="text-2xs leading-snug text-faint">
-          Saving writes <span className="cm-mono">workflow.pr</span> into{" "}
+          {/* The account and its token are never written there — they belong to
+              this install, not to the project. */}
+          Saved to <span className="cm-mono">workflow.pr</span> in{" "}
           {inRepo ? "this repo’s " : "this project’s "}
-          <span className="cm-mono">project.yaml</span>. The account and its token are never
-          written there — they belong to this install, not to the project.
+          <span className="cm-mono">project.yaml</span>. The reviewer account&rsquo;s token is not.
         </p>
       )}
     </div>
@@ -808,8 +799,7 @@ function ReviewerList({
               </>
             ) : (
               "."
-            )}{" "}
-            That is a valid choice, and it is the one this project has made.
+            )}
           </p>
         </div>
       )}
@@ -983,10 +973,9 @@ function DedicatedAccount({ projectId, repo }: { projectId?: string; repo?: stri
         </Button>
       </div>
       <p className="text-2xs leading-snug text-faint">
-        Stored beside this install&rsquo;s{" "}
-        <span className="cm-mono">auth.json</span>, never in the repo, and shared by every
-        project. It is checked against GitHub before it is saved, and never sent back to this
-        page afterwards.
+        {/* Stored beside this install's auth.json and checked against GitHub
+            before it is saved. */}
+        Kept on this machine, shared by every project, and never shown again.
       </p>
 
       {error && (

@@ -86,8 +86,7 @@ export function CatalogManager({
           Catalogs
         </div>
         <p className="mt-0.5 text-xs leading-relaxed text-muted">
-          Repositories Dispatch lists plugins from. Each one is read every few hours and on Refresh. Nothing is
-          installed until you open a plugin and press Install.
+          Repositories to list plugins from. Nothing installs until you press Install.
         </p>
       </div>
       <div className="divide-y divide-line-soft">

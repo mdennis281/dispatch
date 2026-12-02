@@ -74,9 +74,9 @@ export function PluginInspectPanel({ onInstalled }: { onInstalled: () => void })
           Inspect from URL
         </div>
         <p className="mt-0.5 text-xs leading-relaxed text-muted">
-          Paste a GitHub or https git URL — of one plugin, or of a repository holding several to pick from.
-          Dispatch reads the files at one commit and reports what each plugin is and what it hooks into — nothing
-          is run, built or installed until you press Install.
+          {/* Dispatch reads the files at one commit and reports what each plugin
+              hooks into; nothing is run or built. */}
+          Paste a git URL for a plugin or a repo of plugins. Nothing runs until you press Install.
         </p>
       </div>
       <form className="flex flex-wrap items-center gap-1.5" onSubmit={(e) => void inspect(e)}>

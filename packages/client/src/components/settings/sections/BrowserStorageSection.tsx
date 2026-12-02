@@ -160,10 +160,10 @@ export function BrowserStorageSection({ pane }: { pane: AppPaneProps | null }) {
       <div className="flex items-start gap-2 rounded-md border border-line bg-inset/40 p-2.5">
         <HardDrive className="mt-0.5 size-3.5 shrink-0 text-muted" />
         <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
-          Everything below is <span className="font-medium text-secondary">this browser</span> on{" "}
-          <code className="cm-mono !text-xs text-fg">{origin}</code>. The installed app, a dev server on
-          another port, and your phone each keep their own storage — clearing something here touches
-          nothing anywhere else.
+          {/* The installed app, a dev server on another port and a phone each keep
+              their own storage, so clearing here touches nothing anywhere else. */}
+          Only <span className="font-medium text-secondary">this browser</span> on{" "}
+          <code className="cm-mono !text-xs text-fg">{origin}</code>. Other devices are unaffected.
         </p>
         <IconButton tip="Measure again" disabled={busy !== null} onClick={() => void run("refresh", async () => {})}>
           <RefreshCw />
@@ -217,8 +217,9 @@ export function BrowserStorageSection({ pane }: { pane: AppPaneProps | null }) {
               </dl>
             )}
             <p className="text-2xs leading-snug text-faint">
-              Browsers round these figures and pad them for privacy, so they move in steps rather
-              than byte by byte. The quota is a share of free disk the browser picks, not a promise.
+              {/* Browsers round and pad these for privacy, so they move in steps; the
+                  quota is a share of free disk the browser picks, not a promise. */}
+              Approximate. Browsers round these figures.
             </p>
           </>
         ) : (
@@ -554,11 +555,12 @@ function CacheLimitFields({ draft, patch }: AppPaneProps) {
       </div>
       {(cacheErr || preloadErr) && <p className="text-xs text-danger">{cacheErr ?? preloadErr}</p>}
       <p className="text-xs leading-relaxed text-muted">
-        Saved on the server, so every browser gets the same numbers — and each one applies them to
-        its own storage. Lowering the cache evicts the least recently opened artifacts the moment you
-        save. Preloading fetches an artifact&apos;s files before you open it when an agent publishes
-        one in the project you have open; it is skipped on a connection with Data Saver on. A project
-        can narrow both in its own settings, under Retention.
+        {/* Saved server-side, so every browser gets the same numbers and applies
+            them to its own storage. Preloading fetches a newly published artifact
+            in the open project before you open it, skipped under Data Saver. A
+            project can narrow both under its Retention. */}
+        Applies to every browser. Lowering the cache evicts the least recently opened artifacts on
+        save.
       </p>
     </div>
   );

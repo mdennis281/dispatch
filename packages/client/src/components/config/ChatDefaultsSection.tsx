@@ -274,7 +274,7 @@ export function ChatDefaultsSection({
 
           <LayeredField
             label="Show sent context"
-            description="Reveal what Dispatch attaches to turns on your behalf. Rendering only; the agent receives it either way."
+            description="Show the memories and snapshots Dispatch attaches to turns. Display only."
             pinned={value.showInjectedContext !== undefined}
             source={injected.source}
             inheritedLabel={injectedBeneath.effective ? "Shown" : "Hidden"}
@@ -361,7 +361,7 @@ export function ChatDefaultsSection({
 
           <LayeredField
             label="Auto-approve spawned chats"
-            description="Whether an agent's spawn_chat starts unattended here. Off, every spawn waits on your approval."
+            description="Let chats an agent starts run without asking you first."
             pinned={value.autoApprove !== undefined}
             source={autoApprove.source}
             inheritedLabel={autoApproveBeneath.effective ? "Automatic" : "Ask me"}

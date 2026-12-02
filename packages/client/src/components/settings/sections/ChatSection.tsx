@@ -241,8 +241,7 @@ export function ChatSection({ draft, patch, harnesses, catalogs }: AppPaneProps)
           <div className="min-w-0">
             <div className="text-xs font-medium text-secondary">Show sent context</div>
             <p className="mt-0.5 text-2xs leading-snug text-faint">
-              Reveal what Dispatch attaches to your turns on your behalf — surfaced memories,
-              repo snapshots. Rendering only; the agent receives it either way.
+              Show the memories and snapshots Dispatch attaches to your turns. Display only.
             </p>
           </div>
           <Switch
@@ -255,8 +254,7 @@ export function ChatSection({ draft, patch, harnesses, catalogs }: AppPaneProps)
         <div className="mt-4">
           <div className="mb-1 text-xs font-medium text-secondary">Transcript visibility</div>
           <p className="mb-2 text-2xs leading-snug text-faint">
-            App-wide visibility defaults. Projects and chats inherit these until they set their
-            own filter.
+            Which tool calls and reasoning show in transcripts. Projects and chats can override.
           </p>
           <ShellFilterPanel
             value={draft.shellFilter ?? [...SHELL_TRANSCRIPT_CATEGORIES]}
@@ -302,8 +300,7 @@ export function ChatSection({ draft, patch, harnesses, catalogs }: AppPaneProps)
           <SectionLabel className="mb-1.5 px-0">Terminals</SectionLabel>
           <div className="mb-1 text-xs font-medium text-secondary">Agent may run terminals on</div>
           <p className="mb-2 text-2xs leading-snug text-faint">
-            Lets the agent choose, per terminal, where each managed shell runs — a heavy build on a
-            container next to a quick local command. A project&apos;s config can override this list.
+            Where the agent may run each terminal. Projects can override.
           </p>
           <TerminalLocationsPicker
             value={draft.terminalLocations}
@@ -322,8 +319,7 @@ export function ChatSection({ draft, patch, harnesses, catalogs }: AppPaneProps)
           <div className="min-w-0">
             <div className="text-xs font-medium text-secondary">Auto-approve spawned chats</div>
             <p className="mt-0.5 text-2xs leading-snug text-faint">
-              Agents can start new chats with <span className="font-mono">spawn_chat</span>. Off,
-              every spawn waits on your approval; on, they start unattended.
+              Let chats an agent starts run without asking you first.
             </p>
           </div>
           <Switch
