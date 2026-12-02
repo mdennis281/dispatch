@@ -270,6 +270,12 @@ export interface AppSettings {
    */
   mcpEnabled?: Record<string, boolean>;
   /**
+   * The same pins scoped to one provider (`"goose"`) or one model
+   * (`"goose/qwen3-coder:30b"`), keyed by that scope. Written through the same MCP route
+   * as `mcpEnabled`, and preserved by the settings PUT for the same reason.
+   */
+  mcpEnabledFor?: Record<string, Record<string, boolean>>;
+  /**
    * Whether an agent calling `spawn_chat` may start a chat WITHOUT asking. Off
    * by default: a spawn stops for an approval prompt, and this is the only thing
    * that lifts it (a project's manifest may override it per repo).
