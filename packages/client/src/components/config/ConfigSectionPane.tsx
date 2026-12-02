@@ -30,11 +30,11 @@ import {
   type ProjectMemory,
 } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
-import { Chip } from "../ui/Chip.js";
 import { TaskLauncherDialog } from "../tasks/TaskLauncherDialog.js";
 import { taskIcon } from "../../lib/taskIcons.js";
 import type { SectionDef } from "./sections.js";
 import { deleteTarget, sectionItems } from "./configItems.js";
+import { SectionHeader } from "./SectionHeader.js";
 
 export function ConfigSectionPane({
   section,
@@ -69,46 +69,55 @@ export function ConfigSectionPane({
   // it's the task icon that the spawned chat will wear.
   const TaskIcon = task ? taskIcon(AGENT_TASKS[task].icon) : Icon;
 
-  if (section.id === "personas") return <PersonasPane projectId={projectId} />;
+  // These own state the header's actions need (a poll, a new-schedule form, a
+  // live count), so they render the shared SectionHeader themselves.
   if (section.id === "secrets") return <SecretsPane projectId={projectId} />;
   if (section.id === "issues" && projectId) return <IssuesPane projectId={projectId} hasConfigDir={!!config} />;
   if (section.id === "schedules" && projectId) return <SchedulesPane projectId={projectId} />;
+  if (section.id === "personas") {
+    return (
+      <div className="space-y-3">
+        <SectionHeader section={section} />
+        <PersonasPane projectId={projectId} />
+      </div>
+    );
+  }
   // These two edit the page's store-held draft behind its one Save, so the page
   // renders them (as `children`) where it can hand them that draft.
-  if (section.id === "retention" || section.id === "agentContext") return <>{children}</>;
+  if (section.id === "retention" || section.id === "agentContext") {
+    return (
+      <div className="space-y-4">
+        <SectionHeader section={section} />
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
-      <div>
-        <div className="flex items-center gap-2 [&_svg]:size-4">
-          <Icon className="shrink-0 text-accent" />
-          <h3 className="text-base font-semibold text-primary">{section.label}</h3>
-          {/* Workflow isn't a list, so a count there would just read "0" forever. */}
-          {section.countable !== false && (
-            <Chip tone={items.length ? "accent" : "muted"} mono>
-              {items.length}
-            </Chip>
-          )}
-          {/* Every authorable section gets the same affordance in the same
-              place, wearing its OWN task icon — the one the spawned chat will
-              carry in the sidebar. Sections with no task (workflow, memory)
-              simply don't have one, and an EMPTY section shows it in the empty
-              state instead: two identical buttons in one pane read as two
-              different actions. */}
-          {task && items.length > 0 && (
+      <SectionHeader
+        section={section}
+        // Workflow isn't a list, so a count there would just read "0" forever.
+        count={section.countable !== false ? items.length : undefined}
+        actions={
+          // Every authorable section gets the same affordance in the same
+          // place, wearing its OWN task icon — the one the spawned chat will
+          // carry in the sidebar. Sections with no task (workflow, memory)
+          // simply don't have one, and an EMPTY section shows it in the empty
+          // state instead: two identical buttons in one pane read as two
+          // different actions.
+          task && items.length > 0 ? (
             <Button
               variant="subtle"
-              className="ml-auto"
               leftIcon={<TaskIcon />}
               disabled={busy || !projectId}
               onClick={() => setLaunching(true)}
             >
               Create with AI
             </Button>
-          )}
-        </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted">{section.explainer}</p>
-      </div>
+          ) : undefined
+        }
+      />
 
       {children}
 

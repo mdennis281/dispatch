@@ -44,6 +44,7 @@ export type AppView =
 export type BuiltinAppSettingsSection =
   | "appearance"
   | "chat"
+  | "review"
   | "permissions"
   | "accounts"
   | "context"

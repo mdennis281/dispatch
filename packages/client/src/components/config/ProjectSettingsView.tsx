@@ -512,13 +512,14 @@ export function ProjectSettingsView() {
   return (
     <SettingsShell<ConfigSection>
       icon={<FileCog />}
-      title="Project config"
+      title="Project settings"
       subtitle={project ? `Dispatch config for ${project.name}` : undefined}
       sections={SECTIONS.map((s) => ({
         id: s.id,
         icon: s.icon,
         label: s.label,
         blurb: s.blurb,
+        group: s.group,
         count: s.countable === false || s.id === "personas" || s.id === "secrets" ? null : sectionItems(s.id, config, memories).length,
         // Every pane that edits a draft behind the ONE Save gets the warn dot.
         // Marking only Workflow meant reviewer edits looked saved from the
@@ -633,9 +634,8 @@ export function ProjectSettingsView() {
               <FileCog className="mx-auto mb-1.5 size-5 text-faint" />
               <p className="text-sm text-secondary">No config dir for this project yet.</p>
               <p className="mx-auto mt-0.5 max-w-md text-xs text-faint">
-                The workflow profile still applies. Create one to add instructions, agents,
-                skills and the rest. It goes outside the repo by default, so nothing here has to
-                be committed — move it in later if you want to share it with the team.
+                The workflow profile still applies. Create one to add instructions, agents, skills
+                and more. It lives outside the repo unless you move it in.
               </p>
               <Button
                 className="mt-3"
@@ -703,9 +703,8 @@ export function ProjectSettingsView() {
                     <SlidersHorizontal /> Transcript visibility
                   </div>
                   <p className="mb-2 text-2xs leading-snug text-faint">
-                    Which tool exchanges and reasoning stay in the transcript for chats in this
-                    repo. Pinned here, this wins over your app settings; chats can still override
-                    it for themselves.
+                    Which tool calls and reasoning show in this repo&apos;s transcripts. Chats can
+                    override.
                   </p>
                   <ShellFilterPanel
                     value={shellFilter}

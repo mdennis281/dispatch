@@ -73,11 +73,14 @@ function PushNotifications() {
           </Button>
         )}
       </div>
+      {/* Server-sent, so they arrive with the app closed — the only kind that
+          works on iPhone/iPad, where iOS suspends a backgrounded web app and a
+          suspended app can't raise a toast. */}
       <p className="mt-1 text-xs leading-snug text-faint">
         {unavailable ??
           (state === "subscribed"
-            ? "This device is registered. Notifications arrive even when Dispatch is closed — including on iOS, where nothing else can reach you."
-            : "Sent by the server, so they arrive with the app closed. On iPhone and iPad this is the only kind that works: iOS suspends a backgrounded web app, and a suspended app can't raise a toast.")}
+            ? "This device is registered and gets notifications even with Dispatch closed."
+            : "Arrive even with Dispatch closed. The only kind that works on iPhone and iPad.")}
       </p>
       {error ? <p className="mt-1 text-xs leading-snug text-warn">{error}</p> : null}
       {notice && !error ? (
@@ -287,9 +290,10 @@ function NotificationFilters() {
             />
           ))}
         </div>
+        {/* One poll can find several at once — a failed check alongside a new
+            comment — so muting nits never swallows a red check. */}
         <p className="mt-1 text-xs leading-snug text-faint">
-          One poll can find several at once — a failed check alongside a new comment. Such a round
-          still notifies if any of its reasons is on, so muting nits never swallows a red check.
+          An update with several reasons notifies if any of them is on.
         </p>
       </div>
 
@@ -395,11 +399,10 @@ function QueueFilters({ draft, patch }: Pick<AppPaneProps, "draft" | "patch">) {
           />
         ))}
       </div>
+      {/* Permission prompts and questions are not listed because they cannot be
+          hidden: an agent blocked on your answer has to stay findable. */}
       <p className="mt-1 text-xs leading-snug text-faint">
-        Hides a kind from the queue and its badges — on every device, and only from view: nothing
-        is deleted, so switching one back on shows whatever arrived while it was off. Permission
-        prompts and questions are not listed because they cannot be hidden: an agent blocked on
-        your answer has to stay findable. Unlike the filters above, this saves with the button
+        Hides a kind from the queue on every device. Nothing is deleted. Saves with the button
         below.
       </p>
       <SectionLabel className="mb-1.5 px-0">PR activity in the queue</SectionLabel>
@@ -419,10 +422,10 @@ function QueueFilters({ draft, patch }: Pick<AppPaneProps, "draft" | "patch">) {
           />
         ))}
       </div>
+      {/* "CI passed" is the row most worth muting: the queue is a to-do list
+          and a green run is not a to-do. */}
       <p className="text-xs leading-snug text-faint">
-        PR activity, split the same way the notification filters split it — "CI passed" is the row
-        most worth muting here, since the queue is a to-do list and a green run is not a to-do. A
-        round carrying several reasons at once stays if any of them is on.
+        An update with several reasons stays if any of them is on.
       </p>
     </div>
   );
@@ -455,7 +458,7 @@ function DesktopNotifications() {
         {unavailable ??
           (permission === "denied"
             ? "You blocked notifications for this origin — re-allow them in the browser's site settings, then reopen this page."
-            : "Raised by the open page, so it needs Dispatch to still be running — only while the app isn't focused. Clicking one jumps to the chat.")}
+            : "Shown while Dispatch is open but not focused. Clicking one opens the chat.")}
       </p>
     </div>
   );

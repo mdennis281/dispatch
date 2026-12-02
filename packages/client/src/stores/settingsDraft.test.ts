@@ -41,7 +41,17 @@ describe("dirtyAppSections — fields that had no dot", () => {
   it("routes each to the section that edits it", () => {
     expect(dotFor({ agentContext: { houseRulesLimit: 100 } })).toEqual(["agent-context"]);
     expect(dotFor({ idleSessionMinutes: 5 })).toEqual(["context"]);
-    expect(dotFor({ worktreeCleanup: { enabled: false } })).toEqual(["chat"]);
-    expect(dotFor({ projectConfigLocation: "repo" })).toEqual(["chat"]);
+    expect(dotFor({ worktreeCleanup: { enabled: false } })).toEqual(["review"]);
+    expect(dotFor({ projectConfigLocation: "repo" })).toEqual(["review"]);
+    expect(dotFor({ issueWatcher: { enabled: false } })).toEqual(["review"]);
+  });
+
+  // The reviewer model is stored INSIDE each provider's chat defaults but edited
+  // under Review & shipping, so the one key has to be routed away from Chat.
+  it("splits a provider's defaults between Chat and Review", () => {
+    expect(
+      dotFor({ harness: { defaults: { claude: { reviewer: { model: "opus" } } } } }),
+    ).toEqual(["review"]);
+    expect(dotFor({ harness: { defaults: { claude: { model: "opus" } } } })).toEqual(["chat"]);
   });
 });

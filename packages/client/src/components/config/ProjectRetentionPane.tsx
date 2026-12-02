@@ -89,15 +89,6 @@ export function ProjectRetentionPane({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h3 className="text-base font-semibold text-primary">Retention</h3>
-        <p className="mt-1 text-xs leading-snug text-faint">
-          How much of this repo loads, and how much of each browser&apos;s artifact cache it may
-          take. Each one inherits your app settings until this project pins it. Nothing here deletes
-          anything on the server — how long chats and artifacts are KEPT is a machine-wide setting.
-        </p>
-      </div>
-
       {!hasConfigDir && (
         <p className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs leading-snug text-secondary">
           This project has no config dir, so these overrides have nowhere to be written. Create one
@@ -145,10 +136,10 @@ export function ProjectRetentionPane({
           never hold more than that.
         </p>
       )}
+      {/* Useful for a repo whose agents ship large builds you don't want filling a phone. */}
       <p className="text-xs leading-relaxed text-muted">
-        A share can only narrow what this project keeps in each browser: the app&apos;s total is
-        always enforced too. Useful for a repo whose agents ship large builds you don&apos;t want
-        filling a phone. See what each browser holds under Settings → Browser storage.
+        A share can only narrow the app&apos;s total. Settings → Browser storage shows what each
+        browser holds.
       </p>
     </div>
   );

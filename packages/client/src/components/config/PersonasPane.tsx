@@ -32,11 +32,6 @@ export function PersonasPane({ projectId }: { projectId: string | null }) {
 
   return (
     <div className="space-y-3">
-      <h3 className="text-base font-semibold text-primary">Personas</h3>
-      <p className="text-xs text-muted">
-        Optional roles selected in each chat. Off by default. Project descriptions override
-        global descriptions of the same name.
-      </p>
       <Button disabled={!projectId} onClick={() => setEditing({})}>Configure a persona</Button>
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       {items.map((p) => (

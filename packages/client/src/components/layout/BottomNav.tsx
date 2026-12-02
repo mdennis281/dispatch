@@ -494,7 +494,7 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
               tap, the way Memory and Source Control already did. */}
           <SheetRow
             icon={<FileCog />}
-            label="Project config"
+            label="Project settings"
             onClick={() =>
               goView(view === "project-settings" ? "chat" : "project-settings")
             }

@@ -255,7 +255,7 @@ function Actions({
             <FolderGit2 />
           </IconButton>
           <IconButton
-            tip="Project config"
+            tip="Project settings"
             onClick={() => openProjectSettings()}
           >
             <FileCog />

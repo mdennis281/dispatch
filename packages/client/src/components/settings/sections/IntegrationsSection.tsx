@@ -202,9 +202,9 @@ function CreateTokenForm({ onCreated, onCancel }: { onCreated: (t: IntegrationTo
         </div>
         <p className="mb-1 mt-2 text-xs font-medium text-secondary">MCP tool categories</p>
         <p className="mb-1 text-2xs leading-relaxed text-faint">
-          Each unlocks one server on <span className="cm-mono">/api/mcp/integration/&lt;category&gt;</span>, serving
-          only the tools that make sense with no chat of its own — categories made of session,
-          shell or PR tools have nothing to offer.
+          {/* Only tools that make sense with no chat of their own are offered;
+              session, shell and PR categories have nothing to serve. */}
+          Each unlocks <span className="cm-mono">/api/mcp/integration/&lt;category&gt;</span>.
         </p>
         <div className="flex flex-wrap gap-1">
           {OFFERABLE_TOOL_CATEGORIES.map((category) => {
@@ -441,8 +441,8 @@ export function TokensBlock() {
 
       {!enabled ? (
         <p className="mt-2 rounded-md border border-line bg-inset/40 px-2.5 py-2 text-xs leading-relaxed text-muted">
-          Turn authentication on first. An open install has nothing to scope — every caller already
-          has everything — so there is nothing a token could grant.
+          {/* An open install has nothing to scope: every caller already has everything. */}
+          Turn authentication on first.
         </p>
       ) : !owner ? (
         <p className="mt-2 text-xs text-muted">Only the bootstrap owner can manage tokens.</p>

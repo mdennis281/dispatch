@@ -66,11 +66,11 @@ export function AgentContextSection({ draft, patch }: AppPaneProps) {
     <div className="space-y-3">
       <div className="space-y-2 border-b border-line-soft pb-4">
         <div className="text-xs font-medium text-secondary">House rules</div>
+        {/* The only block that arrives unconditionally, ahead of every
+            instruction layer: memory surfaces when it matches and a skill loads
+            when relevant, so this is the one place a rule is guaranteed to land. */}
         <p className="text-xs leading-snug text-faint">
-          The one block injected into every chat unconditionally, ahead of every instruction
-          layer. Everything else Dispatch attaches is conditional — memory surfaces when it
-          matches, a skill loads when it's relevant — so this is the only place a rule is
-          guaranteed to arrive. Keep it to things an agent gets wrong without it.
+          Sent with every turn of every chat. Keep it to what agents get wrong without it.
         </p>
         {loadError ? (
           <p className="text-xs text-danger">{loadError}</p>
@@ -94,7 +94,7 @@ export function AgentContextSection({ draft, patch }: AppPaneProps) {
             already says what it caps. */}
         <Field
           label="Cap"
-          hint={`chars per file; blank = ${DEFAULT_HOUSE_RULES_LIMIT}`}
+          hint={`chars per file; blank = ${DEFAULT_HOUSE_RULES_LIMIT}, max ${HOUSE_RULES_LIMIT_CEILING.toLocaleString()}`}
           className="max-w-[14rem]"
         >
           <TextInput
@@ -105,24 +105,26 @@ export function AgentContextSection({ draft, patch }: AppPaneProps) {
             placeholder={String(DEFAULT_HOUSE_RULES_LIMIT)}
           />
         </Field>
+        {/* Each of the two files (global + project) is capped separately, hence
+            ×2. A write over the cap is refused rather than truncated; a file
+            hand-edited past it is clipped at injection. The ceiling exists
+            because past it you want a skill that loads when relevant. */}
         <p className="text-xs leading-snug text-faint">
-          Applies to each of the two files separately, so both at the cap is twice this —{" "}
-          {approxTokens(limit * 2)} spent before the conversation starts. A write over the cap
-          is refused rather than truncated, and a file hand-edited past it is clipped at
-          injection. Hard ceiling {HOUSE_RULES_LIMIT_CEILING.toLocaleString()}: past that you
-          don't want house rules, you want a skill that loads when it's relevant.
+          Both files at the cap cost {approxTokens(limit * 2)} per turn. Longer writes are refused.
         </p>
       </div>
 
       <div className="space-y-2">
         <div className="text-xs font-medium text-secondary">Memory surfaced per turn</div>
         <p className="text-xs leading-snug text-faint">
-          Durable project facts are ranked against each message. A confident match arrives as a
-          full body; a plausible one arrives as a name and one line the agent can pull with{" "}
-          <code className="cm-mono !text-2xs">recall</code>. These bound both tiers.
+          Project memories matched to each message: strong matches in full, the rest as a
+          one-line pointer.
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Field label="Memories per turn" hint={`blank = ${DEFAULT_MEMORY_SURFACE_LIMIT}`}>
+          <Field
+            label="Memories per turn"
+            hint={`blank = ${DEFAULT_MEMORY_SURFACE_LIMIT}, max ${MEMORY_SURFACE_LIMIT_CEILING}`}
+          >
             <TextInput
               mono
               inputMode="numeric"
@@ -131,7 +133,10 @@ export function AgentContextSection({ draft, patch }: AppPaneProps) {
               placeholder={String(DEFAULT_MEMORY_SURFACE_LIMIT)}
             />
           </Field>
-          <Field label="Of those, in full" hint={`blank = ${DEFAULT_MEMORY_FULL_LIMIT}`}>
+          <Field
+            label="Of those, in full"
+            hint={`blank = ${DEFAULT_MEMORY_FULL_LIMIT}, max ${MEMORY_FULL_LIMIT_CEILING}`}
+          >
             <TextInput
               mono
               inputMode="numeric"
@@ -143,7 +148,7 @@ export function AgentContextSection({ draft, patch }: AppPaneProps) {
         </div>
         <Field
           label="Char budget"
-          hint={`blank = ${DEFAULT_MEMORY_CHAR_BUDGET}`}
+          hint={`chars; blank = ${DEFAULT_MEMORY_CHAR_BUDGET}, max ${MEMORY_CHAR_BUDGET_CEILING.toLocaleString()}`}
           className="max-w-[12rem]"
         >
           <TextInput
@@ -154,17 +159,13 @@ export function AgentContextSection({ draft, patch }: AppPaneProps) {
             placeholder={String(DEFAULT_MEMORY_CHAR_BUDGET)}
           />
         </Field>
+        {/* Bodies are clipped to fit the budget, and one clipped too far is
+            demoted to a pointer — so raising the counts alone only buys more
+            one-liners. Defaults were calibrated against a 141-memory store, where
+            an on-topic turn's best match scores far above the noise; raise them
+            for stores in the hundreds or with unusually long facts. */}
         <p className="text-xs leading-snug text-faint">
-          The budget is the real limit — bodies are clipped to fit it, and one that would be
-          clipped too far is demoted to a pointer instead. Raising the counts without raising
-          it just buys more one-liners. Ceilings:{" "}
-          {MEMORY_SURFACE_LIMIT_CEILING}/{MEMORY_FULL_LIMIT_CEILING}/
-          {MEMORY_CHAR_BUDGET_CEILING.toLocaleString()}.
-        </p>
-        <p className="text-xs leading-snug text-faint">
-          Defaults were calibrated against a 141-memory store: a squarely on-topic turn scores
-          its best match far above the noise, so a bigger budget mostly buys near-misses. Worth
-          raising on a project with hundreds of memories, or where facts are unusually long.
+          The budget is the real limit. Raising the counts without it only adds pointers.
         </p>
       </div>
     </div>

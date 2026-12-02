@@ -23,6 +23,7 @@ import {
   Brain,
   CalendarClock,
   CircleDot,
+  Drama,
   FileCog,
   GitPullRequest,
   KeyRound,
@@ -48,7 +49,8 @@ export interface SectionDef {
   label: string;
   /** One line, shown under the heading and in the rail tooltip. */
   blurb: string;
-  /** The "should I want one of these?" paragraph, shown in the detail pane. */
+  /** One sentence under the heading: what it does, optionally "use when…".
+   *  Rationale and history belong in the pane's code comments, not here. */
   explainer: string;
   /** Noun for empty states and buttons ("agent", "skill"). */
   noun: string;
@@ -61,7 +63,16 @@ export interface SectionDef {
   manifestBacked?: boolean;
   /** False for sections whose contents aren't a countable list (workflow). */
   countable?: boolean;
+  /** The rail heading this section sits under. SECTIONS is ordered by it. */
+  group: SectionGroup;
 }
+
+/**
+ * The rail's three headings. Sixteen sections in one undivided list read as a
+ * wall of nouns; these sort them by the question you came with — how agents
+ * behave here, what they're told, what they can use.
+ */
+export type SectionGroup = "Behaviour" | "Context" | "Capabilities";
 
 export const SECTIONS: SectionDef[] = [
   {
@@ -70,12 +81,10 @@ export const SECTIONS: SectionDef[] = [
     label: "Workflow",
     blurb: "How change ships in this repo",
     explainer:
-      "The one setting here that changes what agents DO. It decides whether work lands as " +
-      "loose edits, as commits on the trunk, or as a reviewed PR from its own worktree — and " +
-      "it's enforced, not just suggested: the same profile drives the injected rules and the " +
-      "guard that refuses a push to the trunk.",
+      "How agents land work here: loose edits, commits, or reviewed PRs. Enforced, not just suggested.",
     noun: "workflow",
     countable: false,
+    group: "Behaviour",
   },
   {
     id: "chat",
@@ -83,13 +92,10 @@ export const SECTIONS: SectionDef[] = [
     label: "Chat defaults",
     blurb: "What a new chat here starts as",
     explainer:
-      "The project layer of the chat settings: provider, model, effort, mode, whether sent " +
-      "context is shown, which tool exchanges stay in the transcript, and whether spawned chats " +
-      "need your approval. Each one is inherited from your app settings until this repo pins it, " +
-      "and every chat can still override it for itself. Saved in this project's config, which " +
-      "stays out of the repo unless you move it in to share with the team.",
+      "What a new chat in this repo starts as. Inherits your app settings until pinned here.",
     noun: "default",
     countable: false,
+    group: "Behaviour",
   },
   {
     id: "reviewer",
@@ -97,14 +103,11 @@ export const SECTIONS: SectionDef[] = [
     label: "Reviewer",
     blurb: "Who reviews the PRs agents open here",
     explainer:
-      "The review loop only turns because something reviews. When the configured reviewer " +
-      "stops answering — a quota runs out, a bot is uninstalled, a repo never had one — every " +
-      "chat stalls in the same place, waiting for a review that will never arrive. This is " +
-      "where you point that job at a Dispatch agent instead, and decide whose name the review " +
-      "goes out under: yours, or a machine account with its own.",
+      "Who reviews the PRs agents open here. Use when GitHub's reviewers aren't enough.",
     noun: "reviewer",
     manifestBacked: true,
     countable: false,
+    group: "Behaviour",
   },
   {
     id: "issues",
@@ -112,13 +115,11 @@ export const SECTIONS: SectionDef[] = [
     label: "Issues",
     blurb: "Start a chat when an issue is opened",
     explainer:
-      "Polls this project's tracker on a schedule and starts one chat per batch of newly " +
-      "opened issues — to triage them, or to implement the clear ones. Off until you turn it " +
-      "on, and only issues opened after that are ever taken. Because an issue's text becomes " +
-      "the agent's brief, the default filter admits only people the repo already trusts.",
+      "Start a chat when an issue is opened in this repo's tracker. Off until you turn it on.",
     noun: "issue",
     manifestBacked: true,
     countable: false,
+    group: "Behaviour",
   },
   {
     id: "schedules",
@@ -126,25 +127,9 @@ export const SECTIONS: SectionDef[] = [
     label: "Scheduled chats",
     blurb: "Start a chat on a schedule",
     explainer:
-      "A prompt Dispatch starts as a fresh chat on a cron — a morning dependency audit, a " +
-      "weekly flaky-test sweep — with its own persona, model and effort. Each run is told " +
-      "where the previous runs are, so it can build on what they found. Only the installed " +
-      "app fires them; Run now works anywhere.",
+      "Prompts that start a fresh chat on a cron. Use for recurring audits and sweeps.",
     noun: "schedule",
-  },
-  {
-    id: "secrets",
-    icon: KeyRound,
-    label: "Secrets",
-    blurb: "API keys and tokens, referenced as ${secret:NAME}",
-    explainer:
-      "Credentials MCP servers and sub-apps need, kept out of the repo and out of every " +
-      "transcript. Write ${secret:NAME} in an MCP server's env or headers, or a sub-app's env, " +
-      "and Dispatch fills it in. Values are encrypted on this machine and never shown again — " +
-      "not here, not to agents. Saving one reloads whatever uses it: MCP servers reconnect in " +
-      "live chats and running sub-apps restart.",
-    noun: "secret",
-    countable: false,
+    group: "Behaviour",
   },
   {
     id: "agentContext",
@@ -152,23 +137,10 @@ export const SECTIONS: SectionDef[] = [
     label: "Agent context",
     blurb: "House rules and memory, on every turn",
     explainer:
-      "This repo's always-on guidance, and how much durable memory surfaces per turn. " +
-      "Each setting inherits your app settings until this project pins it. Unlike Instructions below, it is capped and shown to you as a cost — because it " +
-      "is paid on every turn of every chat.",
+      "House rules and memory sent with every turn. Each costs tokens; inherits your app settings.",
     noun: "setting",
     countable: false,
-  },
-  {
-    id: "retention",
-    icon: Archive,
-    label: "Retention",
-    blurb: "Chats loaded, and this repo's share of the artifact cache",
-    explainer:
-      "How many of this repo's chats load at once, and how much of each browser's artifact " +
-      "cache its artifacts may take. Each inherits your app settings until this project pins it. " +
-      "None of it deletes anything on the server.",
-    noun: "setting",
-    countable: false,
+    group: "Context",
   },
   {
     id: "instructions",
@@ -179,83 +151,9 @@ export const SECTIONS: SectionDef[] = [
     // 5811-char instruction file ended up doing the always-on job uncapped.
     blurb: "Long-form prose appended to every session",
     explainer:
-      "Prose that rides on every turn of every chat in this project. Use it for the things " +
-      "an agent keeps getting wrong here — the test command that isn't the obvious one, the " +
-      "directory that's generated, the convention a newcomer would violate. Reach for House " +
-      "rules (above) first for anything short and absolute: this section is uncapped, which " +
-      "means nothing here is protecting you from a file long enough to get skimmed.",
+      "Prose added to every turn in this repo, uncapped. Use for repo quirks; prefer House rules for short rules.",
     noun: "instruction",
-  },
-  {
-    id: "agents",
-    icon: Bot,
-    label: "Agents",
-    blurb: "Named sub-agents with their own prompt and tools",
-    explainer:
-      "A job description plus a tool allowlist. Chats spawn them for scoped work — a reviewer " +
-      "that can only read, a migrator that only touches one directory. An agent is a WHO " +
-      "(this is your task, these are your tools); a mode is a how-much-freedom. If you're " +
-      "describing work, you want an agent.",
-    noun: "agent",
-  },
-  {
-    id: "personas",
-    icon: Bot,
-    label: "Personas",
-    blurb: "Optional roles selected per chat",
-    explainer: "Personas describe how a chat approaches its work. They start off and work with either provider. Project definitions override global definitions of the same name.",
-    noun: "persona",
-    countable: false,
-  },
-  {
-    id: "skills",
-    icon: Wand2,
-    label: "Skills",
-    blurb: "Procedures loaded on demand, when they're relevant",
-    explainer:
-      "A skill is a procedure the model pulls in only when it applies — the deploy steps, the " +
-      "release checklist, how to regenerate the API client. Unlike instructions (always " +
-      "loaded, so they must stay short) a skill can be long, because it costs nothing until " +
-      "it fires. Its description is the trigger, so write it as \"use when…\".",
-    noun: "skill",
-  },
-  {
-    id: "modes",
-    icon: ShieldCheck,
-    label: "Modes",
-    blurb: "Permission postures you pick per chat",
-    explainer:
-      "How much the agent may do without asking — ask every time, accept edits, or full " +
-      "bypass — optionally with an instruction overlay. You choose one when you start a chat. " +
-      "Most projects never need a custom mode; reach for one when a recurring KIND of session " +
-      "wants a different leash than the default.",
-    noun: "mode",
-  },
-  {
-    id: "mcp",
-    icon: Blocks,
-    label: "MCP servers",
-    blurb: "External tools every session in this project gets",
-    explainer:
-      "Model Context Protocol servers hand agents tools this app doesn't ship — your issue " +
-      "tracker, a database, a browser. Declared here, they're passed to every session in the " +
-      "project and committed with the repo, so a teammate gets the same tools without any " +
-      "setup. Keys belong in as ${secret:NAME} (see Secrets) or ${VAR} placeholders, never literals.",
-    noun: "MCP server",
-    manifestBacked: true,
-  },
-  {
-    id: "subApps",
-    icon: Boxes,
-    label: "Sub-apps",
-    blurb: "Runnable apps in this repo, with ports",
-    explainer:
-      "The things in this repo you can actually launch. Declaring one lets an agent start it " +
-      "on a worktree branch and hand you a live localhost URL — so a change gets SEEN " +
-      "running, not just described. Ports are allocated per worktree, so several branches can " +
-      "run side by side.",
-    noun: "sub-app",
-    manifestBacked: true,
+    group: "Context",
   },
   {
     id: "memory",
@@ -263,13 +161,103 @@ export const SECTIONS: SectionDef[] = [
     label: "Memory",
     blurb: "Durable facts carried between chats",
     explainer:
-      "What agents have learned about this project and recorded for the next session — the " +
-      "kind of fact you'd otherwise re-explain every chat. Agents write it themselves through " +
-      "the remember/recall tools as they work; it's project-scoped, lives in the primary " +
-      "checkout, and (on the commit and review profiles) gets committed for you.",
+      "Facts agents record as they work, surfaced in later chats.",
     noun: "memory",
+    group: "Context",
+  },
+  {
+    id: "retention",
+    icon: Archive,
+    label: "Retention",
+    blurb: "Chats loaded, and this repo's share of the artifact cache",
+    explainer:
+      "How many of this repo's chats load, and its share of each browser's artifact cache.",
+    noun: "setting",
+    countable: false,
+    group: "Context",
+  },
+  {
+    id: "agents",
+    icon: Bot,
+    label: "Agents",
+    blurb: "Named sub-agents with their own prompt and tools",
+    explainer:
+      "Sub-agents with their own prompt and tool allowlist. Use when you're describing a job.",
+    noun: "agent",
+    group: "Capabilities",
+  },
+  {
+    id: "personas",
+    icon: Drama,
+    label: "Personas",
+    blurb: "Optional roles selected per chat",
+    explainer:
+      "Roles a chat can adopt. Off unless picked; project personas override global ones of the same name.",
+    noun: "persona",
+    countable: false,
+    group: "Capabilities",
+  },
+  {
+    id: "skills",
+    icon: Wand2,
+    label: "Skills",
+    blurb: "Procedures loaded on demand, when they're relevant",
+    explainer:
+      "Procedures loaded only when relevant, so they can be long. Write the description as \"use when…\".",
+    noun: "skill",
+    group: "Capabilities",
+  },
+  {
+    id: "modes",
+    icon: ShieldCheck,
+    label: "Modes",
+    blurb: "Permission postures you pick per chat",
+    explainer:
+      "How much an agent may do without asking. Use when a kind of session needs a different leash.",
+    noun: "mode",
+    group: "Capabilities",
+  },
+  {
+    id: "mcp",
+    icon: Blocks,
+    label: "MCP servers",
+    blurb: "External tools every session in this project gets",
+    explainer:
+      "External tools every chat in this project gets. Put keys in as ${secret:NAME}.",
+    noun: "MCP server",
+    manifestBacked: true,
+    group: "Capabilities",
+  },
+  {
+    id: "subApps",
+    icon: Boxes,
+    label: "Sub-apps",
+    blurb: "Runnable apps in this repo, with ports",
+    explainer:
+      "Apps in this repo an agent can launch on a branch and hand you a live URL for.",
+    noun: "sub-app",
+    manifestBacked: true,
+    group: "Capabilities",
+  },
+  {
+    id: "secrets",
+    icon: KeyRound,
+    label: "Secrets",
+    blurb: "API keys and tokens, referenced as ${secret:NAME}",
+    explainer:
+      "API keys for MCP servers and sub-apps, used as ${secret:NAME}. Encrypted, never shown again.",
+    noun: "secret",
+    countable: false,
+    group: "Capabilities",
   },
 ];
+
+export const SECTION_BY_ID = new Map(SECTIONS.map((s) => [s.id, s]));
+
+/** A section's def by id — every id is in SECTIONS, so this never misses. */
+export function sectionDef(id: ConfigSection): SectionDef {
+  return SECTION_BY_ID.get(id)!;
+}
 
 /**
  * The icon for a spawned chat's `purpose.kind` — which is the agent-task id that

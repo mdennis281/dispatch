@@ -25,6 +25,8 @@ import { EFFORT_OPTIONS } from "../../lib/efforts.js";
 import { relTime } from "../../lib/format.js";
 import { modelOptionsFor, providerRuntimeHint, useProviderCatalogs } from "../../lib/useProviderCatalogs.js";
 import { selectChat } from "../../stores/navigation.js";
+import { SectionHeader } from "./SectionHeader.js";
+import { sectionDef } from "./sections.js";
 import { Button } from "../ui/Button.js";
 import { Chip } from "../ui/Chip.js";
 import { Select } from "../ui/Select.js";
@@ -58,7 +60,7 @@ const inputClass = cn(
 );
 
 /**
- * Project config → Issues. Enrols the project in issue-triggered chats and
+ * Project settings → Issues. Enrols the project in issue-triggered chats and
  * says how: where its issues live (autofilled from `origin`, overridable),
  * which ones to take, what to do with them, and what the chat runs as. Also
  * the watcher's view of this project — the last poll, and every issue it has
@@ -209,37 +211,33 @@ export function IssuesPane({ projectId, hasConfigDir }: { projectId: string; has
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2 [&_svg]:size-4">
-        <CircleDot className="shrink-0 text-accent" />
-        <h3 className="text-base font-semibold text-primary">Issues</h3>
-        {loading && <Spinner size={12} />}
-        <div className="ml-auto flex items-center gap-1.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            leftIcon={polling ? <Spinner size={12} /> : <RefreshCw />}
-            onClick={() => void pollNow()}
-            disabled={polling || loading || !policy.enabled || dirty}
-            title={dirty ? "Save first — the poll reads the saved config" : "Read the tracker now, ignoring the interval"}
-          >
-            Poll now
-          </Button>
-          <Button
-            variant="default"
-            size="sm"
-            leftIcon={saving ? <Spinner size={12} /> : <Save />}
-            onClick={() => void save()}
-            disabled={!dirty || saving || !hasConfigDir}
-          >
-            Save
-          </Button>
-        </div>
-      </div>
-      <p className="text-xs leading-relaxed text-muted">
-        When an issue is opened in this project&rsquo;s tracker, Dispatch starts a chat to handle
-        it — several at once share one chat, which delegates to child chats where that helps.
-        Off until you turn it on here; the app-wide switch in Settings → Chat stops every project.
-      </p>
+      <SectionHeader
+        section={sectionDef("issues")}
+        loading={loading}
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={polling ? <Spinner size={12} /> : <RefreshCw />}
+              onClick={() => void pollNow()}
+              disabled={polling || loading || !policy.enabled || dirty}
+              title={dirty ? "Save first — the poll reads the saved config" : "Read the tracker now, ignoring the interval"}
+            >
+              Poll now
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              leftIcon={saving ? <Spinner size={12} /> : <Save />}
+              onClick={() => void save()}
+              disabled={!dirty || saving || !hasConfigDir}
+            >
+              Save
+            </Button>
+          </>
+        }
+      />
 
       {!hasConfigDir && (
         <p className="flex items-start gap-1.5 text-2xs text-warn">
@@ -261,7 +259,7 @@ export function IssuesPane({ projectId, hasConfigDir }: { projectId: string; has
       {status && !status.globalEnabled && (
         <p className="flex items-start gap-1.5 text-2xs text-warn">
           <AlertTriangle className="mt-px size-3 shrink-0" />
-          The app-wide switch (Settings → Chat → Issues) is off, so this project won&rsquo;t be polled.
+          The app-wide switch (Settings → Review &amp; shipping → Issues) is off, so this project won&rsquo;t be polled.
         </p>
       )}
       {status && status.globalEnabled && !status.active && (
@@ -276,10 +274,10 @@ export function IssuesPane({ projectId, hasConfigDir }: { projectId: string; has
         title="Handle new issues"
         icon={<CircleDot />}
         disabled={loading}
+        // The existing backlog stays yours; hand any of it over from the list below.
         description={
           <>
-            Only issues opened <em>after</em> this is turned on are taken by the poll — the existing backlog
-            stays yours, and you hand any of it over from the list below.
+            Only issues opened <em>after</em> this is on. Hand over older ones from the list below.
           </>
         }
       >
@@ -399,8 +397,8 @@ export function IssuesPane({ projectId, hasConfigDir }: { projectId: string; has
           <div className="space-y-2 rounded-md border border-line-soft px-3 py-2.5">
             <div className="text-xs font-medium text-secondary">Which issues</div>
             <p className="text-2xs leading-snug text-faint">
-              An issue&rsquo;s text becomes an agent&rsquo;s brief, so by default only people the repo
-              already trusts get one. Every condition must pass.
+              Issue text becomes an agent&rsquo;s brief, so by default only trusted authors qualify.
+              All conditions must pass.
             </p>
             <div className="flex flex-wrap gap-1.5">
               {ISSUE_AUTHOR_TRUST.map((t) => {

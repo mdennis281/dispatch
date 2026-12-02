@@ -145,14 +145,6 @@ export function AgentContextPane({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h3 className="text-base font-semibold text-primary">Agent context</h3>
-        <p className="mt-1 text-xs leading-snug text-faint">
-          What every chat in this repo is handed before it reads the task. Each setting below
-          inherits your app settings until this project pins it.
-        </p>
-      </div>
-
       {!hasConfigDir && (
         <p className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs leading-snug text-secondary">
           This project has no config dir, so the settings below have nowhere to be written. Create

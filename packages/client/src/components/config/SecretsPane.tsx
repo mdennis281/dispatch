@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, KeyRound, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 import {
   SECRET_NAME_RE,
   type SecretRefreshReport,
@@ -9,6 +9,8 @@ import {
 import { api } from "../../lib/api.js";
 import { relTime } from "../../lib/format.js";
 import { cn } from "../../lib/cn.js";
+import { SectionHeader } from "./SectionHeader.js";
+import { sectionDef } from "./sections.js";
 import { Button } from "../ui/Button.js";
 import { Chip } from "../ui/Chip.js";
 import { SegmentedControl } from "../ui/SegmentedControl.js";
@@ -125,22 +127,7 @@ export function SecretsPane({ projectId }: { projectId: string | null }) {
 
   return (
     <div className="space-y-3">
-      <div>
-        <div className="flex items-center gap-2 [&_svg]:size-4">
-          <KeyRound className="shrink-0 text-accent" />
-          <h3 className="text-base font-semibold text-primary">Secrets</h3>
-          <Chip tone={rows.length ? "accent" : "muted"} mono>
-            {rows.length}
-          </Chip>
-        </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted">
-          Credentials for MCP servers and sub-apps, kept out of the repo and every transcript.
-          Reference one as <span className="cm-mono">{"${secret:NAME}"}</span> in an MCP server&rsquo;s
-          env or headers, or a sub-app&rsquo;s env. Values are encrypted on the Dispatch host and
-          can be replaced, never read back. Agents ask for them with{" "}
-          <span className="cm-mono">secret_request</span>, which puts this same field in front of you.
-        </p>
-      </div>
+      <SectionHeader section={sectionDef("secrets")} count={rows.length} />
 
       {missing.length > 0 && (
         <div className="space-y-1.5 rounded-md border border-warn/40 bg-warn/5 px-3 py-2">

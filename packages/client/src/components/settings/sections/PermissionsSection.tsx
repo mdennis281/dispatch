@@ -139,12 +139,11 @@ export function PermissionsSection() {
         )}
       </div>
 
+      {/* A mode can add its own (`autoAllowTools`, or mode_write) on top of this
+          list, never instead of it. Plan mode still asks before anything writes. */}
       <p className="text-xs leading-relaxed text-muted">
-        &ldquo;Always allow&rdquo; on a permission card adds to this list. A mode can add more of
-        its own (<code className="text-fg">autoAllowTools</code> in a mode file, or{" "}
-        <code className="text-fg">mode_write</code>), on top of this list, never instead of it. This
-        only skips the question: a tool a mode blocks stays blocked, and plan mode still asks
-        before anything that writes.
+        &ldquo;Always allow&rdquo; on a permission card adds here. A tool a mode blocks stays
+        blocked.
       </p>
     </div>
   );

@@ -59,6 +59,26 @@ interface AppDraftPair {
   draft: AppSettings | null;
 }
 
+/** Each provider's chat defaults with one key dropped — the Chat dot must not
+ *  light for a reviewer pin that is edited (and flagged) under Review. */
+function harnessDefaultsWithout(s: AppSettings, key: "reviewer") {
+  return Object.fromEntries(
+    Object.entries(s.harness?.defaults ?? {}).flatMap(([kind, d]) => {
+      const { [key]: _drop, ...rest } = d ?? {};
+      // A provider whose ONLY default was the dropped key is not a Chat edit:
+      // `{}` against an absent entry would light the dot for a reviewer pin.
+      return Object.keys(rest).length ? [[kind, rest]] : [];
+    }),
+  );
+}
+
+/** Each provider's reviewer pin, keyed by provider. */
+function reviewerPins(s: AppSettings) {
+  return Object.fromEntries(
+    Object.entries(s.harness?.defaults ?? {}).map(([kind, d]) => [kind, d?.reviewer]),
+  );
+}
+
 /**
  * Which slice of the settings object each editable section owns.
  *
@@ -68,12 +88,20 @@ interface AppDraftPair {
  * somewhere — the thing the save bar already says — while implying it about
  * three sections that are untouched.
  *
- * `harness` is deliberately split: the model/effort defaults are a Chat
- * decision and the token limits are a Context one, even though the server
- * stores them under one key.
+ * `harness` is deliberately split three ways: the model/effort defaults are a
+ * Chat decision, each provider's `reviewer` pin inside those same defaults is a
+ * Review & shipping one, and the token limits are a Sessions (`context`) one —
+ * even though the server stores all of them under one key.
  */
 const SECTION_SLICE: Record<
-  "chat" | "context" | "agent-context" | "retention" | "storage" | "notifications" | "plugins",
+  | "chat"
+  | "review"
+  | "context"
+  | "agent-context"
+  | "retention"
+  | "storage"
+  | "notifications"
+  | "plugins",
   (s: AppSettings) => unknown
 > = {
   // The pane never edits the draft (its routes are targeted patches), so this
@@ -87,12 +115,15 @@ const SECTION_SLICE: Record<
     s.shellFilter,
     s.terminalLocations,
     s.spawnChat,
-    s.worktreeCleanup,
-    s.projectConfigLocation,
-    s.issueWatcher,
     s.harness?.defaultHarness,
-    s.harness?.defaults,
+    harnessDefaultsWithout(s, "reviewer"),
+  ],
+  review: (s) => [
     s.reviewAgent,
+    reviewerPins(s),
+    s.worktreeCleanup,
+    s.issueWatcher,
+    s.projectConfigLocation,
   ],
   context: (s) => [
     s.autoCompact,
