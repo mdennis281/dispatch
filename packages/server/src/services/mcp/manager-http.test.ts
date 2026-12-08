@@ -267,7 +267,7 @@ describe("serving the manager tools", () => {
     const wait = tools.find((t) => t.name === "wait")!;
     expect(wait.inputSchema.properties?.seconds).toMatchObject({
       type: "number",
-      description: expect.stringContaining("How long to wait"),
+      description: expect.stringContaining("The longest to wait"),
     });
 
     const result = await client.callTool({ name: "context_usage", arguments: {} });

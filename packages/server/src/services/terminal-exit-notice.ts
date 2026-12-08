@@ -69,7 +69,10 @@ export class TerminalExitNotices {
         return t;
       });
     this.clearTimer = opts.deps?.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-    this.unsubscribe = opts.onBackgroundEnd((e) => this.onEnd(e));
+    const off: unknown = opts.onBackgroundEnd((e) => this.onEnd(e));
+    // A stand-in terminal service (the container's test doubles) may hand back
+    // anything; teardown must not be what breaks because of it.
+    this.unsubscribe = typeof off === "function" ? (off as () => void) : () => {};
   }
 
   private onEnd(e: BackgroundEnd): void {
