@@ -71,7 +71,7 @@ const BY_NAME: Record<string, string> = {
 /** Filenames whose extension implies a raster/vector image for inline preview. */
 const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg"]);
 
-function baseName(path: string): string {
+export function baseName(path: string): string {
   return path.replace(/\\/g, "/").split("/").pop() ?? path;
 }
 

@@ -22,7 +22,7 @@ import {
   type IntegrationTrust,
 } from "@dispatch/shared";
 import { CmError } from "../core/manifest.js";
-import { parseArgs, flag, has, type ParsedArgs } from "../core/args.js";
+import { parseArgs, emitJson, flag, has, type ParsedArgs } from "../core/args.js";
 import {
   integrationTokensPath,
   listIntegrationTokens,
@@ -98,12 +98,6 @@ function splitList(value: string | undefined): string[] {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-}
-
-function emitJson(args: ParsedArgs, payload: unknown): boolean {
-  if (!has(args, "json")) return false;
-  process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
-  return true;
 }
 
 export async function runTokenCommand(argv: string[]): Promise<void> {

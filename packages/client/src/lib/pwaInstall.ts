@@ -27,6 +27,7 @@
  *     rather than by a guess about the environment.
  */
 import { create } from "zustand";
+import { localStore } from "./localStore.js";
 
 /** The non-standard Chromium event. Typed here because lib.dom has no shape for it. */
 interface BeforeInstallPromptEvent extends Event {
@@ -41,17 +42,9 @@ const KEY = "dispatch:pwa-install-snoozed";
  */
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
-
 function loadSnoozedUntil(): number {
   try {
-    const raw = backing()?.getItem(KEY);
+    const raw = localStore()?.getItem(KEY);
     const n = raw ? Number.parseInt(raw, 10) : 0;
     return Number.isFinite(n) ? n : 0;
   } catch {
@@ -107,7 +100,7 @@ export const usePwaInstall = create<InstallStore>((set, get) => ({
   snooze: () => {
     const until = Date.now() + SNOOZE_MS;
     try {
-      backing()?.setItem(KEY, String(until));
+      localStore()?.setItem(KEY, String(until));
     } catch {
       /* quota / private mode — worst case the card returns next load */
     }

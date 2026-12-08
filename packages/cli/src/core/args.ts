@@ -129,6 +129,16 @@ export function has(args: ParsedArgs, name: string): boolean {
   return args.flags.has(name);
 }
 
+/**
+ * Print `payload` as JSON when `--json` was passed. Returns whether it did, so a
+ * command reads `if (emitJson(args, …)) return;` ahead of its human output.
+ */
+export function emitJson(args: ParsedArgs, payload: unknown): boolean {
+  if (!has(args, "json")) return false;
+  process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+  return true;
+}
+
 /** Every value of a repeatable flag. */
 export function all(args: ParsedArgs, name: string): string[] {
   return args.flags.get(name) ?? [];

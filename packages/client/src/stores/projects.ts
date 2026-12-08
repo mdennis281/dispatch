@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { realProjects } from "@dispatch/shared";
 import type { Project, AgentConfig, ModeConfig } from "@dispatch/shared";
+import { localStore } from "../lib/localStore.js";
 
 /**
  * Which project you were last working in, remembered per browser.
@@ -17,23 +18,14 @@ import type { Project, AgentConfig, ModeConfig } from "@dispatch/shared";
  * and the desktop are usually pointed at different work, and a single shared
  * "active project" would have them yanking each other around on every load.
  *
- * Guarded read/write, the house pattern (`stores/layout`, `lib/taskPrefs`):
- * localStorage throws under a blocking cookie policy and doesn't exist at all in
- * the node test environment.
+ * Guarded read/write through `lib/localStore`: localStorage throws under a
+ * blocking cookie policy and doesn't exist at all in the node test environment.
  */
 const LAST_PROJECT_KEY = "dispatch:last-project";
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
-
 function rememberProject(id: string): void {
   try {
-    backing()?.setItem(LAST_PROJECT_KEY, id);
+    localStore()?.setItem(LAST_PROJECT_KEY, id);
   } catch {
     /* quota / private mode — a lost preference beats a thrown save */
   }
@@ -64,7 +56,7 @@ function rememberProject(id: string): void {
 function initialProject(projects: Project[]): string | null {
   let remembered: string | null = null;
   try {
-    remembered = backing()?.getItem(LAST_PROJECT_KEY) ?? null;
+    remembered = localStore()?.getItem(LAST_PROJECT_KEY) ?? null;
   } catch {
     remembered = null;
   }

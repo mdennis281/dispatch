@@ -28,7 +28,7 @@ import {
   type WorktreeFileContent,
 } from "../../lib/actions.js";
 import { useCodeViewer, type CodeViewerMode, type CodeViewerRequest } from "./store.js";
-import { languageForPath, isImagePath } from "./lang.js";
+import { baseName, languageForPath, isImagePath } from "./lang.js";
 import { ImagePreview } from "./ImagePreview.js";
 import { StateNote } from "./StateNote.js";
 import { Spinner } from "../ui/Spinner.js";
@@ -62,9 +62,6 @@ function fmtPreviewLimit(n: number): string {
   return formatBytes(n);
 }
 
-function baseName(p: string): string {
-  return p.replace(/\\/g, "/").split("/").pop() ?? p;
-}
 
 export function CodeViewer({ request }: { request: CodeViewerRequest }) {
   const close = useCodeViewer((s) => s.close);

@@ -24,7 +24,6 @@ import {
   resolveAgentContext,
   type HouseRules,
   type HouseRulesMode,
-  type Layered,
   type ProjectAgentContext,
 } from "@dispatch/shared";
 import { api, ApiError } from "../../lib/api.js";
@@ -32,7 +31,7 @@ import { useSettings } from "../../stores/settings.js";
 import { HouseRulesEditor } from "../settings/HouseRulesEditor.js";
 import { Select } from "../ui/Select.js";
 import { LayeredField } from "./LayeredField.js";
-import { LayeredNumberInput } from "./LayeredNumberInput.js";
+import { LayeredNumberField } from "./LayeredNumberInput.js";
 
 const MODES: { value: HouseRulesMode; label: string; hint: string }[] = [
   { value: "append", label: "Alongside", hint: "global rules first, then this repo's" },
@@ -115,33 +114,6 @@ export function AgentContextPane({
   const mode = resolved.houseRulesMode.effective;
   const replacing = mode === "replace" && Boolean(rules?.project?.text);
 
-  /** One numeric override, as a LayeredField row. */
-  const numberRow = (
-    label: string,
-    description: string,
-    pin: number | undefined,
-    resolvedBeneath: Layered<number>,
-    set: (n: number | undefined) => void,
-  ) => (
-    <LayeredField
-      label={label}
-      description={description}
-      pinned={pin !== undefined}
-      source={pin !== undefined ? "project" : resolvedBeneath.source}
-      inheritedLabel={String(resolvedBeneath.effective)}
-      inheritedSource={resolvedBeneath.source}
-      onReset={() => set(undefined)}
-      disabled={off}
-    >
-      <LayeredNumberInput
-        pin={pin}
-        inherited={resolvedBeneath.effective}
-        onChange={set}
-        ariaLabel={label}
-        disabled={off}
-      />
-    </LayeredField>
-  );
 
   return (
     <div className="space-y-4">
@@ -204,34 +176,38 @@ export function AgentContextPane({
           </p>
         )}
 
-        {numberRow(
-          "House-rules cap",
-          "Characters this project's file may hold. Raising it here raises it for this file only — the global file is still held to the app's cap, because every other project reads it.",
-          block.houseRulesLimit,
-          beneath.houseRulesLimit,
-          (houseRulesLimit) => patch({ houseRulesLimit }),
-        )}
-        {numberRow(
-          "Memories per turn",
-          "How many recorded memories may surface on one turn.",
-          block.memory?.surfaceLimit,
-          beneath.memory.surfaceLimit,
-          (surfaceLimit) => patchMemory({ surfaceLimit }),
-        )}
-        {numberRow(
-          "Of those, in full",
-          `How many of them arrive with their whole body rather than a one-line description.${fullNote}`,
-          block.memory?.fullLimit,
-          fullBeneath,
-          (fullLimit) => patchMemory({ fullLimit }),
-        )}
-        {numberRow(
-          "Memory char budget",
-          "Characters the whole memory block may spend on one turn. The real limit — bodies are clipped to fit it.",
-          block.memory?.charBudget,
-          beneath.memory.charBudget,
-          (charBudget) => patchMemory({ charBudget }),
-        )}
+        <LayeredNumberField
+          label="House-rules cap"
+          description="Characters this project's file may hold. Raising it here raises it for this file only — the global file is still held to the app's cap, because every other project reads it."
+          pin={block.houseRulesLimit}
+          beneath={beneath.houseRulesLimit}
+          onSet={(houseRulesLimit) => patch({ houseRulesLimit })}
+          disabled={off}
+        />
+        <LayeredNumberField
+          label="Memories per turn"
+          description="How many recorded memories may surface on one turn."
+          pin={block.memory?.surfaceLimit}
+          beneath={beneath.memory.surfaceLimit}
+          onSet={(surfaceLimit) => patchMemory({ surfaceLimit })}
+          disabled={off}
+        />
+        <LayeredNumberField
+          label="Of those, in full"
+          description={`How many of them arrive with their whole body rather than a one-line description.${fullNote}`}
+          pin={block.memory?.fullLimit}
+          beneath={fullBeneath}
+          onSet={(fullLimit) => patchMemory({ fullLimit })}
+          disabled={off}
+        />
+        <LayeredNumberField
+          label="Memory char budget"
+          description="Characters the whole memory block may spend on one turn. The real limit — bodies are clipped to fit it."
+          pin={block.memory?.charBudget}
+          beneath={beneath.memory.charBudget}
+          onSet={(charBudget) => patchMemory({ charBudget })}
+          disabled={off}
+        />
       </div>
     </div>
   );

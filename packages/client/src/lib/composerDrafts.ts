@@ -13,6 +13,7 @@
  * cookies are blocked, and doesn't exist at all in the node test environment.
  */
 import type { ImageRef } from "@dispatch/shared";
+import { localStore } from "./localStore.js";
 
 export interface ComposerDraft {
   /** The editor's HTML — TipTap round-trips it verbatim via `setContent`. */
@@ -33,14 +34,6 @@ const EMPTY: ComposerDraft = { html: "", images: [] };
     switch would rehydrate the previous (already-stale) stored value. */
 const pending = new Map<string, ComposerDraft>();
 let timer: ReturnType<typeof setTimeout> | undefined;
-
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
 
 const keyOf = (chatId: string) => `${PREFIX}${chatId}`;
 
@@ -72,7 +65,7 @@ function parse(raw: string | null): ComposerDraft | null {
 }
 
 function write(chatId: string, draft: ComposerDraft): void {
-  const store = backing();
+  const store = localStore();
   if (!store) return;
   try {
     if (isEmpty(draft)) store.removeItem(keyOf(chatId));
@@ -97,7 +90,7 @@ export function flushDrafts(): void {
 export function loadDraft(chatId: string): ComposerDraft {
   const queued = pending.get(chatId);
   if (queued) return queued;
-  return parse(backing()?.getItem(keyOf(chatId)) ?? null) ?? EMPTY;
+  return parse(localStore()?.getItem(keyOf(chatId)) ?? null) ?? EMPTY;
 }
 
 /** Queue a draft save. An empty draft (no text, no images) removes the entry. */
@@ -113,7 +106,7 @@ export function saveDraft(chatId: string, draft: ComposerDraft): void {
 /** Drop a draft outright — on send, and when its chat is deleted. */
 export function clearDraft(chatId: string): void {
   pending.delete(chatId);
-  const store = backing();
+  const store = localStore();
   try {
     store?.removeItem(keyOf(chatId));
   } catch {
@@ -133,7 +126,7 @@ export function appendDraftImage(chatId: string, image: ImageRef): void {
 
 /** Sweep expired entries. Cheap (a handful of keys) and runs once, at import. */
 export function pruneDrafts(): void {
-  const store = backing();
+  const store = localStore();
   if (!store) return;
   try {
     const stale: string[] = [];

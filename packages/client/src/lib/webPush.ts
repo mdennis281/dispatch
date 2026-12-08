@@ -35,22 +35,15 @@ import {
   type NotificationPrefs,
 } from "@dispatch/shared";
 import { api } from "./api.js";
+import { localStore } from "./localStore.js";
 
 const PREFS_KEY = "dispatch:notification-prefs";
 
 /* --------------------------------------------------------------- storage */
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
-
 export function loadPrefs(): NotificationPrefs {
   try {
-    const raw = backing()?.getItem(PREFS_KEY);
+    const raw = localStore()?.getItem(PREFS_KEY);
     if (!raw) return DEFAULT_NOTIFICATION_PREFS;
     const parsed = NotificationPrefsSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : DEFAULT_NOTIFICATION_PREFS;
@@ -61,7 +54,7 @@ export function loadPrefs(): NotificationPrefs {
 
 function savePrefs(prefs: NotificationPrefs): void {
   try {
-    backing()?.setItem(PREFS_KEY, JSON.stringify(prefs));
+    localStore()?.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
     /* quota / private mode — a lost preference beats a thrown save */
   }
@@ -85,7 +78,7 @@ const PUSH_DEVICE_KEY = "/__push-device";
  * the app), which is why Settings can also remove a device by hand.
  */
 export function deviceId(): string {
-  const store = backing();
+  const store = localStore();
   try {
     const known = store?.getItem(DEVICE_ID_KEY);
     if (known) return known;
@@ -100,7 +93,7 @@ export function deviceId(): string {
 /** The endpoint this device last registered, if it is not `current`. */
 function previousEndpoint(current: string): string | undefined {
   try {
-    const last = backing()?.getItem(ENDPOINT_KEY);
+    const last = localStore()?.getItem(ENDPOINT_KEY);
     return last && last !== current ? last : undefined;
   } catch {
     return undefined;
@@ -110,7 +103,7 @@ function previousEndpoint(current: string): string | undefined {
 /** Remember what was just registered, here and where the service worker can see it. */
 async function rememberRegistration(endpoint: string, id: string): Promise<void> {
   try {
-    backing()?.setItem(ENDPOINT_KEY, endpoint);
+    localStore()?.setItem(ENDPOINT_KEY, endpoint);
   } catch {
     /* best-effort */
   }

@@ -38,7 +38,7 @@ import {
 } from "../core/plugin-deps.js";
 import { initPlugin, type PluginScaffoldKind } from "../core/plugin-init.js";
 import { CmError } from "../core/manifest.js";
-import { all, flag, has, parseArgs, type ParsedArgs } from "../core/args.js";
+import { all, emitJson, flag, has, parseArgs, type ParsedArgs } from "../core/args.js";
 
 function configDirOf(args: ParsedArgs): string {
   const env = process.env;
@@ -55,12 +55,6 @@ function configDirOf(args: ParsedArgs): string {
     );
   }
   return resolve(dir);
-}
-
-function emitJson(args: ParsedArgs, payload: unknown): boolean {
-  if (!has(args, "json")) return false;
-  process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
-  return true;
 }
 
 const RESTART_NOTE = "  Restart Dispatch to apply (plugins are read at boot; nothing is hot-reloaded).\n";

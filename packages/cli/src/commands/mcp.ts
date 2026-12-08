@@ -24,18 +24,11 @@ import {
   type ImportEntry,
 } from "../core/mcp.js";
 import { CmError, loadManifest, saveManifest, resolveProjectPaths } from "../core/manifest.js";
-import { all, flag, has, parseArgs, transportFromArgs, type ParsedArgs } from "../core/args.js";
+import { all, emitJson, flag, has, parseArgs, transportFromArgs, type ParsedArgs } from "../core/args.js";
 
 /** Where an invocation should look for the project (`--dir`, else cwd). */
 function targetDir(args: ParsedArgs): string {
   return resolve(flag(args, "dir") ?? process.cwd());
-}
-
-/** Print JSON when `--json` was passed. Returns whether it handled the output. */
-function emitJson(args: ParsedArgs, payload: unknown): boolean {
-  if (!has(args, "json")) return false;
-  process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
-  return true;
 }
 
 /** Path shown in messages: relative to cwd when that's shorter to read. */
