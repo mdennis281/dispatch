@@ -19,6 +19,7 @@
  */
 import { create } from "zustand";
 import type { ShapeKind } from "../components/chat/annotator/doc.js";
+import { localStore } from "./localStore.js";
 
 /**
  * Fixed, deliberately NOT theme tokens. A marker has to stay legible against
@@ -58,14 +59,6 @@ const DEFAULTS: Record<ShapeKind, ToolStyle> = {
 
 const KEY = "dispatch:annotator-style";
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
-
 /**
  * Tolerant load: anything unrecognised falls back to that tool's default rather
  * than failing the whole read, so a future tool added to the list starts sane
@@ -74,7 +67,7 @@ function backing(): Storage | null {
 function load(): Record<ShapeKind, ToolStyle> {
   const out = { ...DEFAULTS };
   try {
-    const raw = backing()?.getItem(KEY);
+    const raw = localStore()?.getItem(KEY);
     if (!raw) return out;
     const parsed = JSON.parse(raw) as Record<string, Partial<ToolStyle>>;
     for (const kind of Object.keys(DEFAULTS) as ShapeKind[]) {
@@ -93,7 +86,7 @@ function load(): Record<ShapeKind, ToolStyle> {
 
 function persist(styles: Record<ShapeKind, ToolStyle>): void {
   try {
-    backing()?.setItem(KEY, JSON.stringify(styles));
+    localStore()?.setItem(KEY, JSON.stringify(styles));
   } catch {
     /* quota / private mode — a lost preference beats a thrown save */
   }

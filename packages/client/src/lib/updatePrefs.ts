@@ -13,20 +13,14 @@
  * either nag about a release you rejected or hide one you never saw.
  */
 
-const KEY = "dispatch:update-dismissed";
+import { localStore } from "./localStore.js";
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
+const KEY = "dispatch:update-dismissed";
 
 /** The version the user last dismissed, or null. */
 export function dismissedVersion(): string | null {
   try {
-    return backing()?.getItem(KEY) ?? null;
+    return localStore()?.getItem(KEY) ?? null;
   } catch {
     return null;
   }
@@ -34,7 +28,7 @@ export function dismissedVersion(): string | null {
 
 export function dismissVersion(version: string): void {
   try {
-    backing()?.setItem(KEY, version);
+    localStore()?.setItem(KEY, version);
   } catch {
     /* storage unavailable — the nudge simply comes back on reload */
   }
@@ -101,7 +95,7 @@ const FLIGHT_MAX_AGE_MS = 30 * 60 * 1000;
 
 export function readFlight(): UpdateFlight | null {
   try {
-    const raw = backing()?.getItem(FLIGHT_KEY);
+    const raw = localStore()?.getItem(FLIGHT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UpdateFlight>;
     if (typeof parsed.startedAt !== "number") return null;
@@ -124,7 +118,7 @@ export function readFlight(): UpdateFlight | null {
 
 export function writeFlight(flight: UpdateFlight): void {
   try {
-    backing()?.setItem(FLIGHT_KEY, JSON.stringify(flight));
+    localStore()?.setItem(FLIGHT_KEY, JSON.stringify(flight));
   } catch {
     /* storage unavailable — the screen still works, it just won't survive a reload */
   }
@@ -132,7 +126,7 @@ export function writeFlight(flight: UpdateFlight): void {
 
 export function clearFlight(): void {
   try {
-    backing()?.removeItem(FLIGHT_KEY);
+    localStore()?.removeItem(FLIGHT_KEY);
   } catch {
     /* nothing to clean up */
   }

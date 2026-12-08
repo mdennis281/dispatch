@@ -510,7 +510,8 @@ function present(pids: Set<number>, byPid: Map<number, ProcRow>): Set<number> {
   return new Set([...pids].filter((p) => byPid.has(p)));
 }
 
-function clampPct(pct: number, max = 100): number {
+/** Keep a computed percentage inside the range it can physically occupy. */
+export function clampPct(pct: number, max = 100): number {
   if (!Number.isFinite(pct)) return 0;
   return Math.max(0, Math.min(max, pct));
 }

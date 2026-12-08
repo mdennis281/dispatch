@@ -19,12 +19,10 @@ import {
   ARTIFACT_PRELOAD_MB_CEILING,
   MAX_CHATS_PER_PROJECT_CEILING,
   resolveRetention,
-  type Layered,
   type ProjectRetention,
 } from "@dispatch/shared";
 import { useSettings } from "../../stores/settings.js";
-import { LayeredField } from "./LayeredField.js";
-import { LayeredNumberInput } from "./LayeredNumberInput.js";
+import { LayeredNumberField } from "./LayeredNumberInput.js";
 
 /** Whether a draft breaks a ceiling. The page's Save refuses one that does. */
 export function retentionInvalid(draft: ProjectRetention | null): boolean {
@@ -58,34 +56,6 @@ export function ProjectRetentionPane({
   const appCache = app.artifactCacheMb.effective;
   const cacheAboveApp = block.artifactCacheMb != null && appCache > 0 && block.artifactCacheMb > appCache;
 
-  const row = (
-    label: string,
-    description: string,
-    pin: number | undefined,
-    beneath: Layered<number>,
-    /** How a value reads — `0` means something different on each field. */
-    show: (n: number) => string,
-    onSet: (n: number | undefined) => void,
-  ) => (
-    <LayeredField
-      label={label}
-      description={description}
-      pinned={pin !== undefined}
-      source={pin !== undefined ? "project" : beneath.source}
-      inheritedLabel={show(beneath.effective)}
-      inheritedSource={beneath.source}
-      onReset={() => onSet(undefined)}
-      disabled={off}
-    >
-      <LayeredNumberInput
-        pin={pin}
-        inherited={beneath.effective}
-        onChange={onSet}
-        ariaLabel={label}
-        disabled={off}
-      />
-    </LayeredField>
-  );
 
   return (
     <div className="space-y-4">
@@ -97,30 +67,33 @@ export function ProjectRetentionPane({
       )}
 
       <div className="space-y-3">
-        {row(
-          "Chats loaded",
-          "The newest chats by last activity; 0 loads them all. The rest stay on disk and load when you ask.",
-          block.maxChatsPerProject,
-          app.maxChatsPerProject,
-          (n) => (n ? String(n) : "all"),
-          (maxChatsPerProject) => set({ maxChatsPerProject }),
-        )}
-        {row(
-          "Cache share, MB",
-          "This project's share of each browser's artifact cache; 0 keeps nothing.",
-          block.artifactCacheMb,
-          app.artifactCacheMb,
-          (n) => (n ? `${n} MB` : "off"),
-          (artifactCacheMb) => set({ artifactCacheMb }),
-        )}
-        {row(
-          "Preload files up to, MB",
-          "The largest artifact asset bundle fetched ahead of time; 0 preloads the page content only.",
-          block.artifactPreloadMb,
-          app.artifactPreloadMb,
-          (n) => (n ? `${n} MB` : "content only"),
-          (artifactPreloadMb) => set({ artifactPreloadMb }),
-        )}
+        <LayeredNumberField
+          label="Chats loaded"
+          description="The newest chats by last activity; 0 loads them all. The rest stay on disk and load when you ask."
+          pin={block.maxChatsPerProject}
+          beneath={app.maxChatsPerProject}
+          show={(n) => (n ? String(n) : "all")}
+          onSet={(maxChatsPerProject) => set({ maxChatsPerProject })}
+          disabled={off}
+        />
+        <LayeredNumberField
+          label="Cache share, MB"
+          description="This project's share of each browser's artifact cache; 0 keeps nothing."
+          pin={block.artifactCacheMb}
+          beneath={app.artifactCacheMb}
+          show={(n) => (n ? `${n} MB` : "off")}
+          onSet={(artifactCacheMb) => set({ artifactCacheMb })}
+          disabled={off}
+        />
+        <LayeredNumberField
+          label="Preload files up to, MB"
+          description="The largest artifact asset bundle fetched ahead of time; 0 preloads the page content only."
+          pin={block.artifactPreloadMb}
+          beneath={app.artifactPreloadMb}
+          show={(n) => (n ? `${n} MB` : "content only")}
+          onSet={(artifactPreloadMb) => set({ artifactPreloadMb })}
+          disabled={off}
+        />
       </div>
 
       {retentionInvalid(block) && (

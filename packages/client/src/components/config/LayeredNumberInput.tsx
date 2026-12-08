@@ -15,9 +15,60 @@
  * that resolved to.
  */
 import { useState } from "react";
+import type { Layered } from "@dispatch/shared";
 import { numberField } from "../../lib/format.js";
 import { TextInput } from "../sidebar/Modal.js";
 import { cn } from "../../lib/cn.js";
+import { LayeredField } from "./LayeredField.js";
+
+/**
+ * A whole numeric override row: this box inside its `LayeredField`, wired so
+ * the pin, the "inheriting N from …" line and the reset all describe the same
+ * layer. AgentContextPane and ProjectRetentionPane each hand-built this pairing;
+ * keeping it in one place is what stops one of them showing a source the other
+ * resolves differently.
+ */
+export function LayeredNumberField({
+  label,
+  description,
+  pin,
+  beneath,
+  show = String,
+  onSet,
+  disabled,
+}: {
+  label: string;
+  description: string;
+  /** This layer's value; `undefined` inherits. */
+  pin: number | undefined;
+  /** What it resolves to with no pin at this layer — the reset target. */
+  beneath: Layered<number>;
+  /** How the inherited value reads — `0` means something different on each field. */
+  show?: (n: number) => string;
+  onSet: (n: number | undefined) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <LayeredField
+      label={label}
+      description={description}
+      pinned={pin !== undefined}
+      source={pin !== undefined ? "project" : beneath.source}
+      inheritedLabel={show(beneath.effective)}
+      inheritedSource={beneath.source}
+      onReset={() => onSet(undefined)}
+      disabled={disabled}
+    >
+      <LayeredNumberInput
+        pin={pin}
+        inherited={beneath.effective}
+        onChange={onSet}
+        ariaLabel={label}
+        disabled={disabled}
+      />
+    </LayeredField>
+  );
+}
 
 export function LayeredNumberInput({
   pin,

@@ -49,6 +49,7 @@ import type {
 } from "@dispatch/shared";
 import type { ProcRow } from "./processes.js";
 import {
+  clampPct,
   descendantsOf,
   type ProcessSnapshot,
   type ProcessTracker,
@@ -390,8 +391,3 @@ function addRates(a: number | null, b: number | null): number | null {
   return a + b;
 }
 
-/** Keep a computed percentage inside the range it can physically occupy. */
-function clampPct(pct: number, max = 100): number {
-  if (!Number.isFinite(pct)) return 0;
-  return Math.max(0, Math.min(max, pct));
-}

@@ -31,6 +31,7 @@
  */
 import type { ReactNode } from "react";
 import { create } from "zustand";
+import { localStore } from "./localStore.js";
 
 /**
  * The rungs a control descends as the row runs out of room, widest first.
@@ -200,14 +201,6 @@ export const ALL_VISIBLE: ComposerVisibility = Object.fromEntries(
 
 const KEY = "dispatch:composer-controls";
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
-
 /**
  * Tolerant load: a missing key defaults to visible, so adding a control to
  * the list doesn't hide it for everyone who already saved a preference. Keys
@@ -216,7 +209,7 @@ function backing(): Storage | null {
  */
 function load(): ComposerVisibility {
   try {
-    const raw = backing()?.getItem(KEY);
+    const raw = localStore()?.getItem(KEY);
     if (!raw) return ALL_VISIBLE;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: ComposerVisibility = { ...ALL_VISIBLE };
@@ -231,7 +224,7 @@ function load(): ComposerVisibility {
 
 function persist(v: ComposerVisibility): void {
   try {
-    backing()?.setItem(KEY, JSON.stringify(v));
+    localStore()?.setItem(KEY, JSON.stringify(v));
   } catch {
     /* quota / private mode — a lost preference beats a thrown save */
   }

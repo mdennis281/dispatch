@@ -19,6 +19,7 @@
  */
 import { create } from "zustand";
 import { AGENT_TASKS, type AgentTaskId, type Effort } from "@dispatch/shared";
+import { localStore } from "./localStore.js";
 
 /** What a launch runs at. `model: undefined` means "inherit the default". */
 export interface TaskRunPrefs {
@@ -27,14 +28,6 @@ export interface TaskRunPrefs {
 }
 
 const KEY = "dispatch:task-run-prefs";
-
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
 
 /** The catalog's own answer for a task — what "reset" restores. */
 export function taskDefaults(taskId: AgentTaskId): TaskRunPrefs {
@@ -51,7 +44,7 @@ type Stored = Partial<Record<AgentTaskId, TaskRunPrefs>>;
  */
 function load(): Stored {
   try {
-    const raw = backing()?.getItem(KEY);
+    const raw = localStore()?.getItem(KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: Stored = {};
@@ -72,7 +65,7 @@ function load(): Stored {
 
 function persist(byTask: Stored): void {
   try {
-    backing()?.setItem(KEY, JSON.stringify(byTask));
+    localStore()?.setItem(KEY, JSON.stringify(byTask));
   } catch {
     /* quota / private mode — a lost preference beats a thrown save */
   }

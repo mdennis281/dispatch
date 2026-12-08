@@ -19,6 +19,7 @@ import type { DictationEngineDef, TtsEngineDef } from "@dispatch/shared";
 import { create } from "zustand";
 import { createDictation, unavailableReason } from "./speech.js";
 import { SPEECH_SYNTHESIS_ENGINE, SPEECH_SYNTHESIS_ID } from "./speechSynthesisTts.js";
+import { localStore } from "./localStore.js";
 
 export const WEB_SPEECH_ID = "web-speech";
 
@@ -33,17 +34,9 @@ const DICTATION_KEY = "dispatch:dictation-engine";
 const TTS_KEY = "dispatch:tts-engine";
 const SPEAK_KEY = "dispatch:speak-replies";
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function read(key: string): string | null {
   try {
-    return backing()?.getItem(key) ?? null;
+    return localStore()?.getItem(key) ?? null;
   } catch {
     return null;
   }
@@ -51,7 +44,7 @@ function read(key: string): string | null {
 
 function write(key: string, value: string): void {
   try {
-    backing()?.setItem(key, value);
+    localStore()?.setItem(key, value);
   } catch {
     /* quota / private mode — a lost preference beats a thrown save */
   }

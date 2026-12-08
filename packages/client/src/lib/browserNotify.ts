@@ -50,6 +50,7 @@ import { create } from "zustand";
 import { shouldNotify } from "@dispatch/shared";
 import type { AttentionItem } from "@dispatch/shared";
 import { useWebPush } from "./webPush.js";
+import { localStore } from "./localStore.js";
 
 /** Message the service worker posts back when a notification is clicked. */
 export interface AttentionFocusMessage {
@@ -104,17 +105,9 @@ export function notifyUnavailableReason(): string | null {
 
 /* -------------------------------------------------------------- preference */
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
-
 function loadEnabled(): boolean {
   try {
-    return backing()?.getItem(KEY) !== "off";
+    return localStore()?.getItem(KEY) !== "off";
   } catch {
     return true;
   }
@@ -135,7 +128,7 @@ interface NotifyStore {
 
 function markAsked(): void {
   try {
-    backing()?.setItem(ASK_KEY, "1");
+    localStore()?.setItem(ASK_KEY, "1");
   } catch {
     /* the nudge reappears next load; harmless */
   }
@@ -146,7 +139,7 @@ export const useBrowserNotify = create<NotifyStore>((set) => ({
   permission: currentPermission(),
   asked: (() => {
     try {
-      return backing()?.getItem(ASK_KEY) === "1";
+      return localStore()?.getItem(ASK_KEY) === "1";
     } catch {
       return false;
     }
@@ -157,7 +150,7 @@ export const useBrowserNotify = create<NotifyStore>((set) => ({
   },
   setEnabled: (v) => {
     try {
-      backing()?.setItem(KEY, v ? "on" : "off");
+      localStore()?.setItem(KEY, v ? "on" : "off");
     } catch {
       /* quota / private mode — a lost preference beats a thrown save */
     }

@@ -34,6 +34,7 @@ import { create } from "zustand";
 import type { BuiltinPanelTab, FocusPanelTab } from "../components/panels/panelBus.js";
 import { pluginPanelTabGroup } from "../plugins/slots.js";
 import { currentMode, watchBreakpoint, type LayoutMode } from "../lib/useBreakpoint.js";
+import { localStore } from "../lib/localStore.js";
 
 export type { LayoutMode };
 
@@ -75,17 +76,9 @@ export const GROUP_HOME: Record<PanelGroup, FocusPanelTab> = {
 const KEY = "dispatch:panel-tab";
 const DEFAULT_TAB: FocusPanelTab = "worktrees";
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
-
 function loadTab(): FocusPanelTab {
   try {
-    const raw = backing()?.getItem(KEY);
+    const raw = localStore()?.getItem(KEY);
     // Validated against the live map, not a cast: a tab id renamed in a later
     // release must degrade to Worktrees, not render an empty panel body.
     return raw && Object.prototype.hasOwnProperty.call(PANEL_GROUP, raw)
@@ -98,7 +91,7 @@ function loadTab(): FocusPanelTab {
 
 function persistTab(tab: FocusPanelTab): void {
   try {
-    backing()?.setItem(KEY, tab);
+    localStore()?.setItem(KEY, tab);
   } catch {
     /* quota / private mode — a lost preference beats a thrown save */
   }

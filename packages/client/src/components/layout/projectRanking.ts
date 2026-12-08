@@ -4,6 +4,7 @@
  */
 import type { Chat, Project } from "@dispatch/shared";
 import { fuzzyMatch } from "../../lib/fuzzy.js";
+import { localStore } from "../../lib/localStore.js";
 
 export type ProjectSort = "recent" | "name";
 
@@ -92,18 +93,10 @@ export function rankProjects(
 
 const SORT_KEY = "dispatch:project-switcher-sort";
 
-function backing(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // blocked by cookie policy
-  }
-}
-
 /** Remembered across sessions: how you like the list is a habit, not a moment. */
 export function loadProjectSort(): ProjectSort {
   try {
-    return backing()?.getItem(SORT_KEY) === "name" ? "name" : "recent";
+    return localStore()?.getItem(SORT_KEY) === "name" ? "name" : "recent";
   } catch {
     return "recent";
   }
@@ -111,7 +104,7 @@ export function loadProjectSort(): ProjectSort {
 
 export function saveProjectSort(sort: ProjectSort): void {
   try {
-    backing()?.setItem(SORT_KEY, sort);
+    localStore()?.setItem(SORT_KEY, sort);
   } catch {
     // quota / policy — the choice just won't survive a reload
   }
