@@ -182,6 +182,8 @@ import { createChatArchiveTools, type ManagerMcpChatArchive } from "./chat-archi
 import { createAttentionTools, type ManagerMcpAttention } from "./attention-tools.js";
 import { createArtifactTools, type ManagerMcpArtifacts } from "./artifact-tools.js";
 import type { EventBus } from "../../bus.js";
+import type { BackgroundEnd } from "../terminal.js";
+import { exitNoticeLine, formatDuration } from "../terminal-exit-notice.js";
 import type { ManagerMcpModes, ModeScope, WritableModeScope } from "./mode-editor.js";
 import { MODE_SCOPES } from "./mode-editor.js";
 import type { SpawnNestingVerdict } from "../chat-nesting.js";
@@ -465,6 +467,8 @@ export interface ManagerMcpTerminals {
     timeoutMs?: number;
     signal?: AbortSignal;
     background?: boolean;
+    /** For a background command: announce its end to this chat (default true). */
+    notifyOnExit?: boolean;
     /** Where a NEW terminal runs (validated by the binding; refused there with the allowed list). */
     location?: string;
   }): Promise<{
@@ -497,6 +501,13 @@ export interface ManagerMcpTerminals {
   }): Promise<{ output: string; found: boolean; ports?: ForwardedPort[] }>;
   /** The shell roster, filtered — how an agent finds a terminal it has lost. */
   list(args: { scope?: RegistryScope; q?: string }): TerminalInfo[];
+  /**
+   * Resolve when this chat's terminal `name`'s background command ends; `null`
+   * at once when it holds none, or on abort. Backs `wait({ terminal })`.
+   */
+  waitForBackground?(name: string, signal?: AbortSignal): Promise<BackgroundEnd | null>;
+  /** The background command this chat's terminal `name` holds right now, if any. */
+  backgroundOf?(name: string): { command: string; since: number } | undefined;
 }
 
 /**
@@ -3648,11 +3659,21 @@ export function createManagerTools(ctx: ManagerMcpContext) {
 
   const wait = tool(
     "wait",
-    "Pause yourself for a fixed duration before continuing. Use to self-pace " +
-      "(e.g. let a build/CI settle, or space out polling). Caps at " +
-      `${WAIT_CAP_SECONDS}s.`,
+    "Pause yourself before continuing, for at most `seconds` (caps at " +
+      `${WAIT_CAP_SECONDS}s). ` +
+      "Pass `terminal` to return EARLY, the moment that terminal's background command " +
+      "ends — use it only when your very next step needs that result. Otherwise do not " +
+      "wait on a background command at all: you are sent a message when it ends, so do " +
+      "other work or end your turn. Never use a wait to space out polling.",
     {
-      seconds: z.number().describe(`How long to wait (0–${WAIT_CAP_SECONDS}s).`),
+      seconds: z.number().describe(`The longest to wait (0–${WAIT_CAP_SECONDS}s).`),
+      terminal: z
+        .string()
+        .optional()
+        .describe(
+          "Name of one of this chat's terminals running a background command: return " +
+            "as soon as it ends, with its exit code and last lines.",
+        ),
       reason: z
         .string()
         .optional()
@@ -3661,6 +3682,23 @@ export function createManagerTools(ctx: ManagerMcpContext) {
     async (args, extra): Promise<CallToolResult> => {
       const seconds = clampSeconds(args.seconds, WAIT_CAP_SECONDS);
       const reason = typeof args.reason === "string" ? args.reason.trim() : "";
+      const termName = typeof args.terminal === "string" ? args.terminal.trim() : "";
+
+      // Checked before parking: a wait on a command that already ended (or
+      // never started) would otherwise sleep its whole duration for nothing —
+      // the exact waste `terminal` exists to remove.
+      if (termName) {
+        if (!ctx.terminals?.waitForBackground || !ctx.terminals.backgroundOf) {
+          return textResult("wait({ terminal }) is not available in this session.", true);
+        }
+        if (!ctx.terminals.backgroundOf(termName)) {
+          return textResult(
+            `Terminal '${termName}' is not running a background command — it already ended, ` +
+              `or never started. Read what it printed with terminal_output({ name: "${termName}" }).\n` +
+              JSON.stringify({ terminal: termName, running: false }),
+          );
+        }
+      }
 
       // Surface the self-imposed pause via the working/typing status header.
       ctx.bus.publish({
@@ -3669,19 +3707,57 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         status: "running",
         activity: {
           state: "tool",
-          label: `waiting ${seconds}s${reason ? `: ${reason}` : ""}`,
+          label: `waiting ${seconds}s${termName ? ` or until ${termName} exits` : ""}${reason ? `: ${reason}` : ""}`,
           toolName: "wait",
         },
       });
 
       const steer = steerInterrupt(ctx);
-      const outcome = await sleep(seconds * 1000, [ctx.signal, extraSignal(extra), steer.signal]);
+      // The command ending is one more way out of the sleep, alongside the
+      // session's abort and a steer — the same `sleep` sees all of them.
+      const stopWatching = new AbortController();
+      const endedCtl = new AbortController();
+      let ended: BackgroundEnd | null = null;
+      if (termName) {
+        void ctx.terminals!.waitForBackground!(termName, stopWatching.signal).then((e) => {
+          ended = e;
+          if (e) endedCtl.abort();
+        });
+      }
+      const startedAt = Date.now();
+      const outcome = await sleep(seconds * 1000, [
+        ctx.signal,
+        extraSignal(extra),
+        steer.signal,
+        endedCtl.signal,
+      ]);
+      stopWatching.abort();
       steer.dispose();
+      const end = ended as BackgroundEnd | null;
+      if (end) {
+        const tail = end.tail.trim() ? `\nLast lines:\n${end.tail}` : "";
+        return textResult(
+          `${exitNoticeLine(end)} Stopped waiting after ${formatDuration(Date.now() - startedAt)}.${tail}\n` +
+            JSON.stringify({
+              terminal: end.name,
+              ended: true,
+              exitCode: end.exitCode,
+              waitedSeconds: Math.round((Date.now() - startedAt) / 1000),
+            }),
+        );
+      }
       if (outcome === "aborted") {
         if (steer.steered()) {
           return steeredResult(`The ${seconds}s wait`, "call wait again if you still need to pause.");
         }
         return textResult(`Wait cancelled after being interrupted (was ${seconds}s).`);
+      }
+      if (termName) {
+        return textResult(
+          `Waited ${seconds}s; '${termName}' is still running. You will get a message when it ` +
+            `ends — end your turn or do other work rather than waiting again.\n` +
+            JSON.stringify({ terminal: termName, ended: false, waitedSeconds: seconds }),
+        );
       }
       return textResult(
         `Waited ${seconds}s${reason ? ` for: ${reason}` : ""}. Continuing.`,
@@ -5643,10 +5719,15 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       "there) or an env var across commands. Returns the command output, its exit " +
       "code, and the terminal's current working directory. " +
       "Stdin is closed: a command that prompts reads EOF, so pass answers as flags or pipe them in. " +
-      "For anything that does NOT return on its own — a dev server, a watcher — pass " +
-      "`background: true` and give it its own `name`: the call returns immediately, " +
-      "the process is tracked against this chat (visible and killable in Ports & " +
-      "processes, reaped with the chat), and you read its output with terminal_output. " +
+      "For anything long-running pass `background: true` and give it its own `name`: " +
+      "the call returns immediately, the process is tracked against this chat (visible " +
+      "and killable in Ports & processes, reaped with the chat), and you read its output " +
+      "with terminal_output. That covers a dev server or watcher that never exits AND a " +
+      "long FINITE job (a build, a bake, a test grid): when a background command ends, " +
+      "Dispatch sends you a message with its exit code and last lines. So start the job, " +
+      "do other work or END YOUR TURN, and you will be woken. Do not poll it and do not " +
+      "sleep on a guess of how long it takes; if the very next step needs the result, " +
+      "`wait({ seconds, terminal })` returns the moment it ends. " +
       "This is the ONLY sanctioned way to start a long-running process: a " +
       "Bash/PowerShell `run_in_background` is invisible to Dispatch and orphans onto " +
       "its port when the session ends.",
@@ -5663,8 +5744,16 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         .boolean()
         .optional()
         .describe(
-          "Start it and return immediately — for a server/watcher that never exits. " +
-            "Use a dedicated terminal name; this one stays busy until it stops.",
+          "Start it and return immediately — for a server/watcher, or a long job you " +
+            "will be told has ended. Use a dedicated terminal name; this one stays busy " +
+            "until it stops.",
+        ),
+      notifyOnExit: z
+        .boolean()
+        .optional()
+        .describe(
+          "With `background`: message you when the command ends (default true). " +
+            "Pass false only for something whose end you will never act on.",
         ),
       ...locationParam,
     },
@@ -5686,6 +5775,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         timeoutMs: typeof args.timeoutMs === "number" ? args.timeoutMs : undefined,
         signal: extraSignal(extra) ?? ctx.signal,
         background: args.background === true,
+        ...(args.notifyOnExit === false ? { notifyOnExit: false } : {}),
         ...(location ? { location } : {}),
       });
       const where = res.ranOn ? ranOnText(res.ranOn) : "";
@@ -5701,6 +5791,9 @@ export function createManagerTools(ctx: ManagerMcpContext) {
           `${notice}[${name}] started in the background${where} (cwd=${res.cwd}). ` +
             `Read its output with terminal_output({ name: "${name}" }). ` +
             `It is tracked against this chat and stops when the chat is torn down.` +
+            (args.notifyOnExit === false
+              ? ""
+              : ` You will get a message when it ends — no need to poll or sleep on it.`) +
             notes +
             portsNote(res.ports),
         );

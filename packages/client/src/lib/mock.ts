@@ -853,6 +853,87 @@ export const MOCK_MESSAGES: Record<string, ChatMessage[]> = {
         "### steam-cloud-quota (reference) — linked\nSteam Cloud gives each app 100MB across all slots\n\n" +
         "Quota is per app, not per slot. Docs: https://partner.steamgames.com/doc/features/cloud",
     },
+    // `wait({ terminal })` in its three endings — the command finished first,
+    // the time ran out first, and still sleeping — plus the wake a chat gets
+    // when a background command it did NOT wait on ends. Each sleep row must
+    // stay ONE line: the condition rides beside the countdown, not under it.
+    {
+      kind: "tool_use",
+      id: "stw1",
+      chatId: CHAT_STEAM,
+      ts: ago(0.93),
+      turn: 1,
+      toolUseId: "t_wait_ended",
+      name: "mcp__dispatch-session__wait",
+      input: { seconds: 840, terminal: "hip-grid7", reason: "turn-span grid" },
+    },
+    {
+      kind: "tool_result",
+      id: "stw2",
+      chatId: CHAT_STEAM,
+      ts: ago(0.93),
+      turn: 1,
+      toolUseId: "t_wait_ended",
+      name: "mcp__dispatch-session__wait",
+      ok: true,
+      durationMs: 372_000,
+      content:
+        "`hip-grid7` exited 0 after 6m 12s. Stopped waiting after 6m 12s.\nLast lines:\nAll 8 sets clean" +
+        '\n{"terminal":"hip-grid7","ended":true,"exitCode":0,"waitedSeconds":372}',
+    },
+    {
+      kind: "tool_use",
+      id: "stw3",
+      chatId: CHAT_STEAM,
+      ts: ago(0.925),
+      turn: 1,
+      toolUseId: "t_wait_timeout",
+      name: "mcp__dispatch-session__wait",
+      input: { seconds: 600, terminal: "bake-psf" },
+    },
+    {
+      kind: "tool_result",
+      id: "stw4",
+      chatId: CHAT_STEAM,
+      ts: ago(0.925),
+      turn: 1,
+      toolUseId: "t_wait_timeout",
+      name: "mcp__dispatch-session__wait",
+      ok: true,
+      durationMs: 600_000,
+      content:
+        "Waited 600s; 'bake-psf' is still running. You will get a message when it ends — end your turn or do other work rather than waiting again." +
+        '\n{"terminal":"bake-psf","ended":false,"waitedSeconds":600}',
+    },
+    {
+      kind: "user",
+      id: "stw5",
+      chatId: CHAT_STEAM,
+      ts: ago(0.92),
+      text: "`bake-psf` exited 1 after 22m 4s.\n\nRead more with terminal_output({ name }).",
+      parts: [
+        {
+          kind: "brief",
+          label: "Background command finished",
+          text: "`bake-psf` exited 1 after 22m 4s.\n\nRead more with terminal_output({ name }).",
+        },
+        {
+          kind: "context",
+          label: "bake-psf — last lines",
+          text: "`bake-psf` last lines:\n```\nplussize-female: 2 to fix\ndone in 1324s\n```",
+        },
+      ],
+    },
+    {
+      kind: "tool_use",
+      id: "stw6",
+      chatId: CHAT_STEAM,
+      ts: ago(0.915),
+      turn: 1,
+      toolUseId: "t_wait_running",
+      name: "mcp__dispatch-session__wait",
+      input: { seconds: 840, terminal: "hip-grid8", reason: "cruise-turn grid" },
+    },
     // The other direction: this chat talking TO its peers. One of each shape
     // the card has to resolve — a spawn whose chat id is only in the RESULT, a
     // send and an ask that name theirs in the arguments, and a wait still in

@@ -13,6 +13,7 @@ import type {
 import { EventBus } from "../../bus.js";
 import { PEER_MESSAGE_LIMIT } from "../chat-messenger.js";
 import { memorySimilarity } from "../memory.js";
+import type { BackgroundEnd } from "../terminal.js";
 import {
   decodeIssueToolPayload,
   decodePrToolPayload,
@@ -374,7 +375,7 @@ describe("manager-mcp — wait", () => {
       broker: fakeBroker({}),
     });
 
-    const res = await wait.handler({ seconds: 0.02, reason: "CI to settle" }, {});
+    const res = await wait.handler({ seconds: 0.02, terminal: undefined, reason: "CI to settle" }, {});
 
     expect(resultText(res)).toContain("Waited 0.02s");
     expect(resultText(res)).toContain("CI to settle");
@@ -387,7 +388,7 @@ describe("manager-mcp — wait", () => {
     // A huge request would hang forever if not clamped — but we abort immediately
     // to keep the test fast while still exercising the clamp in the status label.
     const ac = new AbortController();
-    const p = wait.handler({ seconds: 999_999, reason: undefined }, { signal: ac.signal });
+    const p = wait.handler({ seconds: 999_999, terminal: undefined, reason: undefined }, { signal: ac.signal });
     ac.abort();
     await p;
     expect(statusLabels().some((l) => l === `waiting ${WAIT_CAP_SECONDS}s`)).toBe(true);
@@ -403,7 +404,7 @@ describe("manager-mcp — wait", () => {
     });
 
     // 100s would exceed the test timeout if the abort didn't unwind the timer.
-    const p = wait.handler({ seconds: 100, reason: "long" }, {});
+    const p = wait.handler({ seconds: 100, terminal: undefined, reason: "long" }, {});
     ac.abort();
     const res = await p;
 
@@ -413,10 +414,70 @@ describe("manager-mcp — wait", () => {
   it("also cancels via the MCP request's extra.signal", async () => {
     const { wait } = createManagerTools({ chatId: "c1", bus, broker: fakeBroker({}) });
     const ac = new AbortController();
-    const p = wait.handler({ seconds: 100, reason: undefined }, { signal: ac.signal });
+    const p = wait.handler({ seconds: 100, terminal: undefined, reason: undefined }, { signal: ac.signal });
     ac.abort();
     const res = await p;
     expect(resultText(res)).toContain("cancelled");
+  });
+});
+
+describe("manager-mcp — wait({ terminal })", () => {
+  /** A terminals binding whose one background command the test ends by hand. */
+  function bgTerminals(running: boolean) {
+    let finish: (e: BackgroundEnd | null) => void = () => {};
+    const terminals = {
+      run: async () => ({ output: "", exitCode: 0, cwd: "/r" }),
+      tail: async () => ({ output: "", found: false }),
+      list: () => [],
+      backgroundOf: (name: string) => (running && name === "bake" ? { command: "node bake.ts", since: 0 } : undefined),
+      waitForBackground: (_name: string, signal?: AbortSignal) =>
+        new Promise<BackgroundEnd | null>((resolve) => {
+          finish = resolve;
+          signal?.addEventListener("abort", () => resolve(null));
+        }),
+    };
+    return { terminals, end: (e: BackgroundEnd) => finish(e) };
+  }
+
+  it("returns the moment the command ends, with its exit code and tail", async () => {
+    const t = bgTerminals(true);
+    const { wait } = createManagerTools({ chatId: "c1", bus, broker: fakeBroker({}), terminals: t.terminals });
+    // 100s would time the test out: only the command ending can return it.
+    const p = wait.handler({ seconds: 100, terminal: "bake", reason: undefined }, {});
+    await new Promise((r) => setImmediate(r));
+    t.end({
+      chatId: "c1",
+      terminalId: "c1::bake",
+      name: "bake",
+      command: "node bake.ts",
+      exitCode: 0,
+      outcome: "finished",
+      durationMs: 5_000,
+      tail: "done in 5s",
+      notify: true,
+      claimed: true,
+    });
+    const text = resultText(await p);
+    expect(text).toContain("`bake` exited 0");
+    expect(text).toContain("done in 5s");
+    expect(text.trim().split("\n").pop()).toContain('"ended":true');
+    expect(statusLabels().some((l) => l === "waiting 100s or until bake exits")).toBe(true);
+  });
+
+  it("does not park at all on a terminal with nothing running", async () => {
+    const t = bgTerminals(false);
+    const { wait } = createManagerTools({ chatId: "c1", bus, broker: fakeBroker({}), terminals: t.terminals });
+    const text = resultText(await wait.handler({ seconds: 100, terminal: "bake", reason: undefined }, {}));
+    expect(text).toContain("not running a background command");
+    expect(statusLabels()).toEqual([]);
+  });
+
+  it("says the command is still running when the time runs out first", async () => {
+    const t = bgTerminals(true);
+    const { wait } = createManagerTools({ chatId: "c1", bus, broker: fakeBroker({}), terminals: t.terminals });
+    const text = resultText(await wait.handler({ seconds: 0.01, terminal: "bake", reason: undefined }, {}));
+    expect(text).toContain("'bake' is still running");
+    expect(text).toContain("You will get a message when it ends");
   });
 });
 
@@ -452,7 +513,7 @@ describe("manager-mcp — withSlotReacquire", () => {
       order.push("acquire");
       calls.push({ chatId, human: opts?.human });
     };
-    const res = await wrapped.handler({ seconds: 0.01, reason: undefined }, {});
+    const res = await wrapped.handler({ seconds: 0.01, terminal: undefined, reason: undefined }, {});
     order.push("returned");
     expect(resultText(res)).toContain("Waited");
     expect(calls).toEqual([{ chatId: "c1", human: false }]);
@@ -486,7 +547,7 @@ describe("manager-mcp — withSlotReacquire", () => {
     const { calls, broker } = recording();
     const ctx = { chatId: "c1", bus, broker };
     const { wait } = createManagerTools(ctx);
-    await withSlotReacquire(ctx, "session", wait).handler({ seconds: 0.01, reason: undefined }, {});
+    await withSlotReacquire(ctx, "session", wait).handler({ seconds: 0.01, terminal: undefined, reason: undefined }, {});
     expect(calls).toEqual([]);
   });
 
@@ -507,7 +568,7 @@ describe("manager-mcp — withSlotReacquire", () => {
     const ctx = { chatId: "c1", bus, broker, now: slowClock() };
     const { wait } = createManagerTools(ctx);
     const res = await withSlotReacquire(ctx, "session", wait).handler(
-      { seconds: 0.01, reason: undefined },
+      { seconds: 0.01, terminal: undefined, reason: undefined },
       {},
     );
     expect(resultText(res)).toContain("Waited");
@@ -3974,7 +4035,7 @@ describe("manager-mcp — terminal", () => {
       },
     });
 
-    const res = await terminal.handler({ name: "build", command: "pnpm build", timeoutMs: undefined, background: undefined }, {});
+    const res = await terminal.handler({ name: "build", command: "pnpm build", timeoutMs: undefined, background: undefined, notifyOnExit: undefined }, {});
     expect(calls).toEqual([{ name: "build", command: "pnpm build" }]);
     expect(res.isError).toBeFalsy();
     expect(resultText(res)).toContain("[build]");
@@ -3999,7 +4060,7 @@ describe("manager-mcp — terminal", () => {
         list: () => [],
       },
     });
-    const res = await terminal.handler({ name: "x", command: "ls", timeoutMs: undefined, background: undefined }, {});
+    const res = await terminal.handler({ name: "x", command: "ls", timeoutMs: undefined, background: undefined, notifyOnExit: undefined }, {});
     expect(res.isError).toBe(true);
     expect(resultText(res)).toContain("cap reached");
   });
@@ -4023,7 +4084,7 @@ describe("manager-mcp — terminal", () => {
         list: () => [],
       },
     });
-    const res = await terminal.handler({ name: "build", command: "make", timeoutMs: undefined, background: undefined }, {});
+    const res = await terminal.handler({ name: "build", command: "make", timeoutMs: undefined, background: undefined, notifyOnExit: undefined }, {});
     expect(res.isError).toBe(true);
     expect(resultText(res)).toBe(
       "[build] on Test box (`box`) cwd=/srv/repo NOT RUN: a.txt was edited on both sides\nConflicting: a.txt",
@@ -4045,17 +4106,17 @@ describe("manager-mcp — terminal", () => {
         list: () => [],
       },
     });
-    const res = await terminal.handler({ name: "i", command: "pnpm i", timeoutMs: undefined, background: undefined }, {});
+    const res = await terminal.handler({ name: "i", command: "pnpm i", timeoutMs: undefined, background: undefined, notifyOnExit: undefined }, {});
     expect(res.isError).toBeFalsy();
     expect(resultText(res)).toBe("[i] cwd=/srv exit=0\nok\nSynced 2 files.\nBrought back: pnpm-lock.yaml");
     background = true;
-    const bg = await terminal.handler({ name: "dev", command: "vite", timeoutMs: undefined, background: true }, {});
-    expect(resultText(bg)).toContain("stops when the chat is torn down.\nSynced 2 files.");
+    const bg = await terminal.handler({ name: "dev", command: "vite", timeoutMs: undefined, background: true, notifyOnExit: undefined }, {});
+    expect(resultText(bg)).toContain("no need to poll or sleep on it.\nSynced 2 files.");
   });
 
   it("reports unavailable when no TerminalService is wired", async () => {
     const { terminal } = createManagerTools({ chatId: "c1", bus, broker: fakeBroker({}) });
-    const res = await terminal.handler({ name: "x", command: "ls", timeoutMs: undefined, background: undefined }, {});
+    const res = await terminal.handler({ name: "x", command: "ls", timeoutMs: undefined, background: undefined, notifyOnExit: undefined }, {});
     expect(res.isError).toBe(true);
     expect(resultText(res)).toContain("not available");
   });
@@ -4071,7 +4132,7 @@ describe("manager-mcp — terminal", () => {
         list: () => [],
       },
     });
-    const res = await terminal.handler({ name: "x", command: "   ", timeoutMs: undefined, background: undefined }, {});
+    const res = await terminal.handler({ name: "x", command: "   ", timeoutMs: undefined, background: undefined, notifyOnExit: undefined }, {});
     expect(res.isError).toBe(true);
     expect(resultText(res)).toContain("requires a command");
   });
@@ -5587,7 +5648,7 @@ describe("manager-mcp — a steering message interrupts blocking waits", () => {
       broker: fakeBroker({}),
       onSteer: steer.onSteer,
     });
-    const p = wait.handler({ seconds: 100, reason: "CI" }, {});
+    const p = wait.handler({ seconds: 100, terminal: undefined, reason: "CI" }, {});
     expect(steer.live()).toBe(1);
     steer.fire();
     const res = await p;
@@ -5608,7 +5669,7 @@ describe("manager-mcp — a steering message interrupts blocking waits", () => {
       onSteer: steer.onSteer,
       signal: ac.signal,
     });
-    const p = wait.handler({ seconds: 100, reason: undefined }, {});
+    const p = wait.handler({ seconds: 100, terminal: undefined, reason: undefined }, {});
     ac.abort();
     const res = await p;
     expect(resultText(res)).toContain("cancelled");
@@ -5624,7 +5685,7 @@ describe("manager-mcp — a steering message interrupts blocking waits", () => {
       broker: fakeBroker({}),
       onSteer: steer.onSteer,
     });
-    await wait.handler({ seconds: 0.01, reason: undefined }, {});
+    await wait.handler({ seconds: 0.01, terminal: undefined, reason: undefined }, {});
     expect(steer.live()).toBe(0);
   });
 

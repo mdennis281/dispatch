@@ -438,6 +438,39 @@ export interface TerminalLine {
   ts: number;
 }
 
+/**
+ * A `background` command that has ended — what {@link TerminalService.onBackgroundEnd}
+ * listeners and {@link TerminalService.waitForBackground} callers hear.
+ */
+export interface BackgroundEnd {
+  chatId: string;
+  terminalId: string;
+  name: string;
+  command: string;
+  /** Null when the shell died under it (or was closed) and no exit code came back. */
+  exitCode: number | null;
+  /**
+   * `finished`: the command returned. `shell-exited`: the shell itself died
+   * under it — a crash, a lost backend. `closed`: the terminal was closed on
+   * purpose (a human, the chat's teardown) — nobody needs telling about that.
+   */
+  outcome: "finished" | "shell-exited" | "closed";
+  durationMs: number;
+  /** Its last few output lines, at most {@link BACKGROUND_TAIL_LINES}. */
+  tail: string;
+  /** The agent asked to hear about it (`notifyOnExit`, default on). */
+  notify: boolean;
+  /**
+   * A {@link TerminalService.waitForBackground} caller was parked on this
+   * command and has already been handed it — an announcement as well would
+   * tell the agent the same thing twice, the second time after it moved on.
+   */
+  claimed: boolean;
+}
+
+/** How many trailing output lines a {@link BackgroundEnd} carries. */
+export const BACKGROUND_TAIL_LINES = 12;
+
 /** Arguments for a single `run`. */
 export interface RunTerminalArgs {
   chatId: string;
@@ -459,6 +492,14 @@ export interface RunTerminalArgs {
    * `tail()`), and the shell stays busy until the command actually exits.
    */
   background?: boolean;
+  /**
+   * For a `background` command: whether its END is announced
+   * ({@link TerminalService.onBackgroundEnd} listeners are told `notify`).
+   * Default true. A finite job started in the background — a bake, a build, a
+   * test grid — otherwise left the agent nothing to do but guess how long it
+   * would take and sleep on the guess; see `terminal-exit-notice.ts`.
+   */
+  notifyOnExit?: boolean;
   /**
    * Where a NEW shell for this name runs — `local` or a backend id — chosen by
    * the agent per terminal. Validated against the allowed list by the caller.
@@ -640,7 +681,7 @@ interface Terminal {
   /** Stops waiting on an in-flight `beforeRun` when the shell goes away under it. */
   hookStop?: () => void;
   /** Set while a `background` command holds this shell (see `run`). */
-  background?: { command: string; since: number };
+  background?: { command: string; since: number; notify: boolean };
   /**
    * The id of the run this shell took last, while it holds it. The record
    * itself lives in `TerminalService.inFlight`, because a run can outlive its
@@ -1585,6 +1626,7 @@ export class TerminalService {
             ? { ...res, notices: [...(res.notices ?? []), stallNotice(term, stalledMs, capped)] }
             : res;
         term.pending = undefined;
+        const bg = term.background;
         term.background = undefined;
         // Still busy while `afterRun` has yet to report on a command that is
         // over (or overran) — the caller frees it once that hook settles.
@@ -1598,7 +1640,10 @@ export class TerminalService {
         this.publishUpdate(term);
         const end: RunEnd = { result: r, outcome, durationMs: this.now() - writtenAt };
         if (returnedEarly) {
-          if (outcome !== "not-written") hooked?.onLateEnd(end);
+          if (outcome !== "not-written") {
+            hooked?.onLateEnd(end);
+            if (bg) this.backgroundEnded(term, bg, end, output);
+          }
           return;
         }
         resolve(end);
@@ -1738,7 +1783,7 @@ export class TerminalService {
       // stays armed — when the command does eventually exit, its marker lands,
       // `finish` runs, and the terminal reports itself free again.
       if (args.background) {
-        term.background = { command, since: this.now() };
+        term.background = { command, since: this.now(), notify: args.notifyOnExit !== false };
         this.publishUpdate(term);
         returnedEarly = true;
         resolve({
@@ -2496,6 +2541,97 @@ export class TerminalService {
       out.push(run);
     }
     return out.sort((a, b) => a.startedAt - b.startedAt);
+  }
+
+  /* ------------------------------------------------- background endings */
+
+  private readonly backgroundListeners = new Set<(e: BackgroundEnd) => void>();
+  /**
+   * Parked {@link waitForBackground} callers, by the Terminal OBJECT — not its
+   * id. The id is `chatId::name`, so a shell closed and reopened under the same
+   * name gets it back at once, while the old shell's exit is still on its way
+   * through the tree-kill. Keyed by id, that late exit handed the NEW command's
+   * waiters the old command's end, and `wait` reported a still-running job
+   * as finished (review on #577).
+   */
+  private readonly backgroundWaiters = new WeakMap<Terminal, Set<(e: BackgroundEnd) => void>>();
+
+  /**
+   * Hear every `background` command end. Returns the unsubscribe. A throwing
+   * listener is isolated. Waiters ({@link waitForBackground}) are resolved
+   * FIRST, so a listener can see `claimed` and stay quiet.
+   */
+  onBackgroundEnd(fn: (e: BackgroundEnd) => void): () => void {
+    this.backgroundListeners.add(fn);
+    return () => this.backgroundListeners.delete(fn);
+  }
+
+  /**
+   * Resolve when the `background` command holding `chatId`'s terminal `name`
+   * ends — or at once with `null` when that terminal holds none (never
+   * started, already over, or no such terminal), or when `signal` aborts.
+   * The caller tells those apart with {@link backgroundOf}.
+   */
+  waitForBackground(chatId: string, name: string, signal?: AbortSignal): Promise<BackgroundEnd | null> {
+    const term = this.terminals.get(TerminalService.key(chatId, name.trim()));
+    if (!term?.background || signal?.aborted) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      let set = this.backgroundWaiters.get(term);
+      if (!set) this.backgroundWaiters.set(term, (set = new Set()));
+      const waiters = set;
+      const done = (e: BackgroundEnd | null): void => {
+        waiters.delete(waiter);
+        if (!waiters.size && this.backgroundWaiters.get(term) === waiters) {
+          this.backgroundWaiters.delete(term);
+        }
+        signal?.removeEventListener("abort", onAbort);
+        resolve(e);
+      };
+      const waiter = (e: BackgroundEnd): void => done(e);
+      const onAbort = (): void => done(null);
+      waiters.add(waiter);
+      signal?.addEventListener("abort", onAbort);
+    });
+  }
+
+  /** The `background` command a chat's terminal holds right now, if any. */
+  backgroundOf(chatId: string, name: string): { command: string; since: number } | undefined {
+    const bg = this.terminals.get(TerminalService.key(chatId, name.trim()))?.background;
+    return bg ? { command: bg.command, since: bg.since } : undefined;
+  }
+
+  private backgroundEnded(
+    term: Terminal,
+    bg: NonNullable<Terminal["background"]>,
+    end: RunEnd,
+    output: readonly string[],
+  ): void {
+    // Off the map means closed ON PURPOSE (`killAndWait` removes it before the
+    // kill lands) — the human's Close, or the chat's own teardown. A wake about
+    // that would announce something the person did themselves, to a chat that
+    // may be being deleted.
+    const closed = this.terminals.get(term.id) !== term;
+    const waiters = this.backgroundWaiters.get(term);
+    this.backgroundWaiters.delete(term);
+    const event: BackgroundEnd = {
+      chatId: term.chatId,
+      terminalId: term.id,
+      name: term.name,
+      command: bg.command,
+      exitCode: end.result.exitCode,
+      outcome: closed ? "closed" : end.outcome === "shell-exited" ? "shell-exited" : "finished",
+      durationMs: this.now() - bg.since,
+      tail: output.slice(-BACKGROUND_TAIL_LINES).join("\n"),
+      notify: bg.notify,
+      claimed: Boolean(waiters?.size),
+    };
+    for (const fn of [...(waiters ?? []), ...this.backgroundListeners]) {
+      try {
+        fn(event);
+      } catch {
+        // Same isolation as `emitRun`: a listener cannot break the shell.
+      }
+    }
   }
 
   /** Hear every run start and end. Returns the unsubscribe. A throwing listener is isolated. */
