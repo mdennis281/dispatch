@@ -7,6 +7,7 @@ import type { WsServerEvent } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import {
+  type BackgroundEnd,
   TerminalService,
   type ShellProcess,
   type SpawnShell,
@@ -545,6 +546,110 @@ describe("TerminalService — background commands", () => {
     expect(res.output).toBe("hello");
   });
 });
+
+describe("TerminalService — a background command ending", () => {
+  /** Start `serve <text>` in the background and return a way to end it with `exit`. */
+  async function startServe(svc: TerminalService, shells: FakeShell[], opts: { notifyOnExit?: boolean } = {}) {
+    await svc.run({
+      chatId: "c1",
+      name: "bake",
+      command: "serve baking sets",
+      cwd: "C:\\repo",
+      background: true,
+      ...opts,
+    });
+    const shell = shells[shells.length - 1];
+    return (exit: number, lines: string[] = []): Promise<void> => {
+      for (const l of lines) shell.stdout.emit("data", Buffer.from(`${l}\n`));
+      shell.stdout.emit("data", Buffer.from(`${shell.lastMarker()}|${exit}|${exit ? "False" : "True"}|C:\\repo\n`));
+      return new Promise((r) => setImmediate(r));
+    };
+  }
+
+  it("tells listeners which command ended, how, and its last lines", async () => {
+    const { svc, shells } = makeService();
+    const heard: BackgroundEnd[] = [];
+    svc.onBackgroundEnd((e) => heard.push(e));
+    const end = await startServe(svc, shells);
+    await end(2, ["adult-male: clean", "done in 412s"]);
+
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({
+      chatId: "c1",
+      name: "bake",
+      command: "serve baking sets",
+      exitCode: 2,
+      outcome: "finished",
+      notify: true,
+      claimed: false,
+    });
+    expect(heard[0].tail).toContain("done in 412s");
+  });
+
+  it("carries the agent's notifyOnExit: false through", async () => {
+    const { svc, shells } = makeService();
+    const heard: BackgroundEnd[] = [];
+    svc.onBackgroundEnd((e) => heard.push(e));
+    const end = await startServe(svc, shells, { notifyOnExit: false });
+    await end(0);
+    expect(heard[0].notify).toBe(false);
+  });
+
+  it("says nothing for a foreground command", async () => {
+    const { svc } = makeService();
+    const heard: BackgroundEnd[] = [];
+    svc.onBackgroundEnd((e) => heard.push(e));
+    await svc.run({ chatId: "c1", name: "main", command: "printout hi", cwd: "C:\\repo" });
+    expect(heard).toEqual([]);
+  });
+
+  it("marks a terminal closed on purpose as closed, so nobody is woken for it", async () => {
+    const { svc, shells } = makeService();
+    const heard: BackgroundEnd[] = [];
+    svc.onBackgroundEnd((e) => heard.push(e));
+    await startServe(svc, shells);
+    svc.kill("c1::bake");
+    await new Promise((r) => setImmediate(r));
+    expect(heard).toHaveLength(1);
+    expect(heard[0].outcome).toBe("closed");
+  });
+
+  it("hands the end to a parked waiter first, and marks it claimed", async () => {
+    const { svc, shells } = makeService();
+    const heard: BackgroundEnd[] = [];
+    svc.onBackgroundEnd((e) => heard.push(e));
+    const end = await startServe(svc, shells);
+    expect(svc.backgroundOf("c1", "bake")?.command).toBe("serve baking sets");
+
+    const waited = svc.waitForBackground("c1", "bake");
+    await end(0, ["ok"]);
+    const got = await waited;
+    expect(got?.exitCode).toBe(0);
+    expect(heard[0].claimed).toBe(true);
+    expect(svc.backgroundOf("c1", "bake")).toBeUndefined();
+  });
+
+  it("an aborted waiter does not claim the end", async () => {
+    const { svc, shells } = makeService();
+    const heard: BackgroundEnd[] = [];
+    svc.onBackgroundEnd((e) => heard.push(e));
+    const end = await startServe(svc, shells);
+    const ac = new AbortController();
+    const waited = svc.waitForBackground("c1", "bake", ac.signal);
+    ac.abort();
+    expect(await waited).toBeNull();
+    await end(0);
+    expect(heard[0].claimed).toBe(false);
+  });
+
+  it("resolves a wait at once when the terminal holds no background command", async () => {
+    const { svc } = makeService();
+    expect(await svc.waitForBackground("c1", "nope")).toBeNull();
+    await svc.run({ chatId: "c1", name: "main", command: "printout hi", cwd: "C:\\repo" });
+    expect(await svc.waitForBackground("c1", "main")).toBeNull();
+  });
+});
+
 
 describe("TerminalService — kill reaps the whole tree", () => {
   it("tree-kills by pid, not just the shell", async () => {

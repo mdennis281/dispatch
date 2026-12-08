@@ -93,7 +93,7 @@ describe("manager-mcp integration — wait timer hygiene (fake timers)", () => {
     });
 
     // A 100s wait would outlive any test if the timer leaked.
-    const p = wait.handler({ seconds: 100, reason: "CI" }, {});
+    const p = wait.handler({ seconds: 100, terminal: undefined, reason: "CI" }, {});
     expect(vi.getTimerCount()).toBe(1); // the sleep timer is armed
 
     ac.abort();
@@ -108,7 +108,7 @@ describe("manager-mcp integration — wait timer hygiene (fake timers)", () => {
     const bus = new EventBus();
     const { wait } = createManagerTools({ chatId: "c1", bus, broker: nullBroker });
 
-    const p = wait.handler({ seconds: 2, reason: undefined }, {});
+    const p = wait.handler({ seconds: 2, terminal: undefined, reason: undefined }, {});
     expect(vi.getTimerCount()).toBe(1);
 
     await vi.advanceTimersByTimeAsync(2000);
@@ -312,7 +312,7 @@ describe("manager-mcp integration — terminal over a real TerminalService", () 
     });
 
     const r1 = await terminal.handler(
-      { name: "build", command: "cd C:\\Windows", timeoutMs: undefined, background: undefined },
+      { name: "build", command: "cd C:\\Windows", timeoutMs: undefined, background: undefined, notifyOnExit: undefined },
       {},
     );
     expect(r1.isError).toBeFalsy();
@@ -320,7 +320,7 @@ describe("manager-mcp integration — terminal over a real TerminalService", () 
 
     // Second command to the SAME name reuses the one shell — cwd persisted.
     const r2 = await terminal.handler(
-      { name: "build", command: "printout here", timeoutMs: undefined, background: undefined },
+      { name: "build", command: "printout here", timeoutMs: undefined, background: undefined, notifyOnExit: undefined },
       {},
     );
     expect(resultText(r2)).toContain("cwd=C:\\Windows");
@@ -362,13 +362,13 @@ describe("manager-mcp integration — terminal over a real TerminalService", () 
       },
     });
     const first = resultText(
-      await terminal.handler({ name: "b", command: "printout hi", timeoutMs: undefined, background: undefined }, {}),
+      await terminal.handler({ name: "b", command: "printout hi", timeoutMs: undefined, background: undefined, notifyOnExit: undefined }, {}),
     );
     expect(first.startsWith("This chat's managed terminals run on Box")).toBe(true);
     expect(first).toContain('"there" is for a browser running on that machine');
     expect(first).toContain("  :5173 (vite, on box) → here: http://127.0.0.1:41000 · there: http://localhost:5173");
     const second = resultText(
-      await terminal.handler({ name: "b", command: "printout again", timeoutMs: undefined, background: undefined }, {}),
+      await terminal.handler({ name: "b", command: "printout again", timeoutMs: undefined, background: undefined, notifyOnExit: undefined }, {}),
     );
     expect(second.startsWith("[b]")).toBe(true);
     const tail = resultText(await terminalOutput.handler({ name: "b", lines: undefined, grep: undefined, since: undefined, stream: undefined, scope: undefined }, {}));

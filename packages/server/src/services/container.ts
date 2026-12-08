@@ -49,6 +49,7 @@ import { personasFor } from "./personas.js";
 import { ChannelChatService } from "./channel-chats.js";
 import { ChatSummaryService } from "./chat-summary.js";
 import { ChatCompletionNotices } from "./chat-completion-notice.js";
+import { TerminalExitNotices } from "./terminal-exit-notice.js";
 import { SessionBroker } from "./session-broker.js";
 import { TerminalService } from "./terminal.js";
 import { TerminalBackendRegistry, stateDbBackendMemory } from "./terminal-backends.js";
@@ -1548,6 +1549,20 @@ export function createServices(
         // not have that turn derailed by news it did not ask for right now.
         chatMessenger.send({ from, to, message, delivery: "queue" }),
     });
+  // "Your background command finished" — so a chat that started a long job
+  // with `terminal({ background: true })` can end its turn and be woken,
+  // instead of guessing a duration and sleeping on it. Straight to the broker
+  // rather than over the messenger: this is the app speaking to a chat about
+  // its OWN shell, not one chat to another, so there is no sender to admit.
+  const terminalExitNotices = new TerminalExitNotices({
+    onBackgroundEnd: (fn) => terminals.onBackgroundEnd?.(fn) ?? (() => {}),
+    send: async (chatId, text, parts) => {
+      await ensureSession(services, chatId);
+      // `queue`: a turn in flight finishes what it is doing and hears this
+      // next — the same courtesy a peer message gets.
+      await broker.sendMessage(chatId, text, { parts, sendMode: "queue" });
+    },
+  });
   // The nesting walk needs BOTH parent edges, and the reviewer one is a PR
   // record rather than a chat field — so it is assigned here, where the store
   // is, for the same reason `spawnChat` below is.
@@ -2243,6 +2258,7 @@ export function createServices(
       pluginShared?.close();
       chatMessenger.dispose();
       chatCompletionNotices.dispose();
+      terminalExitNotices.dispose();
       // A sign-in CLI left running would hold its account's credentials file
       // open with nobody to finish it.
       accountLogins.dispose();

@@ -9156,6 +9156,8 @@ ${placedNote}`);
                 projectId: session.projectId,
                 q: a.q,
               }),
+            waitForBackground: (name, signal) => terminals.waitForBackground(session.chatId, name, signal),
+            backgroundOf: (name) => terminals.backgroundOf(session.chatId, name),
           }
         : undefined,
       // Bind the worktree catalog to this session's chat + project. `create`
