@@ -32,6 +32,7 @@ import {
   displayResultText,
   peerChatIdFromResult,
   peerResultProse,
+  terminalWaitOutcome,
   toolPresentation,
   type DispatchToolCategory,
 } from "../../../lib/toolPresentations.js";
@@ -364,11 +365,27 @@ export const DispatchToolCard = memo(function DispatchToolCard({
         : state;
   const prompt = promptFor(presentation.tool, presentation.category);
   const promptClass = promptColor(presentation.category);
+  // `wait({ terminal })`: the same one-line row, with the condition beside
+  // the countdown while it runs and, once over, which of the two ended it.
+  const until = sleep ? presentation.untilTerminal : undefined;
+  const waitOutcome = until && result ? terminalWaitOutcome(result.content) : null;
   const sleepText = countdown !== null
     ? `${countdown}s`
-    : sleep
-      ? `waited for ${sleepDuration(presentation.countdownSeconds!)}`
-      : null;
+    : waitOutcome?.notRunning
+      ? `${until} was not running`
+      : waitOutcome?.ended
+        ? `${until} exited ${waitOutcome.exitCode ?? "?"} · after ${sleepDuration(waitOutcome.waitedSeconds ?? 0)}`
+        : sleep
+          ? `waited for ${sleepDuration(presentation.countdownSeconds!)}`
+          : null;
+  const sleepSuffix = !until
+    ? null
+    : countdown !== null
+      ? <>or until <span className="cm-mono text-secondary">{until}</span> exits</>
+      : waitOutcome && !waitOutcome.ended && !waitOutcome.notRunning
+        ? <><span className="cm-mono">{until}</span> still running</>
+        : null;
+  const failedExit = Boolean(waitOutcome?.ended && waitOutcome.exitCode !== 0);
   const cardTitle = sleep ? "Sleep" : presentation.title;
 
   return (
@@ -424,10 +441,21 @@ export const DispatchToolCard = memo(function DispatchToolCard({
               <span className={cn("mr-2 shrink-0 cm-mono !text-xs font-semibold", promptClass)}>
                 {prompt} &gt;
               </span>
-              <span className="cm-mono !text-xs text-secondary opacity-80 transition-[filter,opacity] group-hover/sleep:brightness-125 group-hover/sleep:opacity-100">
+              <span
+                className={cn(
+                  "shrink-0 cm-mono !text-xs text-secondary opacity-80 transition-[filter,opacity] group-hover/sleep:brightness-125 group-hover/sleep:opacity-100",
+                  failedExit && "text-danger",
+                )}
+              >
                 {sleepText}
               </span>
-              <span className="ml-auto"><StateMark state={state} /></span>
+              {sleepSuffix && (
+                <span className="ml-2 flex min-w-0 items-baseline gap-1.5 text-xs text-faint">
+                  <span aria-hidden>·</span>
+                  <span className="min-w-0 truncate">{sleepSuffix}</span>
+                </span>
+              )}
+              <span className="ml-auto pl-2"><StateMark state={state} /></span>
             </Button>
           ) : (
             <>

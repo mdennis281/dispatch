@@ -54,6 +54,12 @@ export interface DispatchToolPresentation {
    * instead of the opaque id the model was working with.
    */
   peerChatId?: string;
+  /**
+   * `wait({ terminal })`: the background command whose end cuts the wait
+   * short. The sleep row names it, so "sleeping 14 min" reads as "until the
+   * bake finishes, at the latest 14 min" rather than a blind timer.
+   */
+  untilTerminal?: string;
 }
 
 /**
@@ -294,6 +300,28 @@ function dispatchPresentation(use: ToolUseRow): DispatchToolPresentation | null 
     category: copy.category,
     countdownSeconds: seconds,
     peerChatId: stringArg(use, "chatId"),
+    ...(mcp.tool === "wait" && stringArg(use, "terminal") ? { untilTerminal: stringArg(use, "terminal") } : {}),
+  };
+}
+
+/** How a `wait({ terminal })` ended, read off its result's JSON trailer. */
+export interface TerminalWaitOutcome {
+  /** The command ended (rather than the time running out). */
+  ended: boolean;
+  /** Nothing was running when the wait was asked for — it never parked. */
+  notRunning?: boolean;
+  exitCode?: number | null;
+  waitedSeconds?: number;
+}
+
+export function terminalWaitOutcome(content: unknown): TerminalWaitOutcome | null {
+  const t = jsonTrailer(resultText(content));
+  if (!t || typeof t.terminal !== "string") return null;
+  if (t.running === false) return { ended: false, notRunning: true };
+  return {
+    ended: t.ended === true,
+    exitCode: typeof t.exitCode === "number" ? t.exitCode : null,
+    waitedSeconds: typeof t.waitedSeconds === "number" ? t.waitedSeconds : undefined,
   };
 }
 

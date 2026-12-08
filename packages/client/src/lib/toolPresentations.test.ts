@@ -6,6 +6,7 @@ import {
   peerChatIdFromResult,
   peerResultProse,
   resultText,
+  terminalWaitOutcome,
   toolPresentation,
 } from "./toolPresentations.js";
 
@@ -80,6 +81,28 @@ describe("tool presentation handlers", () => {
       title: "Brand New Tool",
       subject: "demo",
     });
+  });
+});
+
+describe("wait({ terminal })", () => {
+  it("names the terminal whose end cuts the wait short", () => {
+    expect(
+      toolPresentation(tool("mcp__dispatch-session__wait", { seconds: 840, terminal: "hip-grid7" })),
+    ).toMatchObject({ countdownSeconds: 840, untilTerminal: "hip-grid7" });
+    expect(toolPresentation(tool("mcp__dispatch-session__wait", { seconds: 10 }))).not.toHaveProperty("untilTerminal");
+  });
+
+  it("reads which of the two ended it off the result trailer", () => {
+    const text = (trailer: object) => [{ type: "text", text: `prose\n${JSON.stringify(trailer)}` }];
+    expect(terminalWaitOutcome(text({ terminal: "b", ended: true, exitCode: 2, waitedSeconds: 372 }))).toEqual({
+      ended: true,
+      exitCode: 2,
+      waitedSeconds: 372,
+    });
+    expect(terminalWaitOutcome(text({ terminal: "b", ended: false, waitedSeconds: 840 }))).toMatchObject({ ended: false });
+    expect(terminalWaitOutcome(text({ terminal: "b", running: false }))).toEqual({ ended: false, notRunning: true });
+    // A plain wait's result has no trailer at all.
+    expect(terminalWaitOutcome("Waited 10s. Continuing.")).toBeNull();
   });
 });
 
