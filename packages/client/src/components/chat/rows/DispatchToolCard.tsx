@@ -374,7 +374,10 @@ export const DispatchToolCard = memo(function DispatchToolCard({
     : waitOutcome?.notRunning
       ? `${until} was not running`
       : waitOutcome?.ended
-        ? `${until} exited ${waitOutcome.exitCode ?? "?"} · after ${sleepDuration(waitOutcome.waitedSeconds ?? 0)}`
+        ? // No exit code means the shell went (closed, or died under it) — it
+          // ended, but nothing says it failed, so neither the text nor the
+          // colour may claim it did.
+          `${until} ${typeof waitOutcome.exitCode === "number" ? `exited ${waitOutcome.exitCode}` : "ended"} · after ${sleepDuration(waitOutcome.waitedSeconds ?? 0)}`
         : sleep
           ? `waited for ${sleepDuration(presentation.countdownSeconds!)}`
           : null;
@@ -385,7 +388,7 @@ export const DispatchToolCard = memo(function DispatchToolCard({
       : waitOutcome && !waitOutcome.ended && !waitOutcome.notRunning
         ? <><span className="cm-mono">{until}</span> still running</>
         : null;
-  const failedExit = Boolean(waitOutcome?.ended && waitOutcome.exitCode !== 0);
+  const failedExit = typeof waitOutcome?.exitCode === "number" && waitOutcome.exitCode !== 0;
   const cardTitle = sleep ? "Sleep" : presentation.title;
 
   return (

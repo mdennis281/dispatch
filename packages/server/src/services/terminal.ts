@@ -2546,8 +2546,15 @@ export class TerminalService {
   /* ------------------------------------------------- background endings */
 
   private readonly backgroundListeners = new Set<(e: BackgroundEnd) => void>();
-  /** Parked {@link waitForBackground} callers, by terminal id. */
-  private readonly backgroundWaiters = new Map<string, Set<(e: BackgroundEnd) => void>>();
+  /**
+   * Parked {@link waitForBackground} callers, by the Terminal OBJECT — not its
+   * id. The id is `chatId::name`, so a shell closed and reopened under the same
+   * name gets it back at once, while the old shell's exit is still on its way
+   * through the tree-kill. Keyed by id, that late exit handed the NEW command's
+   * waiters the old command's end, and `wait` reported a still-running job
+   * as finished (review on #577).
+   */
+  private readonly backgroundWaiters = new WeakMap<Terminal, Set<(e: BackgroundEnd) => void>>();
 
   /**
    * Hear every `background` command end. Returns the unsubscribe. A throwing
@@ -2569,13 +2576,13 @@ export class TerminalService {
     const term = this.terminals.get(TerminalService.key(chatId, name.trim()));
     if (!term?.background || signal?.aborted) return Promise.resolve(null);
     return new Promise((resolve) => {
-      let set = this.backgroundWaiters.get(term.id);
-      if (!set) this.backgroundWaiters.set(term.id, (set = new Set()));
+      let set = this.backgroundWaiters.get(term);
+      if (!set) this.backgroundWaiters.set(term, (set = new Set()));
       const waiters = set;
       const done = (e: BackgroundEnd | null): void => {
         waiters.delete(waiter);
-        if (!waiters.size && this.backgroundWaiters.get(term.id) === waiters) {
-          this.backgroundWaiters.delete(term.id);
+        if (!waiters.size && this.backgroundWaiters.get(term) === waiters) {
+          this.backgroundWaiters.delete(term);
         }
         signal?.removeEventListener("abort", onAbort);
         resolve(e);
@@ -2604,8 +2611,8 @@ export class TerminalService {
     // that would announce something the person did themselves, to a chat that
     // may be being deleted.
     const closed = this.terminals.get(term.id) !== term;
-    const waiters = this.backgroundWaiters.get(term.id);
-    this.backgroundWaiters.delete(term.id);
+    const waiters = this.backgroundWaiters.get(term);
+    this.backgroundWaiters.delete(term);
     const event: BackgroundEnd = {
       chatId: term.chatId,
       terminalId: term.id,

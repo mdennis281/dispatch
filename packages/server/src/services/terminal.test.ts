@@ -642,6 +642,23 @@ describe("TerminalService — a background command ending", () => {
     expect(heard[0].claimed).toBe(false);
   });
 
+  it("a closed shell's late exit does not end a wait on the NEW command of the same name", async () => {
+    // A tree-kill that has not landed yet: the old shell's exit arrives AFTER
+    // the name has been reopened, and the new terminal has the same id.
+    const { svc, shells } = makeService({ killTree: () => {} });
+    await startServe(svc, shells);
+    shells[0].pid = 4242;
+    svc.kill("c1::bake");
+    await startServe(svc, shells);
+
+    let settled = false;
+    void svc.waitForBackground("c1", "bake").then(() => (settled = true));
+    shells[0].emit("exit", 1);
+    await new Promise((r) => setImmediate(r));
+    expect(settled).toBe(false);
+    expect(svc.backgroundOf("c1", "bake")?.command).toBe("serve baking sets");
+  });
+
   it("resolves a wait at once when the terminal holds no background command", async () => {
     const { svc } = makeService();
     expect(await svc.waitForBackground("c1", "nope")).toBeNull();
