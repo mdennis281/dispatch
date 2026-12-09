@@ -89,6 +89,7 @@ import {
 } from "../../lib/sendMode.js";
 import { SendModeMenu, SEND_MODE_ICON } from "./SendModeMenu.js";
 import { useSettings } from "../../stores/settings.js";
+import { currentKeybinds, useKeybindMap } from "../../stores/keybinds.js";
 import { useAttention } from "../../stores/attention.js";
 import { focusAttentionItem } from "../attention/focus.js";
 import { blockingQuestion, composerDeferred, isDoubleTap } from "../../lib/composerDefer.js";
@@ -532,11 +533,21 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
   runningRef.current = running;
   const appSendModeRef = useRef(appSendMode);
   appSendModeRef.current = appSendMode;
+  // Which chords send is the user's (Settings → Keyboard), and can change under
+  // a mounted editor — so it is read through a ref like the two above.
+  const keybinds = useKeybindMap();
+  const keybindsRef = useRef(keybinds);
+  keybindsRef.current = keybinds;
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: false }),
-      Placeholder.configure({ placeholder: composerPlaceholder() }),
+      // A function, not a string: TipTap re-asks on every render of the empty
+      // doc, so rebinding Send in Settings re-labels an editor that was already
+      // configured. A string would keep naming the chord it was born with.
+      Placeholder.configure({
+        placeholder: () => composerPlaceholder(currentKeybinds()["composer.send"]),
+      }),
     ],
     content: "",
     // The composer is plain text: what you type is what you send, verbatim. Input
@@ -572,6 +583,7 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
         const mode = sendModeFromKey(event, {
           running: runningRef.current,
           appDefault: appSendModeRef.current,
+          bindings: keybindsRef.current,
         });
         if (mode) {
           event.preventDefault();
@@ -2385,7 +2397,9 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
               aria-disabled={!canSend}
               title={
                 running
-                  ? `${SEND_MODE_LABEL[appSendMode]} — ${sendModeKeyHint(appSendMode)}`
+                  ? [SEND_MODE_LABEL[appSendMode], sendModeKeyHint(appSendMode, undefined, keybinds)]
+                      .filter(Boolean)
+                      .join(" — ")
                   : undefined
               }
               aria-label={phone ? (running ? SEND_MODE_LABEL[appSendMode] : "Send") : undefined}

@@ -81,6 +81,9 @@ import { useAppSections } from "../settings/appSections.js";
 import { SECTIONS } from "../config/sections.js";
 import { requestFocusPanel, type FocusPanelTab } from "../panels/panelBus.js";
 import { Kbd } from "../ui/Kbd.js";
+import { useKeybindHandler, useKeybindMap } from "../../stores/keybinds.js";
+import { formatChord, type KeybindId } from "../../lib/keybinds.js";
+import { isApple } from "../../lib/submitHint.js";
 import { cn } from "../../lib/cn.js";
 import { LAYER } from "../../lib/layers.js";
 import { fuzzyScore } from "../../lib/fuzzy.js";
@@ -99,6 +102,9 @@ interface Command {
   terms?: readonly string[];
   /** Small trailing note under the group label — a transcript hit's age. */
   meta?: string;
+  /** The shortcut that does the same thing — shown as a key cap, so the palette
+   *  teaches the keyboard instead of standing in for it forever. */
+  keybind?: KeybindId;
   run: () => void;
 }
 
@@ -344,17 +350,9 @@ export function CommandPalette({
 
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
-  /* global ⌘/Ctrl-K toggle */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
-        e.preventDefault();
-        onOpenChange(!openRef.current);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onOpenChange]);
+  /* global toggle — ⌘/Ctrl-K unless rebound in Settings → Keyboard */
+  useKeybindHandler("palette.toggle", () => onOpenChange(!openRef.current));
+  const keybinds = useKeybindMap();
 
   /* reset + focus each time it opens */
   useEffect(() => {
@@ -383,6 +381,7 @@ export function CommandPalette({
         // Sidebar.tsx: a value pinned here shadows the project's and the app's
         // defaults instead of falling through to them.
         run: () => createChatAndFocus({ projectId: project.id }),
+        keybind: "chat.new",
       });
       // The cross-cutting catalog: worktrees + shells at chat / project / app
       // scope. Distinct from the per-chat right-panel tabs, which only ever
@@ -450,6 +449,7 @@ export function CommandPalette({
         icon: <FileCog />,
         keywords: "config settings Dispatch manifest instructions subapps mcp agents modes memory export import scaffold reload",
         run: () => openProjectSettings(),
+        keybind: "settings.project",
       });
       // One entry per subpage. This is what the modal couldn't do: its section
       // was local state, so "Skills" was somewhere you had to arrive at rather
@@ -526,6 +526,7 @@ export function CommandPalette({
       icon: <SlidersHorizontal />,
       keywords: "preferences theme webhook config gear notifications",
       run: () => openAppSettings(),
+      keybind: "settings.app",
     });
     for (const s of appSections) {
       list.push({
@@ -536,6 +537,7 @@ export function CommandPalette({
         icon: <s.icon />,
         keywords: `settings preferences ${s.blurb}`,
         run: () => openAppSettings(s.id),
+        ...(s.id === "keybinds" ? { keybind: "settings.keybinds" as const } : {}),
       });
     }
 
@@ -802,6 +804,9 @@ export function CommandPalette({
                   </span>
                   {cmd.meta && <span className="text-2xs text-faint">{cmd.meta}</span>}
                 </span>
+                {cmd.keybind && keybinds[cmd.keybind] && (
+                  <Kbd className="shrink-0">{formatChord(keybinds[cmd.keybind], isApple())}</Kbd>
+                )}
               </button>
             ))
           )}

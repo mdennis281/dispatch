@@ -56,6 +56,7 @@ import { transcriptView } from "./transcriptView.js";
 import { useChatMessages, useChatPage, useMessages } from "../../stores/messages.js";
 import { loadExemptions, loadOlderMessages, reloadChatMessages } from "../../stores/index.js";
 import { useChats } from "../../stores/chats.js";
+import { useKeybindHandler, useKeybindLabel } from "../../stores/keybinds.js";
 import { useDisplayStatus } from "../../stores/scheduler.js";
 import { useProjects } from "../../stores/projects.js";
 import { usePanels } from "../../stores/panels.js";
@@ -244,18 +245,13 @@ export function ChatView({ chat }: { chat: Chat }) {
   const transcriptRef = useRef<HTMLDivElement>(null);
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
+  const findChord = useKeybindLabel("chat.find");
 
-  // Own the browser's find shortcut while a chat is open. The transcript search
-  // understands paging and can therefore find rows that aren't loaded yet.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
-      event.preventDefault();
-      openSearch();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [openSearch]);
+  // Own the browser's find shortcut (⌘F by default — Settings → Keyboard) while
+  // a chat is open. The transcript search understands paging and can therefore
+  // find rows that aren't loaded yet; with no chat mounted nobody claims it and
+  // the browser's own find runs.
+  useKeybindHandler("chat.find", openSearch);
 
   // Search means the whole transcript, not just the newest window. Page to the
   // beginning once when the bar opens; stop if a request makes no progress so a
@@ -673,7 +669,7 @@ export function ChatView({ chat }: { chat: Chat }) {
                 <div className="flex flex-col">
                   <MenuItem
                     icon={<Search />}
-                    hint="⌘/Ctrl+F"
+                    hint={findChord || undefined}
                     onClick={() => {
                       openSearch();
                       close();

@@ -16,6 +16,8 @@
  * `(pointer: coarse)` is the same signal `index.css` uses for its touch rules.
  */
 
+import { formatChord } from "./keybinds.js";
+
 /**
  * Exported for the composer's stand-down stub, which has to name the gesture
  * that hands the box back — a double TAP or a double CLICK. Same reading of the
@@ -49,11 +51,14 @@ export function isApple(): boolean {
 }
 
 /**
- * Placeholder for the message composer, resolved once per call site. It can't
- * change without the window moving to another machine, so there is no hook and
- * no listener here.
+ * Placeholder for the message composer, naming whatever Send is bound to
+ * (`lib/keybinds`). The composer passes a function to TipTap rather than a
+ * string, so a rebind in Settings reaches an already-open composer.
+ *
+ * An unbound Send names nothing: the button is then the only way, and a hint
+ * naming the default chord would be a key that does nothing.
  */
-export function composerPlaceholder(): string {
-  if (isTouchPrimary()) return "Message agent";
-  return `Message agent — ${isApple() ? "⌘↵" : "Ctrl↵"} to send`;
+export function composerPlaceholder(sendChord: string | null = "mod+enter"): string {
+  if (isTouchPrimary() || !sendChord) return "Message agent";
+  return `Message agent — ${formatChord(sendChord, isApple())} to send`;
 }

@@ -43,6 +43,7 @@ import { APP_SECTIONS, APP_SECTION_BY_ID, pluginSectionDef, useAppSections } fro
 import { useSlots } from "../../plugins/slots.js";
 import { PluginSlot } from "../../plugins/PluginSlot.js";
 import { AppearanceSection } from "./sections/AppearanceSection.js";
+import { KeybindsSection } from "./sections/KeybindsSection.js";
 import { AccountsSection } from "./sections/AccountsSection.js";
 import { ChatSection } from "./sections/ChatSection.js";
 import { ReviewSection } from "./sections/ReviewSection.js";
@@ -257,6 +258,10 @@ export function AppSettingsView() {
           <PermissionsSection />
         ) : section === "plugins" ? (
           <PluginsSection />
+        ) : section === "keybinds" ? (
+          // Ahead of the gate for the same reason as storage: it lives in this
+          // browser, so a server that can't load settings mustn't cost it.
+          <KeybindsSection />
         ) : section === "storage" ? (
           // Ahead of the `!paneProps` gate: the survey is of THIS device and
           // needs nothing from the server, so a settings load failure costs

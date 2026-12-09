@@ -29,6 +29,7 @@ import {
   sendModeKeyHint,
   type SendMode,
 } from "../../lib/sendMode.js";
+import { useKeybindMap } from "../../stores/keybinds.js";
 
 /** One glyph per mode, reused by the Send button so the two always agree. */
 export const SEND_MODE_ICON: Record<SendMode, ReactNode> = {
@@ -46,10 +47,11 @@ export function SendModeMenu({
   appDefault: SendMode;
   /** Send the box's contents with this mode, now. */
   onSend: (mode: SendMode) => void;
-  /** Make this mode the app-wide default (Ctrl/⌘↵ and the button). */
+  /** Make this mode the app-wide default (the Send chord and the button). */
   onPinDefault: (mode: SendMode) => void;
   phone: boolean;
 }) {
+  const keybinds = useKeybindMap();
   return (
     <Popover
       side="top"
@@ -85,7 +87,12 @@ export function SendModeMenu({
                 icon={SEND_MODE_ICON[mode]}
                 active={mode === appDefault}
                 title={SEND_MODE_BLURB[mode]}
-                hint={<Kbd>{sendModeKeyHint(mode)}</Kbd>}
+                hint={
+                  // Unbound in Settings → no cap at all, rather than an empty one.
+                  sendModeKeyHint(mode, undefined, keybinds) ? (
+                    <Kbd>{sendModeKeyHint(mode, undefined, keybinds)}</Kbd>
+                  ) : undefined
+                }
                 onClick={() => {
                   close();
                   onSend(mode);

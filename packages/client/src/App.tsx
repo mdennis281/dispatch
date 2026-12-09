@@ -55,6 +55,7 @@ import { startViewportTracking } from "./stores/viewport.js";
 import { cn } from "./lib/cn.js";
 import { RegionErrorBoundary } from "./components/ErrorBoundary.js";
 import { ArtifactPaneHost } from "./components/artifacts/ArtifactPaneHost.js";
+import { useAppKeybinds } from "./components/layout/useAppKeybinds.js";
 
 /**
  * Empty state when no chat is open — including right after a project switch,
@@ -102,6 +103,11 @@ export default function App() {
   const pane = useLayout((s) => s.pane);
   const setLeftOpen = useLayout((s) => s.setLeftOpen);
   const setPane = useLayout((s) => s.setPane);
+
+  // Every global shortcut (Settings → Keyboard) dispatches from one window
+  // listener installed here, in the one component that is mounted for the life
+  // of the shell.
+  useAppKeybinds();
 
   /**
    * The phone's back/forward gesture: a swipe from the left edge unwinds the

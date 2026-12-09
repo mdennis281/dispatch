@@ -16,6 +16,7 @@ import {
   Bell,
   BookMarked,
   KeyRound,
+  Keyboard,
   MessageSquare,
   Palette,
   Plug,
@@ -52,6 +53,16 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Light, dark, or follow the OS",
     explainer:
       "Saved in this browser only, and applies immediately.",
+  },
+  {
+    id: "keybinds",
+    icon: Keyboard,
+    label: "Keyboard",
+    blurb: "Which key sends, and every other shortcut",
+    explainer:
+      "Saved in this browser only, and applies immediately — shortcuts belong to a keyboard, " +
+      "so a Mac, a PC and a phone each keep their own. Click a shortcut, then press the keys " +
+      "you want.",
   },
   {
     id: "chat",
