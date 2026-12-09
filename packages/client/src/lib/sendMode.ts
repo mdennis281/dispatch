@@ -14,10 +14,20 @@
  *
  * The server owns the behaviour (`SendMode` in shared, `pendingSends` in the
  * broker). This file owns only the presentation: labels, the key hints, and the
- * event → mode mapping the composer's `handleKeyDown` asks for.
+ * event → mode mapping the composer's `handleKeyDown` asks for. WHICH chords
+ * those are is the user's call now — see `lib/keybinds`, where they are the
+ * three `composer.*` rows.
  */
 import { DEFAULT_SEND_MODE, type SendMode } from "@dispatch/shared";
 import { isApple } from "./submitHint.js";
+import {
+  chordFromEvent,
+  formatChord,
+  resolveKeybinds,
+  type KeyLike,
+  type KeybindId,
+  type KeybindMap,
+} from "./keybinds.js";
 
 export { DEFAULT_SEND_MODE, type SendMode };
 
@@ -38,57 +48,62 @@ export const SEND_MODE_BLURB: Record<SendMode, string> = {
   interrupt: "Stop the turn now and send this instead.",
 };
 
-/**
- * The chord, spelled for THIS machine.
- *
- * `⌘` on a Mac and `Ctrl` everywhere else, and only ever one of them: naming
- * the other platform's modifier is noise at best and wrong at worst (the same
- * reasoning, and the same `isApple`, as the composer placeholder).
- *
- * `steer` is the bare default chord rather than a third modifier, because it IS
- * what the button does — see {@link sendModeFromKey}.
- */
-export function sendModeKeyHint(mode: SendMode, apple = isApple()): string {
-  const mod = apple ? "⌘" : "Ctrl";
-  if (mode === "queue") return "⇧↵";
-  if (mode === "interrupt") return `${mod}⇧↵`;
-  return `${mod}↵`;
-}
+/** Which binding drives each mode. `steer` is Send itself — see {@link sendModeFromKey}. */
+const MODE_ACTION: Record<SendMode, KeybindId> = {
+  steer: "composer.send",
+  queue: "composer.queue",
+  interrupt: "composer.interrupt",
+};
 
-/** Just the modifiers pressed, so the table below reads as a table. */
-function chord(event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): string {
-  return `${event.metaKey || event.ctrlKey ? "mod" : ""}${event.shiftKey ? "+shift" : ""}`;
+/** The shipped chords — what a caller that passes no map (tests, cold paths) gets. */
+const defaults = (apple: boolean) => resolveKeybinds({}, apple);
+
+/**
+ * The chord for `mode`, spelled for THIS machine — `""` when the user unbound it,
+ * so a menu shows no hint rather than one that lies.
+ */
+export function sendModeKeyHint(
+  mode: SendMode,
+  apple = isApple(),
+  bindings: KeybindMap = defaults(apple),
+): string {
+  return formatChord(bindings[MODE_ACTION[mode]], apple);
 }
 
 /**
  * Which mode a keydown asks for, or `null` for "not a send — leave the event
  * alone".
  *
- * `mod↵` deliberately resolves to the app DEFAULT rather than hard-coding
+ * The Send chord deliberately resolves to the app DEFAULT rather than hard-coding
  * `steer`: it is the same action as clicking the button, and a user who set the
  * default to Queue would otherwise find the main chord and the main button
  * disagreeing. The two explicit chords always mean exactly what they say.
  *
- * Bare `⇧↵` only claims the event while a turn is running. Idle, it is the
- * newline the editor has always inserted — a binding that stole it outright
- * would cost every multi-line message to buy a mid-turn shortcut.
+ * Idle, there is no turn to steer, queue behind or interrupt, so every chord
+ * just SENDS — a chord that silently stopped working the moment the agent went
+ * idle would read as the composer being broken. The one exception is a Queue
+ * chord that is also a newline key (the shipped ⇧↵): idle, it stays the newline
+ * the editor has always inserted. A binding that stole it outright would cost
+ * every multi-line message to buy a mid-turn shortcut.
  */
 export function sendModeFromKey(
-  event: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean },
-  { running, appDefault }: { running: boolean; appDefault: SendMode },
+  event: KeyLike,
+  {
+    running,
+    appDefault,
+    apple = isApple(),
+    bindings = defaults(apple),
+  }: { running: boolean; appDefault: SendMode; apple?: boolean; bindings?: KeybindMap },
 ): SendMode | null {
-  if (event.key !== "Enter") return null;
-  switch (chord(event)) {
-    case "mod":
-      return running ? appDefault : DEFAULT_SEND_MODE;
-    // Idle it still SENDS rather than doing nothing. `mod↵` with a stray shift
-    // held has always sent, and a chord that silently stopped working the moment
-    // the agent went idle would read as the composer being broken.
-    case "mod+shift":
-      return running ? "interrupt" : DEFAULT_SEND_MODE;
-    case "+shift":
-      return running ? "queue" : null;
-    default:
-      return null;
+  const chord = chordFromEvent(event, apple);
+  if (!chord) return null;
+  // Precedence send → interrupt → queue, so two composer rows on one chord
+  // (which Settings flags) still resolve to the least surprising thing: a send.
+  if (chord === bindings["composer.send"]) return running ? appDefault : DEFAULT_SEND_MODE;
+  if (chord === bindings["composer.interrupt"]) return running ? "interrupt" : DEFAULT_SEND_MODE;
+  if (chord === bindings["composer.queue"]) {
+    if (running) return "queue";
+    return chord === "enter" || chord === "shift+enter" ? null : DEFAULT_SEND_MODE;
   }
+  return null;
 }
