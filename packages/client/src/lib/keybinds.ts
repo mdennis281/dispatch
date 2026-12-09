@@ -28,10 +28,9 @@ const MOD_ORDER = ["mod", "ctrl", "alt", "shift"] as const;
 type Modifier = (typeof MOD_ORDER)[number];
 
 /**
- * Physical keys whose `event.key` a modifier rewrites. Shift+, is `<` on a US
- * layout and Option+N is a dead key on a Mac — reading `key` would make
- * `mod+shift+,` unpressable and every Option chord unbindable. `code` is the
- * physical key, so these read the same with any modifier held.
+ * The physical-key FALLBACK for when a modifier has rewritten `event.key`:
+ * Shift+, is `<` on a US layout and Option+N is a dead key on a Mac. Only a
+ * fallback — see {@link keyName} for why `key` comes first.
  */
 const CODE_KEYS: Record<string, string> = {
   Comma: ",",
@@ -48,6 +47,14 @@ const CODE_KEYS: Record<string, string> = {
   Space: "space",
 };
 
+function keyFromCode(code: string): string | null {
+  const letter = /^Key([A-Z])$/.exec(code);
+  if (letter) return letter[1]!.toLowerCase();
+  const digit = /^Digit(\d)$/.exec(code);
+  if (digit) return digit[1]!;
+  return CODE_KEYS[code] ?? null;
+}
+
 /** Pressing one of these alone is a chord in progress, not a chord. */
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "OS", "Hyper", "Super"]);
 
@@ -63,20 +70,35 @@ export interface KeyLike {
   isComposing?: boolean;
 }
 
-/** The key part of a chord, read off an event. */
-function keyName(event: KeyLike): string | null {
-  if (MODIFIER_KEYS.has(event.key)) return null;
-  const code = event.code ?? "";
-  const letter = /^Key([A-Z])$/.exec(code);
-  if (letter) return letter[1]!.toLowerCase();
-  const digit = /^Digit(\d)$/.exec(code);
-  if (digit) return digit[1]!;
-  if (code in CODE_KEYS) return CODE_KEYS[code]!;
-  if (!event.key) return null;
+/**
+ * The key part of a chord, read off an event.
+ *
+ * `key` FIRST, because a chord means the key with that LABEL: `code` is the
+ * QWERTY position, so on Dvorak Ctrl+K reads as `KeyV` and on AZERTY Ctrl+,
+ * as `KeyM` — every default would be bound to a different key than the one
+ * Settings names. `code` is the fallback only where `key` no longer names the
+ * key itself: a dead key, a non-ASCII character (what Option makes on a Mac),
+ * or a symbol that Shift produced (`<` for `,`). The last means `/` typed as
+ * Shift+7 on QWERTZ reads `shift+7` — honest, if not the default, and
+ * rebindable — rather than every QWERTY Shift chord reading as its symbol.
+ */
+function keyName(event: KeyLike, apple: boolean): string | null {
+  const { key } = event;
+  if (!key || MODIFIER_KEYS.has(key)) return null;
   // Named rather than literal, because `+` is the chord separator: numpad + as
   // a raw key would spell `mod++`, which no parser can split back apart.
-  if (event.key === "+") return "plus";
-  return event.key === " " ? "space" : event.key.toLowerCase();
+  if (key === "+" && !event.shiftKey) return "plus";
+  if (key === " ") return "space";
+  if (key.length > 1 && key !== "Dead") return key.toLowerCase(); // Enter, ArrowUp, F2…
+  const optionRewritten = apple && !!event.altKey;
+  if (key.length === 1 && !optionRewritten) {
+    if (/^[a-z0-9]$/i.test(key)) return key.toLowerCase();
+    if (/^[!-~]$/.test(key) && !event.shiftKey) return key; // printable ASCII
+  }
+  const physical = keyFromCode(event.code ?? "");
+  if (physical) return physical;
+  if (key === "Dead") return null;
+  return key === "+" ? "plus" : key.toLowerCase();
 }
 
 /**
@@ -86,7 +108,7 @@ function keyName(event: KeyLike): string | null {
 export function chordFromEvent(event: KeyLike, apple: boolean): string | null {
   if (event.isComposing) return null;
   if (!apple && event.metaKey) return null;
-  const key = keyName(event);
+  const key = keyName(event, apple);
   if (!key) return null;
   const mods: Modifier[] = [];
   if (apple ? event.metaKey : event.ctrlKey) mods.push("mod");

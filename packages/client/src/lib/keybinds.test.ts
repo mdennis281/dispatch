@@ -34,6 +34,30 @@ describe("chordFromEvent", () => {
     );
   });
 
+  it("reads the key's LABEL, not its QWERTY position, on other layouts", () => {
+    // Dvorak: the key labelled K sits where QWERTY has V.
+    expect(chordFromEvent(ev("k", "KeyV", { ctrlKey: true }), false)).toBe("mod+k");
+    expect(chordFromEvent(ev("f", "KeyY", { metaKey: true }), true)).toBe("mod+f");
+    // AZERTY: `,` sits where QWERTY has M; A and Q are swapped.
+    expect(chordFromEvent(ev(",", "KeyM", { ctrlKey: true }), false)).toBe("mod+,");
+    expect(chordFromEvent(ev("a", "KeyQ", { ctrlKey: true }), false)).toBe("mod+a");
+    // Shift+Ctrl+O still reads as o, whatever case the browser reports.
+    expect(chordFromEvent(ev("O", "KeyS", { ctrlKey: true, shiftKey: true }), false)).toBe(
+      "mod+shift+o",
+    );
+  });
+
+  it("falls back to the physical key only where a modifier rewrote the label", () => {
+    // Shift+= is `+` on a US layout: the key is still `=`.
+    expect(chordFromEvent(ev("+", "Equal", { ctrlKey: true, shiftKey: true }), false)).toBe(
+      "mod+shift+=",
+    );
+    // Option makes a non-ASCII character on a Mac.
+    expect(chordFromEvent(ev("˚", "KeyK", { metaKey: true, altKey: true }), true)).toBe(
+      "mod+alt+k",
+    );
+  });
+
   it("is not a chord yet while only a modifier is down, mid-IME, or with the Windows key", () => {
     expect(chordFromEvent(ev("Shift", "ShiftLeft", { shiftKey: true }), false)).toBeNull();
     expect(chordFromEvent(ev("Enter", "Enter", { isComposing: true }), false)).toBeNull();
