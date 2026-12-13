@@ -52,6 +52,7 @@ import { tmpdir } from "node:os";
 import {
   BROWSER_MCP_SERVERS,
   BrowserMcpConfigSchema,
+  browserPreviewEnabled,
   resolveMcpEnablement,
   type BrowserMcpConfig,
   type BrowserMcpServer,
@@ -326,10 +327,7 @@ export function buildBrowserMcpServers(
       opts.onUnavailable?.(name, spec.pkg);
       continue;
     }
-    // "no-chat" rather than "shared": it names what actually happened, so a
-    // stray dir on disk says which caller omitted the id instead of implying
-    // some deliberate sharing arrangement.
-    const outDir = join(tmpdir(), "dispatch-browser-mcp", opts.chatId ?? "no-chat");
+    const outDir = browserOwnerDir(opts.chatId);
     const realArgs = [entry, ...spec.args(cfg, outDir)];
     // The SAME argv with the per-chat output dir standing in as a placeholder.
     // Keying the manifest on `realArgs` would fold the chat id into the hash and
@@ -356,6 +354,11 @@ export function buildBrowserMcpServers(
             outDir,
             "--manifest",
             manifestPathFor(name, keyArgs),
+            // The live preview's side port is chosen and injected by the SHIM
+            // at spawn time, never added to `realArgs`: a per-spawn port there
+            // would change the manifest key and make every session cold. This
+            // flag only says which server's argument shape to use.
+            ...(browserPreviewEnabled(name, cfg) ? ["--preview", name] : []),
             "--",
             process.execPath,
             ...realArgs,
@@ -426,6 +429,8 @@ export interface RelayMcpServerOptions {
    */
   bundled?: { backendId: string; process: TerminalBundledProcess };
   chatId?: string;
+  /** False when the project turned the live preview off (`browser.preview`). */
+  preview?: boolean;
 }
 
 /**
@@ -434,7 +439,7 @@ export interface RelayMcpServerOptions {
  * exits because the far side went away (see `placement.ts`).
  */
 export function relayMcpServer(opts: RelayMcpServerOptions): McpServerConfig {
-  const outDir = join(tmpdir(), "dispatch-browser-mcp", opts.chatId ?? "no-chat");
+  const outDir = browserOwnerDir(opts.chatId);
   const manifest = opts.bundled
     ? manifestPathFor(opts.bundled.process.server as BrowserMcpServer, [
         "relay",
@@ -452,11 +457,33 @@ export function relayMcpServer(opts: RelayMcpServerOptions): McpServerConfig {
       "--owner-dir",
       outDir,
       ...(manifest ? ["--manifest", manifest] : []),
+      // A placed browser runs on the other machine, out of the preview's
+      // reach. The flag makes the shim record that, so the preview can say
+      // "not available here" rather than "nothing started".
+      ...(opts.bundled && opts.preview !== false && isBrowserMcpServer(opts.bundled.process.server)
+        ? ["--preview", opts.bundled.process.server]
+        : []),
       "--relay",
       opts.socketPath,
     ],
     env: { [RELAY_TOKEN_ENV]: opts.token },
   };
+}
+
+/**
+ * The per-chat directory every browser shim owns: its cwd, its output dir,
+ * the process-ownership marker, and where it publishes its live-preview
+ * descriptor (`preview-<server>.json`, read by `services/browser-preview.ts`).
+ *
+ * Under `os.tmpdir()`, so it is shared by every Dispatch instance on the box
+ * (see project memory `browser-mcp-marker-is-machine-wide`); chat ids keep the
+ * instances apart.
+ */
+export function browserOwnerDir(chatId: string | undefined): string {
+  // "no-chat" rather than "shared": it names what actually happened, so a
+  // stray dir on disk says which caller omitted the id instead of implying
+  // some deliberate sharing arrangement.
+  return join(tmpdir(), "dispatch-browser-mcp", chatId ?? "no-chat");
 }
 
 /**

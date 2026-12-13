@@ -308,6 +308,49 @@ describe("buildBrowserMcpServers", () => {
     });
     expect(Object.keys(servers)).toEqual(["playwright"]);
   });
+
+  describe("live preview flag", () => {
+    const shimFlags = (s: { args?: string[] }) => s.args!.slice(0, s.args!.indexOf("--"));
+    const previewOf = (s: { args?: string[] }) => {
+      const flags = shimFlags(s);
+      const i = flags.indexOf("--preview");
+      return i === -1 ? undefined : flags[i + 1];
+    };
+
+    it("tells each shim which server it fronts, as a SHIM flag, on a CDP engine", () => {
+      const servers = buildBrowserMcpServers({ subApps: [webApp] });
+      expect(previewOf(servers.playwright!)).toBe("playwright");
+      expect(previewOf(servers["chrome-devtools"]!)).toBe("chrome-devtools");
+      // Nothing preview-shaped reaches the real server's argv: its port is the
+      // shim's to pick at spawn.
+      const real = servers.playwright!.args!.slice(servers.playwright!.args!.indexOf("--") + 1);
+      expect(real.some((a) => a.includes("remote-debugging") || a === "--config" || a === "--preview")).toBe(false);
+    });
+
+    it("leaves the manifest key alone — previewed or not, the same cache", () => {
+      const manifestOf = (s: { args?: string[] }) => s.args![s.args!.indexOf("--manifest") + 1];
+      const on = buildBrowserMcpServers({ subApps: [webApp] });
+      const off = buildBrowserMcpServers({ subApps: [webApp], config: BrowserMcpConfigSchema.parse({ preview: false }) });
+      expect(manifestOf(on.playwright!)).toBe(manifestOf(off.playwright!));
+      expect(manifestOf(on["chrome-devtools"]!)).toBe(manifestOf(off["chrome-devtools"]!));
+    });
+
+    it("is absent with preview: false, and for playwright on an engine without CDP", () => {
+      const off = buildBrowserMcpServers({ subApps: [webApp], config: BrowserMcpConfigSchema.parse({ preview: false }) });
+      expect(previewOf(off.playwright!)).toBeUndefined();
+      expect(previewOf(off["chrome-devtools"]!)).toBeUndefined();
+
+      const firefox = buildBrowserMcpServers({ subApps: [webApp], config: BrowserMcpConfigSchema.parse({ engine: "firefox" }) });
+      expect(previewOf(firefox.playwright!)).toBeUndefined();
+      // chrome-devtools drives Chrome whatever `engine` says.
+      expect(previewOf(firefox["chrome-devtools"]!)).toBe("chrome-devtools");
+    });
+
+    it("is never passed to the eager (catalog) spawn", () => {
+      const eager = buildBrowserMcpServers({ subApps: [webApp], eager: true });
+      expect(eager.playwright!.args).not.toContain("--preview");
+    });
+  });
 });
 
 describe("manifest browser block", () => {

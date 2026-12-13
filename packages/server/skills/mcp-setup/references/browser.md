@@ -34,6 +34,7 @@ browser:                      # long form
   headless: false             # watch it work (default: headless)
   viewport: "1440x900"        # default 1280x800
   engine: chrome              # chrome | chromium | firefox | webkit | msedge
+  preview: false              # close the live-preview port (default: on)
 ```
 
 ## Where they run
@@ -90,6 +91,18 @@ process, and `--isolated` gives each an ephemeral profile with a debugging port
 chosen by the launcher. There is no fixed port to collide on. A browser server
 you configure *yourself* still needs the lease — this exemption is theirs, not a
 general rule.
+
+## Live preview
+
+The human can watch the agent's browser from a Dispatch pane and take control
+of it. The agent's server is untouched: it still launches its own Chrome over
+its own pipe with the same flags. The shim fronting it adds one extra LOOPBACK
+`--remote-debugging-port` at spawn, published in
+`<tmp>/dispatch-browser-mcp/<chatId>/preview-<server>.json`. Dispatch attaches a
+second CDP client to it only while someone is watching. Chromium-family engines
+only (no preview on `firefox`/`webkit`), local placement only, and
+`preview: false` closes the port entirely. Protocol:
+`packages/shared/src/browser-preview.ts`.
 
 ## Overriding one
 

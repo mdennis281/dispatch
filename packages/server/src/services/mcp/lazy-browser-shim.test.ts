@@ -85,9 +85,10 @@ let manifest: string;
 let marker: string;
 let owner: string;
 let workspace: string;
+let argvLog: string;
 const running: ChildProcessWithoutNullStreams[] = [];
 
-function startShim(): Client {
+function startShim(opts: { preview?: string } = {}): Client {
   const child = spawn(
     process.execPath,
     [
@@ -96,11 +97,14 @@ function startShim(): Client {
       owner,
       "--manifest",
       manifest,
+      ...(opts.preview ? ["--preview", opts.preview] : []),
       "--",
       process.execPath,
       FAKE,
       "--marker",
       marker,
+      "--argv-log",
+      argvLog,
     ],
     { stdio: ["pipe", "pipe", "pipe"] },
   ) as ChildProcessWithoutNullStreams;
@@ -122,6 +126,7 @@ beforeEach(async () => {
   marker = join(dir, "started.log");
   owner = join(dir, "owner");
   workspace = join(dir, "workspace");
+  argvLog = join(dir, "argv.json");
   await mkdir(workspace);
 });
 
@@ -334,5 +339,99 @@ describe("lazy-browser-shim", () => {
     expect(pong.result).toEqual({});
     expect(pong.error).toBeUndefined();
     expect(await spawned()).toBe(false);
+  });
+
+  describe("live preview side port", () => {
+    /** What the real server was actually launched with. */
+    async function realArgv(): Promise<{ pid: number; argv: string[] }> {
+      return JSON.parse(await readFile(argvLog, "utf8")) as { pid: number; argv: string[] };
+    }
+    const descriptorAt = (server: string) => join(owner, `preview-${server}.json`);
+
+    async function callOnce(client: Client): Promise<void> {
+      await client.request(1, "initialize", { protocolVersion: "2024-11-05" });
+      client.notify("notifications/initialized");
+      const called = await client.request(3, "tools/call", { name: "look" });
+      expect((called.result as { content: { text: string }[] }).content[0]!.text).toBe("called look");
+    }
+
+    it("chrome-devtools: injects --chromeArg with a free port and publishes it", async () => {
+      const client = startShim({ preview: "chrome-devtools" });
+      await callOnce(client);
+
+      const { pid, argv } = await realArgv();
+      const arg = argv.find((a) => a.startsWith("--chromeArg=--remote-debugging-port="));
+      expect(arg).toBeDefined();
+      const port = Number(arg!.split("=").pop());
+      expect(port).toBeGreaterThan(0);
+
+      const descriptor = JSON.parse(await readFile(descriptorAt("chrome-devtools"), "utf8")) as Record<string, unknown>;
+      expect(descriptor).toMatchObject({ v: 1, server: "chrome-devtools", port, pid });
+      expect(typeof descriptor.shimPid).toBe("number");
+    });
+
+    it("playwright: writes a --config file carrying the port, since it has no Chrome-args flag", async () => {
+      const client = startShim({ preview: "playwright" });
+      await callOnce(client);
+
+      const { argv } = await realArgv();
+      const at = argv.indexOf("--config");
+      expect(at).toBeGreaterThan(-1);
+      const config = JSON.parse(await readFile(argv[at + 1]!, "utf8")) as {
+        browser: { launchOptions: { args: string[] } };
+      };
+      const descriptor = JSON.parse(await readFile(descriptorAt("playwright"), "utf8")) as { port: number };
+      expect(config.browser.launchOptions.args).toEqual([`--remote-debugging-port=${descriptor.port}`]);
+    });
+
+    it("removes its descriptor when it exits", async () => {
+      const client = startShim({ preview: "chrome-devtools" });
+      await callOnce(client);
+      await access(descriptorAt("chrome-devtools"));
+
+      const child = running.splice(0)[0]!;
+      child.stdin.end();
+      await once(child, "exit");
+      await expect(access(descriptorAt("chrome-devtools"))).rejects.toThrow();
+    });
+
+    it("adds nothing at all without --preview", async () => {
+      const client = startShim();
+      await callOnce(client);
+      const { argv } = await realArgv();
+      expect(argv.some((a) => a.includes("remote-debugging-port") || a === "--config")).toBe(false);
+      await expect(access(descriptorAt("chrome-devtools"))).rejects.toThrow();
+      await expect(access(descriptorAt("playwright"))).rejects.toThrow();
+    });
+
+    it("a preview that fails to prepare still spawns the server, exactly as before", async () => {
+      // A DIRECTORY where the Playwright config file goes, so writing it throws.
+      await mkdir(join(owner, "preview-playwright.config.json"), { recursive: true });
+      const client = startShim({ preview: "playwright" });
+      await callOnce(client);
+
+      const { argv } = await realArgv();
+      expect(argv.includes("--config")).toBe(false);
+      await expect(access(descriptorAt("playwright"))).rejects.toThrow();
+    });
+
+    it("keeps frame order while the port is being picked (cold start, burst of frames)", async () => {
+      // Everything is written back to back, before the asynchronous port pick
+      // can finish — the window in which a second spawn, or a frame answered
+      // ahead of the handshake, would happen.
+      const client = startShim({ preview: "chrome-devtools" });
+      const init = client.request(1, "initialize", { protocolVersion: "2024-11-05" });
+      client.notify("notifications/initialized");
+      const tools = client.request(2, "tools/list");
+      const call = client.request(3, "tools/call", { name: "look" });
+      const call2 = client.request(4, "tools/call", { name: "look" });
+
+      expect(((await init).result as { serverInfo: { name: string } }).serverInfo.name).toBe("fake");
+      expect(((await tools).result as { tools: { name: string }[] }).tools[0]!.name).toBe("look");
+      expect(((await call).result as { content: { text: string }[] }).content[0]!.text).toBe("called look");
+      expect((await call2).id).toBe(4);
+      // One server, not two.
+      expect((await readFile(marker, "utf8")).trim().split(/\r?\n/)).toHaveLength(1);
+    });
   });
 });

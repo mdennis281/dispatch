@@ -16,6 +16,14 @@ const marker = argv[argv.indexOf("--marker") + 1];
 if (marker) appendFileSync(marker, "start\n");
 
 /**
+ * `--argv-log <path>`: record this process's own argv and pid, so the shim's
+ * spawn-time argument injection (the live-preview port) is asserted on what
+ * the server actually received rather than on what the shim meant to send.
+ */
+const argvLogAt = argv.indexOf("--argv-log");
+if (argvLogAt !== -1) writeFileSync(argv[argvLogAt + 1], JSON.stringify({ pid: process.pid, argv }));
+
+/**
  * Records HOW this process was asked to stop (`--graceful <path>`).
  *
  * Stdin EOF is the shutdown an MCP stdio server is built around; a SIGTERM kill

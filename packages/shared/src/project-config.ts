@@ -264,6 +264,15 @@ export const BrowserMcpConfigSchema = z.object({
    * for `playwright` / `chrome-devtools` overrides it per server.
    */
   location: McpLocationSchema.default("terminal"),
+  /**
+   * Let the human watch (and take over) the agent's browser from a Dispatch
+   * pane. On by default. When on, the shim that fronts each server opens one
+   * extra LOOPBACK `--remote-debugging-port` beside the server's own pipe —
+   * the agent's tools, flags and browser are otherwise untouched. `false`
+   * keeps that port closed entirely. Only Chromium-family engines have one;
+   * see `browser-preview.ts`.
+   */
+  preview: z.boolean().default(true),
 });
 export type BrowserMcpConfig = z.infer<typeof BrowserMcpConfigSchema>;
 

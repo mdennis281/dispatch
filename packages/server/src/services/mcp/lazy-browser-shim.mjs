@@ -39,9 +39,18 @@
  * into a shim whose whole point is to be cheaper than the thing it stands in for.
  */
 import { spawn } from "node:child_process";
-import { connect } from "node:net";
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync, mkdirSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, resolve } from "node:path";
+import { connect, createServer } from "node:net";
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+  mkdirSync,
+  renameSync,
+  unlinkSync,
+} from "node:fs";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /* ------------------------------------------------------------------ argv */
@@ -71,6 +80,13 @@ const ownerDir = flagValue("--owner-dir");
  */
 const relayPath = flagValue("--relay");
 const relayToken = process.env.DISPATCH_MCP_RELAY_TOKEN ?? "";
+/**
+ * `--preview <playwright|chrome-devtools>`: which bundled server this shim
+ * fronts, passed only when its engine speaks CDP and the project has not
+ * turned the live preview off. Names the server because the two take the
+ * extra Chrome argument in different shapes. See "LIVE PREVIEW" below.
+ */
+const previewServer = flagValue("--preview");
 const realCommand = real[0];
 const realArgs = real.slice(1);
 
@@ -221,6 +237,18 @@ function enrichScreenshotResult(msg) {
 /* ------------------------------------------------------------ real server */
 
 let child = null;
+/**
+ * True from the moment a local spawn is decided until `child` exists.
+ *
+ * Spawning became asynchronous when the preview port arrived (picking a free
+ * port is a socket bind), and every "is there a server yet?" check used to be
+ * `if (child)`. Without this, a frame landing during that gap would take the
+ * cold/warm branch again and call `spawnReal` a second time — or, worse, be
+ * answered from the manifest after the client had already been promised the
+ * real server. Treated exactly like `child` by the stdin reader: frames queue
+ * on `pending` behind the handshake.
+ */
+let starting = false;
 /** Client frames received while the real server is starting but not yet ready. */
 let pending = [];
 /** The client's own `initialize` params, replayed to the real server verbatim. */
@@ -260,16 +288,33 @@ const HANDSHAKE_TIMEOUT_MS = 30_000;
 let handshakeTimer = null;
 
 function spawnReal() {
-  if (child) return;
+  if (child || starting) return;
   if (relayPath) {
     connectRelay();
     return;
   }
   if (ownerDir) mkdirSync(ownerDir, { recursive: true });
+  starting = true;
+  // The preview can only ever cost the preview: any failure (no owner dir, a
+  // bind error, a config file that can't be written, a hang) resolves to "no
+  // extra args" and the server spawns exactly as it always has.
+  void preparePreview().then(
+    (preview) => spawnLocal(preview),
+    () => spawnLocal(null),
+  );
+}
+
+/** The second half of {@link spawnReal}, once the preview port is settled. */
+function spawnLocal(preview) {
+  starting = false;
+  // stdin closed while the port was being picked: the client is gone, and
+  // starting a browser server for nobody would orphan it.
+  if (clientGone) process.exit(0);
+  const args = preview ? [...realArgs, ...preview.args] : realArgs;
   // `windowsHide` because this runs under a server started detached with no
   // console: without it the browser server — and the Chrome it launches —
   // each pop a window. Every other spawn in this repo sets it.
-  child = spawn(realCommand, realArgs, {
+  child = spawn(realCommand, args, {
     stdio: ["pipe", "pipe", "inherit"],
     windowsHide: true,
     // Playwright resolves an explicit screenshot `filename` against cwd even
@@ -290,6 +335,8 @@ function spawnReal() {
   child.on("exit", (code) => process.exit(code ?? 0));
 
   createLineReader(child.stdout, onUpstreamLine);
+
+  if (preview && child.pid) writePreviewDescriptor({ port: preview.port, pid: child.pid });
 
   handshakeTimer = setTimeout(() => {
     if (ready) return;
@@ -408,6 +455,9 @@ const RELAY_HANDSHAKE_TIMEOUT_MS = 300_000;
  * initialized twice.
  */
 function connectRelay() {
+  // The browser is on another machine; say so, so the preview can report
+  // "not available here" instead of "nothing started".
+  writePreviewDescriptor({ remote: true });
   const socket = connect(relayPath);
   socket.setEncoding("utf8");
   child = { stdin: socket };
@@ -444,6 +494,135 @@ function dropRelay(message) {
   }
   socket?.destroy();
 }
+
+/* ----------------------------------------------------------- live preview */
+
+/**
+ * LIVE PREVIEW. Lets the human watch the agent's browser from a Dispatch pane
+ * WITHOUT changing anything the agent sees: the real server still launches
+ * its own Chrome over its own `--remote-debugging-pipe`, with every flag it
+ * had. One extra loopback `--remote-debugging-port` coexists with that pipe
+ * (verified against @playwright/mcp 0.0.79 and chrome-devtools-mcp 1.7.0),
+ * and Dispatch's BrowserPreviewService attaches a second CDP client to it only
+ * while someone is watching.
+ *
+ * Injected HERE, at spawn, rather than in `browser-mcp.ts`'s argv: the
+ * manifest is keyed by a hash of that argv, and a per-spawn port in it would
+ * miss the cache every time — every session a cold start.
+ *
+ * The port is published in `<owner dir>/preview-<server>.json` and removed on
+ * exit. The file NAMES are a contract with `services/browser-preview.ts`,
+ * which can't import from here (this file has no dependencies by design).
+ */
+
+/** Bounds the whole port pick; past this the server starts without a preview. */
+const PREVIEW_PREPARE_TIMEOUT_MS = 2_000;
+
+const previewDescriptorPath =
+  previewServer && ownerDir ? join(ownerDir, `preview-${previewServer}.json`) : null;
+
+/** Set when this process wrote the descriptor, so exit only removes its own. */
+let wroteDescriptor = false;
+
+/** Ask the OS for a free loopback port. Released before Chrome binds it. */
+function pickFreePort() {
+  return new Promise((resolvePort, reject) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(() => (port ? resolvePort(port) : reject(new Error("no port"))));
+    });
+  });
+}
+
+/**
+ * Resolve to `{ port, args }` to append to the real server's argv, or null for
+ * no preview. Never rejects in practice; the caller treats a rejection as null.
+ *
+ * The pick is racy by nature — the port is free when asked, and Chrome binds it
+ * later (often much later: the browser launches on the agent's first browser
+ * tool, and again after a `browser_close`). Measured: when the port is taken
+ * by then, Chrome logs that it could not start the DevTools HTTP handler and
+ * runs normally on its pipe, so the agent never notices; the preview reports
+ * no browser, or — if what took the port is a CDP endpoint — shows that one.
+ * Loopback either way.
+ */
+async function preparePreview() {
+  if (!previewServer || !ownerDir || !previewDescriptorPath) return null;
+  // A project that configured its own Chrome arguments for this server wins;
+  // don't stack a second config file or port over theirs.
+  if (realArgs.includes("--config") || realArgs.some((a) => a.includes("--remote-debugging-port"))) return null;
+  let timer;
+  const timeout = new Promise((r) => {
+    timer = setTimeout(() => r(null), PREVIEW_PREPARE_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  try {
+    const port = await Promise.race([pickFreePort(), timeout]);
+    if (!port) return null;
+    const portArg = `--remote-debugging-port=${port}`;
+    if (previewServer === "chrome-devtools") {
+      return { port, args: [`--chromeArg=${portArg}`] };
+    }
+    if (previewServer === "playwright") {
+      // No CLI flag for Chrome args in @playwright/mcp — only a config file.
+      // CLI flags (`--viewport-size`, `--isolated`, `--browser`) still win over
+      // it, and its defaults set no `launchOptions.args` for this to clobber.
+      const configPath = join(ownerDir, "preview-playwright.config.json");
+      writeFileSync(configPath, JSON.stringify({ browser: { launchOptions: { args: [portArg] } } }));
+      return { port, args: ["--config", configPath] };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Publish this shim's preview endpoint. Written to a temp name and renamed so
+ * a reader never sees half a file. Best effort: a preview that can't be
+ * published is a preview nobody sees, never a failed spawn.
+ */
+function writePreviewDescriptor(fields) {
+  if (!previewDescriptorPath) return;
+  try {
+    mkdirSync(dirname(previewDescriptorPath), { recursive: true });
+    const tmp = `${previewDescriptorPath}.${process.pid}.tmp`;
+    writeFileSync(
+      tmp,
+      JSON.stringify({ v: 1, server: previewServer, shimPid: process.pid, startedAt: Date.now(), ...fields }),
+    );
+    renameSync(tmp, previewDescriptorPath);
+    wroteDescriptor = true;
+  } catch {
+    /* see above */
+  }
+}
+
+/**
+ * Remove the descriptor on the way out — but only if it is still OURS. Claude
+ * Code respawns a shim it lost, and the new one may already have written its
+ * own; deleting that would hide a live browser.
+ */
+function removePreviewDescriptor() {
+  if (!wroteDescriptor || !previewDescriptorPath) return;
+  try {
+    const current = JSON.parse(readFileSync(previewDescriptorPath, "utf8"));
+    if (current?.shimPid !== process.pid) return;
+    unlinkSync(previewDescriptorPath);
+  } catch {
+    /* already gone */
+  }
+}
+
+// `exit` handlers run synchronously on every `process.exit` path this file
+// takes, which is all of them.
+process.on("exit", removePreviewDescriptor);
 
 /* ------------------------------------------- manifest capture (cold path) */
 
@@ -556,8 +735,8 @@ createLineReader(process.stdin, (line) => {
 
   msg = prepareToolCall(msg);
 
-  if (child) {
-    // Already spawned: pure pipe, except that frames arriving mid-handshake
+  if (child || starting) {
+    // Already spawned (or spawning): pure pipe, except that frames arriving mid-handshake
     // have to wait for it rather than racing ahead of `initialize`.
     if (!manifest && msg.method === "tools/list" && msg.id !== undefined) toolsListIds.add(msg.id);
     // `prepareToolCall` may have replaced a relative screenshot filename with
@@ -622,7 +801,11 @@ const GRACEFUL_EXIT_MS = 2_000;
 // is the shutdown an MCP stdio server is built around, and it is what the SDK
 // does to US. The kill stays only as a bounded fallback for a server that
 // ignores it.
+/** Set when stdin closes; a spawn still picking its port checks it. */
+let clientGone = false;
+
 process.stdin.on("end", () => {
+  clientGone = true;
   if (!child) process.exit(0);
   if (relayPath) {
     // Dispatch owns the process over there and ends it after a grace period,
