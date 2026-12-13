@@ -462,6 +462,12 @@ function reduceServerEvent(evt: WsServerEvent): void {
     case "plugin-settings":
       return;
 
+    // The browser live-preview presence hint (shared/browser-preview.ts). No
+    // store reads it yet — the header badge that will is a later change —
+    // listed so the exhaustive check still holds.
+    case "chat-browser":
+      return;
+
     case "send-ack":
       if (evt.error) usePendingSends.getState().fail(evt.chatId, evt.clientId, evt.error);
       else usePendingSends.getState().settle(evt.chatId, evt.clientId);

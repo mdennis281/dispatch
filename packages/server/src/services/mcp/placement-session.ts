@@ -108,6 +108,7 @@ export function placeSessionMcpServers(input: PlaceSessionMcpInput): {
         token,
         chatId: input.chatId,
         ...(spec.bundled ? { bundled: { backendId: location, process: spec.bundled } } : {}),
+        ...(input.browserConfig?.preview === false ? { preview: false } : {}),
       }),
       cwd: input.cwd,
     };

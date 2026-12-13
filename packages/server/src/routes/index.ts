@@ -11,6 +11,7 @@ import { registerAgentTaskRoutes } from "./agent-tasks.js";
 import { registerPersonaRoutes } from "./personas.js";
 import { registerScheduleRoutes } from "./schedules.js";
 import { registerChatRoutes } from "./chats.js";
+import { registerBrowserPreviewRoutes } from "./browser-preview.js";
 import { registerAssetRoutes } from "./assets.js";
 import { registerAgentRoutes } from "./agents.js";
 import { registerModeRoutes } from "./modes.js";
@@ -62,6 +63,7 @@ export function registerRoutes(app: FastifyInstance): void {
   registerAgentTaskRoutes(app);
   registerScheduleRoutes(app);
   registerChatRoutes(app);
+  registerBrowserPreviewRoutes(app);
   registerPersonaRoutes(app);
   registerAssetRoutes(app);
   registerAgentRoutes(app);

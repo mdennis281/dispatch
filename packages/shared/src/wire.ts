@@ -34,7 +34,7 @@ import {
 } from "./messages.js";
 import { AttentionFilterSchema } from "./notify.js";
 import { ArtifactSummarySchema } from "./artifacts.js";
-import { ProjectConfigSchema, ProjectConfigErrorSchema } from "./project-config.js";
+import { ProjectConfigSchema, ProjectConfigErrorSchema, BROWSER_MCP_SERVERS } from "./project-config.js";
 import { UsageSnapshotSchema } from "./usage.js";
 import { WorkflowExemptionSchema } from "./workflow.js";
 import { TerminalBackendInfoSchema, TerminalPortForwardSchema } from "./terminal-backend.js";
@@ -145,6 +145,21 @@ export const ChatExemptionsEventSchema = z.object({
   type: z.literal("chat-exemptions"),
   chatId: z.string(),
   exemptions: z.array(WorkflowExemptionSchema),
+});
+
+/**
+ * Which of the bundled browser servers have a browser the human could watch in
+ * this chat — the live-preview presence hint for the chat header. Always the
+ * FULL list; empty means none. Raised when a session's tool call on one of
+ * them comes back and its shim has a preview descriptor, cleared when the
+ * session ends or the chat is deleted. A hint, not proof: confirm with
+ * `GET /api/chats/:id/browser` before opening a viewer. See
+ * `browser-preview.ts` for the whole protocol.
+ */
+export const ChatBrowserEventSchema = z.object({
+  type: z.literal("chat-browser"),
+  chatId: z.string(),
+  servers: z.array(z.enum(BROWSER_MCP_SERVERS)),
 });
 
 /** A permission decision is required (from canUseTool). */
@@ -680,6 +695,7 @@ export const WsServerEventSchema = z.discriminatedUnion("type", [
   ChatStatusEventSchema,
   ChatContextEventSchema,
   ChatExemptionsEventSchema,
+  ChatBrowserEventSchema,
   PermissionRequestEventSchema,
   PermissionResolvedEventSchema,
   AttentionAddEventSchema,

@@ -23,6 +23,7 @@ import {
 import { registerRoutes } from "./routes/index.js";
 import { migrateManagerToolNames } from "./services/manager-tool-migration.js";
 import { isIntegrationBridgePath, isManagerBridgePath } from "./services/mcp/manager-http.js";
+import { isBrowserPreviewStreamPath } from "./routes/browser-preview.js";
 import { healthReport } from "./health.js";
 import { startPerfMonitor } from "./perf.js";
 import { registerRequestLog } from "./request-log.js";
@@ -245,7 +246,9 @@ export async function buildApp(
         // The OAuth credential exchange — see `isOAuthExchangePath` for why
         // exactly these three and nothing else under `/api/oauth/`.
         isOAuthExchangePath(path)) return;
-    if (path === "/ws") {
+    // The browser-preview stream is a WebSocket too, and a browser WebSocket
+    // cannot send an Authorization header — so it takes the same ticket.
+    if (path === "/ws" || isBrowserPreviewStreamPath(path)) {
       const ticket = new URL(req.url, "http://dispatch.local").searchParams.get("ticket") ?? undefined;
       const found = await auth.authenticateWs(ticket);
       if (!found) return reply.code(401).send({ error: "Authentication required." });

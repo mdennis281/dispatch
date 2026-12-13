@@ -50,6 +50,7 @@ import { ChannelChatService } from "./channel-chats.js";
 import { ChatSummaryService } from "./chat-summary.js";
 import { ChatCompletionNotices } from "./chat-completion-notice.js";
 import { TerminalExitNotices } from "./terminal-exit-notice.js";
+import { BrowserPreviewService } from "./browser-preview.js";
 import { SessionBroker } from "./session-broker.js";
 import { TerminalService } from "./terminal.js";
 import { TerminalBackendRegistry, stateDbBackendMemory } from "./terminal-backends.js";
@@ -301,6 +302,8 @@ export interface Services extends ServiceBase {
   /** Chat-to-chat messaging behind `chat_send`/`chat_ask`/`chat_reply`/`chat_state`. */
   chatMessenger: ChatMessenger;
   chatCompletionNotices: ChatCompletionNotices;
+  /** Live view (and take-over) of the agent's headless browser: `routes/browser-preview.ts`. */
+  browserPreview: BrowserPreviewService;
   /** Installed plugins under `<configDir>/plugins/`: discovery, activation, their route tables. */
   plugins: PluginService;
   /** Settings → Plugins → Inspect from URL: read a plugin at a git URL without running it, and install that exact sha. */
@@ -1522,6 +1525,28 @@ export function createServices(
       // fetch from plugin hosts".
       intervalHours: pluginUpdateHours(),
     });
+  // Bus-driven (presence + pausing during traces) and otherwise idle until a
+  // viewer connects; started with the other watchers in `start()`.
+  const browserPreview = new BrowserPreviewService({
+    bus,
+    // Attributes the Chrome on a preview port to the server that launched it
+    // (see `BrowserPreviewService.host`). The tracker's latest table first,
+    // and one fresh read only when that misses — a browser launched since the
+    // last sweep — so a click on the header badge costs a sweep at most.
+    browserProcess: async (d) => {
+      if (!d.pid || !d.port) return "unknown";
+      const flag = `--remote-debugging-port=${d.port}`;
+      const ours = (snap: { children: Map<number, number[]>; byPid: Map<number, { commandLine?: string }> }) =>
+        (snap.children.get(d.pid!) ?? []).some((pid) => snap.byPid.get(pid)?.commandLine?.includes(flag));
+      const latest = processTracker.latest();
+      if (latest && ours(latest)) return "ours";
+      const fresh = await processTracker.read(true).catch(() => undefined);
+      if (!fresh?.rows.length) return "unknown";
+      if (ours(fresh)) return "ours";
+      // No command lines at all means this platform's table can't say.
+      return fresh.rows.some((r) => r.commandLine) ? "absent" : "unknown";
+    },
+  });
   // "The chat you spawned is done" — armed by `broker.spawnChat` below, delivered
   // over the messenger above. Constructed here because it needs both, and
   // disposed in `dispose()` so a pending notice is not a reason the process
@@ -1769,6 +1794,7 @@ export function createServices(
     // Notices review rounds on PRs chats own — the half of the loop that
     // doesn't require an agent to keep asking — and keeps the catalog current.
     safeStart("prReviewWatcher", () => prReviewWatcher.start());
+    safeStart("browserPreview", () => browserPreview.start());
     safeStart("issueWatcher", () => issueWatcher.start());
     safeStart("scheduleRunner", () => scheduleRunner.start());
 
@@ -1856,6 +1882,7 @@ export function createServices(
     channelChats,
     chatSummaries,
     chatCompletionNotices,
+    browserPreview,
     plugins,
     pluginInspector,
     pluginUpdates,
@@ -2259,6 +2286,7 @@ export function createServices(
       chatMessenger.dispose();
       chatCompletionNotices.dispose();
       terminalExitNotices.dispose();
+      await browserPreview.dispose().catch(() => {});
       // A sign-in CLI left running would hold its account's credentials file
       // open with nobody to finish it.
       accountLogins.dispose();
