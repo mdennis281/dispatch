@@ -821,7 +821,13 @@ export class BrowserPreviewService {
   private onBusEvent(evt: WsServerEvent): void {
     try {
       if (evt.type === "chat-message") this.onMessage(evt.chatId, evt.message as unknown as Record<string, unknown>);
-      else if (evt.type === "chat-status" && (evt.status === "done" || evt.status === "error")) this.onSessionEnded(evt.chatId);
+      else if (evt.type === "chat-status") {
+        // `done`/`error`: the runtime itself ended, and its MCP shims (and any
+        // open trace) with it. `idle`/`failed`: a TURN ended — normally, by a
+        // stop, or by failing — while the runtime and its browser live on.
+        if (evt.status === "done" || evt.status === "error") this.onSessionEnded(evt.chatId);
+        else if (evt.status === "idle" || evt.status === "failed") this.onTurnEnded(evt.chatId);
+      }
       else if (evt.type === "chat-deleted") {
         this.onSessionEnded(evt.chatId);
         for (const a of [...this.attachments.values()]) if (a.chatId === evt.chatId) a.shutdown("the chat was deleted");
@@ -876,6 +882,28 @@ export class BrowserPreviewService {
     set.add(server);
     this.present.set(chatId, set);
     this.publishPresence(chatId);
+  }
+
+  /**
+   * Nothing is in flight once a turn has ended. A call interrupted by a stop
+   * never gets a `tool_result` (nothing synthesizes one), so without this a
+   * stopped `lighthouse_audit` would hold every viewer paused until the
+   * runtime ended. An `autoStop:false` trace is NOT a call — it is still
+   * recording in the live browser — so `OPEN_TRACE` stays until
+   * `performance_stop_trace` or the runtime ends.
+   */
+  private onTurnEnded(chatId: string): void {
+    const dangling = new Set<string>();
+    for (const [id, call] of this.pendingCalls) {
+      if (call.chatId !== chatId) continue;
+      this.pendingCalls.delete(id);
+      dangling.add(id);
+    }
+    if (dangling.size && this.measuring.has(chatId)) {
+      this.setMeasuring(chatId, (s) => {
+        for (const id of dangling) s.delete(id);
+      });
+    }
   }
 
   private onSessionEnded(chatId: string): void {

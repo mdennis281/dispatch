@@ -428,6 +428,48 @@ describe("presence on the bus", () => {
   });
 });
 
+describe("measurement pause across turn ends", () => {
+  const publishTool = (kind: "tool_use" | "tool_result", id: string, name = "lighthouse_audit", input: Record<string, unknown> = {}) =>
+    bus.publish({
+      type: "chat-message",
+      chatId: "c1",
+      message:
+        kind === "tool_use"
+          ? { id: `m-${id}`, chatId: "c1", ts: 1, kind, toolUseId: id, name: `mcp__chrome-devtools__${name}`, input, server: "chrome-devtools" }
+          : { id: `r-${id}`, chatId: "c1", ts: 2, kind, toolUseId: id, ok: true },
+    } as WsServerEvent);
+
+  it("a STOPPED turn releases a pause whose call will never return", async () => {
+    await writeDescriptor("chrome-devtools");
+    const v = new TestViewer();
+    await service.attach("c1", "chrome-devtools", "P1", v);
+    await until(() => fake.methods().includes("Page.startScreencast"));
+
+    publishTool("tool_use", "t1");
+    await until(() => v.json.at(-1)?.type === "paused");
+    // The human pressed stop: no tool_result, the turn just settles.
+    bus.publish({ type: "chat-status", chatId: "c1", status: "idle" });
+    await until(() => v.json.at(-1)?.type === "resumed");
+  });
+
+  it("an open trace survives the turn ending; only stop_trace (or the runtime ending) releases it", async () => {
+    await writeDescriptor("chrome-devtools");
+    const v = new TestViewer();
+    await service.attach("c1", "chrome-devtools", "P1", v);
+    await until(() => fake.methods().includes("Page.startScreencast"));
+
+    publishTool("tool_use", "t1", "performance_start_trace", { reload: false, autoStop: false });
+    publishTool("tool_result", "t1");
+    await until(() => v.json.at(-1)?.type === "paused");
+    bus.publish({ type: "chat-status", chatId: "c1", status: "idle" });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(v.json.at(-1)).toMatchObject({ type: "paused" });
+
+    bus.publish({ type: "chat-status", chatId: "c1", status: "done" });
+    await until(() => v.json.at(-1)?.type === "resumed");
+  });
+});
+
 describe("jpegSize", () => {
   it("reads the SOF dimensions", () => {
     expect(jpegSize(FAKE_JPEG)).toEqual({ width: 1280, height: 800 });
