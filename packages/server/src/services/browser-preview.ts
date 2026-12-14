@@ -245,6 +245,8 @@ export function jpegSize(buf: Uint8Array): { width: number; height: number } | n
 
 /* -------------------------------------------------------------- attachment */
 
+const MEASURING_REASON = "the agent is measuring performance; a live view would skew it";
+
 const SCREENCAST_PARAMS = { format: "jpeg", quality: 70, everyNthFrame: 1 } as const;
 
 /**
@@ -255,6 +257,7 @@ class Attachment {
   readonly viewers = new Set<ViewerState>();
   private lastFrame: { header: Omit<BrowserPreviewFrameHeader, "seq">; jpeg: Uint8Array } | null = null;
   private paused = false;
+  private pausedReason = "";
   private closed = false;
   private screencasting = false;
 
@@ -278,8 +281,9 @@ class Attachment {
   }
 
   /** Start streaming. `paused` starts it held (a trace is in flight). */
-  async start(paused: boolean): Promise<void> {
+  async start(paused: boolean, reason: string): Promise<void> {
     this.paused = paused;
+    this.pausedReason = reason;
     if (!paused) await this.startScreencast();
   }
 
@@ -389,6 +393,10 @@ class Attachment {
 
   addViewer(v: ViewerState): void {
     this.viewers.add(v);
+    // `paused` is otherwise only sent on the TRANSITION, so a viewer that
+    // joined mid-trace (or whose attachment started held) got frames from
+    // nobody and no word why — the client sat on "connecting" until it ended.
+    if (this.paused) v.viewer.sendJson({ type: "paused", reason: this.pausedReason });
     // A viewer joining a running stream gets the latest frame at once rather
     // than waiting for the page to repaint.
     if (this.lastFrame) {
@@ -410,6 +418,7 @@ class Attachment {
   async setPaused(paused: boolean, reason: string): Promise<void> {
     if (this.closed || this.paused === paused) return;
     this.paused = paused;
+    this.pausedReason = reason;
     for (const v of this.viewers) v.viewer.sendJson(paused ? { type: "paused", reason } : { type: "resumed" });
     if (paused) {
       if (!this.screencasting) return;
@@ -740,7 +749,7 @@ export class BrowserPreviewService {
     const attachment = new Attachment(key, chatId, server, targetId, cdp, (a) => this.onAttachmentEmpty(a), this.log);
     this.attachments.set(key, attachment);
     this.ensurePoller(chatId, server, host, port, rows!);
-    await attachment.start(this.isMeasuring(chatId));
+    await attachment.start(this.isMeasuring(chatId), MEASURING_REASON);
     return attachment;
   }
 
@@ -812,7 +821,7 @@ export class BrowserPreviewService {
     if (before === after) return;
     for (const a of this.attachments.values()) {
       if (a.chatId !== chatId) continue;
-      void a.setPaused(after, "the agent is measuring performance; a live view would skew it");
+      void a.setPaused(after, MEASURING_REASON);
     }
   }
 
