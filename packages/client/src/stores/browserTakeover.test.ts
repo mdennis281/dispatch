@@ -82,4 +82,19 @@ describe("syncControlRequests — a client that (re)connects mid-request", () =>
     // A request no card raised is its caller's to clear.
     expect(s.c3).toBeDefined();
   });
+
+  it("keeps a card raised live while the snapshot was in flight (it is newer than the snapshot)", () => {
+    const fetchStartedAt = Date.now() - 50;
+    // The live event overtakes the REST response…
+    applyServerEvent({ type: "permission-request", chatId: "c1", request: card("fresh") });
+    // …and the older snapshot, which predates the card, must not wipe it.
+    useBrowserPreview.getState().syncControlRequests([], fetchStartedAt);
+    expect(useBrowserPreview.getState().controlRequests.c1?.requestId).toBe("fresh");
+    // One raised BEFORE the fetch started and missing from it is genuinely gone.
+    useBrowserPreview.setState({
+      controlRequests: { c2: { reason: "old", requestId: "stale", requestedAt: fetchStartedAt - 1_000 } },
+    });
+    useBrowserPreview.getState().syncControlRequests([], fetchStartedAt);
+    expect(useBrowserPreview.getState().controlRequests.c2).toBeUndefined();
+  });
 });

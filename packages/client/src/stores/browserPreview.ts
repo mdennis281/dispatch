@@ -113,8 +113,14 @@ interface BrowserPreviewStore {
    * card, drop every card-backed one whose card is gone. How a client that
    * reconnects or reloads mid-request shows it — and how one that missed the
    * `permission-resolved` while offline stops showing it.
+   *
+   * `fetchStartedAt`: when the snapshot was requested. A request raised
+   * after that (a live `permission-request` that overtook the response) is
+   * newer than the snapshot, so its absence from it means nothing and it is
+   * kept. Without this, a card raised right after a reconnect lost its badge
+   * and strip to the older snapshot while the card itself stayed open.
    */
-  syncControlRequests: (pending: readonly PermissionRequest[]) => void;
+  syncControlRequests: (pending: readonly PermissionRequest[], fetchStartedAt?: number) => void;
   /** Drop everything known about a chat (it was deleted). */
   forget: (chatId: string) => void;
 }
@@ -221,7 +227,7 @@ export const useBrowserPreview = create<BrowserPreviewStore>((set, get) => ({
       return { controlRequests: without(s.controlRequests, chatId) };
     }),
 
-  syncControlRequests: (pending) =>
+  syncControlRequests: (pending, fetchStartedAt = Number.POSITIVE_INFINITY) =>
     set((s) => {
       const open = new Map<string, BrowserControlRequest>();
       for (const req of pending) {
@@ -239,7 +245,7 @@ export const useBrowserPreview = create<BrowserPreviewStore>((set, get) => ({
       const next: Record<string, BrowserControlRequest> = {};
       for (const [chatId, req] of Object.entries(s.controlRequests)) {
         // One nobody's card raised is its caller's to clear, not this sync's.
-        if (!req.requestId) next[chatId] = req;
+        if (!req.requestId || req.requestedAt >= fetchStartedAt) next[chatId] = req;
       }
       for (const [chatId, req] of open) next[chatId] = req;
       return { controlRequests: next };

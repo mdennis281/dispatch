@@ -912,6 +912,7 @@ function noteTakeoverCard(request: PermissionRequest): void {
  */
 export async function restorePendingPermissions(chatId?: string): Promise<void> {
   try {
+    const fetchStartedAt = Date.now();
     const reqs = await api.attention.pendingPermissions();
     for (const r of reqs) {
       if (chatId && r.chatId !== chatId) continue;
@@ -921,7 +922,7 @@ export async function restorePendingPermissions(chatId?: string): Promise<void> 
     // The unfiltered call is the full snapshot taken on every (re)connect: it
     // also DROPS a takeover request whose card resolved while this client was
     // away and so never heard the `permission-resolved`.
-    if (!chatId) useBrowserPreview.getState().syncControlRequests(reqs);
+    if (!chatId) useBrowserPreview.getState().syncControlRequests(reqs, fetchStartedAt);
   } catch {
     /* best-effort */
   }
