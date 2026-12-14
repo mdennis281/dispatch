@@ -145,7 +145,7 @@ export function artifactWindowFeatures(installed: boolean): string | undefined {
   return installed ? undefined : "popup=yes,width=1000,height=760";
 }
 
-function isInstalledWindow(): boolean {
+export function isInstalledWindow(): boolean {
   if (typeof window === "undefined" || !window.matchMedia) return false;
   return (
     window.matchMedia("(display-mode: window-controls-overlay)").matches ||

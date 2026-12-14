@@ -14,7 +14,8 @@ import { hydrateFullRows } from "../../../stores/index.js";
 import { useChats } from "../../../stores/chats.js";
 import { usePanels } from "../../../stores/panels.js";
 import { toolFileTarget, openCodeViewer } from "../../monaco/index.js";
-import { mergeImages, recoverResultMedia } from "@dispatch/shared";
+import { mergeImages, recoverResultMedia, BROWSER_MCP_SERVERS, type BrowserMcpServer } from "@dispatch/shared";
+import { WatchLiveButton } from "../../browser/BrowserBadge.js";
 
 /**
  * The raw tool-result payload (string as mono block, object as JSON).
@@ -75,6 +76,9 @@ export const ToolCallCard = memo(function ToolCallCard({
 }: ToolCallCardProps) {
   const [open, setOpen] = useState(defaultOpen);
   const mcp = parseMcpName(use.name);
+  const browserServer = mcp && (BROWSER_MCP_SERVERS as readonly string[]).includes(mcp.server)
+    ? (mcp.server as BrowserMcpServer)
+    : null;
   // Clipped payloads still on the wire — fetched on first expand.
   const clipped = Boolean(use.inputOmitted) || Boolean(result?.contentOmitted);
 
@@ -142,7 +146,7 @@ export const ToolCallCard = memo(function ToolCallCard({
         </span>
       }
     >
-      <div className="overflow-hidden rounded-md border border-line bg-panel-2/60">
+      <div className="@container/toolrow overflow-hidden rounded-md border border-line bg-panel-2/60">
         <div className="flex items-center">
           <button
             onClick={toggle}
@@ -151,10 +155,19 @@ export const ToolCallCard = memo(function ToolCallCard({
             <ChevronRight
               className={cn("size-3 shrink-0 text-faint transition-transform", open && "rotate-90")}
             />
-            <span className="shrink-0 text-sm font-semibold text-primary">
+            {/* The name truncates and the MCP chip drops out in a narrow row
+                (a phone, or the transcript beside a side pane): both used to
+                hold their full width, so the duration and status chip on the
+                right were drawn over each other and clipped at the edge. The
+                label already names the server, so the chip is the one to lose. */}
+            <span className="min-w-0 truncate text-sm font-semibold text-primary">
               {toolLabel(use.name)}
             </span>
-            {mcp && <Chip tone="agent">MCP · {mcp.server}</Chip>}
+            {mcp && (
+              <Chip tone="agent" className="shrink-0 @max-md/toolrow:hidden">
+                MCP · {mcp.server}
+              </Chip>
+            )}
             {command && !open && (
               <span className="min-w-0 truncate cm-mono !text-xs text-muted">{command}</span>
             )}
@@ -169,6 +182,7 @@ export const ToolCallCard = memo(function ToolCallCard({
               {status}
             </span>
           </button>
+          {browserServer && <WatchLiveButton chatId={use.chatId} server={browserServer} />}
           {fileTarget && (
             <button
               onClick={() => openCodeViewer(fileTarget)}

@@ -171,6 +171,7 @@ import {
   type SubscriptionStatus,
   type AccountLoginFlow,
 } from "@dispatch/shared";
+import type { BrowserPreviewStatus } from "@dispatch/shared";
 import { sessionFetch } from "../stores/auth.js";
 import type {
   WebhookDelivery,
@@ -781,6 +782,11 @@ export const api = {
     media: async (id: string) =>
       (await get<{ items: ChatMediaItem[] }>(`/api/chats/${id}/media`)).items,
     /** The chat's artifacts, most recently edited first. */
+    /**
+     * The browser live preview probe — which bundled browser servers have a
+     * browser up for this chat, and their pages. See shared/browser-preview.ts.
+     */
+    browser: (id: string) => get<BrowserPreviewStatus>(`/api/chats/${encodeURIComponent(id)}/browser`),
     artifacts: (id: string) => get<ArtifactMeta[]>(`/api/chats/${id}/artifacts`),
     /**
      * One version of an artifact (default: the newest). Content comes back as

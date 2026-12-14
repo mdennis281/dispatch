@@ -426,6 +426,28 @@ describe("presence on the bus", () => {
     await until(() => v.json.at(-1)?.type === "resumed");
     await until(() => fake.methods().filter((m) => m === "Page.startScreencast").length === 2);
   });
+
+  it("a viewer that joins while paused is told so at once, not left waiting for a frame", async () => {
+    await writeDescriptor("chrome-devtools");
+    const first = new TestViewer();
+    const h = await service.attach("c1", "chrome-devtools", "P1", first);
+    await until(() => fake.methods().includes("Page.startScreencast"));
+    toolUse("t1", "chrome-devtools", "performance_start_trace", { reload: false, autoStop: false });
+    toolResult("t1");
+    await until(() => first.json.at(-1)?.type === "paused");
+
+    // Joins the shared attachment while it is held.
+    const late = new TestViewer();
+    const h2 = await service.attach("c1", "chrome-devtools", "P1", late);
+    expect(late.json.map((m) => m.type)).toEqual(["ready", "paused"]);
+
+    // And one whose attachment is CREATED held, because nobody was watching.
+    h?.detach();
+    h2?.detach();
+    const fresh = new TestViewer();
+    await service.attach("c1", "chrome-devtools", "P1", fresh);
+    expect(fresh.json.map((m) => m.type)).toEqual(["ready", "paused"]);
+  });
 });
 
 describe("measurement pause across turn ends", () => {

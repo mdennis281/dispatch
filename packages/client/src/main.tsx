@@ -12,6 +12,7 @@ import { ws } from "./lib/ws.js";
 import { TraceViewer } from "./components/debug/TraceViewer.js";
 import { RunnerLogWindow } from "./components/panels/RunnerLogWindow.js";
 import { ArtifactWindow } from "./components/artifacts/ArtifactWindow.js";
+import { BrowserWindow } from "./components/browser/BrowserWindow.js";
 import { startArtifactWindowHub } from "./lib/artifactWindow.js";
 import { capturePwaInstall } from "./lib/pwaInstall.js";
 import { useWebPush, startPresenceReporting } from "./lib/webPush.js";
@@ -67,6 +68,11 @@ const isLogWindow = new URLSearchParams(location.search).has("logs");
 // log window it needs the socket (live versions) and none of the shell.
 const isArtifactWindow = new URLSearchParams(location.search).has("artifact");
 
+// A popped-out browser preview (opened via openBrowserWindow) loads this same
+// bundle with `?browser=<chatId>/<server>` — render only that viewer. It needs
+// the socket too: `chat-browser` is what tells it the session ended.
+const isBrowserWindow = new URLSearchParams(location.search).has("browser");
+
 // `?trace` renders the interaction-trace viewer — the desktop end of the
 // phone's viewport-readout recorder (lib/interactionTrace.ts). Standalone like
 // the log window: it only needs REST, and the app shell would fight it for
@@ -89,7 +95,7 @@ const isMissionPreview =
 // modes are NOT the same shape: the preview wants everything skipped, while the
 // log popup only ever wanted the PWA half skipped — it has always needed the
 // socket.
-const isShell = !isLogWindow && !isMissionPreview && !isTraceViewer && !isArtifactWindow;
+const isShell = !isLogWindow && !isMissionPreview && !isTraceViewer && !isArtifactWindow && !isBrowserWindow;
 
 // Find artifacts already popped out into windows of their own BEFORE the first
 // render: one that outlived this tab's reload must come back as a placeholder,
@@ -262,6 +268,8 @@ createRoot(el).render(
         <RunnerLogWindow />
       ) : isArtifactWindow ? (
         <ArtifactWindow />
+      ) : isBrowserWindow ? (
+        <BrowserWindow />
       ) : isMissionPreview ? (
         <MissionPreview />
       ) : isTraceViewer ? (
