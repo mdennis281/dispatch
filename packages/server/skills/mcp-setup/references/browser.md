@@ -104,6 +104,44 @@ only (no preview on `firefox`/`webkit`), local placement only, and
 `preview: false` closes the port entirely. Protocol:
 `packages/shared/src/browser-preview.ts`.
 
+Where to find it: a **Live** badge in the chat header while the chat's browser
+is up, and a **Watch live** button on each `playwright`/`chrome-devtools` tool
+row. It opens a pane beside the transcript (a full-screen sheet on a phone),
+which can be popped out into its own window. Every viewer starts watch-only;
+**Take control** in its toolbar forwards clicks and keys to the page, and is
+open to any viewer at any time. Holding Esc for 700 ms gives control back.
+
+### Handing the browser to the human: `request_browser_takeover`
+
+When a step needs a person — a login, a captcha, a 2FA prompt, picking
+something by eye — the agent calls
+`mcp__dispatch-confirm__request_browser_takeover({ reason, server? })`:
+
+- `reason` (≤ 300 chars) is written for the human. It appears on a chat card,
+  in the Attention Queue and over the live browser.
+- `server` is only needed when both browsers are open.
+- The call blocks until the human picks **Done — hand back** or
+  **I can't do this**, either with an optional note. It returns
+  `{ outcome: "done" | "cant", server, note }`.
+- **Open the page first.** The human drives whatever page the browser is on.
+- **Re-read the page afterwards.** The human may have navigated, logged in or
+  opened tabs, so element refs from before the handover are stale. Take a
+  `browser_snapshot` / `take_snapshot` before acting again.
+
+It refuses at once, without showing a card, when there is no local browser to
+hand over: nothing opened yet, the browser closed, or a placed (remote)
+browser. It is only offered to sessions that have a bundled browser with a
+preview, so a project with `browser: off`, `preview: false` or a
+`firefox`/`webkit` engine never sees it.
+
+While the card is pending, the header badge becomes an accent **Take over**.
+Every viewer of the chat shows the reason, and the viewer's Take-control
+button is emphasised. The viewer's strip carries the same two buttons, so a
+phone user inside the full-screen sheet can hand back without closing it. The
+request grants nothing: control is the human's toggle either way. The card
+rides the question channel, so a stopped turn, an ended session or a deleted
+chat withdraws it, and the prominence goes with it.
+
 ## Overriding one
 
 They are merged *underneath* a project's own `mcpServers`, so declaring a server

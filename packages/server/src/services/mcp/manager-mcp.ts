@@ -117,6 +117,13 @@ import {
   HUMAN_REVIEW_SUMMARY_MAX,
   HUMAN_REVIEW_TITLE_MAX,
   type HumanReviewPayload,
+  BROWSER_MCP_SERVERS,
+  BROWSER_TAKEOVER_ANSWERS,
+  BROWSER_TAKEOVER_REASON_MAX,
+  type BrowserMcpServer,
+  type BrowserPreviewStatus,
+  type BrowserTakeoverOutcome,
+  type BrowserTakeoverPayload,
   IssueDraftSchema,
   IssuePatchSchema,
   ISSUE_MANUAL_LABEL,
@@ -341,6 +348,28 @@ export type ManagerHumanReviewResult =
   | { status: "invalid"; message: string }
   | { status: "unavailable"; message: string };
 
+/** How a `request_browser_takeover` card ended. */
+export type ManagerBrowserTakeoverResult =
+  | { status: "resolved"; outcome: BrowserTakeoverOutcome; note?: string }
+  /** Withdrawn without an outcome: a stopped turn, an ended session, the human typing instead. */
+  | { status: "dismissed"; message?: string }
+  | { status: "unavailable"; message: string };
+
+/**
+ * What `request_browser_takeover` needs to know about this session's browsers
+ * (omitted → the tool is not offered).
+ */
+export interface ManagerMcpBrowserTakeover {
+  /**
+   * The bundled browser servers attached to this session whose browser the
+   * human could be handed: Dispatch's own, switched on, with a preview port,
+   * running on this machine. Never empty when the binding is present.
+   */
+  servers: BrowserMcpServer[];
+  /** This chat's live preview probe — `GET /api/chats/:id/browser`. */
+  status(): Promise<BrowserPreviewStatus>;
+}
+
 /**
  * Check conclusions that count as a FAILING check for `watch_pr` — the ones an
  * agent must react to (a red build, a required check it must satisfy). `neutral`,
@@ -404,6 +433,16 @@ export interface ManagerMcpBroker {
     request: ManagerHumanReviewRequest,
     signal?: AbortSignal,
   ): Promise<ManagerHumanReviewResult>;
+  /**
+   * Raise a browser takeover card and wait for the human to hand the browser
+   * back. Optional so a narrow test broker need not implement it; without it
+   * the tool is not offered.
+   */
+  requestBrowserTakeover?(
+    chatId: string,
+    takeover: BrowserTakeoverPayload,
+    signal?: AbortSignal,
+  ): Promise<ManagerBrowserTakeoverResult>;
 }
 
 /** A remote port a terminal backend made reachable on this machine. */
@@ -1540,6 +1579,111 @@ export function humanReviewVerdictText(verdict: HumanReviewVerdict, comment?: st
   );
 }
 
+/**
+ * The plain question a takeover card is built on. Written for a client that
+ * predates the takeover card and renders an ordinary question: it must still
+ * say what to do and offer both outcomes, or the agent is stranded on a card
+ * nobody can answer. Also the key the answer comes back under.
+ */
+export function browserTakeoverQuestion(takeover: BrowserTakeoverPayload): ManagerAskQuestion {
+  const lines = [
+    takeover.reason,
+    `Open the agent's ${takeover.server} browser from the chat header ("Take over"), turn on ` +
+      "control, do it, then pick one below.",
+  ];
+  if (takeover.page) lines.push(`It is on: ${takeover.page.title || takeover.page.url} (${takeover.page.url})`);
+  return {
+    header: "Browser",
+    question: lines.join("\n\n"),
+    options: [
+      {
+        label: BROWSER_TAKEOVER_ANSWERS.done,
+        description: "Finished — the agent carries on from the page as you left it.",
+      },
+      {
+        label: BROWSER_TAKEOVER_ANSWERS.cant,
+        description: "You couldn't (or won't) do it — the agent finds another way or stops.",
+      },
+    ],
+  };
+}
+
+/**
+ * What a takeover outcome tells the agent. One function for the live tool
+ * result and for the message a late answer travels as, so "done" means the
+ * same thing however fast the human was.
+ */
+export function browserTakeoverOutcomeText(outcome: BrowserTakeoverOutcome, note?: string): string {
+  const said = note ? ` Their note: "${note}"` : "";
+  if (outcome === "done") {
+    return (
+      "The human finished in your browser and handed it back." +
+      said +
+      "\nThe page may have changed while they were driving (navigated, logged in, opened or " +
+      "closed tabs, filled fields). Re-read it — browser_snapshot (playwright) or take_snapshot " +
+      "(chrome-devtools), and list the tabs if a new one may have opened — before your next " +
+      "action. Element refs from before the handover are stale."
+    );
+  }
+  return (
+    "The human could NOT do it and handed the browser back." +
+    (said || " They left no note.") +
+    "\nDon't ask again for the same step unless they tell you to. Find another way, or say what " +
+    "is blocked and end your turn. The page may still have changed, so re-read it before acting."
+  );
+}
+
+/**
+ * Why `request_browser_takeover` cannot put a card up, worded for the agent to
+ * fix — or null when there is exactly one live local browser to hand over (or
+ * the agent named which). Pure, so the refusals are testable without a broker.
+ */
+export function pickTakeoverServer(
+  offered: readonly BrowserMcpServer[],
+  status: BrowserPreviewStatus,
+  wanted?: BrowserMcpServer,
+): { server: BrowserMcpServer; page?: { title: string; url: string } } | { refusal: string } {
+  const open = (s: BrowserMcpServer) =>
+    s === "playwright" ? "browser_navigate (playwright)" : "new_page / navigate_page (chrome-devtools)";
+  if (wanted && !offered.includes(wanted)) {
+    return {
+      refusal:
+        `${wanted}'s browser has no live preview in this session, so it can't be handed to the ` +
+        `human (the project turned browser.preview off, or that engine has no CDP port). ` +
+        `Use ${offered.join(" or ")} for the step that needs them.`,
+    };
+  }
+  const rows = status.servers.filter((s) => offered.includes(s.server) && (!wanted || s.server === wanted));
+  const live = rows.filter((s) => s.state === "live");
+  if (live.length === 0) {
+    if (rows.some((s) => s.state === "remote")) {
+      return {
+        refusal:
+          "Your browser runs on another machine (MCP placement), where Dispatch's live preview " +
+          "can't reach it, so there is nothing to hand the human. Ask them with ask_user instead.",
+      };
+    }
+    const which = wanted ? [wanted] : offered;
+    return {
+      refusal:
+        `No browser is open for the human to take over${wanted ? ` on ${wanted}` : ""}. Open the ` +
+        `page they need first — ${which.map(open).join(", or ")} — then call this again.`,
+    };
+  }
+  if (live.length > 1) {
+    return {
+      refusal:
+        "Both bundled browsers are open, so it's ambiguous which one the human should drive. " +
+        'Call again with server: "playwright" or "chrome-devtools" — the one on the page that needs them.',
+    };
+  }
+  const pick = live[0]!;
+  // Only when unambiguous: naming one of several tabs could send the human to
+  // the wrong page, and the card works without it.
+  const only = pick.targets.length === 1 ? pick.targets[0]! : undefined;
+  return { server: pick.server, ...(only ? { page: { title: only.title, url: only.url } } : {}) };
+}
+
 /** Single-line clip for text quoted onto a consent card. */
 function clip(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -2271,6 +2415,8 @@ export interface ManagerMcpContext {
    * tools this session does not have.
    */
   browserServers?: string[];
+  /** Browsers the human could take over (omitted → no `request_browser_takeover`). */
+  browserTakeover?: ManagerMcpBrowserTakeover;
   /** MCP prewarm for this session's checkout (omitted → no `prewarm_mcp` tool). */
   prewarm?: ManagerMcpPrewarm;
   /** Chat spawner for this session (omitted → no `spawn_chat` tool). */
@@ -3653,6 +3799,76 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       return textResult(
         `${humanReviewVerdictText(result.verdict, result.comment)}\n` +
           JSON.stringify({ verdict: result.verdict, comment: result.comment ?? null }),
+      );
+    },
+  );
+
+  const requestBrowserTakeover = tool(
+    "request_browser_takeover",
+    "Ask the human to take over YOUR browser (the bundled playwright / chrome-devtools one) for a " +
+      "step only a person can do — log in, solve a captcha, approve a 2FA prompt, pick something " +
+      "by eye — and WAIT until they hand it back. They drive it from Dispatch's live preview, " +
+      "which shows the page your browser is on, so open the page they need BEFORE calling. " +
+      "Returns their outcome — done, or couldn't do it — plus any note. The page may have " +
+      "changed while they were driving: re-read it (browser_snapshot / take_snapshot) before " +
+      "your next action; element refs from before are stale. Not for things you can do " +
+      "yourself, and not for questions (ask_user). Fails at once, putting nothing in front of " +
+      "the human, when there is no open browser to hand over. If the call errors or times out " +
+      "before they answer, that is NOT a handback: say you're waiting on them and end your " +
+      "turn; their answer still reaches you as a message.",
+    {
+      reason: z
+        .string()
+        .min(1)
+        .max(BROWSER_TAKEOVER_REASON_MAX)
+        .describe(
+          "Written for the HUMAN, shown on the card and over the live browser: what to do and " +
+            "when to hand back, e.g. 'Log in to the staging dashboard with your account, then " +
+            `hand back.' At most ${BROWSER_TAKEOVER_REASON_MAX} characters.`,
+        ),
+      server: z
+        .enum(BROWSER_MCP_SERVERS)
+        .optional()
+        .describe(
+          "Which browser: the server whose tools opened the page. Needed only when both are open.",
+        ),
+    },
+    async (args, extra): Promise<CallToolResult> => {
+      const takeover = ctx.browserTakeover;
+      const ask = ctx.broker.requestBrowserTakeover?.bind(ctx.broker);
+      if (!takeover || !ask) {
+        return textResult("This session has no browser with a live preview to hand over.", true);
+      }
+      let status: BrowserPreviewStatus;
+      try {
+        status = await takeover.status();
+      } catch (err) {
+        return textResult(
+          `Could not check your browser's preview, so no card was shown: ${err instanceof Error ? err.message : String(err)}`,
+          true,
+        );
+      }
+      const picked = pickTakeoverServer(takeover.servers, status, args.server);
+      if ("refusal" in picked) return textResult(picked.refusal, true);
+      const result = await ask(
+        ctx.chatId,
+        { reason: args.reason, server: picked.server, ...(picked.page ? { page: picked.page } : {}) },
+        combinedSignal(extraSignal(extra), ctx.signal),
+      );
+      if (result.status === "unavailable") {
+        return textResult(`The takeover card could not be shown. ${result.message}`, true);
+      }
+      if (result.status === "dismissed") {
+        return textResult(
+          "The takeover card was withdrawn without the human handing the browser back" +
+            `${result.message ? ` (${result.message})` : ""}. Don't assume the step was done. ` +
+            "Follow whatever they said instead, and re-read the page before acting on it.\n" +
+            JSON.stringify(result),
+        );
+      }
+      return textResult(
+        `${browserTakeoverOutcomeText(result.outcome, result.note)}\n` +
+          JSON.stringify({ outcome: result.outcome, server: picked.server, note: result.note ?? null }),
       );
     },
   );
@@ -8688,6 +8904,7 @@ ${JSON.stringify(r)}`);
     secretDelete,
     askUser,
     requestHumanReview,
+    requestBrowserTakeover,
     wait,
     waitForChat,
     contextUsage,
@@ -8782,6 +8999,7 @@ const TOOL_WIRE_NAME: Record<ManagerToolKey, ManagerToolName> = {
   secretDelete: "secret_delete",
   askUser: "ask_user",
   requestHumanReview: "request_human_review",
+  requestBrowserTakeover: "request_browser_takeover",
   wait: "wait",
   waitForChat: "wait_for_chat",
   contextUsage: "context_usage",
@@ -8880,6 +9098,7 @@ export function externalToolPolicy(): { disallowedTools: string[] } {
 const MANAGER_TOOL_GATE: Record<ManagerToolName, ManagerToolBinding | null> = {
   ask_user: null,
   request_human_review: null,
+  request_browser_takeover: "browser",
   wait: null,
   wait_for_chat: null,
   context_usage: null,
@@ -8973,7 +9192,8 @@ export type ManagerToolBinding =
   | "attention"
   | "secrets"
   | "issues"
-  | "artifacts";
+  | "artifacts"
+  | "browser";
 
 /** Which bindings a session has — decides which tools are offered/available. */
 export type ManagerToolBindings = Partial<Record<ManagerToolBinding, boolean>>;
@@ -8994,6 +9214,9 @@ function boundTools(ctx: ManagerMcpContext): Record<ManagerToolName, boolean> {
   return {
     ask_user: true,
     request_human_review: true,
+    // Only where a bundled browser with a preview is attached: the tool is a
+    // card about a browser, and a backend-only project should not carry it.
+    request_browser_takeover: Boolean(ctx.browserTakeover?.servers.length && ctx.broker.requestBrowserTakeover),
     wait: true,
     wait_for_chat: true,
     context_usage: true,

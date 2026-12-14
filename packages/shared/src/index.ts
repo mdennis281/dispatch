@@ -20,6 +20,7 @@ export * from "./git.js";
 export * from "./ci.js";
 export * from "./project-config.js";
 export * from "./browser-preview.js";
+export * from "./browser-takeover.js";
 export * from "./manifest.js";
 export * from "./agent-tasks.js";
 export * from "./schedules.js";

@@ -65,6 +65,7 @@ import { Kbd } from "../ui/Kbd.js";
 import { Select } from "../ui/Select.js";
 import { Spinner } from "../ui/Spinner.js";
 import { useBrowserStream, type StreamFrame, type StreamState } from "./useBrowserStream.js";
+import { TakeoverActions } from "./TakeoverActions.js";
 
 /** How long Escape must be held to let go of the page. */
 const ESC_HOLD_MS = 700;
@@ -243,12 +244,17 @@ export function BrowserSurface({
           className="flex shrink-0 items-start gap-2 border-b border-accent-line bg-accent-ghost px-3 py-2 text-xs text-primary"
         >
           <Hand className="mt-px size-3.5 shrink-0 text-accent-hi" />
-          <p className="min-w-0 flex-1">
-            <span className="font-semibold">
-              {controlOn ? "You have control. The agent asked: " : "The agent is asking you to take over: "}
-            </span>
-            {request.reason}
-          </p>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <p className="min-w-0">
+              <span className="font-semibold">
+                {controlOn ? "You have control. The agent asked: " : "The agent is asking you to take over: "}
+              </span>
+              {request.reason}
+            </p>
+            {/* Here as well as on the chat card: on a phone this viewer is a
+                full-screen sheet, and the card is behind it. */}
+            {request.requestId && <TakeoverActions chatId={chatId} requestId={request.requestId} compact />}
+          </div>
         </div>
       )}
       {controlOn && (

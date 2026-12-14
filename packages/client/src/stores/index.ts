@@ -9,6 +9,7 @@
  *                       REST snapshot, but this dispatch path is already live.
  */
 import type {
+  PermissionRequest,
   WsServerEvent,
   WorktreeInfo,
   PRInfo,
@@ -52,6 +53,7 @@ import { useHarnesses } from "./harnesses.js";
 import { usePendingSends } from "./pendingSends.js";
 import { useArtifactView } from "./artifacts.js";
 import { useBrowserPreview } from "./browserPreview.js";
+import { takeoverControlRequest } from "../lib/browserTakeover.js";
 import { preloadOnArtifactUpdated } from "../lib/artifactPreload.js";
 
 import {
@@ -232,10 +234,16 @@ function reduceServerEvent(evt: WsServerEvent): void {
       // item rides a separate `attention-add`. The later resolved row replaces
       // this one in place (deduped by requestId in messages.append).
       useMessages.getState().upsertPermissionRequest(evt.chatId, evt.request);
+      noteTakeoverCard(evt.request);
       return;
 
     case "permission-resolved":
       useMessages.getState().resolvePermission(evt.chatId, evt.requestId, evt.decision);
+      // Every way a card ends publishes this — an answer, a stopped turn, an
+      // ended or errored session, a deleted chat — so the viewer's "the agent
+      // is asking you" prominence cannot outlive its card. Keyed to the card,
+      // so a stale resolution cannot clear a newer request.
+      useBrowserPreview.getState().clearControlRequest(evt.chatId, evt.requestId);
       return;
 
     case "server-shutdown":
@@ -877,6 +885,17 @@ function touchChat(chatId: string): void {
 }
 
 /**
+ * A pending `request_browser_takeover` card raises the viewer's take-control
+ * prominence for its chat (see `BrowserControlRequest`). It never opens the
+ * pane or turns control on — that stays the human's move.
+ */
+function noteTakeoverCard(request: PermissionRequest): void {
+  const t = takeoverControlRequest(request);
+  if (!t) return;
+  useBrowserPreview.getState().requestControl(t.chatId, { reason: t.reason, server: t.server, requestId: t.requestId });
+}
+
+/**
  * Re-materialize the inline cards for permission/question requests that are
  * still open on the server, optionally narrowed to one chat.
  *
@@ -893,11 +912,17 @@ function touchChat(chatId: string): void {
  */
 export async function restorePendingPermissions(chatId?: string): Promise<void> {
   try {
+    const fetchStartedAt = Date.now();
     const reqs = await api.attention.pendingPermissions();
     for (const r of reqs) {
       if (chatId && r.chatId !== chatId) continue;
       useMessages.getState().upsertPermissionRequest(r.chatId, r);
+      if (chatId) noteTakeoverCard(r);
     }
+    // The unfiltered call is the full snapshot taken on every (re)connect: it
+    // also DROPS a takeover request whose card resolved while this client was
+    // away and so never heard the `permission-resolved`.
+    if (!chatId) useBrowserPreview.getState().syncControlRequests(reqs, fetchStartedAt);
   } catch {
     /* best-effort */
   }

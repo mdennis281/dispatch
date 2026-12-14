@@ -2084,6 +2084,141 @@ describe("SessionBroker neutral harness path", () => {
     });
   });
 
+  /**
+   * `request_browser_takeover`'s card. The client's "the agent is asking you"
+   * prominence lives exactly as long as the card is pending — raised by
+   * `permission-request`, dropped by `permission-resolved` — so every way a
+   * card can end has to publish `permission-resolved` AND release the call.
+   * #579's review found the opposite on a stopped turn: viewers left paused
+   * because the call they were waiting on never returned.
+   */
+  describe("a browser takeover card", () => {
+    const takeover = { reason: "Log in to staging, then hand back.", server: "playwright" as const };
+
+    async function liveChat(id: string) {
+      session = new FakeHarnessSession(true);
+      const chat = await store.saveChat({
+        id,
+        projectId: "project-1",
+        title: "Takeover",
+        modeId: "auto",
+        effort: "low",
+        harness: "codex",
+        worktrees: [],
+        prs: [],
+        createdAt: 1,
+      });
+      broker.create(chat);
+      await broker.sendMessage(chat.id, "log in and check the dashboard");
+      session.emit({ type: "init", sessionId: `thread-${id}`, model: "gpt-test" });
+      return chat.id;
+    }
+
+    /** The card's request id once it is up, plus every resolution published for it. */
+    function watchCard() {
+      const resolved: Extract<WsServerEvent, { type: "permission-resolved" }>[] = [];
+      bus.on("permission-resolved", (e) => void resolved.push(e));
+      const raised = new Promise<Extract<WsServerEvent, { type: "permission-request" }>>((resolve) => {
+        const off = bus.on("permission-request", (e) => {
+          off();
+          resolve(e);
+        });
+      });
+      return { raised, resolved };
+    }
+
+    it("puts the payload on a question card the attention queue can name", async () => {
+      const chatId = await liveChat("chat-takeover-card");
+      const { raised } = watchCard();
+      void broker.requestBrowserTakeover(chatId, takeover);
+      const evt = await raised;
+      expect(evt.request.toolName).toBe("AskUserQuestion");
+      expect(evt.request.input).toMatchObject({ takeover });
+      expect(broker.pendingPermissionSnapshot().some((r) => r.id === evt.request.id)).toBe(true);
+    });
+
+    it("resolves done with the human's note", async () => {
+      const chatId = await liveChat("chat-takeover-done");
+      const { raised, resolved } = watchCard();
+      const result = broker.requestBrowserTakeover(chatId, takeover);
+      const { request } = await raised;
+      expect(broker.answerQuestion(request.id, { answer: "Done — hand back", notes: "used the test account" })).toBe(true);
+      await expect(result).resolves.toEqual({ status: "resolved", outcome: "done", note: "used the test account" });
+      expect(resolved.map((e) => e.requestId)).toEqual([request.id]);
+    });
+
+    it("resolves can't, and the persisted row reads that way after a reload", async () => {
+      const chatId = await liveChat("chat-takeover-cant");
+      const { raised } = watchCard();
+      const result = broker.requestBrowserTakeover(chatId, takeover);
+      const { request } = await raised;
+      broker.answerQuestion(request.id, { answer: "I can't do this", notes: "no 2FA device" });
+      await expect(result).resolves.toEqual({ status: "resolved", outcome: "cant", note: "no 2FA device" });
+      await waitUntil(async () =>
+        (await store.readMessages(chatId)).some((r) => r.kind === "permission" && r.requestId === request.id),
+      );
+      const row = (await store.readMessages(chatId)).find(
+        (r) => r.kind === "permission" && r.requestId === request.id,
+      );
+      expect(row).toMatchObject({ decision: "allow", input: { takeover } });
+      expect(row && "message" in row ? row.message : "").toContain("I can't do this");
+    });
+
+    it("a stopped turn withdraws the card, releases the call and clears the prompt", async () => {
+      const chatId = await liveChat("chat-takeover-stop");
+      const { raised, resolved } = watchCard();
+      const result = broker.requestBrowserTakeover(chatId, takeover);
+      const { request } = await raised;
+      // A turn is open (the agent is blocked inside it), so Stop interrupts it.
+      await waitUntil(() => session.sent.length === 1);
+      expect(await broker.interrupt(chatId)).toBe(true);
+      await expect(result).resolves.toEqual({ status: "dismissed", message: "Interrupted." });
+      expect(resolved).toEqual([
+        expect.objectContaining({ type: "permission-resolved", chatId, requestId: request.id, decision: "deny" }),
+      ]);
+      expect(broker.pendingPermissionSnapshot()).toEqual([]);
+    });
+
+    it("an ended session withdraws it the same way", async () => {
+      const chatId = await liveChat("chat-takeover-end");
+      const { raised, resolved } = watchCard();
+      const result = broker.requestBrowserTakeover(chatId, takeover);
+      const { request } = await raised;
+      await broker.stop(chatId);
+      await expect(result).resolves.toMatchObject({ status: "dismissed" });
+      expect(resolved.map((e) => e.requestId)).toEqual([request.id]);
+    });
+
+    it("deleting the chat withdraws it before the chat-deleted broadcast", async () => {
+      const chatId = await liveChat("chat-takeover-delete");
+      const { raised } = watchCard();
+      const order: string[] = [];
+      bus.subscribe((e) => {
+        if (e.type === "permission-resolved" || e.type === "chat-deleted") order.push(e.type);
+      });
+      const result = broker.requestBrowserTakeover(chatId, takeover);
+      await raised;
+      const { deleteChat } = await import("./chat-deletion.js");
+      await deleteChat(
+        {
+          store,
+          bus,
+          broker,
+          attention: { clearChat: () => [] },
+          chatProcesses: { release: async (ids: string[], stop: (id: string) => Promise<void>) => {
+            for (const id of ids) await stop(id);
+            return { freed: [], orphans: [] };
+          } },
+          checkpoints: { forget: async () => {} },
+          terminals: {},
+        } as unknown as Parameters<typeof deleteChat>[0],
+        chatId,
+      );
+      await expect(result).resolves.toMatchObject({ status: "dismissed" });
+      expect(order).toEqual(["permission-resolved", "chat-deleted"]);
+    });
+  });
+
   describe("model switch on a provider that cannot do it live", () => {
     /** goose-shaped: everything works except changing the model in place. */
     function noLiveSwitchHarness(): Harness {
