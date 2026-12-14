@@ -97,6 +97,7 @@ describe("mcp-catalog — builder", () => {
         secrets: true,
         issues: true,
         artifacts: true,
+        browser: true,
       },
     });
 

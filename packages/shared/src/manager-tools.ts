@@ -134,6 +134,7 @@ export const MANAGER_TOOL_CATEGORY = {
   ask_user: "confirm",
   request_exemption: "confirm",
   request_human_review: "confirm",
+  request_browser_takeover: "confirm",
 
   /* chat — other chats: start one, wait on one, find one, read one, and talk
      to one. The messaging four are the only WRITE path into another chat. */
@@ -282,6 +283,7 @@ export const MANAGER_TOOL_EXTERNAL: Record<ManagerToolName, boolean> = {
   ask_user: false,
   request_exemption: false,
   request_human_review: false,
+  request_browser_takeover: false,
 
   /* chat — reaching OTHER chats is the whole point of an integration. */
   spawn_chat: true,

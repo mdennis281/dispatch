@@ -1547,6 +1547,9 @@ export function createServices(
       return fresh.rows.some((r) => r.commandLine) ? "absent" : "unknown";
     },
   });
+  // What `request_browser_takeover` checks before it puts a card up: a card
+  // for a browser nobody can open is a card the human can only dismiss.
+  broker.browserPreviewStatus = (chatId) => browserPreview.status(chatId);
   // "The chat you spawned is done" — armed by `broker.spawnChat` below, delivered
   // over the messenger above. Constructed here because it needs both, and
   // disposed in `dispose()` so a pending notice is not a reason the process

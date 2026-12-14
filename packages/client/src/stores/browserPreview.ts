@@ -23,8 +23,14 @@
  * both, so the artifact store stays unaware of it.
  */
 import { create } from "zustand";
-import type { BrowserMcpServer, BrowserPreviewStatus, BrowserPreviewTarget } from "@dispatch/shared";
+import type {
+  BrowserMcpServer,
+  BrowserPreviewStatus,
+  BrowserPreviewTarget,
+  PermissionRequest,
+} from "@dispatch/shared";
 import { api } from "../lib/api.js";
+import { takeoverControlRequest } from "../lib/browserTakeover.js";
 import { useArtifactView } from "./artifacts.js";
 
 export interface OpenBrowserPreview {
@@ -64,6 +70,13 @@ export interface BrowserControlRequest {
   server?: BrowserMcpServer;
   /** Epoch ms, so a stale request can be told from a fresh one. */
   requestedAt: number;
+  /**
+   * The `request_browser_takeover` card behind it, when it came from one. The
+   * viewer's strip answers that card, and `permission-resolved` clears the
+   * request only if it names this id, so an old card resolving late cannot
+   * clear a newer one.
+   */
+  requestId?: string;
 }
 
 interface BrowserPreviewStore {
@@ -88,8 +101,20 @@ interface BrowserPreviewStore {
   pick: (server: BrowserMcpServer, targetId: string | null) => void;
   close: () => void;
   setExpanded: (expanded: boolean) => void;
-  requestControl: (chatId: string, request: { reason: string; server?: BrowserMcpServer }) => void;
-  clearControlRequest: (chatId: string) => void;
+  requestControl: (
+    chatId: string,
+    request: { reason: string; server?: BrowserMcpServer; requestId?: string },
+  ) => void;
+  /** With `requestId`, only clears the request that card raised. */
+  clearControlRequest: (chatId: string, requestId?: string) => void;
+  /**
+   * Make the card-backed requests match the server's full list of pending
+   * cards (`GET /api/attention/permissions`): raise one for every open takeover
+   * card, drop every card-backed one whose card is gone. How a client that
+   * reconnects or reloads mid-request shows it — and how one that missed the
+   * `permission-resolved` while offline stops showing it.
+   */
+  syncControlRequests: (pending: readonly PermissionRequest[]) => void;
   /** Drop everything known about a chat (it was deleted). */
   forget: (chatId: string) => void;
 }
@@ -176,15 +201,49 @@ export const useBrowserPreview = create<BrowserPreviewStore>((set, get) => ({
   close: () => set({ open: null, expanded: false }),
   setExpanded: (expanded) => set({ expanded }),
 
-  requestControl: (chatId, { reason, server }) =>
+  requestControl: (chatId, { reason, server, requestId }) =>
     set((s) => ({
       controlRequests: {
         ...s.controlRequests,
-        [chatId]: { reason, ...(server ? { server } : {}), requestedAt: Date.now() },
+        [chatId]: {
+          reason,
+          ...(server ? { server } : {}),
+          ...(requestId ? { requestId } : {}),
+          requestedAt: Date.now(),
+        },
       },
     })),
 
-  clearControlRequest: (chatId) => set((s) => ({ controlRequests: without(s.controlRequests, chatId) })),
+  clearControlRequest: (chatId, requestId) =>
+    set((s) => {
+      const current = s.controlRequests[chatId];
+      if (!current || (requestId !== undefined && current.requestId !== requestId)) return s;
+      return { controlRequests: without(s.controlRequests, chatId) };
+    }),
+
+  syncControlRequests: (pending) =>
+    set((s) => {
+      const open = new Map<string, BrowserControlRequest>();
+      for (const req of pending) {
+        const t = takeoverControlRequest(req);
+        if (!t) continue;
+        // Keep the original timestamp across a reconnect: it is the same request.
+        const same = s.controlRequests[t.chatId]?.requestId === t.requestId;
+        open.set(t.chatId, {
+          reason: t.reason,
+          server: t.server,
+          requestId: t.requestId,
+          requestedAt: same ? s.controlRequests[t.chatId]!.requestedAt : (req.createdAt ?? Date.now()),
+        });
+      }
+      const next: Record<string, BrowserControlRequest> = {};
+      for (const [chatId, req] of Object.entries(s.controlRequests)) {
+        // One nobody's card raised is its caller's to clear, not this sync's.
+        if (!req.requestId) next[chatId] = req;
+      }
+      for (const [chatId, req] of open) next[chatId] = req;
+      return { controlRequests: next };
+    }),
 
   forget: (chatId) =>
     set((s) => ({

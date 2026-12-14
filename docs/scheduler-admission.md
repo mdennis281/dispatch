@@ -27,7 +27,7 @@ was still FIFO and still blind to dependencies.
 
 A tool call cannot be paused — but a tool RESULT can be held. Almost every
 blocking tool is served by Dispatch itself (`watch_pr`, `wait`, `wait_for_chat`,
-`chat_ask`, `ask_user`, `request_human_review`, `request_exemption`,
+`chat_ask`, `ask_user`, `request_human_review`, `request_browser_takeover`, `request_exemption`,
 `secret_request`), and so are permission prompts and `AskUserQuestion` answers.
 Dispatch controls the instant each of those answers reaches the model.
 

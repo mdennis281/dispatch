@@ -3,6 +3,7 @@ import { ShieldQuestion, Check, X, ShieldCheck, Pencil } from "lucide-react";
 import {
   canRememberAutoAllow,
   readHumanReview,
+  readBrowserTakeover,
   readPluginApproval,
   readSecretRequest,
   type PermissionRow,
@@ -10,6 +11,7 @@ import {
 import { RowShell } from "./RowShell.js";
 import { QuestionCard } from "./QuestionCard.js";
 import { ReviewCard } from "./ReviewCard.js";
+import { BrowserTakeoverCard } from "./BrowserTakeoverCard.js";
 import { SecretCard } from "./SecretCard.js";
 import { PlanCard } from "./PlanCard.js";
 import { PluginApprovalCard } from "./PluginApprovalCard.js";
@@ -62,7 +64,9 @@ export function PermissionCard({ row }: PermissionCardProps) {
     const secret = readSecretRequest(row.input);
     if (secret) return <SecretCard row={row} secret={secret} />;
     const review = readHumanReview(row.input);
-    return review ? <ReviewCard row={row} review={review} /> : <QuestionCard row={row} />;
+    if (review) return <ReviewCard row={row} review={review} />;
+    const takeover = readBrowserTakeover(row.input);
+    return takeover ? <BrowserTakeoverCard row={row} takeover={takeover} /> : <QuestionCard row={row} />;
   }
   if (row.toolName === "ExitPlanMode") return <PlanCard row={row} />;
   // A plugin asking for approval: no Edit, no Always allow, named for the plugin.

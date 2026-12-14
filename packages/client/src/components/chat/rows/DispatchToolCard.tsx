@@ -86,6 +86,7 @@ function StateMark({ state }: { state: ToolDetailState }) {
 function promptFor(tool: string, category: DispatchToolCategory): string {
   if (tool === "ask_user") return "ask";
   if (tool === "request_human_review") return "review";
+  if (tool === "request_browser_takeover") return "browser";
   if (tool.startsWith("secret_")) return "secret";
   if (tool.startsWith("issue_")) return "issue";
   if (tool === "wait") return "sleep";
@@ -197,6 +198,7 @@ function commandPreview(
   if (tool === "request_review") return `request review${subject ? ` for ${subject}` : ""}`;
   if (tool === "post_review") return `review ${subject ?? "pull request"}`;
   if (tool === "request_human_review") return textInput(use, "title") ?? activity;
+  if (tool === "request_browser_takeover") return firstLine(textInput(use, "reason")) ?? activity;
   if (tool === "run_subapp") return `${use.input.stop === true ? "stop" : "start"} ${subject ?? "app"}`;
   if (tool === "terminal_output") return `read ${subject ?? "terminal"}`;
   if (tool === "issue_list") return `list ${textInput(use, "state") ?? "open"}`;

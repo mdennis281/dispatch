@@ -29,7 +29,7 @@
 import { basename, extname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { McpPortLeaseService, resolveMcpServers } from "./mcp-session.js";
-import { buildBrowserMcpServers, effectiveSubApps } from "./mcp/browser-mcp.js";
+import { buildBrowserMcpServers, effectiveSubApps, isBrowserMcpServer } from "./mcp/browser-mcp.js";
 import type { McpPlacementService } from "./mcp/placement.js";
 import { placeSessionMcpServers, placedMcpNote } from "./mcp/placement-session.js";
 import {
@@ -145,6 +145,13 @@ import {
   parseInlineMedia,
   QUESTION_NOTES_SEPARATOR,
   readHumanReview,
+  readBrowserTakeover,
+  browserPreviewEnabled,
+  BrowserMcpConfigSchema,
+  parseBrowserTakeoverAnswer,
+  type BrowserTakeoverPayload,
+  type BrowserPreviewStatus,
+  type BrowserMcpServer,
   type ArtifactRef,
   type HumanReviewPayload,
   EMPTY_REFRESH_REPORT,
@@ -195,12 +202,15 @@ import {
   exemptionConsentQuestion,
   humanReviewQuestion,
   humanReviewVerdictText,
+  browserTakeoverQuestion,
+  browserTakeoverOutcomeText,
   overrideConsentPrompt,
   readExemptionAnswer,
   type ManagerAskQuestion,
   type ManagerAskResult,
   type ManagerHumanReviewRequest,
   type ManagerHumanReviewResult,
+  type ManagerBrowserTakeoverResult,
   type ManagerMcpGitHub,
   type ManagerMcpPrRegistry,
   type ManagerMcpPrApproval,
@@ -327,6 +337,8 @@ export function buildManagerToolsDirective(caps: {
   artifacts?: boolean;
   bundledServers?: readonly string[];
   projectServers?: readonly string[];
+  /** `request_browser_takeover` is bound (see `takeoverServers` in buildOptions). */
+  browserTakeover?: boolean;
 }): string {
   // Server names come from committed project config, but they still cross a
   // trust boundary into a developer prompt. Keep each one a single bounded
@@ -374,6 +386,15 @@ export function buildManagerToolsDirective(caps: {
   if (caps.inspect) lines.push("- `dispatch-project` — read Dispatch's project-level context.");
   if (caps.bundledServers?.length) {
     lines.push(`- Bundled: ${caps.bundledServers.map(serverLabel).join(", ")} — browser/UI automation.`);
+    // Named outright, unlike the rest of this map: an agent stuck at a login
+    // wall or a captcha otherwise gives up or asks the human to "log in
+    // somewhere" in prose, never finding the tool that hands them the browser.
+    if (caps.browserTakeover) {
+      lines.push(
+        "  The human can watch that browser live. For a step only a person can do in it (log in, " +
+          "captcha, pick by eye), open the page and call `request_browser_takeover` (dispatch-confirm).",
+      );
+    }
   }
   if (caps.projectServers?.length) {
     lines.push(`- Project: ${caps.projectServers.map(serverLabel).join(", ")} — project-specific integrations.`);
@@ -1620,6 +1641,8 @@ function questionSummary(input: Record<string, unknown>): string {
   // row only has room for what is being asked, and "Review:" is that.
   const review = readHumanReview(input);
   if (review) return truncate(`Review: ${review.title}`, 80);
+  const takeover = readBrowserTakeover(input);
+  if (takeover) return truncate(`Take over the browser: ${takeover.reason}`, 80);
   const first =
     Array.isArray(input.questions) && input.questions.length
       ? (input.questions[0] as Record<string, unknown>)
@@ -1655,6 +1678,8 @@ const SELF_GATED_TOOLS: ReadonlySet<string> = new Set(
       // Every call raises the review card and waits on it; a tool-call prompt in
       // front of that would ask "may the agent ask for your review?" first.
       "request_human_review",
+      // Same: the whole call is the takeover card.
+      "request_browser_takeover",
     ] as const satisfies readonly ManagerToolName[]
   ).map(managerToolQualifiedName),
 );
@@ -2106,7 +2131,7 @@ const PLUGIN_APPROVAL_OWNER_ONLY =
   "Only the owner, signed in to Dispatch, can answer a plugin's approval request.";
 
 /** The two manager tools whose whole call is a card the human answers. */
-type ManagerCardTool = "ask_user" | "request_human_review";
+type ManagerCardTool = "ask_user" | "request_human_review" | "request_browser_takeover";
 
 /**
  * One manager tool call blocked on a card, and whether the agent has already
@@ -2130,7 +2155,9 @@ interface ManagerCardCall {
 function managerCardTool(name: string): ManagerCardTool | undefined {
   const parsed = parseMcpToolName(name);
   if (!parsed || !isManagerServer(parsed.server)) return undefined;
-  return parsed.tool === "ask_user" || parsed.tool === "request_human_review"
+  return parsed.tool === "ask_user" ||
+    parsed.tool === "request_human_review" ||
+    parsed.tool === "request_browser_takeover"
     ? parsed.tool
     : undefined;
 }
@@ -2627,6 +2654,14 @@ export class SessionBroker {
    * exist yet when the broker is constructed. Absent → no plugin contributes.
    */
   plugins?: BrokerPluginContributions;
+  /**
+   * The live-preview probe (`GET /api/chats/:id/browser`), so
+   * `request_browser_takeover` can refuse at once when there is no local
+   * browser for the human to drive. Assigned after construction because the
+   * preview service is built after the broker. Absent -> the tool is not
+   * offered at all.
+   */
+  browserPreviewStatus?: (chatId: string) => Promise<BrowserPreviewStatus>;
   private readonly genId: () => string;
   private readonly now: () => number;
   private readonly stopTimeoutMs: number;
@@ -7020,6 +7055,60 @@ export class SessionBroker {
   }
 
   /**
+   * Ask the human to drive the agent's browser for a moment — the broker half
+   * of `mcp__dispatch-confirm__request_browser_takeover`.
+   *
+   * A QUESTION card underneath, with a `takeover` payload beside it, for the
+   * reasons in `browser-takeover.ts`. Whether there is a browser to hand over
+   * at all is the TOOL's check (it has the session's server list); by the time
+   * this runs the payload names a live, local server.
+   *
+   * Nothing here touches the preview: control stays a per-viewer toggle the
+   * human flips, request or no request. The client reads the pending card to
+   * make that toggle prominent and drops the prominence when the card
+   * resolves — including on the teardown paths, which publish
+   * `permission-resolved` for every card they drain.
+   */
+  async requestBrowserTakeover(
+    chatId: string,
+    takeover: BrowserTakeoverPayload,
+    signal?: AbortSignal,
+  ): Promise<ManagerBrowserTakeoverResult> {
+    const session = this.sessions.get(chatId);
+    if (!session) {
+      return { status: "unavailable", message: "No live session is available to ask through." };
+    }
+    const question = browserTakeoverQuestion(takeover);
+    const call: ManagerCardCall = { tool: "request_browser_takeover", abandoned: false };
+    const result = await this.handlePermission(
+      session,
+      "AskUserQuestion",
+      { questions: [question], takeover },
+      { displayName: "Browser takeover", signal, call },
+    );
+    if (result.behavior !== "allow") return { status: "dismissed", message: result.message };
+    // One question, so its one answer — not a lookup by (trimmed) question text.
+    const raw = result.updatedInput?.answers as Record<string, unknown> | undefined;
+    const answer = Object.values(raw ?? {}).find((v): v is string => typeof v === "string");
+    const outcome = parseBrowserTakeoverAnswer(answer);
+    if (!outcome) {
+      return { status: "dismissed", message: "The card was answered without picking an outcome." };
+    }
+    if (call.abandoned) {
+      // The human may well have spent minutes in the browser; an agent that
+      // timed out meanwhile must still hear that the browser is handed back.
+      await this.deliverLateAnswer(
+        chatId,
+        "Browser handed back",
+        "The human answered your `request_browser_takeover` card after that call had already " +
+          "failed on your side, so their answer never reached you:\n\n" +
+          browserTakeoverOutcomeText(outcome.outcome, outcome.note),
+      );
+    }
+    return { status: "resolved", ...outcome };
+  }
+
+  /**
    * The artifacts a review names, each pinned to its CURRENT version — or, as a
    * string, why one can't be shown. Refused rather than dropped for the same
    * reason as a missing screenshot: a card without the thing the agent meant to
@@ -9079,6 +9168,21 @@ export class SessionBroker {
           })
         : undefined;
     const externalMcp = placement?.servers ?? resolvedMcp;
+    // The bundled browsers a human could actually be handed: still Dispatch's
+    // own (not shadowed by a project server of the same name), switched on,
+    // given a preview port (`browser.preview`, a CDP engine), and running on
+    // THIS machine — a placed one's browser is out of the preview's reach.
+    // Empty -> `request_browser_takeover` is not offered, so a backend-only
+    // project pays no context for it.
+    const placedNames = new Set((placement?.placed ?? []).map((p) => p.name));
+    const browserCfg = browserConfig ?? BrowserMcpConfigSchema.parse({});
+    const takeoverServers = [...bundledMcp].filter(
+      (name) =>
+        isBrowserMcpServer(name) &&
+        name in declaredMcp &&
+        !placedNames.has(name) &&
+        browserPreviewEnabled(name, browserCfg),
+    ) as BrowserMcpServer[];
     const placedNote = placedMcpNote(placement?.placed ?? []);
     if (placedNote) {
       append("mcp-location", "Where your MCP servers run", `# Where your MCP servers run
@@ -9119,6 +9223,14 @@ ${placedNote}`);
       toolPolicy: { allowedTools: session.allowedTools, disallowedTools: session.deniedTools },
       // So `run_subapp` can name the tool that opens the URL it returns.
       browserServers: Object.keys(browserMcp),
+      ...(takeoverServers.length && this.browserPreviewStatus
+        ? {
+            browserTakeover: {
+              servers: takeoverServers,
+              status: () => this.browserPreviewStatus!(session.chatId),
+            },
+          }
+        : {}),
       // Bind the terminal runner to this session's chat + default cwd (its
       // worktree, else the repo root), so the agent just picks a name.
       terminals: terminals
@@ -9619,6 +9731,7 @@ ${placedNote}`);
         inspect: Boolean(this.inspect),
         bundledServers: activeExternalNames.filter((name) => !configuredNames.has(name)),
         projectServers: activeExternalNames.filter((name) => configuredNames.has(name)),
+        browserTakeover: Boolean(takeoverServers.length && this.browserPreviewStatus),
     });
     appends.unshift(toolsDirective);
     sections.unshift({

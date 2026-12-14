@@ -28,6 +28,8 @@ import type {
 } from "@dispatch/shared";
 import {
   BROWSER_MCP_SERVERS,
+  BrowserMcpConfigSchema,
+  browserPreviewEnabled,
   harnessEnablementLayers,
   isAlwaysOnMcpServer,
   isGlobalProject,
@@ -190,6 +192,7 @@ export function registerMcpRoutes(app: FastifyInstance): void {
       services.projectConfig?.getSubApps?.(project.id),
       project.subApps,
     );
+    const browserConfig = services.projectConfig?.getBrowserConfig?.(project.id);
     // terminal/memory/github are all wired in production, so their manager
     // tools show as available; a missing binding flips the tool to unavailable.
     //
@@ -258,6 +261,14 @@ export function registerMcpRoutes(app: FastifyInstance): void {
       // things — the same condition the broker binds on. On `warn`/`off`
       // nothing is blocked, so there is nothing to ask to have lifted.
       exemptions: resolveWorkflow(project).guard === "deny",
+      // `request_browser_takeover`: a bundled browser this project gets by
+      // default that also has a preview port. The session binds on the
+      // servers it actually got; this is the project-level approximation.
+      browser: BROWSER_MCP_SERVERS.some(
+        (name) =>
+          browserServerDefault(name, browserConfig, subApps) &&
+          browserPreviewEnabled(name, browserConfig ?? BrowserMcpConfigSchema.parse({})),
+      ),
     };
     // Plugin servers, secrets filled in for the PROBE only (as above) and only
     // for the names each plugin's manifest lists — the same selector the
