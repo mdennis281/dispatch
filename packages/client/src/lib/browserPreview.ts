@@ -294,11 +294,6 @@ export function resolveSelection(
   return { kind: "live", server: chosen.server, servers, target, targets };
 }
 
-/** Servers whose browser is up right now, in the probe's order. */
-export function liveServers(status: BrowserPreviewStatus | undefined): BrowserMcpServer[] {
-  return status?.servers.filter((s) => s.state === "live").map((s) => s.server) ?? [];
-}
-
 /** What the server picker and the header call each server. */
 export const BROWSER_SERVER_LABEL: Record<BrowserMcpServer, string> = {
   playwright: "Playwright",
