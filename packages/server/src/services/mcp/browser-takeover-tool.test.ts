@@ -156,7 +156,10 @@ describe("pickTakeoverServer — refusing a card the human cannot act on", () =>
 });
 
 describe("request_browser_takeover — the call", () => {
-  const args = { reason: "Log in with your account, then hand back." };
+  const args = {
+    reason: "Log in with your account, then hand back.",
+    server: undefined as "playwright" | "chrome-devtools" | undefined,
+  };
 
   it("returns at once with the refusal and puts no card up when there is no browser", async () => {
     const { tool, asked } = takeoverTool(statusOf());
