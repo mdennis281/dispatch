@@ -160,8 +160,21 @@ export const ToolCallCard = memo(function ToolCallCard({
                 hold their full width, so the duration and status chip on the
                 right were drawn over each other and clipped at the edge. The
                 label already names the server, so the chip is the one to lose. */}
-            <span className="min-w-0 truncate text-sm font-semibold text-primary">
-              {toolLabel(use.name)}
+            {/* Narrower still — the transcript squeezed between the sidebar,
+                the right panel and an open browser pane at 1280px is ~240px —
+                even the name truncated to "play…" on every row, which made the
+                rows indistinguishable. The server prefix goes first (the
+                gutter icon and the expanded body still name it), then the
+                duration, so what is left is the tool itself. */}
+            <span className="min-w-0 truncate text-sm font-semibold text-primary" title={toolLabel(use.name)}>
+              {mcp ? (
+                <>
+                  <span className="@max-sm/toolrow:hidden">{mcp.server} › </span>
+                  {mcp.tool}
+                </>
+              ) : (
+                toolLabel(use.name)
+              )}
             </span>
             {mcp && (
               <Chip tone="agent" className="shrink-0 @max-md/toolrow:hidden">
@@ -175,7 +188,7 @@ export const ToolCallCard = memo(function ToolCallCard({
               {/* A backgrounded call's own durationMs times the ACK, not the work. */}
               {(task?.durationMs ?? (backgrounded ? undefined : result?.durationMs)) !==
                 undefined && (
-                <span className="cm-mono !text-2xs text-faint">
+                <span className="cm-mono !text-2xs text-faint @max-xs/toolrow:hidden">
                   {dur((task?.durationMs ?? result?.durationMs)!)}
                 </span>
               )}

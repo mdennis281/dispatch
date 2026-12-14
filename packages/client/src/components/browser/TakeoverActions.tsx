@@ -79,10 +79,12 @@ export function TakeoverActions({
   );
 
   if (compact) {
+    // The pair wraps as ONE unit: split, "I can't do this" ended up alone on a
+    // second line under "Done", reading as a separate, lesser control.
     return (
       <div className="flex flex-wrap items-center gap-1.5">
         {input}
-        {buttons}
+        <div className="flex shrink-0 items-center gap-1.5">{buttons}</div>
       </div>
     );
   }
