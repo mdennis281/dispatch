@@ -203,7 +203,12 @@ describe("SessionBroker neutral harness path", () => {
   afterEach(async () => {
     await broker.dispose();
     store.close();
-    await rm(dir, { recursive: true, force: true });
+    // The broker appends transcript rows fire-and-forget (`void this.emit`), so
+    // a test whose assertions finish first can leave an append in flight; a
+    // single rmdir then loses the race with ENOTEMPTY and fails a release run
+    // (#582). Retrying is the backstop — tests that know which write is
+    // pending should still wait for it.
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it("injects the selected persona for Codex and keeps it through provider switching", async () => {
@@ -1920,6 +1925,11 @@ describe("SessionBroker neutral harness path", () => {
       broker.create(chat);
       await broker.sendMessage(chat.id, "build it and ask me to review");
       session.emit({ type: "init", sessionId: `thread-${id}`, model: "gpt-test" });
+      // Same race as the takeover suite's liveChat (#582): don't let the
+      // fire-and-forget init row outlive the test into afterEach's rm.
+      await waitUntil(async () =>
+        (await store.readMessages(id)).some((r) => r.kind === "system" && r.subtype === "init"),
+      );
       return chat.id;
     }
 
@@ -2111,6 +2121,12 @@ describe("SessionBroker neutral harness path", () => {
       broker.create(chat);
       await broker.sendMessage(chat.id, "log in and check the dashboard");
       session.emit({ type: "init", sessionId: `thread-${id}`, model: "gpt-test" });
+      // The init row carries the whole sent context and is appended
+      // fire-and-forget. A test that settles its card quickly ended with it
+      // still in flight, and afterEach's rm lost the race (ENOTEMPTY, #582).
+      await waitUntil(async () =>
+        (await store.readMessages(id)).some((r) => r.kind === "system" && r.subtype === "init"),
+      );
       return chat.id;
     }
 
