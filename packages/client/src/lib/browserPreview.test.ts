@@ -9,11 +9,14 @@ import {
   modifiersOf,
   mouseButton,
   mouseButtons,
+  pageAddress,
   pageSize,
   parseBrowserWindowParams,
   pasteMessages,
   resolveSelection,
+  targetLabel,
   toPagePoint,
+  viewerStrip,
   wheelDeltaPx,
 } from "./browserPreview.js";
 
@@ -269,5 +272,78 @@ describe("pop-out URL", () => {
 
   it("names one window per chat and server", () => {
     expect(browserWindowName({ chatId: "c:1", server: "playwright" })).toBe("dp-browser-c_1-playwright");
+  });
+});
+
+describe("pageAddress", () => {
+  it("splits an http(s) URL into host and a dimmer path", () => {
+    expect(pageAddress("https://example.com:8443/login?next=%2Fhome#top")).toEqual({
+      main: "example.com:8443",
+      rest: "/login?next=%2Fhome#top",
+      full: "https://example.com:8443/login?next=%2Fhome#top",
+    });
+    expect(pageAddress("http://localhost:5173/")).toEqual({ main: "localhost:5173", full: "http://localhost:5173/" });
+    expect(pageAddress("https://x.test/caf%C3%A9").rest).toBe("/café");
+  });
+
+  it("names a data: page instead of printing it, and caps the tooltip", () => {
+    const html = `data:text/html;charset=utf-8,<title>Test</title>${"<p>x</p>".repeat(100)}`;
+    const a = pageAddress(html);
+    expect(a.main).toBe("Inline page");
+    expect(a.rest).toBeUndefined();
+    expect(a.full.length).toBeLessThanOrEqual(301);
+    expect(a.full.endsWith("…")).toBe(true);
+    expect(pageAddress("data:image/png;base64,AAAA").main).toBe("Inline image");
+    expect(pageAddress("data:,hello").main).toBe("Inline data");
+    expect(pageAddress("DATA:TEXT/HTML,<p>").main).toBe("Inline page");
+  });
+
+  it("gives about:, blob: and file: pages short names", () => {
+    expect(pageAddress("about:blank").main).toBe("Blank page");
+    expect(pageAddress("about:srcdoc").main).toBe("about:srcdoc");
+    expect(pageAddress("blob:https://app.test/5f2c-11").main).toBe("Generated page · app.test");
+    expect(pageAddress("blob:null/5f2c").main).toBe("Generated page");
+    expect(pageAddress("file:///C:/work/report%20v2.html?x=1").main).toBe("report v2.html");
+  });
+
+  it("passes anything else through", () => {
+    expect(pageAddress("chrome://version").main).toBe("chrome://version");
+    expect(pageAddress("").main).toBe("");
+  });
+
+  it("feeds targetLabel when a page has no title", () => {
+    expect(targetLabel({ id: "t", title: " ", url: "data:text/html,<p>hi" } as never)).toBe("Inline page");
+    expect(targetLabel({ id: "t", title: "", url: "https://a.test/b" } as never)).toBe("a.test/b");
+    expect(targetLabel({ id: "t", title: "", url: "" } as never)).toBe("Untitled page");
+    expect(targetLabel({ id: "t", title: "Sign in", url: "https://a.test/" } as never)).toBe("Sign in");
+  });
+});
+
+describe("viewerStrip", () => {
+  const request = { reason: "Log in for me", requestId: "q1" };
+
+  it("shows nothing when there is nothing to say — control on alone is not news", () => {
+    expect(viewerStrip({ controlOn: false })).toEqual({ kind: "none" });
+    expect(viewerStrip({ controlOn: true, chatStatus: "idle" })).toEqual({ kind: "none" });
+    expect(viewerStrip({ controlOn: true, chatStatus: "done" })).toEqual({ kind: "none" });
+    // Queued has not started: nothing is acting on the page yet.
+    expect(viewerStrip({ controlOn: true, chatStatus: "queued" })).toEqual({ kind: "none" });
+  });
+
+  it("warns only when the human has control and the agent is mid-turn", () => {
+    expect(viewerStrip({ controlOn: true, chatStatus: "running" })).toEqual({ kind: "both-driving" });
+    expect(viewerStrip({ controlOn: true, chatStatus: "waiting" })).toEqual({ kind: "both-driving" });
+    expect(viewerStrip({ controlOn: false, chatStatus: "running" })).toEqual({ kind: "none" });
+  });
+
+  it("a pending request wins, with or without control: the turn is parked in that call", () => {
+    for (const controlOn of [false, true]) {
+      expect(viewerStrip({ controlOn, request, chatStatus: "waiting" })).toEqual({
+        kind: "request",
+        reason: "Log in for me",
+        requestId: "q1",
+      });
+    }
+    expect(viewerStrip({ controlOn: false, request: { reason: "r" } })).toEqual({ kind: "request", reason: "r" });
   });
 });
