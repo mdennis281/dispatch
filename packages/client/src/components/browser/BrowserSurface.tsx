@@ -644,7 +644,10 @@ function Frame({
         {controlOn && !focused && (
           <Button
             onClick={() => focusRef.current?.focus({ preventScroll: true })}
-            className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-surface/95 shadow-md"
+            // Not on touch: keys come from the TouchKeyboard row there, so the
+            // frame is never focused and this would sit over the page for
+            // good — and tapping it would pull focus off the text row.
+            className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-surface/95 shadow-md pointer-coarse:hidden"
           >
             Click the page to type into it
           </Button>

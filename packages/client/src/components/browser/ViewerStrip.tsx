@@ -51,14 +51,14 @@ export function RequestStrip({ chatId, reason, requestId }: { chatId: string; re
             {reason}
           </p>
           {(clamped || expanded) && (
-            <button
-              type="button"
+            <Button
+              variant="link"
               onClick={() => setExpanded((v) => !v)}
               aria-expanded={expanded}
-              className="mt-px shrink-0 rounded-sm px-1 leading-5 text-muted hover:text-primary"
+              className="-my-0.5 shrink-0"
             >
               {expanded ? "Less" : "More"}
-            </button>
+            </Button>
           )}
         </div>
         {requestId && <RequestActions chatId={chatId} requestId={requestId} />}
