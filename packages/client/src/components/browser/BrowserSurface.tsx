@@ -108,7 +108,11 @@ export function BrowserSurface({
   const request = useBrowserPreview((s) => s.controlRequests[chatId]);
   const visible = usePageVisible();
   const [attempt, setAttempt] = useState(0);
-  const [stuck, setStuck] = useState(false);
+  // Set when the server ended the stream on purpose but the page it was on is
+  // still there. Holds the server's reason itself: `stuck` turns the socket
+  // off, which re-keys the stream's state, so `stream.endedReason` is gone by
+  // the time the notice renders.
+  const [stuck, setStuck] = useState<{ reason?: string } | null>(null);
   const everLive = useRef(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -144,7 +148,7 @@ export function BrowserSurface({
     chatId,
     server,
     targetId,
-    active: !!live && visible && !stuck,
+    active: !!live && visible && stuck === null,
     attempt,
     onFrame,
     onTargets,
@@ -154,7 +158,7 @@ export function BrowserSurface({
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     canvas?.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-    setStuck(false);
+    setStuck(null);
   }, [server, targetId]);
 
   // The server closed the stream on purpose. Re-probe and let the selection
@@ -162,8 +166,11 @@ export function BrowserSurface({
   // the very page we were on is still there, reconnecting would only loop;
   // say what happened and offer the retry instead.
   const ended = stream.phase === "ended";
+  const endedReason = useRef<string | undefined>(undefined);
+  endedReason.current = stream.endedReason;
   useEffect(() => {
     if (!ended) return;
+    const reason = endedReason.current;
     let live = true;
     void useBrowserPreview
       .getState()
@@ -171,7 +178,7 @@ export function BrowserSurface({
       .then((status) => {
         if (!live) return;
         const next = resolveSelection(status ?? undefined, wantServer, wantTarget, { strictServer });
-        if (next.kind === "live" && next.server === server && next.target.id === targetId) setStuck(true);
+        if (next.kind === "live" && next.server === server && next.target.id === targetId) setStuck({ reason });
       });
     return () => {
       live = false;
@@ -201,12 +208,18 @@ export function BrowserSurface({
     if (!live || !prev || prev === live.target.id) return;
     if (live.targets.some((t) => t.id === prev)) return; // the human picked another page
     setMovedFrom(prev);
+  }, [live]);
+  // Its own effect: `live` is rebuilt on every status change (a retitle, the
+  // new stream's first `targets`), and a timer living in that effect was
+  // cancelled by the re-run, which then returned early — banner forever.
+  useEffect(() => {
+    if (!movedFrom) return;
     const t = setTimeout(() => setMovedFrom(null), 5000);
     return () => clearTimeout(t);
-  }, [live]);
+  }, [movedFrom]);
 
   const retry = () => {
-    setStuck(false);
+    setStuck(null);
     setAttempt((n) => n + 1);
   };
 
@@ -605,7 +618,7 @@ function Overlay({
 }: {
   sel: BrowserSelection;
   stream: StreamState;
-  stuck: boolean;
+  stuck: { reason?: string } | null;
   everLive: boolean;
   onRetry: () => void;
   chatId: string;
@@ -655,7 +668,7 @@ function Overlay({
         dim
         icon={<Unplug />}
         title="The stream closed"
-        body={stream.endedReason ? `The server said: ${stream.endedReason}.` : undefined}
+        body={stuck.reason ? `The server said: ${stuck.reason}.` : undefined}
         action={<Button size="sm" leftIcon={<RefreshCw />} onClick={onRetry}>Reconnect</Button>}
       />
     );
