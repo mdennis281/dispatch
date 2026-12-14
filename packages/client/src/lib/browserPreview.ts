@@ -300,9 +300,110 @@ export const BROWSER_SERVER_LABEL: Record<BrowserMcpServer, string> = {
   "chrome-devtools": "Chrome DevTools",
 };
 
-/** A page's name for the picker: its title, else its URL, else a placeholder. */
+/** A page's name for the picker: its title, else its address, else a placeholder. */
 export function targetLabel(t: BrowserPreviewTarget): string {
-  return t.title.trim() || t.url || "Untitled page";
+  if (t.title.trim()) return t.title.trim();
+  const a = pageAddress(t.url);
+  return a.main + (a.rest ?? "") || "Untitled page";
+}
+
+/* ---------------------------------------------------------------- address */
+
+/** How the toolbar shows a page's URL. */
+export interface PageAddress {
+  /** What identifies the page: the host, or a short name for a non-web page. */
+  main: string;
+  /** Path, query and fragment of an http(s) page — drawn dimmer, cut first. */
+  rest?: string;
+  /** The URL for the tooltip, capped: a `data:` URL can be a whole document. */
+  full: string;
+}
+
+const FULL_ADDRESS_MAX = 300;
+
+/**
+ * A readable address for the toolbar. Agents write test pages as `data:`
+ * URLs, and the raw `data:text/html;charset=utf-8,<title>…` ran the toolbar's
+ * full width and pushed the control button onto a second row — so a non-web
+ * page gets a short name and the tooltip carries the rest.
+ */
+export function pageAddress(url: string): PageAddress {
+  const full = url.length > FULL_ADDRESS_MAX ? `${url.slice(0, FULL_ADDRESS_MAX)}…` : url;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
+  if (scheme === "http" || scheme === "https") {
+    try {
+      const u = new URL(url);
+      const rest = u.pathname + u.search + u.hash;
+      return { main: u.host, ...(rest && rest !== "/" ? { rest: safeDecode(rest) } : {}), full };
+    } catch {
+      return { main: url, full };
+    }
+  }
+  if (scheme === "data") {
+    const end = url.search(/[;,]/);
+    const mime = url.slice(5, end < 0 ? undefined : end).trim().toLowerCase();
+    const main =
+      mime === "text/html" || mime === "application/xhtml+xml"
+        ? "Inline page"
+        : mime.startsWith("image/")
+          ? "Inline image"
+          : "Inline data";
+    return { main, full };
+  }
+  if (scheme === "blob") {
+    let origin = "";
+    try {
+      origin = new URL(url.slice(5)).host;
+    } catch {
+      /* an opaque blob: no origin to name */
+    }
+    return { main: origin ? `Generated page · ${origin}` : "Generated page", full };
+  }
+  if (scheme === "about") return { main: url === "about:blank" ? "Blank page" : url, full };
+  if (scheme === "file") {
+    const name = safeDecode(url.split(/[?#]/)[0]!.split("/").pop() ?? "");
+    return { main: name || url, full };
+  }
+  return { main: url, full };
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURI(s);
+  } catch {
+    return s;
+  }
+}
+
+/* ------------------------------------------------------------ the strip */
+
+/**
+ * The one strip a viewer may show between its toolbar and the page.
+ *
+ * - `request`: the agent called `request_browser_takeover` and is waiting on
+ *   the human. Its turn is parked in that call, so there is no "the agent may
+ *   be acting too" to say.
+ * - `both-driving`: the human has control AND the chat is mid-turn with no
+ *   request pending — the one case where both really are driving.
+ * - `none`: everything else. Control on is carried by the button and the
+ *   frame's outline, not by a banner.
+ */
+export type ViewerStrip =
+  | { kind: "none" }
+  | { kind: "request"; reason: string; requestId?: string }
+  | { kind: "both-driving" };
+
+export function viewerStrip(opts: {
+  controlOn: boolean;
+  request?: { reason: string; requestId?: string } | undefined;
+  /** The chat's status; only `running` and `waiting` (mid-tool) are an agent acting. */
+  chatStatus?: string | undefined;
+}): ViewerStrip {
+  if (opts.request) {
+    return { kind: "request", reason: opts.request.reason, ...(opts.request.requestId ? { requestId: opts.request.requestId } : {}) };
+  }
+  if (opts.controlOn && (opts.chatStatus === "running" || opts.chatStatus === "waiting")) return { kind: "both-driving" };
+  return { kind: "none" };
 }
 
 /* --------------------------------------------------------------- pop-out */

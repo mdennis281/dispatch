@@ -6,8 +6,10 @@
  *
  * WHAT CONTROL MEANS. With it on, pointer and keyboard input on the frame are
  * sent to the agent's real browser — the one its next tool call will look at.
- * The agent may be acting at the same moment, so control is loud: a warning
- * strip, a ring round the frame, and the toggle itself reads "Stop control".
+ * The page is the subject and the chrome stays quiet: control on is the
+ * toggle's pressed look plus a 1px accent outline on the frame, and a strip
+ * appears only when there is something to say (see `viewerStrip`) — the
+ * agent's request, or the agent genuinely acting while you drive.
  * Keys go to the page only while the frame has focus; while it does, nothing
  * reaches Dispatch's own shortcuts (the handlers stop the event before the
  * window listener in stores/keybinds sees it). Holding Escape is the way out
@@ -25,6 +27,7 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type MutableRefObject,
@@ -34,6 +37,7 @@ import {
   Delete,
   Globe,
   Hand,
+  Info,
   MonitorOff,
   MousePointerClick,
   PauseCircle,
@@ -51,21 +55,24 @@ import {
   modifiersOf,
   mouseButton,
   mouseButtons,
+  pageAddress,
   pageSize,
   pasteMessages,
   resolveSelection,
   targetLabel,
   toPagePoint,
+  viewerStrip,
   wheelDeltaPx,
   type BrowserSelection,
 } from "../../lib/browserPreview.js";
 import { useBrowserPreview } from "../../stores/browserPreview.js";
+import { useChats } from "../../stores/chats.js";
 import { Button } from "../ui/Button.js";
 import { Kbd } from "../ui/Kbd.js";
 import { Select } from "../ui/Select.js";
 import { Spinner } from "../ui/Spinner.js";
 import { useBrowserStream, type StreamFrame, type StreamState } from "./useBrowserStream.js";
-import { TakeoverActions } from "./TakeoverActions.js";
+import { BothDrivingStrip, RequestStrip } from "./ViewerStrip.js";
 
 /** How long Escape must be held to let go of the page. */
 const ESC_HOLD_MS = 700;
@@ -107,6 +114,7 @@ export function BrowserSurface({
 }) {
   const sel = useBrowserSelection(chatId, wantServer, wantTarget, strictServer);
   const request = useBrowserPreview((s) => s.controlRequests[chatId]);
+  const chatStatus = useChats((s) => s.byId[chatId]?.status);
   const visible = usePageVisible();
   const [attempt, setAttempt] = useState(0);
   // Set when the server ended the stream on purpose but the page it was on is
@@ -226,6 +234,7 @@ export function BrowserSurface({
 
   const controlOn = stream.control && !!live && !stuck;
   const canControl = !!live && !stuck && (stream.phase === "live" || stream.phase === "paused");
+  const strip = viewerStrip({ controlOn, request, chatStatus });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -238,53 +247,32 @@ export function BrowserSurface({
         requested={!!request}
         onToggleControl={() => stream.setControl(!stream.control)}
       />
-      {request && (
-        <div
-          role="status"
-          className="flex shrink-0 items-start gap-2 border-b border-accent-line bg-accent-ghost px-3 py-2 text-xs text-primary"
-        >
-          <Hand className="mt-px size-3.5 shrink-0 text-accent-hi" />
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <p className="min-w-0">
-              <span className="font-semibold">
-                {controlOn ? "You have control. The agent asked: " : "The agent is asking you to take over: "}
-              </span>
-              {request.reason}
-            </p>
-            {/* Here as well as on the chat card: on a phone this viewer is a
-                full-screen sheet, and the card is behind it. */}
-            {request.requestId && <TakeoverActions chatId={chatId} requestId={request.requestId} compact />}
-          </div>
-        </div>
-      )}
-      {controlOn && (
-        <div
-          role="status"
-          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-warn/40 bg-warn-ghost px-3 py-1.5 text-xs text-warn"
-        >
-          <MousePointerClick className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 font-medium">
-            You are controlling the agent&rsquo;s browser — the agent may be acting too.
-          </span>
-          <span className="flex items-center gap-1 text-2xs text-warn/90 max-sm:hidden">
-            Hold <Kbd>Esc</Kbd> to stop
-          </span>
-        </div>
-      )}
-      {movedFrom && live && (
-        <div className="shrink-0 border-b border-line-soft bg-panel-2 px-3 py-1.5 text-xs text-muted">
-          The page you were watching closed — now showing &ldquo;{targetLabel(live.target)}&rdquo;.
-        </div>
-      )}
+      {/* Here as well as on the chat card: on a phone this viewer is a
+          full-screen sheet, and the card is behind it. */}
+      {strip.kind === "request" && <RequestStrip chatId={chatId} reason={strip.reason} requestId={strip.requestId} />}
+      {strip.kind === "both-driving" && <BothDrivingStrip />}
       <div className="relative flex min-h-0 flex-1 bg-inset">
         {live ? (
           <Frame
             canvasRef={canvasRef}
             stream={stream}
             controlOn={controlOn}
+            bothDriving={strip.kind === "both-driving"}
             onRelease={() => stream.setControl(false)}
           />
         ) : null}
+        {/* Floats over the frame rather than pushing it down: it is gone in
+            five seconds, and a strip that comes and goes rescales the page
+            twice under the human's pointer. */}
+        {movedFrom && live && (
+          <div
+            role="status"
+            className="pointer-events-none absolute left-1/2 top-2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1 text-xs text-muted shadow-md"
+          >
+            <Info aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">The page you were watching closed — now showing &ldquo;{targetLabel(live.target)}&rdquo;.</span>
+          </div>
+        )}
         <Overlay sel={sel} stream={stream} stuck={stuck} everLive={everLive.current} onRetry={retry} chatId={chatId} />
       </div>
       {controlOn && <TouchKeyboard send={stream.send} />}
@@ -314,65 +302,103 @@ function Toolbar({
   const servers = sel.kind === "unknown" || sel.kind === "absent" ? [] : sel.servers;
   const live = sel.kind === "live" ? sel : null;
   const header = live ? stream.header : undefined;
+  // ONE row that never wraps: the address truncates, the extras drop out as
+  // the pane narrows (container queries — the pane, not the window, is what
+  // gets narrow), and the control button is always at the right edge.
   return (
-    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-2 py-1">
-      {servers.length > 1 && sel.kind !== "unknown" && sel.kind !== "absent" && (
-        <Select<BrowserMcpServer>
-          label="Browser"
-          leftIcon={<Server className="size-3" />}
-          size="md"
-          value={sel.server}
-          onChange={(s) => onPick(s, null)}
-          options={servers.map((s) => ({
-            value: s.server,
-            label: BROWSER_SERVER_LABEL[s.server],
-            hint: s.state === "live" ? `${s.targets.length} page${s.targets.length === 1 ? "" : "s"}` : s.state === "remote" ? "remote" : "no browser",
-          }))}
-        />
-      )}
-      {live && live.targets.length > 1 ? (
-        <Select<string>
-          label="Page"
-          leftIcon={<Globe className="size-3" />}
-          size="md"
-          width={320}
-          className="min-w-0 max-w-[18rem]"
-          value={live.target.id}
-          onChange={(id) => onPick(live.server, id)}
-          options={live.targets.map((t) => ({ value: t.id, label: targetLabel(t), hint: t.url }))}
-        />
-      ) : live ? (
-        <span className="min-w-0 truncate px-1 text-xs text-muted" title={live.target.url}>
-          {live.target.url}
-        </span>
-      ) : null}
-      <span className="ml-auto flex shrink-0 items-center gap-1.5">
-        {header && (
-          <span className="cm-mono !text-2xs text-faint" title="The page's size in the agent's browser">
-            {Math.round(header.deviceWidth)}×{Math.round(header.deviceHeight)}
-          </span>
+    <div className="@container/bbar shrink-0 border-b border-line">
+      <div className="flex h-10 items-center gap-1.5 px-2">
+        {servers.length > 1 && sel.kind !== "unknown" && sel.kind !== "absent" && (
+          <Select<BrowserMcpServer>
+            label="Browser"
+            leftIcon={<Server className="size-3" />}
+            size="md"
+            className="shrink-0"
+            value={sel.server}
+            onChange={(s) => onPick(s, null)}
+            options={servers.map((s) => ({
+              value: s.server,
+              label: BROWSER_SERVER_LABEL[s.server],
+              hint: s.state === "live" ? `${s.targets.length} page${s.targets.length === 1 ? "" : "s"}` : s.state === "remote" ? "remote" : "no browser",
+            }))}
+          />
         )}
-        <Button
-          size="sm"
-          variant={controlOn ? "default" : requested ? "primary" : "default"}
-          aria-pressed={controlOn}
-          disabled={!canControl && !controlOn}
-          onClick={onToggleControl}
-          leftIcon={controlOn ? <Hand /> : <MousePointerClick />}
-          title={
-            controlOn
-              ? "Stop sending your clicks and keys to the agent's browser"
-              : "Send your clicks and keys to the agent's browser"
-          }
-          className={cn(
-            controlOn && "border-warn/60 bg-warn-ghost text-warn hover:bg-warn-ghost hover:border-warn",
-            requested && !controlOn && "cm-anim-ring",
+        {live && live.targets.length > 1 ? (
+          <Select<string>
+            label="Page"
+            leftIcon={<Globe className="size-3" />}
+            size="md"
+            width={320}
+            className="min-w-0 max-w-[18rem]"
+            value={live.target.id}
+            onChange={(id) => onPick(live.server, id)}
+            options={live.targets.map((t) => ({ value: t.id, label: targetLabel(t), hint: pageAddress(t.url).main }))}
+          />
+        ) : live ? (
+          <Address url={live.target.url} />
+        ) : null}
+        <span className="ml-auto flex shrink-0 items-center gap-2.5 pl-1">
+          {/* With control on, the Esc hint outranks the resolution: it is the
+              one way out the page can't take. Not on touch — no Esc there. */}
+          {controlOn && (
+            <span className="flex items-center gap-1 whitespace-nowrap text-2xs text-faint @max-sm/bbar:hidden pointer-coarse:hidden">
+              Hold <Kbd>Esc</Kbd> to release
+            </span>
           )}
-        >
-          {controlOn ? "Stop control" : "Take control"}
-        </Button>
-      </span>
+          {header && (
+            <span
+              className={cn(
+                "cm-mono !text-2xs text-faint @max-sm/bbar:hidden",
+                controlOn && "@max-2xl/bbar:pointer-fine:hidden",
+              )}
+              title="The page's size in the agent's browser"
+            >
+              {Math.round(header.deviceWidth)}×{Math.round(header.deviceHeight)}
+            </span>
+          )}
+          <Button
+            size="sm"
+            variant={!controlOn && requested ? "primary" : "default"}
+            aria-pressed={controlOn}
+            disabled={!canControl && !controlOn}
+            onClick={onToggleControl}
+            leftIcon={controlOn ? <Hand /> : <MousePointerClick />}
+            title={
+              controlOn
+                ? "Stop sending your clicks and keys to the agent's browser (or hold Esc on the page)"
+                : "Send your clicks and keys to the agent's browser"
+            }
+            className={cn(
+              // `aria-pressed:` rather than plain classes: `cn` is clsx, not a
+              // merge, so plain ones lose to the variant's own on CSS order.
+              "aria-pressed:border-accent-line aria-pressed:bg-accent-ghost aria-pressed:text-accent-hi aria-pressed:hover:border-accent",
+              requested && !controlOn && "cm-anim-ring",
+            )}
+          >
+            {controlOn ? "Stop control" : "Take control"}
+          </Button>
+        </span>
+      </div>
     </div>
+  );
+}
+
+/**
+ * The page's address as the toolbar shows it: host bright, path dim, and a
+ * short name instead of a raw `data:`/`blob:`/`about:` URL. The whole URL is
+ * the tooltip.
+ */
+function Address({ url }: { url: string }) {
+  const a = pageAddress(url);
+  if (!a.main) return <span className="min-w-0 flex-1" />;
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-xs" title={a.full}>
+      <Globe aria-hidden className="size-3 shrink-0 text-faint" />
+      <span className="min-w-0 truncate">
+        <span className="text-secondary">{a.main}</span>
+        {a.rest && <span className="text-faint">{a.rest}</span>}
+      </span>
+    </span>
   );
 }
 
@@ -382,11 +408,14 @@ function Frame({
   canvasRef,
   stream,
   controlOn,
+  bothDriving,
   onRelease,
 }: {
   canvasRef: MutableRefObject<HTMLCanvasElement | null>;
   stream: StreamState & { send: (msg: BrowserPreviewClientMessage) => void };
   controlOn: boolean;
+  /** The agent is acting too: the outline takes the warn colour, as the strip does. */
+  bothDriving: boolean;
   onRelease: () => void;
 }) {
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -418,6 +447,11 @@ function Frame({
   /* -------- pointer -------- */
   const clicks = useRef(new ClickCounter());
   const pressed = useRef(false);
+  // Where the canvas was when the current press began. A press is mapped
+  // through ONE rect from down to up: on a phone the bottom nav coming back
+  // (focus leaving the touch text row) moved the frame 52px mid-tap, so the
+  // `up` landed 178 page px below the `down` and the page saw no click.
+  const pressRect = useRef<DOMRect | null>(null);
   const pendingMove = useRef<BrowserPreviewClientMessage | null>(null);
   const raf = useRef(0);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
@@ -425,7 +459,7 @@ function Frame({
   const point = (e: { clientX: number; clientY: number }) => {
     const canvas = canvasRef.current;
     if (!canvas || !header) return null;
-    const r = canvas.getBoundingClientRect();
+    const r = pressRect.current ?? canvas.getBoundingClientRect();
     return toPagePoint(e.clientX - r.left, e.clientY - r.top, r.width, header);
   };
 
@@ -438,10 +472,17 @@ function Frame({
 
   const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!controlOn) return;
+    pressRect.current = e.currentTarget.getBoundingClientRect();
     const p = point(e);
-    if (!p) return;
+    if (!p) {
+      pressRect.current = null;
+      return;
+    }
     e.preventDefault();
-    focusRef.current?.focus({ preventScroll: true });
+    // Not on touch: there is no keyboard for the frame to take, and pulling
+    // focus off the touch text row would drop the soft keyboard (and move
+    // the layout) for nothing.
+    if (e.pointerType !== "touch") focusRef.current?.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
     pressed.current = true;
     const button = mouseButton(e.button);
@@ -467,6 +508,7 @@ function Frame({
     if (!pressed.current) return;
     pressed.current = false;
     const p = point(e);
+    pressRect.current = null;
     if (!p) return;
     flushMove();
     send({
@@ -580,8 +622,8 @@ function Frame({
           releaseKeys();
         }}
         className={cn(
-          "relative shrink-0 rounded-[3px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.3)] outline-none",
-          controlOn ? "ring-2 ring-warn ring-offset-2 ring-offset-inset" : "ring-1 ring-line",
+          "relative shrink-0 rounded-[3px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.3)] outline-none ring-1",
+          !controlOn ? "ring-line" : bothDriving ? "ring-warn" : "ring-accent",
         )}
         style={{ width: shown.width || undefined, height: shown.height || undefined }}
       >
@@ -602,7 +644,10 @@ function Frame({
         {controlOn && !focused && (
           <Button
             onClick={() => focusRef.current?.focus({ preventScroll: true })}
-            className="absolute bottom-2 left-1/2 -translate-x-1/2 border-warn/60 bg-surface/95 text-warn shadow-md"
+            // Not on touch: keys come from the TouchKeyboard row there, so the
+            // frame is never focused and this would sit over the page for
+            // good — and tapping it would pull focus off the text row.
+            className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-surface/95 shadow-md pointer-coarse:hidden"
           >
             Click the page to type into it
           </Button>
@@ -760,6 +805,13 @@ function TouchKeyboard({ send }: { send: (msg: BrowserPreviewClientMessage) => v
     for (const m of pasteMessages(text)) send(m);
     setText("");
   };
+  // The buttons must not take focus from the text field. On a phone, focus
+  // leaving a field brings the bottom nav back (BottomNav's text-entry
+  // standdown), which moves this whole row up 52px between the tap's
+  // mousedown and its mouseup — so the mouseup landed on a nav button and
+  // Send's click (and the form submit) never happened. Keeping focus also
+  // keeps the soft keyboard up for the next thing to type.
+  const keepFocus = (e: ReactMouseEvent) => e.preventDefault();
   return (
     <form onSubmit={submit} className="flex shrink-0 items-center gap-1.5 border-t border-line px-2 py-1.5">
       <input
@@ -769,13 +821,13 @@ function TouchKeyboard({ send }: { send: (msg: BrowserPreviewClientMessage) => v
         enterKeyHint="send"
         className="h-8 min-w-0 flex-1 rounded-sm border border-line bg-inset px-2 text-base text-primary outline-none focus:border-accent-line"
       />
-      <Button size="md" type="submit" disabled={!text}>
+      <Button size="md" type="submit" disabled={!text} onMouseDown={keepFocus}>
         Send
       </Button>
-      <Button size="md" type="button" aria-label="Backspace" onClick={() => press("Backspace", "Backspace", 8)}>
+      <Button size="md" type="button" aria-label="Backspace" onMouseDown={keepFocus} onClick={() => press("Backspace", "Backspace", 8)}>
         <Delete className="size-4" />
       </Button>
-      <Button size="md" type="button" aria-label="Enter" onClick={() => press("Enter", "Enter", 13, "\r")}>
+      <Button size="md" type="button" aria-label="Enter" onMouseDown={keepFocus} onClick={() => press("Enter", "Enter", 13, "\r")}>
         <CornerDownLeft className="size-4" />
       </Button>
     </form>
