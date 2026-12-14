@@ -55,6 +55,7 @@ import { startViewportTracking } from "./stores/viewport.js";
 import { cn } from "./lib/cn.js";
 import { RegionErrorBoundary } from "./components/ErrorBoundary.js";
 import { ArtifactPaneHost } from "./components/artifacts/ArtifactPaneHost.js";
+import { BrowserPaneHost } from "./components/browser/BrowserPane.js";
 import { useAppKeybinds } from "./components/layout/useAppKeybinds.js";
 
 /**
@@ -419,6 +420,7 @@ export default function App() {
               <div className="relative flex min-w-0 flex-1">
                 <ChatView chat={chat} />
                 <ArtifactPaneHost chatId={chat.id} />
+                <BrowserPaneHost chatId={chat.id} />
               </div>
               {/* Below `lg` the right panel is off-canvas: a 360px sheet over the
                   transcript at `md`, the full main area at `sm`. It stays MOUNTED

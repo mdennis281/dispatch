@@ -51,6 +51,7 @@ import { useSettings } from "./settings.js";
 import { useHarnesses } from "./harnesses.js";
 import { usePendingSends } from "./pendingSends.js";
 import { useArtifactView } from "./artifacts.js";
+import { useBrowserPreview } from "./browserPreview.js";
 import { preloadOnArtifactUpdated } from "../lib/artifactPreload.js";
 
 import {
@@ -365,6 +366,7 @@ function reduceServerEvent(evt: WsServerEvent): void {
       void closeChatNotification(evt.chatId);
       useAttention.getState().clearChat(evt.chatId);
       useChats.getState().removeChat(evt.chatId);
+      useBrowserPreview.getState().forget(evt.chatId);
       void setAttentionBadge(useAttention.getState().visible.length);
       return;
 
@@ -462,10 +464,10 @@ function reduceServerEvent(evt: WsServerEvent): void {
     case "plugin-settings":
       return;
 
-    // The browser live-preview presence hint (shared/browser-preview.ts). No
-    // store reads it yet — the header badge that will is a later change —
-    // listed so the exhaustive check still holds.
+    // The browser live-preview presence hint (shared/browser-preview.ts). A
+    // hint only: the chat on screen re-probes when it changes (useBrowserProbe).
     case "chat-browser":
+      useBrowserPreview.getState().notePresence(evt.chatId, evt.servers);
       return;
 
     case "send-ack":

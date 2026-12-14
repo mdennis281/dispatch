@@ -32,6 +32,7 @@ import { StatusDot, statusMeta } from "../ui/StatusDot.js";
 import { TitleText } from "../ui/TitleText.js";
 import { Spinner } from "../ui/Spinner.js";
 import { ChatHeaderBadges } from "./ChatHeaderBadges.js";
+import { useBrowserProbe } from "../browser/useBrowserProbe.js";
 import { AttachmentsMenu } from "./AttachmentsMenu.js";
 import { QueueOverride } from "./QueueOverride.js";
 import { PauseChatMenuItem } from "./PauseChatMenuItem.js";
@@ -222,6 +223,9 @@ function FailedTranscriptBanner({ onRetry }: { onRetry: () => void }) {
 
 export function ChatView({ chat }: { chat: Chat }) {
   const messages = useChatMessages(chat.id);
+  // The live-browser badge and "Watch live" read this; it fetches only the
+  // probe, never a frame.
+  useBrowserProbe(chat.id);
   const { hasMore, loadingOlder, load } = useChatPage(chat.id);
   const activity = useChats((s) => s.activity[chat.id]);
   const prSettled = useChats((s) => s.prSettled[chat.id] ?? false);

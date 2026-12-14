@@ -1,4 +1,4 @@
-import { AppWindow, Maximize2, Minimize2, SquareArrowOutUpRight, X } from "lucide-react";
+import { AppWindow } from "lucide-react";
 import {
   bringBackArtifact,
   focusArtifactWindow,
@@ -7,7 +7,7 @@ import {
 import { artifactKey, useArtifactView, type OpenArtifact } from "../../stores/artifacts.js";
 import { useNotices } from "../../stores/notices.js";
 import { Button } from "../ui/Button.js";
-import { IconButton } from "../ui/IconButton.js";
+import { SidePaneHeader } from "../layout/SidePane.js";
 import { ArtifactBody, ArtifactControls } from "./ArtifactViewer.js";
 import { artifactIcon } from "./artifactIcon.js";
 import { useArtifactDoc } from "./useArtifactDoc.js";
@@ -47,26 +47,16 @@ function LivePane({ open }: { open: OpenArtifact }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-line px-2">
-        <span className="flex size-6 shrink-0 items-center justify-center text-accent-hi [&_svg]:size-3.5">
-          <Icon />
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-primary" title={doc.data?.meta.title}>
-          {doc.data?.meta.title ?? "Artifact"}
-        </span>
+      <SidePaneHeader
+        icon={<Icon />}
+        title={doc.data?.meta.title ?? "Artifact"}
+        onPopOut={popOut}
+        expanded={expanded}
+        onToggleExpand={() => setExpanded(!expanded)}
+        onClose={close}
+      >
         <ArtifactControls doc={doc} onPickVersion={(v) => openArtifact(chatId, id, v)} />
-        {/* Not on a phone: there `window.open` is just another tab, and the
-            pane is already the whole screen. */}
-        <IconButton tip="Open in window" onClick={popOut} className="max-sm:hidden">
-          <SquareArrowOutUpRight />
-        </IconButton>
-        <IconButton tip={expanded ? "Restore" : "Expand"} onClick={() => setExpanded(!expanded)} className="max-lg:hidden">
-          {expanded ? <Minimize2 /> : <Maximize2 />}
-        </IconButton>
-        <IconButton tip="Close" onClick={close}>
-          <X />
-        </IconButton>
-      </div>
+      </SidePaneHeader>
       <ArtifactBody doc={doc} />
     </div>
   );
@@ -76,17 +66,7 @@ function PoppedOut({ open, title }: { open: OpenArtifact; title: string | undefi
   const close = useArtifactView((s) => s.close);
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-line px-2">
-        <span className="flex size-6 shrink-0 items-center justify-center text-muted [&_svg]:size-3.5">
-          <AppWindow />
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-primary" title={title}>
-          {title ?? "Artifact"}
-        </span>
-        <IconButton tip="Close" onClick={close}>
-          <X />
-        </IconButton>
-      </div>
+      <SidePaneHeader icon={<AppWindow />} iconTone="muted" title={title ?? "Artifact"} onClose={close} />
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
         <span className="flex size-12 items-center justify-center rounded-lg border border-line bg-panel-2 text-accent-hi [&_svg]:size-6">
           <AppWindow />

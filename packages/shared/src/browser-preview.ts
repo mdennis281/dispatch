@@ -174,7 +174,10 @@ export const BrowserPreviewKeyMessageSchema = z.object({
   code: z.string().max(64).optional(),
   /**
    * The character(s) a key-down types, when it types any. Omit for non-text
-   * keys (Enter, arrows) — sending `text` for those inserts a literal.
+   * keys (arrows, Backspace, Tab) — sending `text` for those inserts a
+   * literal. Enter is the exception: it carries `"\r"`, as Puppeteer's and
+   * Playwright's keyboards send it, because without it Chrome raises no
+   * keypress and a form never submits.
    */
   text: z.string().max(16).optional(),
   /** Legacy `keyCode`; needed for Enter/Backspace/Tab/arrows to act. */

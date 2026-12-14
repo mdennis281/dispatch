@@ -14,6 +14,7 @@ import { useSlots } from "../../plugins/slots.js";
 import { chatRefOf } from "../../plugins/host.js";
 import { PluginSlot } from "../../plugins/PluginSlot.js";
 import { useChats } from "../../stores/chats.js";
+import { BrowserBadge } from "../browser/BrowserBadge.js";
 
 /**
  * Badges plugins registered through `host.slots.chatBadge`, for the chat in
@@ -368,6 +369,9 @@ export function ChatHeaderBadges({
   const exempt = (
     <>
       {chatId && <PluginChatBadges chatId={chatId} />}
+      {/* First of the lot: it is the only one here that is about what the
+          agent is doing RIGHT NOW, and it disappears when that stops. */}
+      {chatId && <BrowserBadge chatId={chatId} compact={compact} />}
       <ExemptionBadge exemptions={exemptions} onRevoke={onRevokeExemption} />
     </>
   );
