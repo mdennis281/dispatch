@@ -60,6 +60,15 @@ export const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
  */
 export const INTROSPECTION_LIST_CAP = 200;
 
+/**
+ * Budget for EACH optional listing (resources, templates, prompts), separate
+ * from — and on top of — the connect + `tools/list` budget. Sharing one budget
+ * meant a server that advertised `resources` but never answered
+ * `resources/list` timed the WHOLE probe out, turning a server whose tools work
+ * red; and every extra round trip ate time a cold `npx` start used to have.
+ */
+export const OPTIONAL_LISTING_TIMEOUT_MS = 2_000;
+
 /* --------------------------------------------------------- schema flatten */
 
 /** Best-effort human-readable type for a JSON-Schema property. */
@@ -213,9 +222,13 @@ export const probeExternalMcpServer: McpProbe = async (_name, config, timeoutMs,
     );
     const c = client;
     const t = transport;
-    const { tools, introspection } = await withTimeout(timeoutMs, async () => {
-      await c.connect(t);
-      return introspectConnectedClient(c);
+    // connect + tools/list share the caller's budget exactly as before this
+    // probe learned to read anything else; the optional listings run on their
+    // own clock afterwards (see OPTIONAL_LISTING_TIMEOUT_MS).
+    const deadline = Date.now() + timeoutMs;
+    await withTimeout(timeoutMs, () => c.connect(t));
+    const { tools, introspection } = await introspectConnectedClient(c, {
+      toolsTimeoutMs: Math.max(1, deadline - Date.now()),
     });
     return { status: "ok", tools, introspection };
   } catch (err) {
@@ -266,11 +279,16 @@ function annotationsOf(raw: unknown): McpToolAnnotations | undefined {
  * becomes a warning — a server whose tools work is a working server, even if
  * its `resources/list` is broken.
  *
+ * Each optional listing runs under its own deadline, so one that HANGS is a
+ * warning too — `try/catch` alone only covers one that rejects.
+ *
  * Exported so tests can drive it against an in-memory server pair.
  */
 export async function introspectConnectedClient(
   c: Client,
+  opts: { toolsTimeoutMs?: number; listingTimeoutMs?: number } = {},
 ): Promise<{ tools: RawMcpTool[]; introspection: McpServerIntrospection }> {
+  const listingTimeoutMs = opts.listingTimeoutMs ?? OPTIONAL_LISTING_TIMEOUT_MS;
   const caps = (c.getServerCapabilities() ?? {}) as Record<string, unknown>;
   const info = c.getServerVersion();
   const warnings: string[] = [];
@@ -281,7 +299,7 @@ export async function introspectConnectedClient(
   };
   const optional = async <T>(label: string, fn: () => Promise<T[]>): Promise<T[]> => {
     try {
-      return await fn();
+      return await withTimeout(listingTimeoutMs, fn);
     } catch (err) {
       warnings.push(`${label}: ${err instanceof Error ? err.message : String(err)}`);
       return [];
@@ -291,7 +309,9 @@ export async function introspectConnectedClient(
   // Servers that never declared `tools` still get asked: plenty of hand-rolled
   // servers answer `tools/list` without advertising it, and the agent's SDK
   // asks regardless — the catalog should see what the session will see.
-  const toolsRes = await c.listTools();
+  const toolsRes = opts.toolsTimeoutMs
+    ? await withTimeout(opts.toolsTimeoutMs, () => c.listTools())
+    : await c.listTools();
   const tools: RawMcpTool[] = toolsRes.tools.map((tool) => {
     const annotations = annotationsOf(tool.annotations);
     const title = str((tool as { title?: unknown }).title) ?? annotations?.title;

@@ -112,6 +112,40 @@ describe("introspectConnectedClient", () => {
       await server.close();
     }
   });
+
+  it("turns a listing that never answers into a warning, keeping the tools", async () => {
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = richServer();
+    await server.connect(serverT);
+    // Swallow resources/list: the server advertised the capability, then never
+    // replies — the hang `try/catch` alone could not see.
+    let hungId: unknown;
+    const inner = serverT.onmessage;
+    serverT.onmessage = (msg, extra) => {
+      if ("method" in msg && msg.method === "resources/list") {
+        hungId = "id" in msg ? msg.id : undefined;
+        return;
+      }
+      inner?.(msg, extra);
+    };
+    const client = new Client({ name: "t", version: "0" });
+    await client.connect(clientT);
+    try {
+      const { tools, introspection } = await introspectConnectedClient(client, {
+        listingTimeoutMs: 100,
+      });
+      expect(hungId).toBeDefined();
+      expect(tools.map((t) => t.name)).toEqual(["lookup"]);
+      expect(introspection.resources).toEqual([]);
+      expect(introspection.warnings).toEqual([expect.stringMatching(/^resources\/list: timed out/)]);
+      // The listings that DID answer are still reported.
+      expect(introspection.prompts.map((p) => p.name)).toEqual(["summarize"]);
+      expect(introspection.resourceTemplates).toHaveLength(1);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });
 
 describe("probeExternalMcpServer over HTTP", () => {
