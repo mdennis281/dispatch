@@ -10,7 +10,7 @@
  * ADMISSION (the hold while a chat has no live status is what the real broker
  * does too) rather than on a subprocess.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -25,6 +25,7 @@ import { seedDefaultProvider } from "../harness/registry.testkit.js";
 const dirs: string[] = [];
 const sessionHeaders = { "x-dispatch-session": "refresh" } as const;
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -217,6 +218,13 @@ describe("the gate", () => {
   });
 
   it("401s a bad, revoked, or expired token with a token-shaped message", async () => {
+    // Expiry is reached by moving the clock, not by sleeping past a tiny
+    // horizon: a `Date.now() + 50` expiry was already in the past by the time
+    // a loaded CI runner reached the mint route, which then (correctly) 400'd
+    // "expiry must be a future time" (#588). Faked BEFORE the app is built
+    // because the token service captures `Date.now` as a constructor default;
+    // only Date is faked so fastify's own timers keep running.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const { instance } = await app();
     const access = await owner(instance);
     const { token, id } = await mint(instance, access, { name: "grok", scopes: ["projects:read"] });
@@ -227,8 +235,9 @@ describe("the gate", () => {
     expect((await instance.inject({ method: "DELETE", url: `/api/auth/tokens/${id}`, headers: bearer(access) })).statusCode).toBe(200);
     expect((await instance.inject({ url: "/api/integration/projects", headers: bearer(token) })).statusCode).toBe(401);
 
-    const short = await mint(instance, access, { name: "short", scopes: ["projects:read"], expiresAt: Date.now() + 50 });
-    await new Promise((r) => setTimeout(r, 80));
+    const short = await mint(instance, access, { name: "short", scopes: ["projects:read"], expiresAt: Date.now() + 60_000 });
+    expect((await instance.inject({ url: "/api/integration/projects", headers: bearer(short.token) })).statusCode).toBe(200);
+    vi.setSystemTime(Date.now() + 60_001);
     expect((await instance.inject({ url: "/api/integration/projects", headers: bearer(short.token) })).statusCode).toBe(401);
     await instance.close();
   });
