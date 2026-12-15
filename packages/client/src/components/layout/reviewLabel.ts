@@ -4,9 +4,9 @@
  * Extracted from the sidebar row so it can be tested without rendering one —
  * the same split `navState` uses next door.
  */
-import { parsePrRecordKey } from "@dispatch/shared";
+import { parsePrRecordKey, reviewTargetKey } from "@dispatch/shared";
 import type { Chat } from "@dispatch/shared";
-import { isReviewerChat, reviewTargetKey } from "../../stores/chats.js";
+import { isReviewerChat } from "../../stores/chats.js";
 
 /**
  * `4 reviews`, plus which pull requests they belong to.

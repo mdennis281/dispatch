@@ -51,8 +51,8 @@ import {
   DEFAULT_TOOL_IMAGE_DAYS,
   WEBHOOK_DELIVERY_RETENTION_MS,
   isGlobalProject,
-  parseReviewingTarget,
   resolveRetention,
+  reviewTargetKey,
   type Chat,
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
@@ -293,9 +293,7 @@ export class RetentionService {
     const cutoff = this.now() - windowMs;
     const deleted: string[] = [];
     for (const chat of chats) {
-      const key =
-        chat.reviewOf ??
-        (chat.purpose?.kind === "pr:review" ? parseReviewingTarget(chat.purpose.label) : null);
+      const key = reviewTargetKey(chat);
       if (!key) continue;
       const pr = await this.store.getPrRecord(key).catch(() => null);
       if (!pr || (pr.state !== "merged" && pr.state !== "closed")) continue;

@@ -763,6 +763,46 @@ export function parseReviewingTarget(label: string | undefined): string | null {
   return m ? prRecordKey(m[2]!, Number(m[1])) : null;
 }
 
+/*
+ * The two edges a chat files under its parent by. Here, beside the label
+ * parsers they fall back on, because the sidebar (client `buildChatTree`) and
+ * the spawn-depth check (server `chatNestingDepth`) must read the SAME edge:
+ * each side used to carry its own copy "mirroring" the other, and a reviewer
+ * the server counted a level shallower than the sidebar draws it could start a
+ * row the sidebar has nowhere to put.
+ */
+
+/**
+ * The pull request a reviewer chat was pointed at, as a `PrRecord` key.
+ *
+ * `reviewOf` is the record. The label parse behind it covers the reviewers
+ * spawned BEFORE that field existed, whose only trace of their target is the
+ * sentence `taskLabel` (server `agent-tasks.ts`) wrote for the sidebar. Dropping
+ * it would strand every review already on disk at the top level — which is the
+ * clutter the nesting exists to clear.
+ */
+export function reviewTargetKey(chat: Chat): string | null {
+  if (chat.reviewOf) return chat.reviewOf;
+  if (chat.purpose?.kind !== "pr:review") return null;
+  return parseReviewingTarget(chat.purpose.label);
+}
+
+/**
+ * The chat that spawned this one, when another chat did (`spawn_chat`).
+ *
+ * `parentChatId` is the record; the label parse behind it covers the chats
+ * spawned before that field existed. Null for a chat a human opened, and for
+ * one spawned with `detached: true` — which also arrives with no
+ * `parentChatId`, so {@link parseSpawnedParent} is the one thing that could put
+ * back what the flag took away. It declines to, because
+ * {@link spawnedPurposeLabel} writes a detached chat a label it refuses.
+ */
+export function spawnParentId(chat: Chat): string | null {
+  if (chat.parentChatId) return chat.parentChatId;
+  if (chat.purpose?.kind !== "spawned") return null;
+  return parseSpawnedParent(chat.purpose.label);
+}
+
 /**
  * A live turn cut short by a DELIBERATE server stop — an update, `app:stop`, or
  * Settings → Stop.

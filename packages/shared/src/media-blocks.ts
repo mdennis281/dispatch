@@ -165,7 +165,7 @@ function utf8ToBase64(text: string): string {
 }
 
 /** A remote URL we are willing to point an `<img>`/`<video>` at as-is. */
-function remoteUrl(value: unknown): string | undefined {
+export function remoteUrl(value: unknown): string | undefined {
   return typeof value === "string" && /^https?:\/\//i.test(value.trim())
     ? value.trim()
     : undefined;

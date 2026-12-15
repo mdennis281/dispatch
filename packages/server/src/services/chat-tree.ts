@@ -16,8 +16,7 @@
  * starting chat's project.
  */
 import type { Chat, PrRecord } from "@dispatch/shared";
-import { formatLocalTime, prRecordKey } from "@dispatch/shared";
-import { reviewTargetKey, spawnParentId } from "./chat-nesting.js";
+import { formatLocalTime, prRecordKey, reviewTargetKey, spawnParentId } from "@dispatch/shared";
 
 /** How a node hangs off its parent. */
 export type ChatRelation = "spawned" | "reviewer";

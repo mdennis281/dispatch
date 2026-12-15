@@ -27,7 +27,7 @@ import {
   Loader2,
   type LucideIcon,
 } from "lucide-react";
-import { isGlobalProject, parsePrRecordKey } from "@dispatch/shared";
+import { isGlobalProject, parsePrRecordKey, reviewTargetKey } from "@dispatch/shared";
 import type { Chat, PrRecord, SubApp, RunnerInstance, Project } from "@dispatch/shared";
 import { Popover, MenuItem } from "../ui/Popover.js";
 import { Button } from "../ui/Button.js";
@@ -55,7 +55,6 @@ import {
   useUnloadedChatCount,
   isChatWorking,
   isReviewerChat,
-  reviewTargetKey,
   CHAT_SECTIONS,
   chatSection,
   isUnstartedChat,

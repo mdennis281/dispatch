@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   reviewingPurposeLabel,
+  reviewTargetKey,
   spawnedPurposeLabel,
+  spawnParentId,
   type Chat,
   type PrRecord,
 } from "@dispatch/shared";
@@ -11,8 +13,6 @@ import {
   countProjectAgents,
   buildChatTree,
   isUnstartedChat,
-  reviewTargetKey,
-  spawnParentId,
   statusIsActivity,
   unloadedChatCount,
 } from "./chats.js";

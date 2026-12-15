@@ -20,6 +20,7 @@
  * Nothing here reads the file: this module only decides what a block IS, so it
  * stays a pure function that tests can cover without a filesystem.
  */
+import { remoteUrl } from "@dispatch/shared";
 
 /** A file an MCP result pointed at, before Dispatch has read it. */
 export interface AssetReference {
@@ -36,13 +37,6 @@ export interface AssetReference {
   alt?: string;
   /** Declared media type, when the block bothered to say. */
   mimeType?: string;
-}
-
-/** An http(s) URL, trimmed, or undefined. */
-function remoteUrl(value: unknown): string | undefined {
-  return typeof value === "string" && /^https?:\/\//i.test(value.trim())
-    ? value.trim()
-    : undefined;
 }
 
 /** Strip a `file://` uri down to a filesystem path, or null if it isn't one. */

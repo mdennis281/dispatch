@@ -9,7 +9,6 @@ import {
   GrowthService,
   parseNumstatLine,
   splitRename,
-  unquotePath,
 } from "./growth.js";
 
 /* ------------------------------------------------------------ pure parsers */
@@ -27,18 +26,6 @@ describe("splitRename", () => {
 
   it("leaves an ordinary path alone", () => {
     expect(splitRename("src/a.ts")).toEqual({ from: null, to: "src/a.ts" });
-  });
-});
-
-describe("unquotePath", () => {
-  it("decodes git's C-style quoting, octal bytes included", () => {
-    expect(unquotePath('"caf\\303\\251.ts"')).toBe("café.ts");
-    expect(unquotePath('"a\\tb.md"')).toBe("a\tb.md");
-    expect(unquotePath('"q\\"uote.txt"')).toBe('q"uote.txt');
-  });
-
-  it("passes an unquoted path through", () => {
-    expect(unquotePath("plain.ts")).toBe("plain.ts");
   });
 });
 

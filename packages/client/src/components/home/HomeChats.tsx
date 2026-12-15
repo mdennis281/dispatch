@@ -61,13 +61,12 @@ import {
   MessageSquareDashed,
 } from "lucide-react";
 import type { Chat, PrRecord } from "@dispatch/shared";
-import { isGlobalProject, GLOBAL_PROJECT_NAME } from "@dispatch/shared";
+import { isGlobalProject, GLOBAL_PROJECT_NAME, reviewTargetKey } from "@dispatch/shared";
 import {
   chatSection,
   isUnstartedChat,
   useChats,
   isReviewerChat,
-  reviewTargetKey,
   useAllChatTree,
   type ChatBranch,
   type ChatSection,

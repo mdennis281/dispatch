@@ -3,8 +3,6 @@ import {
   Brain,
   CircleDot,
   BookOpen,
-  Check,
-  Circle,
   Clock3,
   GitPullRequest,
   MessageSquare,
@@ -12,7 +10,6 @@ import {
   MonitorPlay,
   PlugZap,
   SquareTerminal,
-  X,
 } from "lucide-react";
 import type { TaskStatusRow, ToolResultRow, ToolUseRow } from "@dispatch/shared";
 import { RowShell } from "./RowShell.js";
@@ -24,6 +21,7 @@ import { Button } from "../../ui/Button.js";
 import { Chip } from "../../ui/Chip.js";
 import { OverflowTooltip } from "../../ui/OverflowTooltip.js";
 import { Spinner } from "../../ui/Spinner.js";
+import { StateMark } from "./ToolCardBits.js";
 import { cn } from "../../../lib/cn.js";
 import { dur, safeJson } from "../../../lib/format.js";
 import { ackTaskId } from "../../../lib/subagentRuns.js";
@@ -74,13 +72,6 @@ function useCountdown(startedAt: number, seconds: number | undefined, running: b
     return () => window.clearInterval(timer);
   }, [running, seconds, startedAt]);
   return remaining;
-}
-
-function StateMark({ state }: { state: ToolDetailState }) {
-  if (state === "running") return <Spinner size={10} />;
-  if (state === "failed") return <X className="text-danger" />;
-  if (state === "stopped") return <Circle className="text-muted" />;
-  return <Check className="text-success" />;
 }
 
 function promptFor(tool: string, category: DispatchToolCategory): string {
