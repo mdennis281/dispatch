@@ -13,7 +13,7 @@
  * or a running broker — the same split `chat-messenger`'s limits use.
  */
 import type { Chat } from "@dispatch/shared";
-import { parseReviewingTarget, parseSpawnedParent } from "@dispatch/shared";
+import { reviewTargetKey, spawnParentId } from "@dispatch/shared";
 
 /** The two edges a parent can be reached by, as this module needs them. */
 export interface NestingLookup {
@@ -33,33 +33,6 @@ export interface NestingLookup {
  * is the right answer for every real chain and a bounded one for a broken one.
  */
 const WALK_LIMIT = 32;
-
-/**
- * The pull request a reviewer chat was pointed at, mirroring the client's
- * `reviewTargetKey` — including its fallback for reviewers spawned before
- * `Chat.reviewOf` existed, whose only trace of a target is the sentence written
- * for the sidebar. Those chats are on disk, and a walk that can't see their
- * edge counts them a level shallower than the sidebar draws them.
- */
-export function reviewTargetKey(chat: Chat): string | null {
-  if (chat.reviewOf) return chat.reviewOf;
-  if (chat.purpose?.kind !== "pr:review") return null;
-  return parseReviewingTarget(chat.purpose.label);
-}
-
-/**
- * The chat that spawned this one, mirroring the client's `spawnParentId`.
- *
- * `parentChatId` is the record; the label parse behind it covers the chats
- * spawned before that field existed, and declines the DETACHED form — which
- * arrives with no `parentChatId` on purpose, and which `spawnedPurposeLabel`
- * deliberately writes in a shape the parser refuses.
- */
-export function spawnParentId(chat: Chat): string | null {
-  if (chat.parentChatId) return chat.parentChatId;
-  if (chat.purpose?.kind !== "spawned") return null;
-  return parseSpawnedParent(chat.purpose.label);
-}
 
 /**
  * How many rows sit between this chat and the top of the sidebar — 0 for a chat

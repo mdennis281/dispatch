@@ -11,9 +11,9 @@ import type {
 import {
   isChatWorking,
   isPrSettledIdle,
-  parseReviewingTarget,
-  parseSpawnedParent,
   prRecordKey,
+  reviewTargetKey,
+  spawnParentId,
 } from "@dispatch/shared";
 import { clearDraft } from "../lib/composerDrafts.js";
 import { usePrs } from "./prs.js";
@@ -398,22 +398,6 @@ export function useUnloadedChatCount(projectId: string | null): number {
 }
 
 /**
- * The pull request a reviewer chat was pointed at, as a `PrRecord` key.
- *
- * `reviewOf` is the record. The label parse behind it covers the reviewers
- * spawned BEFORE that field existed, whose only trace of their target is the
- * sentence `taskLabel` (server `agent-tasks.ts`) wrote for the sidebar. Dropping
- * it would strand every review already on disk at the top level — which is the
- * clutter the nesting exists to clear, so on the machine that asked for this the
- * feature would have looked like it did nothing.
- */
-export function reviewTargetKey(chat: Chat): string | null {
-  if (chat.reviewOf) return chat.reviewOf;
-  if (chat.purpose?.kind !== "pr:review") return null;
-  return parseReviewingTarget(chat.purpose.label);
-}
-
-/**
  * Whether this chat is a PR reviewer, which is NOT the same question as whether
  * {@link reviewTargetKey} can name its pull request.
  *
@@ -425,28 +409,6 @@ export function reviewTargetKey(chat: Chat): string | null {
  */
 export function isReviewerChat(chat: Chat): boolean {
   return chat.reviewOf != null || chat.purpose?.kind === "pr:review";
-}
-
-/**
- * The chat that spawned this one, when another chat did (`spawn_chat`).
- *
- * `parentChatId` is the record. The label parse behind it covers the chats
- * spawned BEFORE that field existed, whose only trace of their parent is the
- * sentence `container.ts` wrote into `purpose.label` — the same legacy shape,
- * and there for the same reason, as {@link reviewTargetKey}'s: without it every
- * chat already on disk stays stranded at the top level, which is exactly the
- * clutter the nesting exists to clear.
- *
- * Null for a chat a human opened, and for one spawned with `detached: true` —
- * which also arrives with no `parentChatId`, so `parseSpawnedParent` is the one
- * thing that could put back what the flag took away. It declines to, because the
- * server writes a detached chat a label it refuses; the two halves of that live
- * together in shared precisely so this can't drift out from under them.
- */
-export function spawnParentId(chat: Chat): string | null {
-  if (chat.parentChatId) return chat.parentChatId;
-  if (chat.purpose?.kind !== "spawned") return null;
-  return parseSpawnedParent(chat.purpose.label);
 }
 
 /**

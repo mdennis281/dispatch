@@ -34,6 +34,7 @@ import {
 } from "node:fs/promises";
 import { basename, join, resolve, relative, isAbsolute, dirname } from "node:path";
 import { pathKey, samePath } from "./path-key.js";
+import { unquotePath } from "./git-quote.js";
 import {
   WorktreeInfoSchema,
   BranchInfoSchema,
@@ -1616,22 +1617,13 @@ function normSlashes(s: string): string {
   return s.replace(/\/{2,}/g, "/");
 }
 
-/** Undo git's C-style quoting of a path token (best-effort). */
-function unquotePath(tok: string): string {
-  const t = tok.trim();
-  if (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) {
-    try {
-      return JSON.parse(t) as string;
-    } catch {
-      return t.slice(1, -1);
-    }
-  }
-  return t;
-}
-
-/** Strip a leading `a/`|`b/`; map `/dev/null` to null. */
+/**
+ * Strip a leading `a/`|`b/`; map `/dev/null` to null.
+ *
+ * Trimmed first: git ends a `---`/`+++` name that contains a space with a TAB.
+ */
 function stripAbPrefix(tok: string): string | null {
-  const u = unquotePath(tok);
+  const u = unquotePath(tok.trim());
   if (u === "/dev/null") return null;
   if (u.startsWith("a/") || u.startsWith("b/")) return u.slice(2);
   return u;
@@ -1701,16 +1693,16 @@ export function splitPatch(patch: string): Map<string, PatchSection> {
       else if (line.startsWith("deleted file mode")) status = "deleted";
       else if (line.startsWith("rename from ")) {
         status = "renamed";
-        oldPath = unquotePath(line.slice("rename from ".length));
+        oldPath = unquotePath(line.slice("rename from ".length).trim());
       } else if (line.startsWith("rename to ")) {
         status = "renamed";
-        newPath = unquotePath(line.slice("rename to ".length));
+        newPath = unquotePath(line.slice("rename to ".length).trim());
       } else if (line.startsWith("copy from ")) {
         status = "copied";
-        oldPath = unquotePath(line.slice("copy from ".length));
+        oldPath = unquotePath(line.slice("copy from ".length).trim());
       } else if (line.startsWith("copy to ")) {
         status = "copied";
-        newPath = unquotePath(line.slice("copy to ".length));
+        newPath = unquotePath(line.slice("copy to ".length).trim());
       } else if (line.startsWith("--- ")) {
         const p = stripAbPrefix(line.slice(4));
         if (p) oldPath = oldPath ?? p;

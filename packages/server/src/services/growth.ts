@@ -20,6 +20,7 @@
  */
 import { execa } from "execa";
 import { execBinary, resolveBinary } from "./exec-binary.js";
+import { unquotePath } from "./git-quote.js";
 import treeKill from "tree-kill";
 import {
   GROWTH_GENERATED_KEY,
@@ -60,35 +61,6 @@ const HEADER = "%x00%H%x09%ct%x09%aN%x09%s";
 const DAY_MS = 86_400_000;
 
 /* --------------------------------------------------------------- parsing */
-
-/**
- * Undo git's C-style path quoting (`"caf\303\251.ts"`), applied when a path
- * holds a byte outside printable ASCII or a quote/backslash. Everything else
- * comes through bare.
- */
-export function unquotePath(raw: string): string {
-  if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) return raw;
-  const inner = raw.slice(1, -1);
-  const bytes: number[] = [];
-  for (let i = 0; i < inner.length; i++) {
-    const ch = inner[i]!;
-    if (ch !== "\\") {
-      bytes.push(ch.charCodeAt(0));
-      continue;
-    }
-    const next = inner[i + 1] ?? "";
-    if (/[0-7]/.test(next)) {
-      const oct = inner.slice(i + 1, i + 4);
-      bytes.push(parseInt(oct, 8));
-      i += oct.length;
-      continue;
-    }
-    const map: Record<string, number> = { n: 10, t: 9, r: 13, b: 8, f: 12, v: 11, a: 7, '"': 34, "\\": 92 };
-    bytes.push(map[next] ?? next.charCodeAt(0));
-    i += 1;
-  }
-  return Buffer.from(bytes).toString("utf8");
-}
 
 /**
  * Split a numstat rename path into its OLD and NEW names.
