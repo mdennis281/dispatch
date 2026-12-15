@@ -482,12 +482,14 @@ function ServerIdentityPanel({ intro }: { intro: McpServerIntrospection }) {
             {intro.instructions}
           </p>
           {long && (
-            <button
+            <Button
+              variant="link"
+              size="sm"
+              className="-ml-1 mt-0.5 !text-2xs"
               onClick={() => setShowAll((v) => !v)}
-              className="mt-1 text-2xs font-medium text-muted transition-colors hover:text-secondary"
             >
               {showAll ? "Show less" : "Show all"}
-            </button>
+            </Button>
           )}
         </div>
       )}
