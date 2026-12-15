@@ -11,7 +11,9 @@
  *     pair) — 53 tools that every gated-in session has been getting while this
  *     view, the one place that claims to list them all, never named them, and
  *   - every external/passthrough server on the project's `mcpServers` config,
- *     probed over a short-timeout MCP `tools/list`.
+ *     probed over a short-timeout MCP connection that reads back its whole
+ *     surface — handshake (`serverInfo`, `instructions`, capabilities), tools
+ *     with their annotations, resources, resource templates and prompts.
  *
  * A server switched off by an app or project toggle is listed with its tools
  * empty and `status:"disabled"`, and is NOT probed — spawning a process to
@@ -37,7 +39,9 @@ import {
   type McpServerCatalogEntry,
   type McpServerConfig,
   type McpServerKind,
+  type McpServerIntrospection,
   type McpServerTransport,
+  type McpToolAnnotations,
   type McpToolInfo,
   type McpToolParam,
   type Project,
@@ -47,6 +51,23 @@ import { MANAGER_CATEGORIES, isReservedServerName, managerServerName } from "@di
 
 /** Default per-server probe budget — bounds a hanging/slow external server. */
 export const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
+
+/**
+ * Per-listing cap for resources / templates / prompts. One page is requested and
+ * cut here: a filesystem or database server can expose thousands of resources,
+ * and a catalog response the size of a disk listing would freeze the overlay
+ * that renders it. `introspection.truncated` says when it bit.
+ */
+export const INTROSPECTION_LIST_CAP = 200;
+
+/**
+ * Budget for EACH optional listing (resources, templates, prompts), separate
+ * from — and on top of — the connect + `tools/list` budget. Sharing one budget
+ * meant a server that advertised `resources` but never answered
+ * `resources/list` timed the WHOLE probe out, turning a server whose tools work
+ * red; and every extra round trip ate time a cold `npx` start used to have.
+ */
+export const OPTIONAL_LISTING_TIMEOUT_MS = 2_000;
 
 /* --------------------------------------------------------- schema flatten */
 
@@ -109,6 +130,9 @@ export interface RawMcpTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  title?: string;
+  annotations?: McpToolAnnotations;
+  outputSchema?: Record<string, unknown>;
 }
 
 /** Outcome of probing one external server. Never rejects for a connect failure. */
@@ -116,6 +140,8 @@ export interface McpProbeResult {
   status: "ok" | "error";
   error?: string;
   tools: RawMcpTool[];
+  /** Everything beyond `tools/list` — handshake, resources, prompts. */
+  introspection?: McpServerIntrospection;
 }
 
 /**
@@ -178,10 +204,14 @@ export const probeExternalMcpServer: McpProbe = async (_name, config, timeoutMs,
       });
     } else if (config.url) {
       const url = new URL(config.url);
+      // The configured headers (already secret-expanded by the route) MUST ride
+      // along: the probe used to drop them, so every server behind a bearer
+      // token showed up red with a 401 here while working fine in sessions.
+      const opts = config.headers ? { requestInit: { headers: config.headers } } : undefined;
       transport =
         config.type === "sse"
-          ? new SSEClientTransport(url)
-          : new StreamableHTTPClientTransport(url);
+          ? new SSEClientTransport(url, opts)
+          : new StreamableHTTPClientTransport(url, opts);
     } else {
       return { status: "error", error: "server has neither a command nor a url", tools: [] };
     }
@@ -192,20 +222,15 @@ export const probeExternalMcpServer: McpProbe = async (_name, config, timeoutMs,
     );
     const c = client;
     const t = transport;
-    const tools = await withTimeout(timeoutMs, async () => {
-      await c.connect(t);
-      const res = await c.listTools();
-      return res.tools;
+    // connect + tools/list share the caller's budget exactly as before this
+    // probe learned to read anything else; the optional listings run on their
+    // own clock afterwards (see OPTIONAL_LISTING_TIMEOUT_MS).
+    const deadline = Date.now() + timeoutMs;
+    await withTimeout(timeoutMs, () => c.connect(t));
+    const { tools, introspection } = await introspectConnectedClient(c, {
+      toolsTimeoutMs: Math.max(1, deadline - Date.now()),
     });
-
-    return {
-      status: "ok",
-      tools: tools.map((tool) => ({
-        name: String(tool.name),
-        description: typeof tool.description === "string" ? tool.description : "",
-        inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
-      })),
-    };
+    return { status: "ok", tools, introspection };
   } catch (err) {
     return {
       status: "error",
@@ -226,6 +251,143 @@ export const probeExternalMcpServer: McpProbe = async (_name, config, timeoutMs,
     }
   }
 };
+
+/** Plain string or nothing — servers are not trusted to send well-typed metadata. */
+function str(v: unknown): string | undefined {
+  return typeof v === "string" && v.length ? v : undefined;
+}
+
+function annotationsOf(raw: unknown): McpToolAnnotations | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const a = raw as Record<string, unknown>;
+  const out: McpToolAnnotations = {};
+  if (str(a.title)) out.title = str(a.title);
+  for (const k of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const) {
+    if (typeof a[k] === "boolean") out[k] = a[k] as boolean;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * Everything an already-connected client can learn about its server: the
+ * handshake (`serverInfo`, `instructions`, declared capabilities) plus tools,
+ * resources, resource templates and prompts.
+ *
+ * Only `tools/list` may fail the probe. The other listings are asked for only
+ * when the server ADVERTISED the capability (asking otherwise is a protocol
+ * error some servers answer by dropping the connection), and a failure there
+ * becomes a warning — a server whose tools work is a working server, even if
+ * its `resources/list` is broken.
+ *
+ * Each optional listing runs under its own deadline, so one that HANGS is a
+ * warning too — `try/catch` alone only covers one that rejects.
+ *
+ * Exported so tests can drive it against an in-memory server pair.
+ */
+export async function introspectConnectedClient(
+  c: Client,
+  opts: { toolsTimeoutMs?: number; listingTimeoutMs?: number } = {},
+): Promise<{ tools: RawMcpTool[]; introspection: McpServerIntrospection }> {
+  const listingTimeoutMs = opts.listingTimeoutMs ?? OPTIONAL_LISTING_TIMEOUT_MS;
+  const caps = (c.getServerCapabilities() ?? {}) as Record<string, unknown>;
+  const info = c.getServerVersion();
+  const warnings: string[] = [];
+  let truncated = false;
+  const cap = <T>(items: T[], next?: unknown): T[] => {
+    if (items.length > INTROSPECTION_LIST_CAP || next) truncated = true;
+    return items.slice(0, INTROSPECTION_LIST_CAP);
+  };
+  const optional = async <T>(label: string, fn: () => Promise<T[]>): Promise<T[]> => {
+    try {
+      return await withTimeout(listingTimeoutMs, fn);
+    } catch (err) {
+      warnings.push(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  };
+
+  // Servers that never declared `tools` still get asked: plenty of hand-rolled
+  // servers answer `tools/list` without advertising it, and the agent's SDK
+  // asks regardless — the catalog should see what the session will see.
+  const toolsRes = opts.toolsTimeoutMs
+    ? await withTimeout(opts.toolsTimeoutMs, () => c.listTools())
+    : await c.listTools();
+  const tools: RawMcpTool[] = toolsRes.tools.map((tool) => {
+    const annotations = annotationsOf(tool.annotations);
+    const title = str((tool as { title?: unknown }).title) ?? annotations?.title;
+    return {
+      name: String(tool.name),
+      description: typeof tool.description === "string" ? tool.description : "",
+      inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
+      ...(title ? { title } : {}),
+      ...(annotations ? { annotations } : {}),
+      ...(tool.outputSchema ? { outputSchema: tool.outputSchema as Record<string, unknown> } : {}),
+    };
+  });
+
+  const [resources, resourceTemplates, prompts] = await Promise.all([
+    caps.resources
+      ? optional("resources/list", async () => {
+          const r = await c.listResources();
+          return cap(r.resources, r.nextCursor).map((x) => ({
+            uri: String(x.uri),
+            name: String(x.name),
+            ...(str(x.title) ? { title: str(x.title) } : {}),
+            ...(str(x.description) ? { description: str(x.description) } : {}),
+            ...(str(x.mimeType) ? { mimeType: str(x.mimeType) } : {}),
+          }));
+        })
+      : [],
+    caps.resources
+      ? optional("resources/templates/list", async () => {
+          const r = await c.listResourceTemplates();
+          return cap(r.resourceTemplates, r.nextCursor).map((x) => ({
+            uriTemplate: String(x.uriTemplate),
+            name: String(x.name),
+            ...(str(x.title) ? { title: str(x.title) } : {}),
+            ...(str(x.description) ? { description: str(x.description) } : {}),
+            ...(str(x.mimeType) ? { mimeType: str(x.mimeType) } : {}),
+          }));
+        })
+      : [],
+    caps.prompts
+      ? optional("prompts/list", async () => {
+          const r = await c.listPrompts();
+          return cap(r.prompts, r.nextCursor).map((x) => ({
+            name: String(x.name),
+            ...(str(x.title) ? { title: str(x.title) } : {}),
+            ...(str(x.description) ? { description: str(x.description) } : {}),
+            arguments: (x.arguments ?? []).map((a) => ({
+              name: String(a.name),
+              ...(str(a.description) ? { description: str(a.description) } : {}),
+              required: a.required === true,
+            })),
+          }));
+        })
+      : [],
+  ]);
+
+  const instructions = str(c.getInstructions());
+  const introspection: McpServerIntrospection = {
+    ...(info
+      ? {
+          serverInfo: {
+            name: String(info.name),
+            version: String(info.version),
+            ...(str((info as { title?: unknown }).title) ? { title: str((info as { title?: unknown }).title) } : {}),
+          },
+        }
+      : {}),
+    ...(instructions ? { instructions } : {}),
+    capabilities: Object.keys(caps).sort(),
+    resources,
+    resourceTemplates,
+    prompts,
+    ...(warnings.length ? { warnings } : {}),
+    ...(truncated ? { truncated } : {}),
+  };
+  return { tools, introspection };
+}
 
 /* ------------------------------------------------------------- assembly */
 
@@ -302,8 +464,12 @@ async function buildSpawnableEntry(
         inputSchema: t.inputSchema,
         params: paramsFromJsonSchema(t.inputSchema),
         available: true,
+        ...(t.title ? { title: t.title } : {}),
+        ...(t.annotations ? { annotations: t.annotations } : {}),
+        ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
       }),
     ),
+    ...(result.introspection ? { introspection: result.introspection } : {}),
   };
 }
 

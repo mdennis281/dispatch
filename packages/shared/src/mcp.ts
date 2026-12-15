@@ -30,6 +30,89 @@ export interface McpToolInfo {
   params: McpToolParam[];
   /** Whether the session would actually OFFER this tool (broker gating). */
   available: boolean;
+  /** Display title the server gave the tool, when it differs from `name`. */
+  title?: string;
+  /**
+   * The server's behaviour hints (`readOnlyHint`, `destructiveHint`,
+   * `idempotentHint`, `openWorldHint`). Hints, not guarantees — but they are the
+   * only machine-readable answer to "can this tool break something?".
+   */
+  annotations?: McpToolAnnotations;
+  /** JSON Schema of the tool's structured result, when the server declares one. */
+  outputSchema?: Record<string, unknown>;
+}
+
+/** Behaviour hints a server attaches to a tool (MCP `ToolAnnotations`). */
+export interface McpToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
+/** One concrete resource a server exposes (`resources/list`). */
+export interface McpResourceInfo {
+  uri: string;
+  name: string;
+  title?: string;
+  description?: string;
+  mimeType?: string;
+}
+
+/** One parameterized resource family (`resources/templates/list`). */
+export interface McpResourceTemplateInfo {
+  uriTemplate: string;
+  name: string;
+  title?: string;
+  description?: string;
+  mimeType?: string;
+}
+
+/** One argument a prompt takes. */
+export interface McpPromptArgument {
+  name: string;
+  description?: string;
+  required: boolean;
+}
+
+/** One prompt template a server exposes (`prompts/list`). */
+export interface McpPromptInfo {
+  name: string;
+  title?: string;
+  description?: string;
+  arguments: McpPromptArgument[];
+}
+
+/**
+ * Everything a server says about itself during the MCP handshake and the
+ * non-tool listings — the half of a server's surface the catalog used to throw
+ * away after `tools/list`. Tools are only one of the three things an MCP server
+ * can offer; a server whose value is its RESOURCES or PROMPTS read here as
+ * "exposes no tools", indistinguishable from a broken one.
+ */
+export interface McpServerIntrospection {
+  /** `serverInfo` from `initialize` — what the server calls itself, and its version. */
+  serverInfo?: { name: string; version: string; title?: string };
+  /**
+   * The server's `instructions` — free text it asks the CLIENT to put in the
+   * model's context. Sessions get this verbatim, so it is part of what adding the
+   * server costs and part of how it steers the agent.
+   */
+  instructions?: string;
+  /** Capability families the server declared (`tools`, `resources`, `prompts`, `logging`, …). */
+  capabilities: string[];
+  resources: McpResourceInfo[];
+  resourceTemplates: McpResourceTemplateInfo[];
+  prompts: McpPromptInfo[];
+  /**
+   * Per-listing failures that did NOT fail the probe (a server that advertises
+   * `resources` but errors on `resources/list`). Tools are the load-bearing
+   * listing; a broken optional one is reported, not fatal.
+   */
+  warnings?: string[];
+  /** Set when a listing was cut at the cap rather than exhausted. */
+  truncated?: boolean;
 }
 
 /**
@@ -75,6 +158,12 @@ export interface McpServerCatalogEntry {
   /** Populated only when `status === "error"`. */
   error?: string;
   tools: McpToolInfo[];
+  /**
+   * Handshake metadata + resources + prompts, for servers that were actually
+   * probed (`external`/`bundled`/`plugin` with `status === "ok"`). Absent for
+   * Dispatch's in-process servers, which are described from their descriptors.
+   */
+  introspection?: McpServerIntrospection;
   /**
    * Whether this server runs, and which layer decided — every layer's value
    * kept, so the UI can show the effective state AND which switch to flip.

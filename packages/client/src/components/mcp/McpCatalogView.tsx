@@ -23,10 +23,14 @@
  * (see stores/view.ts). Left pane = server list (grouped Custom / Bundled /
  * External, each with a status dot and a switch); right pane = the selected
  * server's enablement block plus its tools as expandable endpoint cards (params
- * table + raw JSON Schema toggle). Pure REST via the `useMcp` store — fetched on
+ * table + raw JSON Schema toggle). For a probed server the pane also shows what
+ * the server said about itself — name/version, declared capabilities, the
+ * `instructions` it injects into every session, and its resources, resource
+ * templates and prompts — because "what does adding this server actually give
+ * the agent?" is not answered by its tool list alone. Pure REST via the `useMcp` store — fetched on
  * open, on project change, on Refresh, and re-returned by every toggle write.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Blocks,
   Boxes,
@@ -43,12 +47,17 @@ import {
   CircleSlash,
   PowerOff,
   RotateCcw,
+  FileText,
+  MessageSquareText,
+  Info,
 } from "lucide-react";
 import type {
   HarnessKind,
   McpEnablementScope,
   McpServerCatalogEntry,
+  McpServerIntrospection,
   McpServerStatus,
+  McpToolAnnotations,
   McpToolInfo,
   ModelOption,
 } from "@dispatch/shared";
@@ -363,6 +372,7 @@ function EndpointCard({ tool }: { tool: McpToolInfo }) {
           </span>
         </button>
         {!tool.available && <Chip tone="muted">unavailable</Chip>}
+        <AnnotationChips annotations={tool.annotations} />
         <Chip tone="muted" mono>
           {tool.params.length} param{tool.params.length === 1 ? "" : "s"}
         </Chip>
@@ -371,8 +381,13 @@ function EndpointCard({ tool }: { tool: McpToolInfo }) {
 
       {open && (
         <div className="space-y-2.5 border-t border-line-soft px-3 py-2.5">
+          {tool.title && tool.title !== tool.name && (
+            <p className="text-xs font-medium text-primary">{tool.title}</p>
+          )}
           {tool.description && (
-            <p className="text-xs leading-relaxed text-secondary">{tool.description}</p>
+            <p className="whitespace-pre-wrap text-xs leading-relaxed text-secondary">
+              {tool.description}
+            </p>
           )}
           <ParamsTable params={tool.params} />
           <div>
@@ -385,7 +400,13 @@ function EndpointCard({ tool }: { tool: McpToolInfo }) {
             </button>
             {showSchema && (
               <pre className="mt-1.5 max-h-72 overflow-auto rounded-md border border-line-soft bg-inset px-2.5 py-2 cm-mono !text-2xs leading-relaxed text-secondary">
-                {JSON.stringify(tool.inputSchema, null, 2)}
+                {JSON.stringify(
+                  tool.outputSchema
+                    ? { input: tool.inputSchema, output: tool.outputSchema }
+                    : tool.inputSchema,
+                  null,
+                  2,
+                )}
               </pre>
             )}
           </div>
@@ -393,6 +414,202 @@ function EndpointCard({ tool }: { tool: McpToolInfo }) {
       )}
     </div>
   );
+}
+
+/**
+ * The server's own behaviour hints. Only the ones that change how much you
+ * should trust a call are shown: read-only (safe), destructive (not), and
+ * open-world (reaches outside this machine). Absent hints say nothing — the
+ * spec's defaults are the pessimistic ones, so no chip is not a green light.
+ */
+function AnnotationChips({ annotations }: { annotations?: McpToolAnnotations }) {
+  if (!annotations) return null;
+  return (
+    <>
+      {annotations.readOnlyHint === true && <Chip tone="success">read-only</Chip>}
+      {annotations.readOnlyHint !== true && annotations.destructiveHint === true && (
+        <Chip tone="danger">destructive</Chip>
+      )}
+      {annotations.openWorldHint === true && <Chip tone="info">open-world</Chip>}
+    </>
+  );
+}
+
+function SectionHeading({ icon, label, count }: { icon: ReactNode; label: string; count: number }) {
+  return (
+    <div className="flex items-center gap-1.5 px-0.5 pt-2 text-2xs font-semibold uppercase tracking-[0.09em] text-faint [&_svg]:size-3">
+      {icon}
+      <span>{label}</span>
+      <span className="tabular-nums">· {count}</span>
+    </div>
+  );
+}
+
+/** What the server said about itself in the handshake. */
+function ServerIdentityPanel({ intro }: { intro: McpServerIntrospection }) {
+  const [showAll, setShowAll] = useState(false);
+  const long = (intro.instructions?.length ?? 0) > 400;
+  return (
+    <div className="space-y-2 rounded-md border border-line bg-panel-2/40 px-3 py-2.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Info className="size-3.5 text-muted" />
+        {intro.serverInfo ? (
+          <span className="cm-mono !text-xs text-primary">
+            {intro.serverInfo.title ?? intro.serverInfo.name}
+            <span className="text-faint"> v{intro.serverInfo.version}</span>
+          </span>
+        ) : (
+          <span className="text-xs text-faint">Server sent no identity.</span>
+        )}
+        <span className="flex-1" />
+        {intro.capabilities.map((c) => (
+          <Chip key={c} tone="muted" mono>
+            {c}
+          </Chip>
+        ))}
+      </div>
+      {intro.instructions && (
+        <div>
+          <p className="text-2xs font-semibold uppercase tracking-[0.08em] text-faint">
+            Instructions injected into every session
+          </p>
+          <p
+            className={cn(
+              "mt-1 whitespace-pre-wrap text-xs leading-relaxed text-secondary",
+              long && !showAll && "line-clamp-6",
+            )}
+          >
+            {intro.instructions}
+          </p>
+          {long && (
+            <Button
+              variant="link"
+              size="sm"
+              className="-ml-1 mt-0.5 !text-2xs"
+              onClick={() => setShowAll((v) => !v)}
+            >
+              {showAll ? "Show less" : "Show all"}
+            </Button>
+          )}
+        </div>
+      )}
+      {intro.warnings?.map((w) => (
+        <p key={w} className="break-words text-2xs text-warn">
+          {w}
+        </p>
+      ))}
+      {intro.truncated && (
+        <p className="text-2xs text-faint">
+          Some listings were cut at their first page — the server has more than shown.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Resources, templates and prompts — compact rows, nothing to expand. */
+function SurfaceRow({
+  icon,
+  title,
+  subtitle,
+  meta,
+}: {
+  icon: ReactNode;
+  title: string;
+  subtitle?: string;
+  meta?: ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-2 rounded-md border border-line bg-panel-2/40 px-3 py-2 [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted">
+      {icon}
+      <span className="min-w-0 flex-1">
+        <span className="block break-all cm-mono !text-xs font-medium text-primary">{title}</span>
+        {subtitle && <span className="mt-0.5 block text-2xs leading-snug text-faint">{subtitle}</span>}
+      </span>
+      {meta}
+    </div>
+  );
+}
+
+function ServerSurface({ intro }: { intro: McpServerIntrospection }) {
+  return (
+    <>
+      {intro.resources.length > 0 && (
+        <>
+          <SectionHeading icon={<FileText />} label="Resources" count={intro.resources.length} />
+          {intro.resources.map((r) => (
+            <SurfaceRow
+              key={r.uri}
+              icon={<FileText />}
+              title={r.uri}
+              subtitle={[r.title ?? r.name, r.description].filter(Boolean).join(" — ")}
+              meta={r.mimeType ? <Chip tone="muted" mono>{r.mimeType}</Chip> : undefined}
+            />
+          ))}
+        </>
+      )}
+      {intro.resourceTemplates.length > 0 && (
+        <>
+          <SectionHeading
+            icon={<FileText />}
+            label="Resource templates"
+            count={intro.resourceTemplates.length}
+          />
+          {intro.resourceTemplates.map((r) => (
+            <SurfaceRow
+              key={r.uriTemplate}
+              icon={<FileText />}
+              title={r.uriTemplate}
+              subtitle={[r.title ?? r.name, r.description].filter(Boolean).join(" — ")}
+              meta={r.mimeType ? <Chip tone="muted" mono>{r.mimeType}</Chip> : undefined}
+            />
+          ))}
+        </>
+      )}
+      {intro.prompts.length > 0 && (
+        <>
+          <SectionHeading icon={<MessageSquareText />} label="Prompts" count={intro.prompts.length} />
+          {intro.prompts.map((p) => (
+            <SurfaceRow
+              key={p.name}
+              icon={<MessageSquareText />}
+              title={p.title ?? p.name}
+              subtitle={[
+                p.description,
+                p.arguments.length
+                  ? `args: ${p.arguments.map((a) => (a.required ? a.name : `${a.name}?`)).join(", ")}`
+                  : undefined,
+              ]
+                .filter(Boolean)
+                .join(" — ")}
+            />
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * A server with no tools but with resources or prompts is a WORKING server —
+ * it used to land on "This server exposes no tools.", indistinguishable from
+ * one that registered nothing.
+ */
+function hasNonToolSurface(server: McpServerCatalogEntry): boolean {
+  const i = server.introspection;
+  return !!i && (i.resources.length + i.resourceTemplates.length + i.prompts.length > 0 || !!i.instructions);
+}
+
+/** "3 tools · 2 resources · 1 prompt" — every family that is non-empty. */
+function surfaceSummary(server: McpServerCatalogEntry): string {
+  const n = (count: number, one: string) => (count ? `${count} ${one}${count === 1 ? "" : "s"}` : "");
+  const intro = server.introspection;
+  const parts = [
+    `${server.tools.length} tool${server.tools.length === 1 ? "" : "s"}`,
+    n((intro?.resources.length ?? 0) + (intro?.resourceTemplates.length ?? 0), "resource"),
+    n(intro?.prompts.length ?? 0, "prompt"),
+  ].filter(Boolean);
+  return parts.join(" · ");
 }
 
 /* ------------------------------------------------------------- server list */
@@ -439,7 +656,7 @@ function ServerButton({
           </span>
           <span className="block truncate text-2xs text-faint">
             {server.status === "ok"
-              ? `${server.tools.length} tool${server.tools.length === 1 ? "" : "s"}`
+              ? surfaceSummary(server)
               : server.status === "disabled"
                 ? sourceLabel(server)
                 : meta.label}
@@ -463,7 +680,7 @@ function ServerGroup({
 }: {
   projectId: string;
   label: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
   servers: McpServerCatalogEntry[];
   selected: string | null;
   scope: McpEnablementScope;
@@ -782,7 +999,7 @@ export function McpCatalogView() {
                   </p>
                 )}
               </div>
-            ) : activeServer.tools.length === 0 ? (
+            ) : activeServer.tools.length === 0 && !hasNonToolSurface(activeServer) ? (
               <div className="pt-16 text-center text-sm text-muted">
                 {activeServer.status === "unconfigured"
                   ? "This server has no transport configured."
@@ -810,9 +1027,16 @@ export function McpCatalogView() {
                     )}
                   </div>
                 )}
+                {activeServer.introspection && (
+                  <ServerIdentityPanel intro={activeServer.introspection} />
+                )}
+                {activeServer.introspection && activeServer.tools.length > 0 && (
+                  <SectionHeading icon={<Wrench />} label="Tools" count={activeServer.tools.length} />
+                )}
                 {activeServer.tools.map((t) => (
                   <EndpointCard key={t.qualifiedName} tool={t} />
                 ))}
+                {activeServer.introspection && <ServerSurface intro={activeServer.introspection} />}
               </div>
             )}
           </div>
