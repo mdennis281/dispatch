@@ -98,6 +98,7 @@ describe("mcp-catalog — builder", () => {
         issues: true,
         artifacts: true,
         browser: true,
+        projects: true,
       },
     });
 

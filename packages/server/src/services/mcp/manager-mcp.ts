@@ -2248,6 +2248,33 @@ export interface ManagerMcpInspect {
   projectList(instance?: InspectInstance): Promise<ProjectListEntry[]>;
 }
 
+/** What `project_create` passes down — the Add project form's fields. */
+export interface ProjectCreateInput {
+  name: string;
+  repoPath: string;
+  worktreeRoot: string;
+  defaultBranch?: string;
+  initRepo: boolean;
+}
+
+/** The project the create made, as the tool reports it back. */
+export interface ProjectCreated {
+  id: string;
+  name: string;
+  repoPath: string;
+  worktreeRoot: string;
+  defaultBranch?: string;
+}
+
+/**
+ * Registering a new project (omitted → no `project_create`). The same
+ * `createProject` the REST route runs, so an agent's create is the UI's create.
+ * Throws with a message the tool hands back verbatim on a refused create.
+ */
+export interface ManagerMcpProjects {
+  create(input: ProjectCreateInput): Promise<ProjectCreated>;
+}
+
 /**
  * Chat→chat MESSAGING for this session (omitted → no `chat_send` / `chat_ask` /
  * `chat_reply` / `chat_state`).
@@ -2445,6 +2472,8 @@ export interface ManagerMcpContext {
   inspect?: ManagerMcpInspect;
   /** Cross-chat WRITE surface (omitted → no `chat_send`/`chat_ask`/`chat_reply`/`chat_state`). */
   messaging?: ManagerMcpMessaging;
+  /** Registering a new project (omitted → no `project_create` tool). */
+  projects?: ManagerMcpProjects;
   /**
    * Guard-exemption surface (omitted → no `request_exemption` tool). Bound
    * whenever the workflow guard is actually ENFORCING, which is the same
@@ -8040,6 +8069,69 @@ ${look}` : "")
     },
   );
 
+  const projectCreate = tool(
+    "project_create",
+    "Register a NEW project with Dispatch — what Add project does in the UI. Use it " +
+      "when the human asks for a new project, or a repo they want to work in isn't " +
+      "a project yet (check project_list first: one repo, one project). By default " +
+      "it also creates the directory and runs `git init` when the path isn't already " +
+      "inside a repo; an existing checkout is adopted untouched. Returns the new " +
+      "project's id — pass it to spawn_chat to start work there.",
+    {
+      name: z.string().min(1).describe("Display name, e.g. 'rea'."),
+      repoPath: z
+        .string()
+        .min(1)
+        .describe("ABSOLUTE path to the repo root, e.g. 'C:\\Users\\me\\projects\\rea' or '/home/me/rea'."),
+      initRepo: z
+        .boolean()
+        .optional()
+        .describe(
+          "Create the folder and `git init` it if it isn't already in a repo (default true). " +
+            "A path already inside a repo is never touched either way.",
+        ),
+      worktreeRoot: z
+        .string()
+        .optional()
+        .describe("Where task worktrees go, relative to the repo (default '.worktrees', as in the UI)."),
+      defaultBranch: z
+        .string()
+        .optional()
+        .describe(
+          "The trunk branch. Omit it and an adopted repo records the branch it currently " +
+            "has checked out (main for a new one) — pass it when that isn't the trunk.",
+        ),
+    },
+    async (args): Promise<CallToolResult> => {
+      if (!ctx.projects) {
+        return textResult("Creating projects is not available in this session.", true);
+      }
+      try {
+        const p = await ctx.projects.create({
+          name: args.name.trim(),
+          repoPath: args.repoPath.trim(),
+          worktreeRoot: args.worktreeRoot?.trim() || ".worktrees",
+          ...(args.defaultBranch?.trim() ? { defaultBranch: args.defaultBranch.trim() } : {}),
+          initRepo: args.initRepo ?? true,
+        });
+        return textResult(
+          [
+            `Created project "${p.name}" (id ${p.id}).`,
+            `  repo:      ${p.repoPath}`,
+            `  worktrees: ${p.worktreeRoot}`,
+            `  trunk:     ${p.defaultBranch ?? "main"}`,
+            `Start work in it with spawn_chat({ projectId: "${p.id}", prompt }).`,
+          ].join("\n"),
+        );
+      } catch (err) {
+        return textResult(
+          `Could not create that project: ${err instanceof Error ? err.message : String(err)}`,
+          true,
+        );
+      }
+    },
+  );
+
   const chatSend = tool(
     "chat_send",
     "Send a message to ANOTHER Dispatch chat — hand a task to a chat that is already " +
@@ -8958,6 +9050,7 @@ ${JSON.stringify(r)}`);
     chatSetPersona,
     projectInfo,
     projectList,
+    projectCreate,
   };
 }
 
@@ -9054,6 +9147,7 @@ const TOOL_WIRE_NAME: Record<ManagerToolKey, ManagerToolName> = {
   chatSetPersona: "chat_set_persona",
   projectInfo: "project_info",
   projectList: "project_list",
+  projectCreate: "project_create",
 };
 
 /**
@@ -9153,6 +9247,7 @@ const MANAGER_TOOL_GATE: Record<ManagerToolName, ManagerToolBinding | null> = {
   chat_set_persona: "messaging",
   project_info: "inspect",
   project_list: "inspect",
+  project_create: "projects",
   secret_request: "secrets",
   secret_list: "secrets",
   secret_delete: "secrets",
@@ -9193,7 +9288,8 @@ export type ManagerToolBinding =
   | "secrets"
   | "issues"
   | "artifacts"
-  | "browser";
+  | "browser"
+  | "projects";
 
 /** Which bindings a session has — decides which tools are offered/available. */
 export type ManagerToolBindings = Partial<Record<ManagerToolBinding, boolean>>;
@@ -9279,6 +9375,7 @@ function boundTools(ctx: ManagerMcpContext): Record<ManagerToolName, boolean> {
     chat_read: Boolean(ctx.inspect),
     project_info: Boolean(ctx.inspect),
     project_list: Boolean(ctx.inspect),
+    project_create: Boolean(ctx.projects),
     secret_request: Boolean(ctx.secrets),
     secret_list: Boolean(ctx.secrets),
     secret_delete: Boolean(ctx.secrets),

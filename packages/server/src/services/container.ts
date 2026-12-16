@@ -64,6 +64,7 @@ import { MemoryCommitter } from "./memory-committer.js";
 import { MemoryHistoryService } from "./memory-history.js";
 import { ProjectConfigService } from "./project-config.js";
 import { ProjectConfigArchive } from "./project-config-archive.js";
+import { createProject } from "./project-create.js";
 import { InspectService, installedRootPaths, installedRoots } from "./inspect.js";
 import { dispatchPorts } from "../plugins/runner-view.js";
 import { TitleService, makeFakeTitleGenerator } from "./title.js";
@@ -702,6 +703,9 @@ export function createServices(
       harnesses,
       managerMcp,
       inspect,
+      // `project_create` runs the route's own create, so a project an agent
+      // registers is indistinguishable from one made with Add project.
+      createProject: (body) => createProject({ store, bus, git, projectConfigArchive }, body),
       metrics,
       tokens,
     });

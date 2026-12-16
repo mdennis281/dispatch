@@ -216,6 +216,7 @@ export const MANAGER_TOOL_CATEGORY = {
   /* project — what Dispatch knows about a project as a whole. */
   project_info: "project",
   project_list: "project",
+  project_create: "project",
 
   /* secrets — asking the human for a credential and naming the ones stored. No
      tool here returns a value: `secret_request` collects one on a card that
@@ -352,9 +353,12 @@ export const MANAGER_TOOL_EXTERNAL: Record<ManagerToolName, boolean> = {
   context_usage: false,
   compact_context: false,
 
-  /* project — reads. */
+  /* project — reads. `project_create` is NOT offered to integrations: a token
+     is fenced off the SPA's project-create route on purpose, and handing it the
+     same power through the MCP mount would undo that fence by the side door. */
   project_info: true,
   project_list: true,
+  project_create: false,
 
   /* secrets — `secret_request` is a card; the rest are the same grant family. */
   secret_request: false,
