@@ -8097,7 +8097,10 @@ ${look}` : "")
       defaultBranch: z
         .string()
         .optional()
-        .describe("The trunk branch (default: main for a new repo, else detected)."),
+        .describe(
+          "The trunk branch. Omit it and an adopted repo records the branch it currently " +
+            "has checked out (main for a new one) — pass it when that isn't the trunk.",
+        ),
     },
     async (args): Promise<CallToolResult> => {
       if (!ctx.projects) {
@@ -8116,7 +8119,7 @@ ${look}` : "")
             `Created project "${p.name}" (id ${p.id}).`,
             `  repo:      ${p.repoPath}`,
             `  worktrees: ${p.worktreeRoot}`,
-            ...(p.defaultBranch ? [`  trunk:     ${p.defaultBranch}`] : []),
+            `  trunk:     ${p.defaultBranch ?? "main"}`,
             `Start work in it with spawn_chat({ projectId: "${p.id}", prompt }).`,
           ].join("\n"),
         );

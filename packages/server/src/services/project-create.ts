@@ -15,7 +15,7 @@ import { nanoid } from "nanoid";
 import { ProjectSchema, isGlobalProject, type Project } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
-import { enclosingRepoRoot } from "../routes/fs.js";
+import { enclosingRepoRoot } from "./fs-explorer.js";
 
 /** A create the caller got wrong — the route answers 400, the tool an error result. */
 export class ProjectCreateError extends Error {}
@@ -23,7 +23,11 @@ export class ProjectCreateError extends Error {}
 export interface ProjectCreateDeps {
   store: Pick<Store, "saveProject" | "listProjects">;
   bus: Pick<EventBus, "publish">;
-  git: { init(repoPath: string, branch?: string): Promise<void> };
+  git: {
+    init(repoPath: string, branch?: string): Promise<void>;
+    /** HEAD's branch, or undefined when detached / not a repo. Never throws. */
+    currentBranch?(dir: string): Promise<string | undefined>;
+  };
   projectConfigArchive: { scaffold(projectId: string): Promise<unknown> };
 }
 
@@ -105,13 +109,17 @@ export async function createProject(
     throw new ProjectCreateError(`"${parsed.data.id}" is reserved for the global chat`);
   }
 
+  // A relative path resolves against the SERVER's cwd — which would quietly
+  // create a repo inside the Dispatch install — and leaves a stored `repoPath`
+  // that means something different every time the server's cwd changes. Checked
+  // for EVERY create, not just `initRepo`: the Add project form always sends an
+  // absolute path, but `project_create` takes whatever a model typed, and
+  // `initRepo: false` used to persist "projects/rea" as-is.
+  if (!isAbsolute(parsed.data.repoPath)) {
+    throw new ProjectCreateError(`could not create ${parsed.data.repoPath}: repo path must be absolute`);
+  }
+
   if (body.initRepo === true) {
-    // A relative path resolves against the SERVER's cwd — which would quietly
-    // create a repo inside the Dispatch install — and leaves a stored `repoPath`
-    // that means something different every time the server's cwd changes.
-    if (!isAbsolute(parsed.data.repoPath)) {
-      throw new ProjectCreateError(`could not create ${parsed.data.repoPath}: repo path must be absolute`);
-    }
     try {
       await ensureRepo(deps.git, parsed.data.repoPath, parsed.data.defaultBranch || "main");
     } catch (err) {
@@ -119,6 +127,18 @@ export async function createProject(
         `could not create ${parsed.data.repoPath}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  // Record the trunk when the caller didn't name one. Every reader falls back
+  // to a literal "main" on an unset `defaultBranch`, so adopting a checkout
+  // whose trunk is `master` silently pointed diffs, PR bases and trunk-sync at
+  // a branch that doesn't exist. A repo we just initialised is on `main`
+  // (`ensureRepo` passes it to `git init -b`); an adopted one says what HEAD is.
+  if (!parsed.data.defaultBranch) {
+    const detected = enclosingRepoRoot(parsed.data.repoPath)
+      ? await deps.git.currentBranch?.(parsed.data.repoPath).catch(() => undefined)
+      : undefined;
+    parsed.data.defaultBranch = detected || "main";
   }
 
   const saved = await deps.store.saveProject(parsed.data);

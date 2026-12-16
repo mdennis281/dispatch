@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -49,6 +49,41 @@ const registered = (servers: Record<string, unknown>) =>
   Object.values(servers).flatMap((s) =>
     Object.keys((s as { _registeredTools?: Record<string, unknown> })._registeredTools ?? {}),
   );
+
+/** Recording fakes for `createProject`'s deps; `branch` is what HEAD reports. */
+function fakeDeps(branch?: string) {
+  const saved: Array<{ defaultBranch?: string }> = [];
+  const published: unknown[] = [];
+  const inits: Array<[string, string | undefined]> = [];
+  const scaffolded: string[] = [];
+  const deps = {
+    store: {
+      saveProject: async (p: never) => (saved.push(p), p),
+      listProjects: async () => [],
+    },
+    bus: { publish: (e: never) => void published.push(e) },
+    git: {
+      init: async (path: string, b?: string) => void inits.push([path, b]),
+      currentBranch: async () => branch,
+    },
+    projectConfigArchive: { scaffold: async (id: string) => void scaffolded.push(id) },
+  };
+  return { deps, saved, published, inits, scaffolded };
+}
+
+/** A `projects` binding that runs the REAL create against `deps`. */
+const realCreate = (deps: ReturnType<typeof fakeDeps>["deps"]): ManagerMcpProjects => ({
+  create: async (input) => {
+    const p = await createProject(deps as never, { ...input });
+    return {
+      id: p.id,
+      name: p.name,
+      repoPath: p.repoPath,
+      worktreeRoot: p.worktreeRoot,
+      ...(p.defaultBranch ? { defaultBranch: p.defaultBranch } : {}),
+    };
+  },
+});
 
 let tmp: string | undefined;
 afterEach(async () => {
@@ -104,43 +139,23 @@ describe("project_create handler", () => {
     expect(got).toMatchObject({ initRepo: false, defaultBranch: "trunk", worktreeRoot: "../wt" });
   });
 
-  it("reports a refused create as an error result, not a throw", async () => {
-    const { projectCreate } = createManagerTools(
-      ctx({
-        create: async () => {
-          throw new Error("could not create rel: repo path must be absolute");
-        },
-      }),
-    );
-    const res = await call(projectCreate.handler, { name: "a", repoPath: "rel" });
-    expect(res.isError).toBe(true);
-    expect(text(res)).toContain("repo path must be absolute");
+  it("refuses a relative path even with initRepo:false, and saves nothing", async () => {
+    const { deps, saved, inits } = fakeDeps();
+    const { projectCreate } = createManagerTools(ctx(realCreate(deps)));
+    for (const initRepo of [false, true]) {
+      const res = await call(projectCreate.handler, { name: "rea", repoPath: "projects/rea", initRepo });
+      expect(res.isError).toBe(true);
+      expect(text(res)).toContain("repo path must be absolute");
+    }
+    expect(saved).toEqual([]);
+    expect(inits).toEqual([]);
   });
 
   it("end to end through the route's createProject: makes the folder, inits it, saves, announces", async () => {
     tmp = await mkdtemp(join(tmpdir(), "cm-project-create-"));
     const repoPath = join(tmp, "rea");
-    const saved: unknown[] = [];
-    const published: unknown[] = [];
-    const inits: Array<[string, string | undefined]> = [];
-    const scaffolded: string[] = [];
-    const deps = {
-      store: {
-        saveProject: async (p: never) => (saved.push(p), p),
-        listProjects: async () => [],
-      },
-      bus: { publish: (e: never) => void published.push(e) },
-      git: { init: async (path: string, branch?: string) => void inits.push([path, branch]) },
-      projectConfigArchive: { scaffold: async (id: string) => void scaffolded.push(id) },
-    };
-    const { projectCreate } = createManagerTools(
-      ctx({
-        create: async (input) => {
-          const p = await createProject(deps as never, { ...input });
-          return { id: p.id, name: p.name, repoPath: p.repoPath, worktreeRoot: p.worktreeRoot };
-        },
-      }),
-    );
+    const { deps, saved, published, inits, scaffolded } = fakeDeps();
+    const { projectCreate } = createManagerTools(ctx(realCreate(deps)));
     const res = await call(projectCreate.handler, { name: "rea", repoPath });
     expect(res.isError).toBeFalsy();
     expect(existsSync(repoPath)).toBe(true);
@@ -148,6 +163,39 @@ describe("project_create handler", () => {
     expect(saved).toHaveLength(1);
     expect(published).toEqual([expect.objectContaining({ type: "project-update" })]);
     expect(scaffolded).toHaveLength(1);
+  });
+});
+
+describe("trunk recording", () => {
+  it("adopting a checkout records the branch HEAD is on — a master repo is not pointed at main", async () => {
+    tmp = await mkdtemp(join(tmpdir(), "cm-project-trunk-"));
+    const repoPath = join(tmp, "legacy");
+    await mkdir(join(repoPath, ".git"), { recursive: true });
+    const { deps, saved, inits } = fakeDeps("master");
+    const { projectCreate } = createManagerTools(ctx(realCreate(deps)));
+    const res = await call(projectCreate.handler, { name: "legacy", repoPath });
+    expect(res.isError).toBeFalsy();
+    expect(inits).toEqual([]); // an existing checkout is never re-initialised
+    expect(saved[0]?.defaultBranch).toBe("master");
+    expect(text(res)).toContain("trunk:     master");
+  });
+
+  it("a brand-new repo records main", async () => {
+    tmp = await mkdtemp(join(tmpdir(), "cm-project-trunk-"));
+    const { deps, saved } = fakeDeps(undefined);
+    const { projectCreate } = createManagerTools(ctx(realCreate(deps)));
+    await call(projectCreate.handler, { name: "n", repoPath: join(tmp, "n") });
+    expect(saved[0]?.defaultBranch).toBe("main");
+  });
+
+  it("an explicit defaultBranch wins over detection", async () => {
+    tmp = await mkdtemp(join(tmpdir(), "cm-project-trunk-"));
+    const repoPath = join(tmp, "x");
+    await mkdir(join(repoPath, ".git"), { recursive: true });
+    const { deps, saved } = fakeDeps("feature/wip");
+    const { projectCreate } = createManagerTools(ctx(realCreate(deps)));
+    await call(projectCreate.handler, { name: "x", repoPath, defaultBranch: "develop" });
+    expect(saved[0]?.defaultBranch).toBe("develop");
   });
 });
 
