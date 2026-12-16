@@ -276,6 +276,7 @@ import { accountOf, chatSubscription } from "./subscriptions.js";
 import type { ProviderLogins } from "./provider-logins.js";
 import type { ManagerMcpBridge, ManagerMcpGrant } from "./mcp/manager-http.js";
 import type { ManagerMcpContext } from "./mcp/manager-mcp.js";
+import { projectAtPath } from "./project-create.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   DEFAULT_EFFORT,
@@ -332,6 +333,7 @@ export function buildManagerToolsDirective(caps: {
   mcpConfig?: boolean;
   authoring?: boolean;
   inspect?: boolean;
+  projects?: boolean;
   secrets?: boolean;
   issues?: boolean;
   artifacts?: boolean;
@@ -383,7 +385,13 @@ export function buildManagerToolsDirective(caps: {
     );
   }
   if (caps.mcpConfig) lines.push("- `dispatch-mcp` — inspect and configure project MCP servers.");
-  if (caps.inspect) lines.push("- `dispatch-project` — read Dispatch's project-level context.");
+  if (caps.inspect || caps.projects) {
+    lines.push(
+      caps.projects
+        ? "- `dispatch-project` — read Dispatch's project-level context, and create new projects."
+        : "- `dispatch-project` — read Dispatch's project-level context.",
+    );
+  }
   if (caps.bundledServers?.length) {
     lines.push(`- Bundled: ${caps.bundledServers.map(serverLabel).join(", ")} — browser/UI automation.`);
     // Named outright, unlike the rest of this map: an agent stuck at a login
@@ -1397,6 +1405,11 @@ export interface SessionBrokerOptions {
   managerMcp?: ManagerMcpBridge;
   /** Read-only cross-chat inspection behind `chat_find`/`chat_read`/`project_info`. */
   inspect?: BrokerInspect;
+  /**
+   * Registers a project — the same `createProject` behind `POST /api/projects`.
+   * Omitted → no `project_create` tool.
+   */
+  createProject?: (body: Record<string, unknown>) => Promise<Project>;
   /**
    * The usage ledger. Optional, and every call into it is fire-and-forget: a
    * broker without one behaves identically, just uncounted. Telemetry must never
@@ -2574,6 +2587,7 @@ export class SessionBroker {
   private readonly logins?: ProviderLogins;
   private readonly managerMcp?: ManagerMcpBridge;
   private readonly inspect?: BrokerInspect;
+  private readonly createProject?: (body: Record<string, unknown>) => Promise<Project>;
   private readonly metrics?: MetricsService;
   private readonly tokens?: TokenLedger;
   /** Settable after construction — the scheduler is built after the broker. */
@@ -2746,6 +2760,7 @@ export class SessionBroker {
     this.logins = opts.logins;
     this.managerMcp = opts.managerMcp;
     this.inspect = opts.inspect;
+    this.createProject = opts.createProject;
     this.metrics = opts.metrics;
     this.tokens = opts.tokens;
     this.onTurnError = opts.onTurnError;
@@ -9658,6 +9673,28 @@ ${placedNote}`);
             projectList: (instance) => this.inspect!.projectList(instance),
           }
         : undefined,
+      projects: this.createProject
+        ? {
+            create: async (input) => {
+              // One repo, one project — see `projectAtPath`. The UI's form
+              // steers you off a duplicate; an agent has no form.
+              const dupe = projectAtPath(await this.store.listProjects(), input.repoPath);
+              if (dupe) {
+                throw new Error(
+                  `${input.repoPath} is already the project "${dupe.name}" (id ${dupe.id})`,
+                );
+              }
+              const p = await this.createProject!({ ...input });
+              return {
+                id: p.id,
+                name: p.name,
+                repoPath: p.repoPath,
+                worktreeRoot: p.worktreeRoot,
+                ...(p.defaultBranch ? { defaultBranch: p.defaultBranch } : {}),
+              };
+            },
+          }
+        : undefined,
       // Cross-chat messaging. `from` is CLOSED OVER rather than passed as an
       // argument, so there is no way for a tool call to send under another
       // chat's name — attribution is the thing that makes this write path safe
@@ -9729,6 +9766,7 @@ ${placedNote}`);
         mcpConfig: Boolean(session.projectId),
         authoring: Boolean(this.authored),
         inspect: Boolean(this.inspect),
+        projects: Boolean(this.createProject),
         bundledServers: activeExternalNames.filter((name) => !configuredNames.has(name)),
         projectServers: activeExternalNames.filter((name) => configuredNames.has(name)),
         browserTakeover: Boolean(takeoverServers.length && this.browserPreviewStatus),
