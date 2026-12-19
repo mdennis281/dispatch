@@ -3,10 +3,14 @@ import { MessageCircleQuestion, CornerDownLeft, Check, Undo2 } from "lucide-reac
 import {
   composeMessageText,
   QUESTION_NOTES_SEPARATOR,
+  stripAnswerImages,
+  type ImageRef,
   type MessagePart,
   type PermissionRow,
 } from "@dispatch/shared";
 import { RowShell } from "./RowShell.js";
+import { MediaGroup } from "./MediaGroup.js";
+import { AddImageButton, NoteImageStrip, useNoteImages } from "./NoteImages.js";
 import { Button } from "../../ui/Button.js";
 import { Chip } from "../../ui/Chip.js";
 import { cn } from "../../../lib/cn.js";
@@ -136,7 +140,7 @@ function parseGiven(input: Record<string, unknown>, questions: ParsedQuestion[])
       ? { values: splitPicks(q, text) }
       : {
           values: splitPicks(q, text.slice(0, cut)),
-          notes: text.slice(cut + QUESTION_NOTES_SEPARATOR.length).trim() || undefined,
+          notes: stripAnswerImages(text.slice(cut + QUESTION_NOTES_SEPARATOR.length)).trim() || undefined,
         };
   });
 }
@@ -257,6 +261,7 @@ type OneAnswer = {
   optionId?: string;
   answer?: string;
   notes?: string;
+  images?: ImageRef[];
 };
 
 export interface QuestionCardProps {
@@ -310,6 +315,8 @@ export function QuestionCard({ row }: QuestionCardProps) {
   // Extra instructions carried WITH the chosen option (as opposed to freeText,
   // which replaces it).
   const [notes, setNotes] = useState<Record<number, string>>({});
+  // Images pasted into those notes, per question.
+  const noteImages = useNoteImages(row.chatId);
   // Optimistic latch: disable once answered so a double-click can't fire a
   // second (server-rejected) answer.
   const [answered, setAnswered] = useState(false);
@@ -373,9 +380,13 @@ export function QuestionCard({ row }: QuestionCardProps) {
           text: buildCorrection(questions, answers, row.message, declined),
         },
       ];
+      // A correction is an ordinary message, so its images ride as real image
+      // blocks rather than paths.
+      const images = answers.flatMap((a) => a.images ?? []);
       actions.sendMessage(row.chatId, {
         text: composeMessageText(parts),
         parts,
+        images: images.length ? images : undefined,
         priority: chatStatus === "running" || chatStatus === "waiting" ? "next" : undefined,
       });
       setReverting(false);
@@ -392,6 +403,7 @@ export function QuestionCard({ row }: QuestionCardProps) {
         optionId: a0.optionId,
         answer: a0.answer,
         notes: a0.notes,
+        images: a0.images,
       });
     } else {
       actions.answerQuestion(row.chatId, row.requestId, { answers });
@@ -420,6 +432,7 @@ export function QuestionCard({ row }: QuestionCardProps) {
     setFreeText({});
     setCustom({});
     setNotes({});
+    noteImages.clear();
     setAnswered(false);
     setCorrected(false);
     setReverting(true);
@@ -466,17 +479,18 @@ export function QuestionCard({ row }: QuestionCardProps) {
    */
   const valueFor = (qi: number): OneAnswer | null => {
     const nt = noteFor(qi);
+    const images = noteImages.sendable(qi);
     const ft = (freeText[qi] ?? "").trim();
     // No options offered at all — the text field IS the question, and there's no
     // radio in front of it to check.
     if (!questions[qi]?.options.length) {
-      return ft ? { questionIndex: qi, answer: ft, notes: nt } : null;
+      return ft ? { questionIndex: qi, answer: ft, notes: nt, images } : null;
     }
     const sel = selected[qi] ?? [];
     const parts = sel.map((id) => labelOf(qi, id));
     if (custom[qi] && ft) parts.push(ft);
     if (!parts.length) return null;
-    return { questionIndex: qi, answer: parts.join(", "), optionId: sel[0], notes: nt };
+    return { questionIndex: qi, answer: parts.join(", "), optionId: sel[0], notes: nt, images };
   };
 
   const answeredCount = questions.filter((_, qi) => valueFor(qi) !== null).length;
@@ -484,7 +498,8 @@ export function QuestionCard({ row }: QuestionCardProps) {
 
   /** Submit every question at once — the one send path for every card shape. */
   const submitAll = () => {
-    if (!allAnswered) return;
+    // An image still uploading would otherwise be silently left behind.
+    if (!allAnswered || noteImages.busy) return;
     send(questions.map((_, qi) => valueFor(qi)!));
   };
 
@@ -523,6 +538,14 @@ export function QuestionCard({ row }: QuestionCardProps) {
   // Only drop the footer summary once EVERY question is accounted for above;
   // otherwise it's the sole record of what was answered.
   const allShown = shownAnswers.every(Boolean);
+  // Images that went with the answer. One set for the card: the row keeps them
+  // flat, and on a multi-question card which note a screenshot qualified is
+  // rarely what matters about it.
+  const shownImages: ImageRef[] = corrected
+    ? questions.flatMap((_, qi) => noteImages.images(qi))
+    : pending
+      ? []
+      : (row.images ?? []);
 
   return (
     <RowShell
@@ -761,31 +784,45 @@ export function QuestionCard({ row }: QuestionCardProps) {
                   )}
 
                   {/* Notes stay a qualifier, below every choice: they ride WITH
-                      whichever option is checked rather than being one. */}
-                  <AnswerField
-                    value={notes[qi] ?? ""}
-                    onChange={(e) => {
-                      touch();
-                      setNotes((s) => ({ ...s, [qi]: e.target.value }));
-                    }}
-                    disabled={busy}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        if (allAnswered) submitAll();
-                      }
-                    }}
-                    placeholder="Notes (optional) — sent with your answer"
-                    className={cn(
-                      "mt-1 min-w-0 rounded-md border border-line bg-panel-2 px-2 py-1 text-sm text-primary",
-                      "placeholder:text-faint focus:border-line-strong focus:outline-none",
-                    )}
-                  />
+                      whichever option is checked rather than being one. The
+                      border is on the wrapper so a pasted image sits INSIDE the
+                      field it qualifies. */}
+                  <div
+                    {...noteImages.fieldProps(qi)}
+                    className="mt-1 flex flex-col gap-1.5 rounded-md border border-line bg-panel-2 py-1 pl-2 pr-1 focus-within:border-accent-line"
+                  >
+                    <div className="flex items-start gap-1">
+                      <AnswerField
+                        value={notes[qi] ?? ""}
+                        onChange={(e) => {
+                          touch();
+                          setNotes((s) => ({ ...s, [qi]: e.target.value }));
+                        }}
+                        disabled={busy}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            if (allAnswered) submitAll();
+                          }
+                        }}
+                        placeholder="Notes (optional) — sent with your answer"
+                        className="min-w-0 flex-1 self-center bg-transparent text-sm text-primary placeholder:text-faint focus:outline-none focus-visible:shadow-none"
+                      />
+                      <AddImageButton notes={noteImages} k={qi} disabled={busy} />
+                    </div>
+                    <NoteImageStrip chatId={row.chatId} notes={noteImages} k={qi} disabled={busy} />
+                  </div>
                 </div>
               )}
             </div>
           );
         })}
+
+        {shownImages.length > 0 && (
+          <div className="border-t border-line-soft bg-inset/60 px-3 py-2.5">
+            <MediaGroup chatId={row.chatId} assets={shownImages} />
+          </div>
+        )}
 
         {/* One submit for every shape of card, plus the escape hatch. */}
         {pending && (
@@ -794,7 +831,7 @@ export function QuestionCard({ row }: QuestionCardProps) {
               variant="primary"
               size="sm"
               leftIcon={<CornerDownLeft />}
-              disabled={!allAnswered || busy}
+              disabled={!allAnswered || busy || noteImages.busy}
               onClick={submitAll}
             >
               {submitLabel}
@@ -827,7 +864,7 @@ export function QuestionCard({ row }: QuestionCardProps) {
                     ? multi
                       ? "Your answers were sent to the agent."
                       : "Your answer was sent to the agent."
-                    : `You answered: ${row.message}`}
+                    : `You answered: ${stripAnswerImages(row.message ?? "")}`}
             </p>
             {/* Escape hatch for the misclick: stop the work the wrong answer
                 started and ask again. */}

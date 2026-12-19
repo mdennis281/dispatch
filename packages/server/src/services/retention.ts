@@ -427,7 +427,8 @@ export class RetentionService {
  *
  * `toolOutput` maps a name to the timestamp of the NEWEST tool result naming
  * it; `attached` holds every name a `user` row carries — a paste, a drop, or an
- * image another chat sent. Anything else that mentions an asset (assistant
+ * image another chat sent — or a `permission` row (an image pasted into an
+ * answer's notes). Anything else that mentions an asset (assistant
  * prose, say) is neither, and a name that is neither is never expired: only an
  * image positively known to be tool output is.
  *
@@ -450,7 +451,11 @@ export function classifyAssets(lines: string[]): {
     } catch {
       continue;
     }
-    if (row.kind === "user") {
+    // A permission row names an asset only when the human pasted it into an
+    // answer's notes. The tool result that answer produced names the same file
+    // by absolute path, so without this the human's own image read as tool
+    // output and expired with the screenshots.
+    if (row.kind === "user" || row.kind === "permission") {
       for (const n of names) attached.add(n);
     } else if (row.kind === "tool_result" && typeof row.ts === "number") {
       for (const n of names) toolOutput.set(n, Math.max(toolOutput.get(n) ?? 0, row.ts));

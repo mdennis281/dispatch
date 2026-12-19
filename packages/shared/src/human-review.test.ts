@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   HUMAN_REVIEW_ANSWERS,
   QUESTION_NOTES_SEPARATOR,
+  notesWithImages,
   parseHumanReviewAnswer,
+  stripAnswerImages,
   readHumanReview,
 } from "./human-review.js";
 
@@ -26,6 +28,22 @@ describe("parseHumanReviewAnswer", () => {
       verdict: "iterate",
       comment: "looks mostly fine but fix the header",
     });
+  });
+
+  it("keeps attached-image paths out of the comment the card shows", () => {
+    const notes = notesWithImages("crop is off", ["/data/chats/c1/assets/a.png"]);
+    expect(notes).toContain("/data/chats/c1/assets/a.png");
+    expect(parseHumanReviewAnswer(`${HUMAN_REVIEW_ANSWERS.iterate}${QUESTION_NOTES_SEPARATOR}${notes}`)).toEqual({
+      verdict: "iterate",
+      comment: "crop is off",
+    });
+    // Images with no words still carry the verdict, and no comment.
+    const bare = notesWithImages(undefined, ["/x/a.png"]);
+    expect(parseHumanReviewAnswer(`${HUMAN_REVIEW_ANSWERS.approve}${QUESTION_NOTES_SEPARATOR}${bare}`)).toEqual({
+      verdict: "approve",
+    });
+    expect(stripAnswerImages("no images here")).toBe("no images here");
+    expect(notesWithImages("same", [])).toBe("same");
   });
 
   it("returns null when there is no answer at all", () => {

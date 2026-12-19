@@ -1992,6 +1992,37 @@ describe("SessionBroker — permissions", () => {
     );
   });
 
+  it("hands images pasted into the notes to the model as absolute paths, and keeps the refs on the row", async () => {
+    const input = {
+      questions: [{ question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }], multiSelect: false }],
+    };
+    let permResult: { updatedInput?: { answers?: Record<string, string> } } | undefined;
+    const { fn } = makeFakeQuery(async (_text, ctl) => {
+      permResult = (await ctl.canUseTool!("AskUserQuestion", input, {})) as typeof permResult;
+      return [assistantText("ok"), resultMsg()];
+    });
+    const broker = makeBroker(fn);
+    await store.saveChat(chatFor("c1"));
+    broker.create(chatFor("c1"));
+
+    const reqP = nextPermissionId();
+    const idleP = broker.waitFor("c1", "idle");
+    await broker.sendMessage("c1", "ask");
+    const reqId = await reqP;
+
+    const shot = { id: "i1", path: "assets/shot.png", mimeType: "image/png" };
+    broker.answerQuestion(reqId, { optionId: "No", answer: "No", notes: "this bit", images: [shot] });
+    await idleP;
+
+    const answer = permResult?.updatedInput?.answers?.["Ship it?"] ?? "";
+    expect(answer).toContain("No — additional instructions: this bit");
+    // Absolute: the agent's cwd is a worktree, and the assets dir is not under it.
+    expect(answer).toContain(join(store.chatAssetsDir("c1"), "shot.png"));
+    const rows = await store.readMessages("c1");
+    const perm = rows.find((r) => r.kind === "permission" && r.decision === "allow");
+    expect(perm && "images" in perm ? perm.images : undefined).toEqual([shot]);
+  });
+
   it("pendingPermissionSnapshot exposes open requests for reconnect re-materialization", async () => {
     const { fn } = makeFakeQuery(async (_text, ctl) => {
       await ctl.canUseTool!("Write", { file_path: "a.txt" }, { title: "Write a.txt" });

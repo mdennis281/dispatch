@@ -821,6 +821,8 @@ export const QuestionAnswerSchema = z.object({
    * server-side; see buildQuestionAnswer for why it can't ride its own field.
    */
   notes: z.string().optional(),
+  /** Images pasted into the notes — already uploaded to the chat's assets. */
+  images: z.array(ImageRefSchema).optional(),
 });
 export type QuestionAnswer = z.infer<typeof QuestionAnswerSchema>;
 
@@ -834,6 +836,8 @@ export const AnswerQuestionActionSchema = z.object({
   answer: z.string().optional(),
   /** Extra instructions accompanying the single-question choice. */
   notes: z.string().optional(),
+  /** Images attached to those notes (uploaded chat assets). */
+  images: z.array(ImageRefSchema).optional(),
   /** Multi-question shape — one entry per question; supersedes optionId/answer. */
   answers: z.array(QuestionAnswerSchema).optional(),
 });

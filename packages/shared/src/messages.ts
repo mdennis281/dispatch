@@ -344,6 +344,13 @@ export const PermissionRowSchema = z.object({
   description: z.string().optional(),
   /** Deny reason / allow note. */
   message: z.string().optional(),
+  /**
+   * Images the human attached to their answer's notes. The model only ever sees
+   * their paths, folded into the answer text; these refs are what lets the card
+   * draw them, and — being on a non-tool row — what keeps retention from
+   * mistaking them for tool output and expiring them.
+   */
+  images: z.array(ImageRefSchema).optional(),
 });
 export type PermissionRow = z.infer<typeof PermissionRowSchema>;
 

@@ -18,11 +18,13 @@ import {
   type ArtifactRef,
   type HumanReviewPayload,
   type HumanReviewVerdict,
+  type ImageRef,
   type MessagePart,
   type PermissionRow,
 } from "@dispatch/shared";
 import { RowShell } from "./RowShell.js";
 import { MediaGroup } from "./MediaGroup.js";
+import { AddImageButton, NoteImageStrip, useNoteImages } from "./NoteImages.js";
 import { Button } from "../../ui/Button.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { Chip, type Tone } from "../../ui/Chip.js";
@@ -222,20 +224,25 @@ export function ReviewCard({ row, review }: ReviewCardProps) {
   const provider = rowHarnessLabel(row.harness, useChats((s) => s.byId[row.chatId]?.harness));
 
   const [comment, setComment] = useState("");
+  // Screenshots pasted into the comment — "this, here" is most of a review.
+  const noteImages = useNoteImages(row.chatId);
   // Optimistic latch, as on every card: one verdict per request, even under a
   // double-click, so the server never sees (and toasts about) a second answer.
   const [sent, setSent] = useState<HumanReviewVerdict | null>(null);
   const [changing, setChanging] = useState(false);
   const [confirmChange, setConfirmChange] = useState(false);
-  const [corrected, setCorrected] = useState<{ verdict: HumanReviewVerdict; comment?: string } | null>(
-    null,
-  );
+  const [corrected, setCorrected] = useState<{
+    verdict: HumanReviewVerdict;
+    comment?: string;
+    images?: ImageRef[];
+  } | null>(null);
   const open = live || changing;
   const busy = live && sent !== null;
 
   const decide = (verdict: HumanReviewVerdict) => {
-    if (!open || busy) return;
+    if (!open || busy || noteImages.busy) return;
     const note = comment.trim() || undefined;
+    const images = noteImages.sendable(0);
     if (changing) {
       const parts: MessagePart[] = [
         {
@@ -244,18 +251,20 @@ export function ReviewCard({ row, review }: ReviewCardProps) {
           text: buildCorrection(verdict, note, delivered?.verdict ?? null),
         },
       ];
+      // An ordinary message, so the images ride as real image blocks.
       actions.sendMessage(row.chatId, {
         text: composeMessageText(parts),
         parts,
+        images,
         priority: chatStatus === "running" || chatStatus === "waiting" ? "next" : undefined,
       });
       setChanging(false);
-      setCorrected({ verdict, comment: note });
+      setCorrected({ verdict, comment: note, images });
       return;
     }
     setSent(verdict);
     const label = HUMAN_REVIEW_ANSWERS[verdict];
-    actions.answerQuestion(row.chatId, row.requestId, { optionId: label, answer: label, notes: note });
+    actions.answerQuestion(row.chatId, row.requestId, { optionId: label, answer: label, notes: note, images });
   };
 
   /** Two clicks, because it interrupts a live turn — the destructive-action idiom. */
@@ -269,11 +278,13 @@ export function ReviewCard({ row, review }: ReviewCardProps) {
       actions.interrupt(row.chatId);
     }
     setComment("");
+    noteImages.clear();
     setCorrected(null);
     setChanging(true);
   };
 
   const settled = corrected ?? delivered;
+  const settledImages = corrected ? (corrected.images ?? []) : open ? [] : (row.images ?? []);
   const chip = open
     ? { text: busy ? "sending…" : changing ? "changing verdict" : "needs review", tone: (busy ? "muted" : "accent") as Tone }
     : settled
@@ -335,18 +346,26 @@ export function ReviewCard({ row, review }: ReviewCardProps) {
 
         {open && (
           <div className="flex flex-col gap-2 border-t border-line-soft bg-inset/60 px-3 py-2.5">
-            <textarea
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              disabled={busy}
-              rows={2}
-              aria-label="Review comment"
-              placeholder="Comments (optional) — sent with whichever you pick"
-              className={cn(
-                "cm-scroll w-full resize-y rounded-md border border-line bg-panel-2 px-2 py-1.5 text-sm text-primary",
-                "placeholder:text-faint focus:border-line-strong focus:outline-none",
-              )}
-            />
+            {/* Border on the wrapper, so pasted screenshots sit inside the
+                comment they belong to. */}
+            <div
+              {...noteImages.fieldProps(0)}
+              className="flex flex-col gap-1.5 rounded-md border border-line bg-panel-2 py-1.5 pl-2 pr-1 focus-within:border-accent-line"
+            >
+              <div className="flex items-start gap-1">
+                <textarea
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  disabled={busy}
+                  rows={2}
+                  aria-label="Review comment"
+                  placeholder="Comments (optional) — sent with whichever you pick"
+                  className="cm-scroll min-w-0 flex-1 resize-y bg-transparent text-sm text-primary placeholder:text-faint focus:outline-none focus-visible:shadow-none"
+                />
+                <AddImageButton notes={noteImages} k={0} disabled={busy} />
+              </div>
+              <NoteImageStrip chatId={row.chatId} notes={noteImages} k={0} disabled={busy} />
+            </div>
             {/* On a phone the three don't fit one line. Growing them makes the
                 wrap read as a deliberate two-row layout, instead of "Stop work"
                 stranded at the right end of a line of its own. */}
@@ -355,7 +374,7 @@ export function ReviewCard({ row, review }: ReviewCardProps) {
                 variant="primary"
                 size="md"
                 leftIcon={<Check />}
-                disabled={busy}
+                disabled={busy || noteImages.busy}
                 onClick={() => decide("approve")}
               >
                 {HUMAN_REVIEW_ANSWERS.approve}
@@ -364,7 +383,7 @@ export function ReviewCard({ row, review }: ReviewCardProps) {
                 variant="default"
                 size="md"
                 leftIcon={<RefreshCw />}
-                disabled={busy}
+                disabled={busy || noteImages.busy}
                 onClick={() => decide("iterate")}
               >
                 {HUMAN_REVIEW_ANSWERS.iterate}
@@ -379,12 +398,18 @@ export function ReviewCard({ row, review }: ReviewCardProps) {
                 size="md"
                 leftIcon={<OctagonX />}
                 className="ml-auto"
-                disabled={busy}
+                disabled={busy || noteImages.busy}
                 onClick={() => decide("stop")}
               >
                 {HUMAN_REVIEW_ANSWERS.stop}
               </Button>
             </div>
+          </div>
+        )}
+
+        {settledImages.length > 0 && (
+          <div className="border-t border-line-soft px-3 py-2.5">
+            <MediaGroup chatId={row.chatId} assets={settledImages} />
           </div>
         )}
 
