@@ -354,6 +354,15 @@ export class PrReviewWatcher {
   private running = false;
   private disposed = false;
   private inflight?: Promise<void>;
+  /**
+   * `repo#number` → the tail of that PR's spawn decisions. Serialises them,
+   * because `claimReviewAgent` is a read-then-write on the row: once
+   * `nudgeReview` could run while a sweep is going, two passes could both read
+   * "requested, unclaimed" and launch two reviewer chats for one round.
+   */
+  private readonly spawnLocks = new Map<string, Promise<void>>();
+  /** `repo#number` → the nudge in flight for it, so a burst of requests polls once or twice, not once each. */
+  private readonly nudges = new Map<string, { again: boolean; done: Promise<void> }>();
 
   constructor(opts: PrReviewWatcherOptions) {
     this.store = opts.store;
@@ -436,6 +445,65 @@ export class PrReviewWatcher {
     await this.registry
       ?.record(snap, { chatId })
       .catch(() => undefined);
+  }
+
+  /**
+   * A review was just requested on this PR: poll it and spawn the reviewer NOW,
+   * not on the next sweep.
+   *
+   * WHY. The reviewer is only ever spawned by the sweep, which runs every 90s.
+   * `request_review` and `create_pr` only arm a flag (or put an account in
+   * GitHub's queue) and then leave it for the sweep to notice. Measured on
+   * bayou-boys and dispatch PRs, a request took 80–195s to become a posted
+   * review, and the reviewer's own run was only 30–110s of that. The rest was
+   * waiting for the sweep, paid again on every round of every PR.
+   *
+   * The poll is a fresh one, not the stored row. The order this arrives in is
+   * push, then request: the row's head can still be the commit the last
+   * round reviewed, and `claimReviewAgent` would refuse it as already reviewed.
+   * A GitHub-queue request also needs a fresh read, because that is the only
+   * place the requested login shows up.
+   *
+   * Coalesced per PR. `request_review` can ask both Dispatch's local reviewer
+   * and GitHub reviewers in one call. A request that lands while a nudge is
+   * running sets `again`, so that request still gets its own poll, and
+   * anything more collapses into that one rerun. Best-effort throughout: a
+   * failure here just leaves the PR to the sweep.
+   */
+  nudgeReview(repo: string, number: number, scope: PrScope): Promise<void> {
+    if (this.disposed || !this.reviewAgent) return Promise.resolve();
+    const key = `${repo}#${number}`;
+    const live = this.nudges.get(key);
+    if (live) {
+      live.again = true;
+      return live.done;
+    }
+    const entry = { again: false, done: Promise.resolve() };
+    this.nudges.set(key, entry);
+    entry.done = (async () => {
+      try {
+        do {
+          entry.again = false;
+          await this.nudgeOnce(repo, number, scope).catch(() => undefined);
+        } while (entry.again && !this.disposed);
+      } finally {
+        this.nudges.delete(key);
+      }
+    })();
+    return entry.done;
+  }
+
+  private async nudgeOnce(repo: string, number: number, scope: PrScope): Promise<void> {
+    const hooks = this.reviewAgent;
+    if (!hooks || !scope.projectId) return;
+    // Policy first: it is cheap, and a project with no reviewer configured
+    // should not pay a GitHub poll for every `request_review`.
+    const resolved = await hooks.policyFor(scope.projectId).catch(() => null);
+    if (!resolved?.policy.enabled) return;
+    const snap = await this.github.pollPrState(repo, number).catch(() => null);
+    if (!snap) return;
+    await this.registry?.record(snap, scope).catch(() => undefined);
+    await this.maybeSpawnReview(snap, scope).catch(() => undefined);
   }
 
   /**
@@ -596,7 +664,20 @@ export class PrReviewWatcher {
    * still record the poll, raise its attention items and move to the next PR —
    * this is an addition to the sweep, not a new way for it to die.
    */
-  private async maybeSpawnReview(snapshot: ReviewCandidate, scope: PrScope): Promise<void> {
+  private maybeSpawnReview(snapshot: ReviewCandidate, scope: PrScope): Promise<void> {
+    const key = `${snapshot.repo}#${snapshot.number}`;
+    const next = (this.spawnLocks.get(key) ?? Promise.resolve()).then(() =>
+      this.spawnReviewIfAsked(snapshot, scope),
+    );
+    const tail = next.catch(() => undefined);
+    this.spawnLocks.set(key, tail);
+    void tail.then(() => {
+      if (this.spawnLocks.get(key) === tail) this.spawnLocks.delete(key);
+    });
+    return next;
+  }
+
+  private async spawnReviewIfAsked(snapshot: ReviewCandidate, scope: PrScope): Promise<void> {
     const hooks = this.reviewAgent;
     const registry = this.registry;
     if (!hooks || !registry || snapshot.state !== "open") return;
