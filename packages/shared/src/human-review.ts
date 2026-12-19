@@ -52,6 +52,30 @@ export const HUMAN_REVIEW_ANSWERS: Record<HumanReviewVerdict, string> = {
  */
 export const QUESTION_NOTES_SEPARATOR = " — additional instructions: ";
 
+/**
+ * Opens the block that lists images attached to an answer's notes. Same reason
+ * as the separator: an AskUserQuestion answer reaches the model as ONE string,
+ * with no room for image blocks, so the pictures travel as absolute paths the
+ * agent opens with its own Read tool.
+ */
+const ANSWER_IMAGES_HEADING = "The user attached images to this answer — view them from these paths:";
+
+/** Notes plus the attached-image block, as folded into the answer string. */
+export function notesWithImages(notes: string | undefined, paths: string[]): string | undefined {
+  if (!paths.length) return notes;
+  const block = [ANSWER_IMAGES_HEADING, ...paths.map((p) => `- ${p}`)].join("\n");
+  return notes ? `${notes}\n\n${block}` : block;
+}
+
+/**
+ * The notes with the attached-image block cut off, for display. The card draws
+ * the images themselves from the row; a list of server paths is for the model.
+ */
+export function stripAnswerImages(text: string): string {
+  const cut = text.indexOf(ANSWER_IMAGES_HEADING);
+  return cut < 0 ? text : text.slice(0, cut).trimEnd();
+}
+
 /** An http(s) URL — never `javascript:` or `data:`, because it lands in an href. */
 export const HTTP_URL_RE = /^https?:\/\/[^\s]+$/i;
 
@@ -100,8 +124,8 @@ export function parseHumanReviewAnswer(
   if (!text) return null;
   const cut = text.indexOf(QUESTION_NOTES_SEPARATOR);
   const label = (cut >= 0 ? text.slice(0, cut) : text).trim();
-  const note = cut >= 0 ? text.slice(cut + QUESTION_NOTES_SEPARATOR.length).trim() : "";
+  const note = cut >= 0 ? stripAnswerImages(text.slice(cut + QUESTION_NOTES_SEPARATOR.length)).trim() : "";
   const verdict = HUMAN_REVIEW_VERDICTS.find((v) => HUMAN_REVIEW_ANSWERS[v] === label);
-  if (!verdict) return { verdict: "iterate", comment: text };
+  if (!verdict) return { verdict: "iterate", comment: stripAnswerImages(text) };
   return note ? { verdict, comment: note } : { verdict };
 }

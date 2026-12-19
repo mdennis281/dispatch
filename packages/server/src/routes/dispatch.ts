@@ -585,6 +585,7 @@ export async function dispatchClientAction(
           optionId: action.optionId,
           answer: action.answer,
           notes: action.notes,
+          images: action.images,
           answers: action.answers,
         });
         if (!ok) {

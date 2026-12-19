@@ -144,6 +144,7 @@ import {
   parseHumanReviewAnswer,
   parseInlineMedia,
   QUESTION_NOTES_SEPARATOR,
+  notesWithImages,
   readHumanReview,
   readBrowserTakeover,
   browserPreviewEnabled,
@@ -3298,7 +3299,11 @@ export class SessionBroker {
      * message retiring stale questions) are not a person, and must not buy the
      * chat the human tier when it re-acquires its slot.
      */
-    opts: { human?: boolean } = {},
+    opts: {
+      human?: boolean;
+      /** Images the human attached to their answer, recorded on the row. */
+      images?: ImageRef[];
+    } = {},
   ): boolean {
     for (const session of this.sessions.values()) {
       const pending = session.pendingPermissions.get(requestId);
@@ -3342,6 +3347,7 @@ export class SessionBroker {
         resolution.decision,
         resolution.message,
         answersOf(resolution.updatedInput),
+        opts.images,
       );
       return true;
     }
@@ -3362,6 +3368,7 @@ export class SessionBroker {
      * can contain that separator, so it can't be split back apart.
      */
     answers?: Record<string, string>,
+    images?: ImageRef[],
   ): void {
       void this.emit(session, {
         kind: "permission",
@@ -3377,6 +3384,7 @@ export class SessionBroker {
         title: pending.request.title,
         description: pending.request.description,
         message,
+        ...(images?.length ? { images } : {}),
       });
       this.bus.publish({
         type: "permission-resolved",
@@ -3407,15 +3415,17 @@ export class SessionBroker {
    */
   answerQuestion(
     requestId: string,
-    answer: {
+    given: {
       optionId?: string;
       answer?: string;
       notes?: string;
+      images?: ImageRef[];
       answers?: {
         questionIndex: number;
         optionId?: string;
         answer?: string;
         notes?: string;
+        images?: ImageRef[];
       }[];
     },
   ): boolean {
@@ -3424,6 +3434,18 @@ export class SessionBroker {
       if (!pending) continue;
       // `answer-question` would otherwise ALLOW whatever card the id names.
       if (pending.pluginApproval) return false;
+      // Images pasted into the notes become absolute paths INSIDE the notes:
+      // both delivery paths below carry notes into the one answer string the
+      // model sees, and nothing else on that string survives the trip.
+      const fold = <T extends { notes?: string; images?: ImageRef[] }>(a: T): T => ({
+        ...a,
+        notes: notesWithImages(
+          pickStr(a.notes),
+          (this.resolveHarnessImages(session.chatId, a.images) ?? []).map((img) => img.path),
+        ),
+      });
+      const answer = { ...fold(given), answers: given.answers?.map(fold) };
+      const images = [given.images ?? [], ...(given.answers ?? []).map((a) => a.images ?? [])].flat();
       if (pending.harnessSession && pending.questions) {
         const submitted = answer.answers?.length
           ? answer.answers
@@ -3470,6 +3492,7 @@ export class SessionBroker {
           "allow",
           summary.length ? summary.join(" · ") : answer.answer,
           Object.keys(byQuestion).length ? byQuestion : undefined,
+          images,
         );
         return true;
       }
@@ -3481,7 +3504,7 @@ export class SessionBroker {
           updatedInput,
           message: message ?? answer.answer,
         },
-        { human: true },
+        { human: true, images },
       );
     }
     return false;

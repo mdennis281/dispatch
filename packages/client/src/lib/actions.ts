@@ -168,12 +168,15 @@ export const actions = {
       answer?: string;
       /** Extra instructions carried alongside the chosen option. */
       notes?: string;
+      /** Images pasted into those notes, already uploaded as chat assets. */
+      images?: ImageRef[];
       /** Per-question answers for a multi-question ask (supersedes optionId/answer). */
       answers?: {
         questionIndex: number;
         optionId?: string;
         answer?: string;
         notes?: string;
+        images?: ImageRef[];
       }[];
     } = {},
   ): void {
@@ -184,6 +187,7 @@ export const actions = {
       optionId: opts.optionId,
       answer: opts.answer,
       notes: opts.notes,
+      images: opts.images,
       answers: opts.answers,
     });
   },
