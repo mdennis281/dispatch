@@ -427,8 +427,8 @@ export class RetentionService {
  *
  * `toolOutput` maps a name to the timestamp of the NEWEST tool result naming
  * it; `attached` holds every name a `user` row carries — a paste, a drop, or an
- * image another chat sent — or a `permission` row (an image pasted into an
- * answer's notes). Anything else that mentions an asset (assistant
+ * image another chat sent — plus a `permission` row's `images` (pasted into an
+ * answer's notes; the rest of that row is the agent's request). Anything else that mentions an asset (assistant
  * prose, say) is neither, and a name that is neither is never expired: only an
  * image positively known to be tool output is.
  *
@@ -445,18 +445,21 @@ export function classifyAssets(lines: string[]): {
     if (!line.includes("assets")) continue;
     const names = [...line.matchAll(ASSET_REF)].map((m) => m[1]!);
     if (!names.length) continue;
-    let row: { kind?: unknown; ts?: unknown };
+    let row: { kind?: unknown; ts?: unknown; images?: unknown };
     try {
       row = JSON.parse(line) as typeof row;
     } catch {
       continue;
     }
-    // A permission row names an asset only when the human pasted it into an
-    // answer's notes. The tool result that answer produced names the same file
-    // by absolute path, so without this the human's own image read as tool
-    // output and expired with the screenshots.
-    if (row.kind === "user" || row.kind === "permission") {
+    if (row.kind === "user") {
       for (const n of names) attached.add(n);
+    } else if (row.kind === "permission") {
+      // Only the images the HUMAN pasted into an answer's notes — never the rest
+      // of the row. Its `input` persists the request too, and a review card's
+      // `input.review.screenshots` are the agent's own captures. The answer's
+      // tool result names these same files by absolute path, so without this
+      // the human's image read as tool output and expired with the screenshots.
+      for (const m of JSON.stringify(row.images ?? []).matchAll(ASSET_REF)) attached.add(m[1]!);
     } else if (row.kind === "tool_result" && typeof row.ts === "number") {
       for (const n of names) toolOutput.set(n, Math.max(toolOutput.get(n) ?? 0, row.ts));
     }

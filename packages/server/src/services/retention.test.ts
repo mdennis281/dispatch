@@ -425,6 +425,20 @@ describe("classifyAssets", () => {
     expect(toolOutput.get("note.png")).toBe(5); // the sweep skips it: attached wins
   });
 
+  it("takes only a permission row's images, not the agent's request it also stores", () => {
+    // A review card's input carries the agent's own screenshots — tool output.
+    const perm = JSON.stringify({
+      kind: "permission",
+      ts: 4,
+      input: { review: { screenshots: [{ id: "s", path: "assets/agent.png" }] } },
+      images: [{ id: "i", path: "assets/human.png" }],
+    });
+    const result = JSON.stringify({ kind: "tool_result", ts: 3, content: "saved assets/agent.png" });
+    const { toolOutput, attached } = classifyAssets([perm, result]);
+    expect([...attached]).toEqual(["human.png"]);
+    expect(toolOutput.get("agent.png")).toBe(3);
+  });
+
   it("ignores rows that are neither a tool result nor the human's", () => {
     const line = JSON.stringify({ kind: "assistant", ts: 5, text: "see ![](assets/prose.png)" });
     const { toolOutput, attached } = classifyAssets([line]);
