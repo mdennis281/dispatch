@@ -355,12 +355,10 @@ export class PrReviewWatcher {
   private disposed = false;
   private inflight?: Promise<void>;
   /**
-   * `repo#number` → the tail of that PR's spawn decisions. Serialises them,
-   * because `claimReviewAgent` is a read-then-write on the row: once
-   * `nudgeReview` could run while a sweep is going, two passes could both read
-   * "requested, unclaimed" and launch two reviewer chats for one round.
+   * `repo#number` → the tail of that PR's poll → record → spawn sequences. See
+   * {@link withPrLock}.
    */
-  private readonly spawnLocks = new Map<string, Promise<void>>();
+  private readonly prLocks = new Map<string, Promise<unknown>>();
   /** `repo#number` → the nudge in flight for it, so a burst of requests polls once or twice, not once each. */
   private readonly nudges = new Map<string, { again: boolean; done: Promise<void> }>();
 
@@ -402,6 +400,10 @@ export class PrReviewWatcher {
   /** Let an in-flight sweep land (shutdown + tests). */
   async drain(): Promise<void> {
     await this.inflight?.catch(() => {});
+    // Nudges too. They run outside the sweep, and one that arrives just before
+    // shutdown would otherwise spawn a reviewer chat against services that are
+    // already being torn down.
+    await Promise.all([...this.nudges.values()].map((n) => n.done.catch(() => {})));
   }
 
   /**
@@ -500,10 +502,42 @@ export class PrReviewWatcher {
     // should not pay a GitHub poll for every `request_review`.
     const resolved = await hooks.policyFor(scope.projectId).catch(() => null);
     if (!resolved?.policy.enabled) return;
-    const snap = await this.github.pollPrState(repo, number).catch(() => null);
-    if (!snap) return;
-    await this.registry?.record(snap, scope).catch(() => undefined);
-    await this.maybeSpawnReview(snap, scope).catch(() => undefined);
+    await this.withPrLock(repo, number, async () => {
+      if (this.disposed) return;
+      const snap = await this.github.pollPrState(repo, number).catch(() => null);
+      if (!snap || this.disposed) return;
+      await this.registry?.record(snap, scope).catch(() => undefined);
+      await this.maybeSpawnReview(snap, scope).catch(() => undefined);
+    });
+  }
+
+  /**
+   * Run one poll → record → spawn sequence for a PR, one at a time per PR.
+   *
+   * Two races, both new once `nudgeReview` could run alongside a sweep:
+   *
+   *   - The claim is a read-then-write on the row. Two decisions in flight
+   *     could both read "requested, unclaimed" and launch two reviewers for
+   *     one round.
+   *   - `record` overwrites the row's head unconditionally. A sweep poll that
+   *     STARTED before a push can return after the nudge for that push has
+   *     recorded the new head and claimed its round. Its stale head then makes
+   *     the claimed round look unreviewed, and a GitHub-queue request still
+   *     listed in that old snapshot re-arms it: a second reviewer, on old code,
+   *     while the real round is running.
+   *
+   * So the lock covers the poll as well as the spawn, not just the spawn.
+   * Per PR, so it never slows a sweep's other PRs.
+   */
+  private withPrLock<T>(repo: string, number: number, fn: () => Promise<T>): Promise<T> {
+    const key = `${repo}#${number}`;
+    const next = (this.prLocks.get(key) ?? Promise.resolve()).then(fn);
+    const tail = next.catch(() => undefined);
+    this.prLocks.set(key, tail);
+    void tail.then(() => {
+      if (this.prLocks.get(key) === tail) this.prLocks.delete(key);
+    });
+    return next;
   }
 
   /**
@@ -610,15 +644,18 @@ export class PrReviewWatcher {
     if (!this.registry) return;
     for (const row of due) {
       if (covered.has(`${row.repo}#${row.number}`)) continue;
-      const snap = await this.github.pollPrState(row.repo, row.number).catch(() => null);
-      if (!snap) {
-        await this.registry
-          .noteError(row.repo, row.number, "GitHub could not be read for this PR")
-          .catch(() => undefined);
-        continue;
-      }
-      await this.registry.record(snap, { projectId: row.projectId }).catch(() => undefined);
-      await this.maybeSpawnReview(snap, { projectId: row.projectId }).catch(() => undefined);
+      const registry = this.registry;
+      await this.withPrLock(row.repo, row.number, async () => {
+        const snap = await this.github.pollPrState(row.repo, row.number).catch(() => null);
+        if (!snap) {
+          await registry
+            .noteError(row.repo, row.number, "GitHub could not be read for this PR")
+            .catch(() => undefined);
+          return;
+        }
+        await registry.record(snap, { projectId: row.projectId }).catch(() => undefined);
+        await this.maybeSpawnReview(snap, { projectId: row.projectId }).catch(() => undefined);
+      });
     }
   }
 
@@ -664,20 +701,7 @@ export class PrReviewWatcher {
    * still record the poll, raise its attention items and move to the next PR —
    * this is an addition to the sweep, not a new way for it to die.
    */
-  private maybeSpawnReview(snapshot: ReviewCandidate, scope: PrScope): Promise<void> {
-    const key = `${snapshot.repo}#${snapshot.number}`;
-    const next = (this.spawnLocks.get(key) ?? Promise.resolve()).then(() =>
-      this.spawnReviewIfAsked(snapshot, scope),
-    );
-    const tail = next.catch(() => undefined);
-    this.spawnLocks.set(key, tail);
-    void tail.then(() => {
-      if (this.spawnLocks.get(key) === tail) this.spawnLocks.delete(key);
-    });
-    return next;
-  }
-
-  private async spawnReviewIfAsked(snapshot: ReviewCandidate, scope: PrScope): Promise<void> {
+  private async maybeSpawnReview(snapshot: ReviewCandidate, scope: PrScope): Promise<void> {
     const hooks = this.reviewAgent;
     const registry = this.registry;
     if (!hooks || !registry || snapshot.state !== "open") return;
@@ -732,6 +756,10 @@ export class PrReviewWatcher {
     if (!claimed) return;
 
     const round = claimed.reviewAgent?.rounds ?? 1;
+    // Shut down while deciding: launching a chat now would start a session on
+    // services being torn down. The claimed round stays on the row unspawned,
+    // exactly as when `spawn` fails.
+    if (this.disposed) return;
     const chat = await hooks.spawn({
       projectId,
       repo: snapshot.repo,
@@ -783,46 +811,52 @@ export class PrReviewWatcher {
     // the-salesman#138: 13 minutes in `watch_pr`, `dispatch-review` sitting in
     // the queue the whole time, zero rounds spent, merged unreviewed.
     if (due && !due.has(`${repo}#${ref.number}`)) {
-      const row = (await this.registry?.snapshot(repo, ref.number).catch(() => null)) ?? null;
-      // The same starvation, for the green memory: while the owner loops
-      // `watch_pr` this branch is all the sweep ever runs, so without syncing here
-      // the green it already saw through `watch_pr` looks brand-new once the row
-      // falls due — and wakes a chat that deliberately left its PR open (hold, a
-      // denied override, "just open it") with "land it". A row this pass skipped
-      // was recorded by a poll someone already acted on, so it is taken silently.
-      //
-      // A FIRST sighting here (straight after a restart) seeds everything from
-      // the row, not just green: this branch used to create an otherwise-empty
-      // state, so the day the parked PR fell due its old reviews all fired.
-      if (row) {
-        const fresh = !this.seen.has(this.key(chat.id, ref));
-        const st = this.stateFor(chat.id, ref);
-        if (fresh) seedFromRow(st, row);
-        else st.green = greenFingerprint(row) ?? null;
-      }
-      await this.maybeSpawnReviewFromRow(row, scope).catch(() => undefined);
+      await this.withPrLock(repo, ref.number, async () => {
+        const row = (await this.registry?.snapshot(repo, ref.number).catch(() => null)) ?? null;
+        // The same starvation, for the green memory: while the owner loops
+        // `watch_pr` this branch is all the sweep ever runs, so without syncing here
+        // the green it already saw through `watch_pr` looks brand-new once the row
+        // falls due — and wakes a chat that deliberately left its PR open (hold, a
+        // denied override, "just open it") with "land it". A row this pass skipped
+        // was recorded by a poll someone already acted on, so it is taken silently.
+        //
+        // A FIRST sighting here (straight after a restart) seeds everything from
+        // the row, not just green: this branch used to create an otherwise-empty
+        // state, so the day the parked PR fell due its old reviews all fired.
+        if (row) {
+          const fresh = !this.seen.has(this.key(chat.id, ref));
+          const st = this.stateFor(chat.id, ref);
+          if (fresh) seedFromRow(st, row);
+          else st.green = greenFingerprint(row) ?? null;
+        }
+        await this.maybeSpawnReviewFromRow(row, scope).catch(() => undefined);
+      });
       return null;
     }
 
-    const snap = await this.github.pollPrState(repo, ref.number).catch(() => null);
-    // Unreadable this pass → say nothing. A badge raised on a failed read is a
-    // false alarm, and false alarms are how a queue stops being read.
-    if (!snap) {
-      await this.registry
-        ?.noteError(repo, ref.number, "GitHub could not be read for this PR")
-        .catch(() => undefined);
-      return null;
-    }
-    // Seed BEFORE `record`: that call overwrites the row with this very poll,
-    // and diffing a snapshot against itself would hide what arrived while the
-    // server was down.
-    if (!this.seen.has(this.key(chat.id, ref))) {
-      const prior = (await this.registry?.snapshot(repo, ref.number).catch(() => null)) ?? null;
-      const st = this.stateFor(chat.id, ref);
-      if (prior) seedFromRow(st, prior);
-    }
-    await this.registry?.record(snap, scope).catch(() => undefined);
-    await this.maybeSpawnReview(snap, scope).catch(() => undefined);
+    const snap = await this.withPrLock(repo, ref.number, async () => {
+      const polled = await this.github.pollPrState(repo, ref.number).catch(() => null);
+      // Unreadable this pass → say nothing. A badge raised on a failed read is a
+      // false alarm, and false alarms are how a queue stops being read.
+      if (!polled) {
+        await this.registry
+          ?.noteError(repo, ref.number, "GitHub could not be read for this PR")
+          .catch(() => undefined);
+        return null;
+      }
+      // Seed BEFORE `record`: that call overwrites the row with this very poll,
+      // and diffing a snapshot against itself would hide what arrived while the
+      // server was down.
+      if (!this.seen.has(this.key(chat.id, ref))) {
+        const prior = (await this.registry?.snapshot(repo, ref.number).catch(() => null)) ?? null;
+        const st = this.stateFor(chat.id, ref);
+        if (prior) seedFromRow(st, prior);
+      }
+      await this.registry?.record(polled, scope).catch(() => undefined);
+      await this.maybeSpawnReview(polled, scope).catch(() => undefined);
+      return polled;
+    });
+    if (!snap) return null;
     if (snap.state !== "open") {
       await this.markSettled(chat.id, ref, snap.state);
       return null;

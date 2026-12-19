@@ -1060,37 +1060,85 @@ describe("PrReviewWatcher — Dispatch's own reviewer", () => {
       ]);
     });
 
-    it("serialises spawn decisions per PR, so two in flight claim one round", async () => {
-      // `claimReviewAgent` reads the row and then writes it. Once a nudge can
-      // run during a sweep, two decisions can both read "requested, unclaimed"
-      // and launch two reviewers for one round. Tested at the lock itself:
-      // a nudge-plus-sweep race only lines up by luck, and the version of this
-      // test that used one passed with the lock removed.
+    it("a sweep poll that started before a push cannot roll the head back under a nudge", async () => {
+      // `record` overwrites the head unconditionally. Unlocked, the order was:
+      // the sweep's poll starts at sha-1, the author pushes sha-2 and the nudge
+      // claims a round there, then the sweep's poll lands, puts the head back
+      // to sha-1, and the login still in that old queue re-arms it. Result: a
+      // second reviewer, on old code, while the real round runs.
       await makeChat("c1", [REF]);
-      const { registry, watcher, spawned } = await withReviewer();
+      let head = "sha-1";
+      let slow = true;
+      let release!: () => void;
+      let started!: () => void;
+      const slowStarted = new Promise<void>((r) => (started = r));
+      const reviewed: Array<string | undefined> = [];
+      const queued = fakeGitHub({
+        prReviewState: async () => ({ requested: ["dispatch-reviewer"], reported: [] }),
+      });
+      const { registry, watcher } = await withReviewer({
+        policy: { ...POLICY, identity: "dedicated", login: "dispatch-reviewer" },
+        github: {
+          pollPrState: async (repo, number) => {
+            // The head GitHub had when the poll STARTED, whenever it returns.
+            const atStart = head;
+            if (slow) {
+              slow = false;
+              started();
+              await new Promise<void>((r) => (release = r));
+            }
+            return { ...(await queued.pollPrState(repo, number))!, headRefOid: atStart };
+          },
+        },
+        spawn: async () => {
+          reviewed.push((await store.getPrRecord("octo/repo#42"))?.reviewAgent?.reviewedSha);
+          return { chatId: `review-${reviewed.length}` };
+        },
+      });
+      await registry.track(REF, { chatId: "c1", projectId: "p1" });
+
+      const sweep = watcher.sweep();
+      await slowStarted;
+      head = "sha-2";
+      const nudge = watcher.nudgeReview("octo/repo", 42, { chatId: "c1", projectId: "p1" });
+      await new Promise((r) => setTimeout(r, 20));
+      release();
+      await Promise.all([sweep, nudge]);
+
+      // Rounds follow the code forward, never back to a head already superseded.
+      expect(reviewed).toEqual(["sha-1", "sha-2"]);
+    });
+
+    it("drain waits for a nudge in flight, and one that lands after dispose spawns nothing", async () => {
+      // `container` disposes then drains. A nudge the drain did not wait for
+      // would spawn a reviewer chat against services being torn down.
+      await makeChat("c1", [REF]);
+      let release!: () => void;
+      let started!: () => void;
+      const pollStarted = new Promise<void>((r) => (started = r));
+      const { registry, watcher, spawned } = await withReviewer({
+        github: {
+          pollPrState: async (repo, number) => {
+            started();
+            await new Promise<void>((r) => (release = r));
+            return fakeGitHub({ patch: { headRefOid: "sha-1" } }).pollPrState(repo, number);
+          },
+        },
+      });
       await registry.track(REF, { chatId: "c1", projectId: "p1" });
       await registry.requestReviewAgent("octo/repo", 42, "c1");
-      // Widen the read-then-write window, which is only a microtask wide
-      // against the real store.
-      const read = store.getPrRecord.bind(store);
-      store.getPrRecord = async (key) => {
-        const row = await read(key);
-        await new Promise((r) => setTimeout(r, 5));
-        return row;
-      };
-      const snap = (await fakeGitHub({ patch: { headRefOid: "sha-1" } }).pollPrState(
-        "octo/repo",
-        42,
-      ))!;
-      const decide = (
-        watcher as unknown as {
-          maybeSpawnReview(s: PrPollSnapshot, scope: { projectId: string }): Promise<void>;
-        }
-      ).maybeSpawnReview.bind(watcher);
 
-      await Promise.all([decide(snap, { projectId: "p1" }), decide(snap, { projectId: "p1" })]);
+      void watcher.nudgeReview("octo/repo", 42, { chatId: "c1", projectId: "p1" });
+      await pollStarted;
+      watcher.dispose();
+      let drained = false;
+      const draining = watcher.drain().then(() => (drained = true));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(drained).toBe(false);
 
-      expect(spawned.length).toBe(1);
+      release();
+      await draining;
+      expect(spawned).toEqual([]);
     });
 
     it("does not poll GitHub for a project with no reviewer enabled", async () => {
