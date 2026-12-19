@@ -1257,7 +1257,7 @@ export function createServices(
     // different things: arming reads GitHub to SUPPRESS pre-existing activity,
     // this records the row so the PR is in the catalog the instant it is opened
     // — even if that read fails, and even before the first sweep.
-    void prRegistry.track(ref, { chatId }).catch(() => {});
+    const tracked = prRegistry.track(ref, { chatId }).catch(() => {});
     // Ask Dispatch's own reviewer, where the project configured one with no
     // GitHub account to queue. This is `create_pr`'s half of the same request
     // `request_review` makes on later rounds — without it, the first round is
@@ -1268,12 +1268,31 @@ export function createServices(
       const project = await store.getProject(chat.projectId).catch(() => null);
       if (!project) return;
       const { policy } = await resolveReviewer(store, project);
+      if (!policy.enabled) return;
       // Only self-review records a LOCAL request: a dedicated account is put in
       // GitHub's own reviewer queue by `create_pr`, and recording a second
       // request here would give the sweep two ways to trigger one review.
-      if (!policy.enabled || policy.identity !== "self") return;
-      await prRegistry.requestReviewAgent(ref.repo, ref.number, chatId).catch(() => {});
+      if (policy.identity === "self") {
+        // Track first: the request refuses on a PR the catalog has no row for,
+        // and the two used to race.
+        await tracked;
+        await prRegistry.requestReviewAgent(ref.repo, ref.number, chatId).catch(() => {});
+      }
+      // Either way a round is now asked for. Spawn it now rather than on the
+      // next 90s sweep (see `nudgeReview`).
+      await prReviewWatcher
+        .nudgeReview(ref.repo, ref.number, { chatId, projectId: chat.projectId })
+        .catch(() => {});
     })();
+  };
+  // `request_review`'s later rounds: the same nudge as above, so the round
+  // after a fix push does not sit waiting for the sweep either.
+  broker.onReviewRequested = (chatId, repo, number) => {
+    void (async () => {
+      const chat = await store.getChat(chatId).catch(() => null);
+      if (!chat?.projectId) return;
+      await prReviewWatcher.nudgeReview(repo, number, { chatId, projectId: chat.projectId });
+    })().catch(() => {});
   };
   // `mcp__dispatch-chat__spawn_chat`: an agent starting ANOTHER chat, after the human
   // approved it (the broker asks; this only runs once they said yes). Deliberately

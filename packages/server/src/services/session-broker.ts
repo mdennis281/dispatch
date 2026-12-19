@@ -586,6 +586,7 @@ function makeGithubBinding(
   reviewers: readonly string[] = [],
   onSnapshot?: (chatId: string, snapshot: PrPollSnapshot) => void,
   reviewAgent?: ReviewAgentBinding,
+  onReviewRequested?: (chatId: string, repo: string, number: number) => void,
 ): ManagerMcpGitHub {
   const repoFor = makeRepoResolver(github, dirs);
   const dirFor = makeDirResolver(github, dirs);
@@ -618,7 +619,11 @@ function makeGithubBinding(
     requestReviewers: async (n, list, repo) => {
       const r = await repoFor(repo);
       if (!r) throw new Error("could not resolve the repo — pass `repo` as 'owner/name'");
-      return github.requestReviewers(r, n, list, { chatId });
+      const out = await github.requestReviewers(r, n, list, { chatId });
+      // A machine reviewer account in GitHub's queue is only seen by a poll, so
+      // ask for one now instead of waiting for the next sweep.
+      if (out.requested.length) onReviewRequested?.(chatId, r, n);
+      return out;
     },
     replyToThread: (threadId, body) => github.replyToThread(threadId, body, { chatId }),
     resolveThread: (threadId) =>
@@ -639,11 +644,14 @@ function makeGithubBinding(
           const res = await reviewAgent
             .requestLocal!(r, n)
             .catch(() => ({ armed: false, reason: "unknown-pr" }));
+          // Armed means the next claim is ours to make. Make it now rather than
+          // on the sweep's next tick.
+          if (res.armed) onReviewRequested?.(chatId, r, n);
           // Each reason gets its own sentence, and three of the five are NOT
           // failures — they are "a review is already on its way", which the old
           // single failure string reported as a missing catalog row.
           const detail = {
-            armed: "Dispatch's own reviewer has been asked; it starts within a couple of minutes",
+            armed: "Dispatch's own reviewer has been asked; it starts in a few seconds",
             "already-queued":
               "Dispatch's own reviewer was already asked at this commit and is still queued",
             "in-flight": "Dispatch's own reviewer is part-way through a round on this commit",
@@ -2599,6 +2607,13 @@ export class SessionBroker {
    * Absent → `create_pr` says so out loud rather than implying it's watched.
    */
   armPrWatch?: (chatId: string, ref: PRRef) => void;
+  /**
+   * A session just asked for a review on a PR (`request_review`). Tells the
+   * watcher to poll it and spawn the reviewer now rather than on its next
+   * sweep. Set after construction for the same reason as `armPrWatch`.
+   * Absent → the sweep picks it up, as it always did.
+   */
+  onReviewRequested?: (chatId: string, repo: string, number: number) => void;
   /**
    * This project's reviewer identity — the committed policy joined to the
    * app-wide credential. Settable after construction for the same reason as
@@ -9478,6 +9493,8 @@ ${placedNote}`);
                       : undefined,
                 }
               : undefined,
+            // Late-bound: the watcher is wired after this session's tools are.
+            (chatId, repo, n) => this.onReviewRequested?.(chatId, repo, n),
           )
         : undefined,
       // The PR-landing surface — bound ONLY when this project's workflow opted
