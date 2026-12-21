@@ -365,7 +365,7 @@ export class AuthoredConfigService {
 
   /** Create/overwrite a user-global item. Returns the file written. */
   async write(kind: AuthoredKind, name: string, body: string, description?: string): Promise<string> {
-    assertName(name);
+    name = assertName(name);
     if (kind === "skill") {
       const dir = join(this.globalSkillsDir(), name);
       await mkdir(dir, { recursive: true });
@@ -392,7 +392,7 @@ export class AuthoredConfigService {
    * "customize" silently resetting it to upstream is how they'd be lost.
    */
   async customize(kind: AuthoredKind, name: string, sourcePath: string): Promise<string> {
-    assertName(name);
+    name = assertName(name);
     if ((await this.list(kind)).some((i) => i.scope === "global" && i.name === name)) {
       throw new AuthoredConflictError(`A global ${kind} named "${name}" already exists — edit that one instead.`);
     }
@@ -428,7 +428,7 @@ export class AuthoredConfigService {
    * same name with nothing anywhere reporting a problem.
    */
   async remove(kind: AuthoredKind, name: string): Promise<boolean> {
-    assertName(name);
+    name = assertName(name);
     const targets =
       kind === "skill"
         ? [join(this.globalSkillsDir(), name), join(this.globalSkillsDir(), `${name}.md`)]
@@ -479,13 +479,19 @@ function toInstructionItem(
 export { toSkillItem, toInstructionItem };
 
 /** Reject a name that would escape its directory or produce an untypable command. */
-export function assertName(name: string): void {
+export function assertName(name: string): string {
   if (!AUTHORED_NAME_RE.test(name)) {
     throw new Error(
       `"${name}" is not a valid name — use lowercase letters, digits and dashes ` +
         "(starting with a letter or digit), up to 64 characters.",
     );
   }
+  // A no-op for anything the regex admits. Returned (and used by the writers)
+  // because CodeQL's js/path-injection accepts `basename` as a barrier but not
+  // a regex test — the Settings page's HTTP route made these paths
+  // request-derived and red-gated the PR on it. Same reasoning as
+  // `assertEntityId` in store/index.ts.
+  return basename(name);
 }
 
 /**
