@@ -93,6 +93,8 @@ import { ProjectSwitcher } from "./ProjectSwitcher.js";
 import { useChatRename } from "../chat/useChatRename.js";
 import { BranchWorktreePicker } from "../panels/BranchWorktreePicker.js";
 import { SubAppRunsPopover } from "../panels/SubAppRunsPopover.js";
+import { useReadOnly } from "../../stores/auth.js";
+import { READ_ONLY_HINT, ReadOnlyDisabled } from "../ui/ReadOnly.js";
 import {
   useLaunchTargets,
   useLaunchBranch,
@@ -1040,6 +1042,9 @@ function ChatRow({
 
                 return (
                   <div className="flex flex-col">
+                    {/* Same split as the transcript header's menu: a viewer
+                        keeps the reads, the writes are disabled. */}
+                    <ReadOnlyDisabled>
                     <MenuItem icon={<Pencil />} onClick={() => choose(rename.start)}>
                       Rename
                     </MenuItem>
@@ -1049,6 +1054,7 @@ function ChatRow({
                     >
                       Regenerate title
                     </MenuItem>
+                    </ReadOnlyDisabled>
                     {/* The CHAT id — what `chat_read`/`chat_find` and every chat
                         route are keyed by. Same item, same wording and same
                         toast as the transcript header's menu: the sidebar is
@@ -1062,7 +1068,7 @@ function ChatRow({
                       Copy chat ID
                     </MenuItem>
                     <div className="my-1 h-px bg-line" />
-                    <PauseChatMenuItem chatId={chat.id} onDone={() => choose(() => {})} />
+                    <ReadOnlyDisabled><PauseChatMenuItem chatId={chat.id} onDone={() => choose(() => {})} /></ReadOnlyDisabled>
                     <MenuItem
                       icon={<Activity />}
                       title={
@@ -1076,6 +1082,7 @@ function ChatRow({
                         ? `Running processes (${processCount})…`
                         : "No running processes"}
                     </MenuItem>
+                    <ReadOnlyDisabled>
                     <MenuItem
                       icon={<Skull />}
                       className={cn(
@@ -1098,6 +1105,7 @@ function ChatRow({
                     >
                       Delete chat
                     </MenuItem>
+                    </ReadOnlyDisabled>
                   </div>
                 );
               }}
@@ -1511,6 +1519,7 @@ export function Sidebar() {
   // the highlight and the previously-selected row gives it up — two lit rows
   // would say two chats are selected.
   const creating = usePendingChat((s) => (project ? s.byProject[project.id] !== undefined : false));
+  const readOnly = useReadOnly();
   const activeChatId = creating ? null : selectedChatId;
   const runners = useRunners((s) => s.byId);
   const attentionItems = useAttention((s) => s.visible);
@@ -1590,7 +1599,7 @@ export function Sidebar() {
   // New chat = instant create with defaults + auto-select (no dialog). Gated on a
   // selected project, so the trigger is disabled until there's somewhere to create.
   const startNewChat = () => {
-    if (!project || creating) return;
+    if (!project || creating || readOnly) return;
     setView("chat");
     dismissLeftDrawer();
     // Nothing but the project. Mode, effort and model resolve SERVER-SIDE
@@ -1835,7 +1844,10 @@ export function Sidebar() {
           // Disabled while a create is in flight: the click used to look dead
           // for the half-second before the chat streamed in, so it got clicked
           // again — and every extra click was another chat.
-          disabled={!project || creating}
+          // A viewer cannot create chats (the server refuses `create-chat`);
+          // the button stays where it is, disabled, so the column keeps its shape.
+          disabled={!project || creating || readOnly}
+          title={readOnly ? READ_ONLY_HINT : undefined}
           aria-busy={creating || undefined}
           // Edge to edge and square, so the one action pinned under the list
           // belongs to the same column as the list. `bg-panel-2` still lifts it

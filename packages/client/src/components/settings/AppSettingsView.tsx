@@ -65,7 +65,7 @@ import { ReadOnlyFieldset } from "../ui/ReadOnly.js";
 import { useReadOnly } from "../../stores/auth.js";
 
 /** Sections a viewer can still change — see the comment where it is used. */
-const VIEWER_EDITABLE_SECTIONS: ReadonlySet<AppSettingsSection> = new Set<AppSettingsSection>(["auth", "keybinds", "storage"]);
+const VIEWER_EDITABLE_SECTIONS: ReadonlySet<AppSettingsSection> = new Set<AppSettingsSection>(["auth", "appearance", "keybinds", "storage"]);
 
 export function AppSettingsView() {
   const section = useView((s) => s.appSection);
@@ -194,9 +194,10 @@ export function AppSettingsView() {
   const sections = useAppSections();
   // A viewer may browse every section but save none of them — the server
   // refuses `PUT /api/settings` and every other write here (viewer-policy.ts).
-  // Except the three that are theirs: their own sign-in (password, 2FA,
-  // passkeys, sessions — the server's self-service allowlist) and the two that
-  // live in this browser and never reach the server at all.
+  // Except the ones that are theirs: their own sign-in (password, 2FA,
+  // passkeys, sessions — the server's self-service allowlist) and the ones
+  // that live in this browser (theme, shortcuts, local storage). With no save
+  // bar for a viewer, nothing they touch there can reach the server.
   const readOnly = useReadOnly();
   const Locked = readOnly && !VIEWER_EDITABLE_SECTIONS.has(section) ? ReadOnlyFieldset : Fragment;
   // A plugin's section (host.slots.settingsSection), when the selected id is

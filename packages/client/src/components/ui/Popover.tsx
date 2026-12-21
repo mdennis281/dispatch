@@ -444,7 +444,10 @@ export function MenuItem({
           "transition-colors hover:bg-active hover:text-primary",
         dense ? "px-2 py-1.5 text-sm" : "min-h-11 px-3 py-2 text-base",
         active && "text-primary",
-        disabled && "pointer-events-none opacity-40",
+        // The `:disabled` variant rather than the prop, so an item disabled by
+        // an enclosing `<fieldset disabled>` (a viewer's — see ui/ReadOnly)
+        // greys out too instead of looking clickable and doing nothing.
+        "disabled:pointer-events-none disabled:opacity-40",
         className,
       )}
     >

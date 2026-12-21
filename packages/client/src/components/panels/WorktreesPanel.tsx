@@ -27,6 +27,7 @@ import { cn } from "../../lib/cn.js";
 import { midTruncate } from "../../lib/format.js";
 import { requestOpenFile, worktreeMatchesChat, samePath, suggestBranch } from "./panelBus.js";
 import { copyToClipboard } from "../../lib/clipboard.js";
+import { useReadOnly } from "../../stores/auth.js";
 
 /** A GitHub-style +/- block bar. */
 function DiffStat({ add, del }: { add: number; del: number }) {
@@ -95,6 +96,8 @@ function CreateWorktreeForm({ chat, onDone }: { chat: Chat; onDone: () => void }
 
 /** Demoted, secondary "+ New" — worktrees are normally agent-created. */
 function NewWorktreeButton({ chat }: { chat: Chat }) {
+  // Creating a worktree is a write a viewer is refused; not offered at all.
+  if (useReadOnly()) return null;
   return (
     <Popover
       align="end"

@@ -165,6 +165,7 @@ export function AuthSettings() {
 
       {security && <SessionList
         security={security}
+        admin={user?.owner === true}
         onRevoke={guard(async (id: string) => { await authDelete(`/api/auth/sessions/${id}`); await reload(); })}
         onToggleLookup={guard(async (enabled: boolean) => { await authPut("/api/auth/ip-lookup", { enabled }); await reload(); })}
         onSaveTrustProxy={guard(async (value: string) => { await authPut("/api/auth/trusted-proxies", { value }); await reload(); })}
@@ -174,7 +175,7 @@ export function AuthSettings() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><p className="text-xs font-medium text-secondary">Accounts</p><p className="text-2xs text-faint">Every account sees the same chats and projects; its role decides what it may change.</p></div>
           <div className="flex items-center gap-1.5">
-            <Select<UserRole> label="As" options={ROLE_OPTIONS} value={inviteRole} onChange={setInviteRole} size="md" align="end" width={260} />
+            <Select<UserRole> label="As" options={ROLE_OPTIONS} value={inviteRole} onChange={setInviteRole} size="md" align="end" width={340} />
             <Button leftIcon={<Plus />} onClick={guard(async () => setSetupLink(await authPost<AuthSetupCode>("/api/auth/setup-codes", { role: inviteRole })))}>Invite user</Button>
           </div>
         </div>
@@ -199,7 +200,7 @@ export function AuthSettings() {
                 value={account.role}
                 size="md"
                 align="end"
-                width={260}
+                width={340}
                 onChange={(role) => void guard(async () => { await authPut(`/api/auth/users/${account.id}/role`, { role }); await reload(); })()}
               />
               {!self && <>

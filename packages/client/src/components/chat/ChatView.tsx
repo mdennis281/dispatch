@@ -31,7 +31,7 @@ import { Popover, MenuItem } from "../ui/Popover.js";
 import { StatusDot, statusMeta } from "../ui/StatusDot.js";
 import { TitleText } from "../ui/TitleText.js";
 import { Spinner } from "../ui/Spinner.js";
-import { ReadOnlyHint } from "../ui/ReadOnly.js";
+import { ReadOnlyDisabled, ReadOnlyHint } from "../ui/ReadOnly.js";
 import { useReadOnly } from "../../stores/auth.js";
 import { ChatHeaderBadges } from "./ChatHeaderBadges.js";
 import { useBrowserProbe } from "../browser/useBrowserProbe.js";
@@ -685,6 +685,10 @@ export function ChatView({ chat }: { chat: Chat }) {
                     Search transcript
                   </MenuItem>
                   <div className="my-1 h-px bg-line" />
+                  {/* The writes in this menu are disabled for a viewer; the
+                      reads (search, copy id, visibility, sent context, the
+                      process roster) stay. */}
+                  <ReadOnlyDisabled>
                   <MenuItem
                     icon={<Pencil />}
                     onClick={() => {
@@ -703,6 +707,7 @@ export function ChatView({ chat }: { chat: Chat }) {
                   >
                     Regenerate title
                   </MenuItem>
+                  </ReadOnlyDisabled>
                   <div className="my-1 h-px bg-line" />
                   {/* The id used to ride in the header as a chip, which cost a
                       permanent slice of the title bar to show a string nobody
@@ -779,7 +784,7 @@ export function ChatView({ chat }: { chat: Chat }) {
                     Transcript visibility ({shellFilter.enabled.length}/{SHELL_FILTER_OPTIONS.length})
                   </MenuItem>
                   <div className="my-1 h-px bg-line" />
-                  <PauseChatMenuItem chatId={chat.id} onDone={close} />
+                  <ReadOnlyDisabled><PauseChatMenuItem chatId={chat.id} onDone={close} /></ReadOnlyDisabled>
                   {/* A long chat can be holding several dev servers by now, on
                       ports nothing else in the UI mentions. The roster is the
                       safe door — it shows what would die before anything does —
@@ -801,6 +806,7 @@ export function ChatView({ chat }: { chat: Chat }) {
                       ? `Running processes (${chatProcessPids.length})…`
                       : "No running processes"}
                   </MenuItem>
+                  <ReadOnlyDisabled>
                   <MenuItem
                     icon={<Skull />}
                     className={cn(
@@ -828,6 +834,7 @@ export function ChatView({ chat }: { chat: Chat }) {
                   >
                     Delete chat
                   </MenuItem>
+                  </ReadOnlyDisabled>
                 </div>
               )}
             </Popover>
