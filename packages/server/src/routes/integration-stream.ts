@@ -114,17 +114,25 @@ export function registerIntegrationStreamRoute(app: FastifyInstance): void {
 
     const end = (reason?: IntegrationStreamEvents["end"]["reason"]): void => {
       if (ended) return;
-      if (reason && connection) {
-        // Through the connection so the frame carries the current cursor.
-        write(`id: ${connection.cursor()}\nevent: end\ndata: ${JSON.stringify({ reason })}\n\n`);
-      }
+      // Set BEFORE the farewell frame, which goes straight to `res.write`: sent
+      // through `write`, a backlog still over the cap re-entered `end` from the
+      // cap check, recursed until a RangeError (swallowed by the fan-out), and
+      // the stream never closed or released its slot.
       ended = true;
+      // No farewell for a slow consumer — it is not reading what is already queued.
+      if (reason && reason !== "slow-consumer" && connection && !res.writableEnded) {
+        // The connection's cursor, so a caller can resume from the farewell itself.
+        res.write(`id: ${connection.cursor()}\nevent: end\ndata: ${JSON.stringify({ reason })}\n\n`);
+      }
       clearInterval(heartbeat);
       clearTimeout(maxAge);
       connection?.close();
       release?.();
       open.delete(end);
-      res.end();
+      // `end()` would wait to flush the backlog a slow reader is not draining —
+      // the very memory the cut exists to free.
+      if (reason === "slow-consumer") res.destroy();
+      else res.end();
     };
 
     const admitted = chatStream.admit(key, chat.id, INTEGRATION_STREAM_MAX_PER_TOKEN, () => end("superseded"));

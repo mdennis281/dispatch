@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import type { ChatMessage } from "@dispatch/shared";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
@@ -193,6 +193,41 @@ describe("GET /api/integration/chats/:id/stream", () => {
       expect(del.statusCode).toBe(200);
       expect((await sse.next("end")).data).toEqual({ reason: "unauthorized" });
     } finally {
+      await instance.close();
+    }
+  });
+
+  it("cuts a reader that stops draining, and frees its slot", async () => {
+    const { instance, origin, chatA, mint } = await setup();
+    const { token, summary } = await mint(["chats:read"]);
+    const key = `token:${summary.id}`;
+    const { port } = new URL(origin);
+    // A raw socket that sends the request and never reads a byte of the
+    // answer — fetch would keep draining into its own buffer.
+    const socket = connect(Number(port), "127.0.0.1");
+    const closed = new Promise<void>((resolve) => socket.on("close", () => resolve()));
+    socket.on("error", () => {});
+    try {
+      await new Promise<void>((resolve) => socket.once("connect", () => resolve()));
+      socket.pause();
+      socket.write(
+        [`GET /api/integration/chats/${chatA.id}/stream HTTP/1.1`, "Host: x", `Authorization: Bearer ${token}`, "", ""].join("\r\n"),
+      );
+      await vi.waitFor(() => expect(instance.services.chatStream.openCount(key)).toBe(1));
+      // Far past the 4 MB cap plus whatever the kernel buffers on loopback.
+      const delta = "x".repeat(512 * 1024);
+      for (let i = 0; i < 96; i++) {
+        instance.cm.bus.publish({ type: "message-chunk", chatId: chatA.id, messageId: "a1", delta, channel: "text" });
+        if (instance.services.chatStream.openCount(key) === 0) break;
+      }
+      // Before the fix this recursed inside the cap check and never released.
+      expect(instance.services.chatStream.openCount(key)).toBe(0);
+      // A paused socket never reads far enough to see the server hang up;
+      // drain it, and the close proves the connection really was cut.
+      socket.resume();
+      await closed;
+    } finally {
+      socket.destroy();
       await instance.close();
     }
   });
