@@ -3,10 +3,42 @@ import type { SessionClient } from "./user-agent.js";
 
 export type AuthMethod = "password" | "passkey";
 
+/**
+ * What a signed-in person may do. Ordered: each role can do everything the one
+ * after it can.
+ *
+ * - `owner`  — everything, including accounts, sign-in settings and plugins.
+ * - `member` — what an invited account always could: everything but those.
+ * - `viewer` — read-only. Browses projects, chats, transcripts, PRs, diffs and
+ *   artifacts; cannot send, start, stop, answer, run, edit, merge or manage.
+ *
+ * The server is the only enforcer. The SPA reads this to hide controls that
+ * would be refused anyway, never to decide what is allowed.
+ */
+export const USER_ROLES = ["owner", "member", "viewer"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+const ROLE_RANK: Record<UserRole, number> = { owner: 2, member: 1, viewer: 0 };
+
+/** Whether `role` carries at least the privileges of `min`. */
+export function roleAtLeast(role: UserRole, min: UserRole): boolean {
+  return ROLE_RANK[role] >= ROLE_RANK[min];
+}
+
+export function isUserRole(value: unknown): value is UserRole {
+  return typeof value === "string" && (USER_ROLES as readonly string[]).includes(value);
+}
+
 export interface AuthUserSummary {
   id: string;
   username: string;
   displayName: string;
+  role: UserRole;
+  /**
+   * `role === "owner"`, kept because it predates roles and code on both sides
+   * still asks the yes/no question. Always derived from `role`, never stored
+   * independently of it, so the two cannot disagree.
+   */
   owner: boolean;
   disabled: boolean;
   createdAt: number;
@@ -115,4 +147,6 @@ export interface AuthSetupCode {
   code: string;
   url: string;
   expiresAt: number;
+  /** The role the account redeemed from this link will have. */
+  role: UserRole;
 }

@@ -22,8 +22,9 @@ import type {
   AuthTrustProxy,
   AuthUserSummary,
   SessionNetwork,
+  UserRole,
 } from "@dispatch/shared";
-import { describeUserAgent } from "@dispatch/shared";
+import { describeUserAgent, isUserRole } from "@dispatch/shared";
 import { IpGeo } from "./ip-geo.js";
 import { describeTrustProxy, trustProxyError } from "../trust-proxy.js";
 import type { Store } from "../store/index.js";
@@ -80,7 +81,16 @@ interface StoredUser {
   id: string;
   username: string;
   displayName: string;
+  /**
+   * The pre-roles flag, still written alongside {@link role}. Two reasons it is
+   * not dropped: an auth.json from before roles has ONLY this, and must keep
+   * working byte-for-byte until something next saves it; and the config dir is
+   * shared with the other instance, which may be an older build that reads
+   * nothing else. Read it through {@link roleOf}, never directly.
+   */
   owner: boolean;
+  /** Absent on accounts written before roles existed — see {@link roleOf}. */
+  role?: UserRole;
   disabled: boolean;
   createdAt: number;
   password?: PasswordCredential;
@@ -117,6 +127,8 @@ interface SetupCodeRow {
   id: string;
   hash: string;
   createdBy: string;
+  /** Absent on links minted before roles; those always made members. */
+  role?: UserRole;
   expiresAt: number;
   usedAt?: number;
 }
@@ -284,12 +296,36 @@ export function normalizeUserAgent(ua: string): string {
   return `${browser}|${os}|${device}`;
 }
 
+/**
+ * A stored account's role. Migration happens HERE, on read, rather than by
+ * rewriting auth.json at boot: a legacy row says only `owner: true|false`, which
+ * maps exactly onto owner / member (invited accounts were members in all but
+ * name). A boot-time rewrite would have changed a file the other instance may
+ * be mid-read of, for no gain — the next ordinary save carries `role` along.
+ */
+function roleOf(user: StoredUser): UserRole {
+  if (isUserRole(user.role)) return user.role;
+  return user.owner ? "owner" : "member";
+}
+
+/** Stamp a role onto a stored account, keeping the legacy flag in step with it. */
+function assignRole(user: StoredUser, role: UserRole): void {
+  user.role = role;
+  user.owner = role === "owner";
+}
+
+function ownerCount(data: AuthData): number {
+  return data.users.filter((u) => roleOf(u) === "owner").length;
+}
+
 function userSummary(user: StoredUser): AuthUserSummary {
+  const role = roleOf(user);
   return {
     id: user.id,
     username: user.username,
     displayName: user.displayName,
-    owner: user.owner,
+    role,
+    owner: role === "owner",
     disabled: user.disabled,
     createdAt: user.createdAt,
     hasPassword: !!user.password,
@@ -775,7 +811,12 @@ export class AuthService {
   async identityStillValid(identity: RequestIdentity): Promise<boolean> {
     const data = await this.load();
     const user = data.users.find((row) => row.id === identity.user.id && !row.disabled);
-    return !!user && securityVersion(user) === identity.securityVersion && authEpoch(data) === identity.authEpoch;
+    // The role is compared too: a socket stamps its identity once, at connect,
+    // so without this an owner demoting someone to viewer would leave that
+    // person's open socket answering permission prompts until they reloaded.
+    // Polled from shared config, so it holds across both instances.
+    return !!user && securityVersion(user) === identity.securityVersion && authEpoch(data) === identity.authEpoch &&
+      roleOf(user) === identity.user.role;
   }
 
   async status(token?: string): Promise<AuthStatus> {
@@ -825,7 +866,7 @@ export class AuthService {
     const webauthn = validateWebAuthnConfig(input);
     const user: StoredUser = {
       id: crypto.randomUUID(), username: normalizeUsername(input.username),
-      displayName: input.displayName?.trim() || input.username.trim(), owner: true,
+      displayName: input.displayName?.trim() || input.username.trim(), owner: true, role: "owner",
       disabled: false, createdAt: Date.now(), passkeys: [], externalIdentities: [], securityVersion: 1,
       password: { hash: await this.hashPassword(input.password) },
     };
@@ -1076,20 +1117,21 @@ export class AuthService {
     });
   }
 
-  async createSetupCode(identity: RequestIdentity): Promise<AuthSetupCode> {
-    return this.sharedMutation(() => this.createSetupCodeUnsafe(identity));
+  async createSetupCode(identity: RequestIdentity, role: UserRole = "member"): Promise<AuthSetupCode> {
+    return this.sharedMutation(() => this.createSetupCodeUnsafe(identity, role));
   }
 
-  private async createSetupCodeUnsafe(identity: RequestIdentity): Promise<AuthSetupCode> {
+  private async createSetupCodeUnsafe(identity: RequestIdentity, role: UserRole): Promise<AuthSetupCode> {
     if (!identity.user.owner) throw new AuthFailure(403, "Owner access required.");
+    if (!isUserRole(role)) throw new AuthFailure(400, "Unknown role.");
     const data = await this.load();
     const code = b64url(randomBytes(18));
-    const row = { id: crypto.randomUUID(), hash: digest(code), createdBy: identity.user.id, expiresAt: Date.now() + SETUP_MS };
+    const row: SetupCodeRow = { id: crypto.randomUUID(), hash: digest(code), createdBy: identity.user.id, expiresAt: Date.now() + SETUP_MS, role };
     data.setupCodes.push(row);
     await this.persistAuth();
     const canonicalUrl = (await this.settings())?.canonicalUrl;
     if (!canonicalUrl) throw new AuthFailure(400, "Configure a canonical URL before inviting accounts.");
-    return { code, url: `${canonicalUrl}/?setup=${encodeURIComponent(code)}`, expiresAt: row.expiresAt };
+    return { code, url: `${canonicalUrl}/?setup=${encodeURIComponent(code)}`, expiresAt: row.expiresAt, role };
   }
 
   async redeemSetupCode(input: { code: string; username: string; displayName?: string; password: string }, meta: { ua: string; ip?: string }) {
@@ -1108,6 +1150,7 @@ export class AuthService {
       displayName: input.displayName?.trim() || input.username.trim(), owner: false,
       disabled: false, createdAt: Date.now(), passkeys: [], externalIdentities: [], securityVersion: 1,
       password: { hash: await this.hashPassword(input.password) } };
+    assignRole(user, isUserRole(row.role) ? row.role : "member");
     row.usedAt = Date.now();
     data.users.push(user);
     await this.persistAuth();
@@ -1293,12 +1336,45 @@ export class AuthService {
     const data = await this.load();
     const user = data.users.find((u) => u.id === userId);
     if (!user) throw new AuthFailure(404, "Account not found.");
-    if (user.owner) throw new AuthFailure(400, "The bootstrap owner cannot be deleted.");
+    // Deleting yourself would end the very session asking, and an install with
+    // no owner left has nobody who can manage accounts or turn sign-in off —
+    // recoverable only from the CLI. Other owners may go.
+    if (user.id === identity.user.id) throw new AuthFailure(400, "You cannot delete your own account.");
+    if (roleOf(user) === "owner" && ownerCount(data) <= 1) {
+      throw new AuthFailure(400, "The last owner cannot be deleted.");
+    }
     for (const row of this.sessionData!.sessions) if (row.userId === userId) this.notifyRevoked(row.id);
     this.sessionData!.sessions = this.sessionData!.sessions.filter((s) => s.userId !== userId);
     await this.persistSessions();
     data.users = data.users.filter((u) => u.id !== userId);
     await this.persistAuth();
+  }
+
+  async setUserRole(identity: RequestIdentity, userId: string, role: UserRole): Promise<AuthUserSummary> {
+    return this.sharedMutation(() => this.setUserRoleUnsafe(identity, userId, role));
+  }
+
+  private async setUserRoleUnsafe(identity: RequestIdentity, userId: string, role: UserRole): Promise<AuthUserSummary> {
+    if (!identity.user.owner) throw new AuthFailure(403, "Owner access required.");
+    if (!isUserRole(role)) throw new AuthFailure(400, "Unknown role.");
+    const data = await this.load();
+    const user = data.users.find((u) => u.id === userId);
+    if (!user) throw new AuthFailure(404, "Account not found.");
+    if (roleOf(user) === role) return userSummary(user);
+    // The same floor deletion keeps: with no owner left, nobody can manage
+    // accounts or turn sign-in off, and the only way back is the local CLI.
+    // Demoting YOURSELF is allowed while another owner remains — it is the
+    // ordinary way to hand an install over.
+    if (roleOf(user) === "owner" && ownerCount(data) <= 1) {
+      throw new AuthFailure(400, "The last owner cannot be demoted.");
+    }
+    assignRole(user, role);
+    await this.persistAuth();
+    // No session is revoked and no securityVersion bumped: a role change is not
+    // a credential change, and signing the person out would be a needless
+    // surprise. HTTP requests re-read the account each time, and open sockets
+    // close on the next `identityStillValid` poll, which compares the role.
+    return userSummary(user);
   }
 
   /** Local CLI recovery path; never exposed over HTTP. */
@@ -1309,7 +1385,7 @@ export class AuthService {
   private async localResetOwnerUnsafe(password: string): Promise<string> {
     this.validatePassword(password);
     const data = await this.load();
-    const owner = data.users.find((u) => u.owner);
+    const owner = data.users.find((u) => roleOf(u) === "owner");
     if (!owner) throw new AuthFailure(404, "No owner account exists.");
     const hash = await this.hashPassword(password);
     for (const row of this.sessionData!.sessions) {

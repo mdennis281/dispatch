@@ -43,6 +43,8 @@ import {
   type ProjectSettingSaveResult,
 } from "../services/workflow-writer.js";
 import { safeArchivePath } from "../services/project-config-archive.js";
+import { requestRole } from "./role-gate.js";
+import { redactConfigSecrets } from "../viewer-policy.js";
 
 /**
  * Run one project-setting writer and answer the way every `PUT …/config/<block>`
@@ -109,8 +111,11 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
     async (req, reply) => {
       const project = await store.getProject(req.params.id).catch(() => null);
       if (!project) return reply.code(404).send({ error: "project not found" });
-      const cached = projectConfig.get(req.params.id);
-      return cached ?? (await projectConfig.reload(req.params.id));
+      const result = projectConfig.get(req.params.id) ?? (await projectConfig.reload(req.params.id));
+      // Served redacted rather than refused to a viewer: the chat view reads it
+      // (sub-apps, posture, injected context), but MCP `env`/`headers` and
+      // sub-app `env` are where a literal API key ends up.
+      return requestRole(req.authIdentity) === "viewer" ? redactConfigSecrets(result) : result;
     },
   );
 

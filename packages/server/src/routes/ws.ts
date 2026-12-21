@@ -13,6 +13,8 @@ import { WsClientActionSchema, type WsServerEvent } from "@dispatch/shared";
 import { readInstalledRelease } from "../services/release.js";
 import { dispatchClientAction } from "./dispatch.js";
 import type { PermissionActor } from "../services/session-broker.js";
+import { READ_ONLY_MESSAGE, viewerMaySend } from "../viewer-policy.js";
+import { watchSocketIdentity } from "./socket-identity.js";
 
 /** ws readyState OPEN (avoids importing the `ws` package for a constant). */
 const WS_OPEN = 1;
@@ -49,25 +51,6 @@ interface SocketLike {
   /** Optional in the structural type so a test double needn't implement it. */
   ping?(): void;
 }
-
-/**
- * How often to poll whether this socket's identity is still good.
- *
- * Was 1s, which meant every connected client re-read the shared auth/settings
- * files once a second — for a check whose answer only changes when a human
- * edits a user or signs out.
- */
-const IDENTITY_POLL_MS = 5_000;
-
-/**
- * Consecutive FAILED identity checks (the check threw) tolerated before the
- * socket is closed. A thrown check is not a "no": the read goes at files in the
- * SHARED config dir, so the other instance's atomic rename is enough to make one
- * land on EPERM/EBUSY. Closing on the first throw turned that race into a
- * dropped socket — and a dropped socket is a visible reload of whatever chat the
- * user was reading. Only a definitive `false` closes immediately.
- */
-const IDENTITY_FAILURES_BEFORE_CLOSE = 3;
 
 /**
  * Idle-connection keepalive: traffic on a socket that would otherwise go quiet
@@ -124,31 +107,13 @@ export function registerWsRoutes(app: FastifyInstance): void {
     // session, and an integration token cannot mint one (routes/auth.ts).
     const sessionIdentity = req.authIdentity?.kind === "user" ? req.authIdentity : undefined;
     const actor = socketActor(req.authIdentity);
-    const unsubRevocation = sessionIdentity
-      ? app.auth.onSessionRevoked((id) => {
-          if (id === sessionIdentity.sessionId) socket.close(4401, "session revoked");
-        })
-      : () => {};
-    // Identity credentials live in shared config while session families are
-    // per instance. Polling the small stamped auth snapshot ensures a delete or
-    // credential reset in stable closes the same user's dev socket promptly.
-    let identityFailures = 0;
-    const identityTimer = setInterval(() => {
-      const check = sessionIdentity
-        ? app.auth.identityStillValid(sessionIdentity)
-        : app.auth.enabled().then((enabled) => !enabled);
-      void check.then((valid) => {
-        identityFailures = 0;
-        if (!valid) socket.close(4401, "authentication changed");
-      }).catch(() => {
-        // Fail OPEN for a bounded number of tries: a transient read error says
-        // nothing about whether the identity is still good, and tearing the
-        // socket down costs the user their place in the chat they're reading.
-        if (++identityFailures >= IDENTITY_FAILURES_BEFORE_CLOSE) {
-          socket.close(1011, "identity check failed");
-        }
-      });
-    }, IDENTITY_POLL_MS);
+    // Fixed for the socket's life, like `actor`: the identity watch below closes
+    // the socket if the account's role changes, so a demoted viewer reconnects
+    // as one rather than keeping the rights they had when they connected.
+    const readOnly = sessionIdentity?.user.role === "viewer";
+    // Closes the socket on sign-out, credential reset, deletion, a role change,
+    // or sign-in being turned on under an auth-off socket. See socket-identity.ts.
+    const stopIdentityWatch = watchSocketIdentity(app.auth, sessionIdentity, (code, reason) => socket.close(code, reason));
     const pingTimer = setInterval(() => {
       if (socket.readyState !== WS_OPEN) return;
       try {
@@ -158,8 +123,7 @@ export function registerWsRoutes(app: FastifyInstance): void {
       }
     }, PING_MS);
     const cleanup = () => {
-      unsub(); unsubRevocation();
-      clearInterval(identityTimer);
+      unsub(); stopIdentityWatch();
       clearInterval(pingTimer);
     };
 
@@ -185,6 +149,13 @@ export function registerWsRoutes(app: FastifyInstance): void {
       // this one connection, not about any chat.
       if (parsed.data.type === "ping") {
         send({ type: "pong", nonce: parsed.data.nonce });
+        return;
+      }
+      // Checked after parsing so a viewer's malformed frame still gets the
+      // same "invalid" answer as anyone's, and before dispatch so a refused
+      // action never reaches a service. Default-deny: see viewer-policy.ts.
+      if (readOnly && !viewerMaySend(parsed.data.type)) {
+        send({ type: "error", code: "read-only", message: READ_ONLY_MESSAGE, detail: `refused: ${parsed.data.type}` });
         return;
       }
       void dispatchClientAction(app.services, parsed.data, actor);

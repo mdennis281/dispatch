@@ -415,6 +415,7 @@ describe("socketActor", () => {
       id: "u",
       username: "mike",
       displayName: "Michael",
+      role: owner ? ("owner" as const) : ("member" as const),
       owner,
       disabled,
       createdAt: 1,

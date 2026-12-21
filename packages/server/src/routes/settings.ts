@@ -7,13 +7,48 @@
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { DEFAULT_ATTENTION_FILTER, SendModeSchema } from "@dispatch/shared";
-import { AppSettingsSchema } from "../store/index.js";
+import { AppSettingsSchema, type AppSettings } from "../store/index.js";
+import { requestRole } from "./role-gate.js";
+
+/**
+ * AppSettings as a viewer may see it. Three fields go:
+ *
+ * - `webhook.url` — an ntfy topic or Pushover endpoint, where the URL IS the
+ *   credential: anyone holding it can post to the owner's phone.
+ * - `plugins[id].settings` — plugin configuration is free-form and is where a
+ *   plugin keeps its API key.
+ * - `auth` — trusted proxies, the canonical URL and the rest of the sign-in
+ *   configuration are an owner's business, and the viewer UI never shows them.
+ */
+export function redactSettingsForViewer(settings: AppSettings): AppSettings {
+  const out: AppSettings = { ...settings };
+  if (out.webhook) {
+    const { url: _url, ...rest } = out.webhook;
+    out.webhook = rest;
+  }
+  if (out.plugins) {
+    out.plugins = Object.fromEntries(
+      Object.entries(out.plugins).map(([id, entry]) => {
+        const { settings: _settings, ...rest } = entry;
+        return [id, rest];
+      }),
+    );
+  }
+  delete out.auth;
+  return out;
+}
 
 export function registerSettingsRoutes(app: FastifyInstance): void {
   const { store, config, bus } = app.cm;
   const { broker, push } = app.services;
 
-  app.get("/api/settings", async () => store.getSettings());
+  // Redacted, not refused, for a viewer: the SPA reads settings on every boot
+  // (theme, send mode, attention filter), so a 403 would break the viewer's
+  // whole shell rather than just a settings screen.
+  app.get("/api/settings", async (req) => {
+    const settings = await store.getSettings();
+    return requestRole(req.authIdentity) === "viewer" ? redactSettingsForViewer(settings) : settings;
+  });
 
   /**
    * What a CLEARED optional setting falls back to — a fact about how this server

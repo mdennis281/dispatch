@@ -12,6 +12,7 @@ import fastifyStatic from "@fastify/static";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { existsSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { config as defaultConfig, type ServerConfig } from "./config.js";
 import { bus as defaultBus, type EventBus } from "./bus.js";
 import { Store } from "./store/index.js";
@@ -39,6 +40,8 @@ import {
   loopbackPortsOf,
   originCheckApplies,
 } from "./same-origin.js";
+import { isWithin, viewerPathParams, viewerRefusal } from "./viewer-policy.js";
+import { canonicalRequestPath } from "./request-path.js";
 import { AuthService, type AnyRequestIdentity } from "./services/auth.js";
 import { OAuthServer } from "./services/oauth-server.js";
 import { INTEGRATION_TOKEN_PREFIX } from "@dispatch/shared";
@@ -207,7 +210,7 @@ export async function buildApp(
   // that page; this keeps a browser that ever omits Origin from getting a body
   // parsed anywhere else. Nothing in the SPA posts a native form.
   app.addContentTypeParser<string>("application/x-www-form-urlencoded", { parseAs: "string" }, (req, body, done) => {
-    if (!isOAuthExchangePath(req.url.split("?", 1)[0]!)) {
+    if (!isOAuthExchangePath(canonicalRequestPath(req.url))) {
       return done(Object.assign(new Error("Unsupported Media Type: application/x-www-form-urlencoded"), { statusCode: 415 }));
     }
     done(null, Object.fromEntries(new URLSearchParams(body)));
@@ -243,10 +246,31 @@ export async function buildApp(
     return reply.code(401).send({ error: message });
   };
 
+  /**
+   * Whether a viewer-supplied repo path is a registered project's checkout or
+   * lies under its worktree root. Both sides go through `realpath`, so a
+   * junction inside a project that points elsewhere on disk is judged by where
+   * it LEADS — git follows it, so this has to.
+   */
+  const insideAProject = async (candidate: string): Promise<boolean> => {
+    const target = await realpath(candidate).catch(() => resolve(candidate));
+    for (const project of realProjects(await store.listProjects().catch(() => []))) {
+      if (!project.repoPath) continue;
+      for (const root of [project.repoPath, services.worktrees.worktreeRoot(project)]) {
+        const real = await realpath(root).catch(() => resolve(root));
+        if (isWithin(real, target)) return true;
+      }
+    }
+    return false;
+  };
+
   // A single gate covers every current and future API route. Missing auth
   // settings resolve to disabled.
   app.addHook("onRequest", async (req, reply) => {
-    const path = req.url.split("?", 1)[0]!;
+    // Canonical, not raw: the router decodes `%73` to `s` before matching, so a
+    // check against the raw string is a check against a different request.
+    // See request-path.ts.
+    const path = canonicalRequestPath(req.url);
     // Sign-in off means "nobody to authenticate", which is only true of the
     // person at this computer. The launcher binds every interface, and this
     // used to be a bare `return` — the whole API, shell included, open to the
@@ -324,6 +348,8 @@ export async function buildApp(
       const found = await auth.authenticateWs(ticket);
       if (!found) return reply.code(401).send({ error: "Authentication required." });
       req.authIdentity = found;
+      // A viewer may open both sockets — watching is the point — and is held
+      // to reads frame by frame inside them (ws.ts, browser-preview.ts).
       return;
     }
     if (!path.startsWith("/api/")) return;
@@ -360,6 +386,18 @@ export async function buildApp(
     const found = await auth.authenticateAccess(token);
     if (!found) return unauthorized(reply, path, "Authentication required.");
     req.authIdentity = found;
+    // Read-only accounts are held here, once, for every route that exists or
+    // will — see viewer-policy.ts for why this is default-deny rather than a
+    // check in each handler.
+    if (found.user.role === "viewer") {
+      const refusal = viewerRefusal(req.method, path);
+      if (refusal) return reply.code(403).send({ error: refusal, readOnly: true });
+      for (const candidate of viewerPathParams(path, (req.query ?? {}) as Record<string, unknown>)) {
+        if (!(await insideAProject(candidate))) {
+          return reply.code(403).send({ error: "Read-only access covers repositories inside a project only.", readOnly: true });
+        }
+      }
+    }
   });
 
   await app.register(fastifyWebsocket);

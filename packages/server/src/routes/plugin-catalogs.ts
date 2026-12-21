@@ -21,13 +21,13 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import * as z from "zod";
 import { PluginCatalogAddRequestSchema, PluginCatalogEnabledRequestSchema } from "@dispatch/shared";
 import { PluginInspectError } from "../plugins/inspect/index.js";
-import { refuseNonOwner } from "./owner-only.js";
+import { refuseBelowRole } from "./role-gate.js";
 
 const MemberQuery = z.object({ subdir: z.string().max(1024).default("") });
 
 const CATALOG_REFUSALS = {
   token: "Integration tokens cannot manage plugin catalogs.",
-  member: "Only the owner can manage plugin catalogs.",
+  insufficient: "Only the owner can manage plugin catalogs.",
 };
 
 function failure(reply: FastifyReply, err: unknown): FastifyReply {
@@ -39,13 +39,13 @@ export function registerPluginCatalogRoutes(app: FastifyInstance): void {
   const catalogs = () => app.services.pluginCatalogs;
 
   app.get("/api/plugin-catalogs", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, CATALOG_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", CATALOG_REFUSALS);
     if (refused) return refused;
     return catalogs().status();
   });
 
   app.post("/api/plugin-catalogs", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, CATALOG_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", CATALOG_REFUSALS);
     if (refused) return refused;
     const parsed = PluginCatalogAddRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "url is required" });
@@ -57,13 +57,13 @@ export function registerPluginCatalogRoutes(app: FastifyInstance): void {
   });
 
   app.post("/api/plugin-catalogs/refresh", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, CATALOG_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", CATALOG_REFUSALS);
     if (refused) return refused;
     return catalogs().refreshAll();
   });
 
   app.post<{ Params: { id: string } }>("/api/plugin-catalogs/:id/refresh", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, CATALOG_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", CATALOG_REFUSALS);
     if (refused) return refused;
     try {
       return await catalogs().refresh(req.params.id);
@@ -73,7 +73,7 @@ export function registerPluginCatalogRoutes(app: FastifyInstance): void {
   });
 
   app.put<{ Params: { id: string } }>("/api/plugin-catalogs/:id/enabled", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, CATALOG_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", CATALOG_REFUSALS);
     if (refused) return refused;
     const parsed = PluginCatalogEnabledRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "enabled must be a boolean" });
@@ -85,7 +85,7 @@ export function registerPluginCatalogRoutes(app: FastifyInstance): void {
   });
 
   app.delete<{ Params: { id: string } }>("/api/plugin-catalogs/:id", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, CATALOG_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", CATALOG_REFUSALS);
     if (refused) return refused;
     try {
       await catalogs().remove(req.params.id);
@@ -96,7 +96,7 @@ export function registerPluginCatalogRoutes(app: FastifyInstance): void {
   });
 
   app.get<{ Params: { id: string } }>("/api/plugin-catalogs/:id/plugin", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, CATALOG_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", CATALOG_REFUSALS);
     if (refused) return refused;
     const parsed = MemberQuery.safeParse(req.query ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "subdir must be a string" });
