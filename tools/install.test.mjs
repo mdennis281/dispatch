@@ -12,18 +12,21 @@ import {
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   CHANNEL_RETRY,
   CLI_COMMANDS,
   compareStamps,
   desktopRoot,
+  localOrigin as installerOrigin,
   parseArgs,
   pruneBackups,
   renameWithRetry,
   resolveAutostart,
   resolveRelease,
 } from "./install.mjs";
+import { localOrigin as toolsOrigin } from "./app/paths.mjs";
 
 test("the POSIX `dispatch` shim forwards every CLI subcommand the CLI dispatches", async () => {
   // A subcommand missing here falls through to launch.py and dies on argparse.
@@ -84,8 +87,55 @@ test("the installed supervisor enables LAN host mode while keeping its local pro
   // build-payload.mjs copies this launcher into every staging payload, and the
   // upgrader deliberately drives the freshly-swapped payload's copy.
   const launcher = await readFile(new URL("./app/launch.py", import.meta.url), "utf8");
-  assert.match(launcher, /"DISPATCH_HOST": "0\.0\.0\.0"/);
-  assert.match(launcher, /url = f"http:\/\/127\.0\.0\.1:\{port\}"/);
+  assert.match(launcher, /"DISPATCH_HOST": bind_host\(\)/);
+  assert.match(launcher, /os\.environ\.get\("DISPATCH_HOST"\) or "0\.0\.0\.0"/);
+  assert.match(launcher, /url = local_url\(port\)/);
+});
+
+/** DISPATCH_HOST → where this machine reaches the server. One table for all three copies. */
+const ORIGINS = [
+  [undefined, "http://127.0.0.1:4318"],
+  ["", "http://127.0.0.1:4318"],
+  ["0.0.0.0", "http://127.0.0.1:4318"],
+  ["127.0.0.1", "http://127.0.0.1:4318"],
+  ["::", "http://127.0.0.1:4318"],
+  // A specific address has nothing on loopback: probing 127.0.0.1 would read
+  // a healthy server as dead and roll the install (or an upgrade) back.
+  ["10.0.0.5", "http://10.0.0.5:4318"],
+  ["::1", "http://[::1]:4318"],
+];
+
+test("the Node tools probe the same address launch.py binds", () => {
+  // upgrade.mjs's health gate and build-payload.mjs's portAlive go through
+  // paths.mjs; install.mjs carries its own copy because it is fetched alone.
+  for (const [host, origin] of ORIGINS) {
+    const env = host === undefined ? {} : { DISPATCH_HOST: host };
+    assert.equal(toolsOrigin(4318, env), origin, `paths.mjs, DISPATCH_HOST=${host}`);
+    assert.equal(installerOrigin(4318, env), origin, `install.mjs, DISPATCH_HOST=${host}`);
+  }
+});
+
+test("the supervisor honours DISPATCH_HOST, and probes where that bind is reachable", (t) => {
+  // It used to hard-code 0.0.0.0 AFTER `**os.environ`, so a user's
+  // DISPATCH_HOST=127.0.0.1 was silently overwritten. Run the real functions
+  // rather than grep for them; skipped where no Python is on PATH.
+  const python = ["python3", "python"].find((cmd) => spawnSync(cmd, ["--version"]).status === 0);
+  if (!python) return t.skip("no python on PATH");
+  const launcher = fileURLToPath(new URL("./app/launch.py", import.meta.url));
+  const probe = (host) => {
+    const env = { ...process.env };
+    delete env.DISPATCH_HOST;
+    if (host !== undefined) env.DISPATCH_HOST = host;
+    const script = "import importlib.util,sys\n" +
+      "s=importlib.util.spec_from_file_location('launch',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)\n" +
+      "print(m.bind_host(), m.local_url(4318))";
+    const r = spawnSync(python, ["-I", "-c", script, launcher], { env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  for (const [host, origin] of ORIGINS) {
+    assert.equal(probe(host), `${host || "0.0.0.0"} ${origin}`, `launch.py, DISPATCH_HOST=${host}`);
+  }
 });
 
 test("renameWithRetry waits out transient Windows file locks", async () => {

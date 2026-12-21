@@ -122,7 +122,12 @@ export async function start({ dev = false }: { dev?: boolean } = {}): Promise<vo
     // eslint-disable-next-line no-console
     console.log(
       lan.length > 0
-        ? `[dispatch] host mode — also reachable at ${lan.join(", ")}  (${authEnabled ? "authentication enabled" : "authentication OFF: trust the network, configure login, or set DISPATCH_HOST=127.0.0.1"})`
+        ? authEnabled
+          ? `[dispatch] host mode — also reachable at ${lan.join(", ")}  (sign-in enabled)`
+          // Bound to every interface even so, so that turning sign-in on opens
+          // the LAN without a restart. Until then the gate in app.ts refuses
+          // every non-local peer — see local-only.ts.
+          : `[dispatch] host mode — bound to ${lan.join(", ")}, but sign-in is OFF, so connections from other devices are refused until it is turned on in Settings`
         : `[dispatch] host mode — bound to every interface, but this box has no non-loopback IPv4 address`,
     );
   }

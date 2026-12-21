@@ -29,6 +29,7 @@ import { startPerfMonitor } from "./perf.js";
 import { registerRequestLog } from "./request-log.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 import { describeTrustProxy, parseTrustProxy, trustProxyError } from "./trust-proxy.js";
+import { isLocalRequest, LOCAL_ONLY_MESSAGE, LOCAL_ONLY_PAGE } from "./local-only.js";
 import { AuthService, type AnyRequestIdentity } from "./services/auth.js";
 import { OAuthServer } from "./services/oauth-server.js";
 import { INTEGRATION_TOKEN_PREFIX } from "@dispatch/shared";
@@ -224,10 +225,21 @@ export async function buildApp(
   };
 
   // A single gate covers every current and future API route. Missing auth
-  // settings resolve to disabled, preserving pre-auth installs byte-for-byte.
+  // settings resolve to disabled.
   app.addHook("onRequest", async (req, reply) => {
-    if (!(await auth.enabled())) return;
     const path = req.url.split("?", 1)[0]!;
+    // Sign-in off means "nobody to authenticate", which is only true of the
+    // person at this computer. The launcher binds every interface, and this
+    // used to be a bare `return` — the whole API, shell included, open to the
+    // LAN. Every path, the SPA and setup included: a fresh install's
+    // first-owner wizard is exactly what a peer must not get to first. See
+    // `local-only.ts` for the callers this was checked against.
+    if (!(await auth.enabled())) {
+      if (isLocalRequest(req.raw)) return;
+      const api = path.startsWith("/api/") || path === "/ws";
+      if (api) return reply.code(403).send({ error: LOCAL_ONLY_MESSAGE });
+      return reply.code(403).type("text/html; charset=utf-8").send(LOCAL_ONLY_PAGE);
+    }
     // `/api/update/progress` is exempt for the same reason `/api/health` is: the
     // updating screen polls it across a restart, and it must answer during the
     // window where the tab has no live session to authenticate with. It gates

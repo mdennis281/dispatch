@@ -16,6 +16,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
+import { localHost } from "./paths.mjs";
 
 /** Node the payload must be buildable by — mirrors the root package.json engines. */
 export const MIN_NODE_MAJOR = 20;
@@ -152,7 +153,7 @@ export function tryCapture(cmd, cmdArgs, cwd) {
 /** Can we open a TCP connection to this port? (i.e. is something really up) */
 export function portAlive(port, timeoutMs = 1500) {
   return new Promise((res) => {
-    const sock = createConnection({ port, host: "127.0.0.1" });
+    const sock = createConnection({ port, host: localHost() });
     const done = (v) => {
       sock.destroy();
       res(v);

@@ -152,10 +152,37 @@ class Paths:
 # ---------------------------------------------------------------- probes
 
 
+#: The addresses Node reads as "every interface" — mirrors WILDCARD in
+#: packages/server/src/start.ts.
+WILDCARD_HOSTS = {"0.0.0.0", "::", "::0"}
+
+
+def bind_host() -> str:
+    """The address the server is told to bind: the user's DISPATCH_HOST, else every interface."""
+    return os.environ.get("DISPATCH_HOST") or "0.0.0.0"
+
+
+def local_host() -> str:
+    """Where THIS machine reaches the server.
+
+    Loopback under a wildcard bind, which is the default and what every probe
+    and URL here assumed when the bind was hard-coded. Under a specific
+    DISPATCH_HOST nothing may be listening on 127.0.0.1 at all, and a probe
+    there would read a healthy server as dead and roll the install back.
+    """
+    host = bind_host()
+    return "127.0.0.1" if host in WILDCARD_HOSTS else host
+
+
+def local_url(port: int) -> str:
+    host = local_host()
+    return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+
+
 def port_alive(port: int, timeout: float = 1.5) -> bool:
     """Can we open a TCP connection to this port? (i.e. is something really up)"""
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+        with socket.create_connection((local_host(), port), timeout=timeout):
             return True
     except OSError:
         return False
@@ -350,10 +377,13 @@ def _supervise_once(paths: Paths, app: Path, port: int) -> int:
         # Paths.restart_marker.
         "DISPATCH_RESTART_MARKER": str(paths.restart_marker),
         "DISPATCH_PORT": str(port),
-        # Installed Dispatch is intentionally reachable on the LAN. Health
-        # probes and the PWA URL below stay loopback so localhost remains the
-        # secure browser origin; dev/default server launches remain unchanged.
-        "DISPATCH_HOST": "0.0.0.0",
+        # Installed Dispatch binds every interface by default so it can be
+        # reached on the LAN once sign-in is on — with sign-in off the server
+        # refuses every non-local peer, and turning it on needs no rebind.
+        # Health probes and the PWA URL below stay loopback so localhost
+        # remains the secure browser origin. A DISPATCH_HOST the user set wins:
+        # this used to overwrite it, so `DISPATCH_HOST=127.0.0.1` did nothing.
+        "DISPATCH_HOST": bind_host(),
         "DISPATCH_DATA_DIR": str(paths.data_dir),
         "DISPATCH_CONFIG_DIR": str(paths.config_dir),
     }
@@ -412,7 +442,7 @@ def _supervise_once(paths: Paths, app: Path, port: int) -> int:
     # start on this port must not be read as this one's.
     paths.boot_failure(port).unlink(missing_ok=True)
 
-    url = f"http://127.0.0.1:{port}"
+    url = local_url(port)
     stranded = False
     restarting = False
     # Inside the try, so a failed boot releases runtime.json too. On a first
@@ -830,7 +860,7 @@ def main() -> int:
         port = args.port or find_free_port(DEFAULT_PORT)
         print(f"starting Dispatch on {port}...")
         start(paths, app, port)
-        url = f"http://127.0.0.1:{port}"
+        url = local_url(port)
         print(f"Dispatch is up at {url}")
 
     if not args.no_window:

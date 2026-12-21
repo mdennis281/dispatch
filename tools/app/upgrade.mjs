@@ -108,7 +108,7 @@ import { spawn } from "node:child_process";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { desktopPaths } from "./paths.mjs";
+import { desktopPaths, localOrigin } from "./paths.mjs";
 import { pruneFailedPayloads } from "./failed-retention.mjs";
 import {
   assertNodeVersion,
@@ -525,7 +525,7 @@ async function health(port, timeoutMs = 3000) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: ac.signal });
+    const res = await fetch(`${localOrigin(port)}/api/health`, { signal: ac.signal });
     const body = await res.json();
     if (!body || typeof body !== "object") return null;
     // `httpStatus`, not `status`: the report has its OWN `status` field
@@ -754,14 +754,14 @@ async function recoverFromThrow(p, ctx, err, { log, tell }) {
       writeState(p, { phase: "aborted", reason: `swap threw: ${why}`, ok: false });
       tell(
         `ABORTED: the upgrade failed but nothing had moved — the app is back up at\n` +
-          `  http://127.0.0.1:${gate.port} on the payload it was already running.`,
+          `  ${localOrigin(gate.port)} on the payload it was already running.`,
       );
       return 1;
     }
     if (gate.ok) {
       writeState(p, { phase: "STUCK", reason: `swap threw mid-move: ${why}` });
       tell(
-        `STUCK: the app is serving at http://127.0.0.1:${gate.port}, but the swap died\n` +
+        `STUCK: the app is serving at ${localOrigin(gate.port)}, but the swap died\n` +
           `  mid-move and current.json may not describe it. Check: node tools/app/upgrade.mjs --status`,
       );
       return 2;
@@ -908,7 +908,7 @@ async function runSwap(p, args, ctx, { log, tell }) {
         writeState(p, { phase: "aborted", reason: "backup-rename-failed", ok: false });
         tell(
           `ABORTED: nothing was moved and the app is serving again at\n` +
-            `  http://127.0.0.1:${gate.port} (pid ${gate.report.pid}), on the old payload.`,
+            `  ${localOrigin(gate.port)} (pid ${gate.report.pid}), on the old payload.`,
         );
         return 1;
       }
@@ -948,7 +948,7 @@ async function runSwap(p, args, ctx, { log, tell }) {
       writeState(p, { phase: "rolled-back", reason: "staging-rename-failed", ok: false });
       tell(
         `ROLLED BACK — staging could not be moved in, and the previous payload is\n` +
-          `  serving again at http://127.0.0.1:${gate.port} (pid ${gate.report.pid}).`,
+          `  serving again at ${localOrigin(gate.port)} (pid ${gate.report.pid}).`,
       );
       return 1;
     }
@@ -1074,7 +1074,7 @@ async function runSwap(p, args, ctx, { log, tell }) {
     writeState(p, { phase: "done", ok: true, sha, finishedAt: new Date().toISOString() });
     tell(
       `UPGRADE OK — now running ${sha.slice(0, 12)} (pid ${gate.report.pid}) at ` +
-        `http://127.0.0.1:${probePort}\n` +
+        `${localOrigin(probePort)}\n` +
         `  Reload any open tab: the SPA and its service worker changed.`,
     );
     return 0;
@@ -1134,7 +1134,7 @@ async function runSwap(p, args, ctx, { log, tell }) {
     pruneFailedPayloads(p.failed, { log });
     writeState(p, { phase: "rolled-back", ok: false, failedPayload: failedDir });
     tell(
-      `ROLLED BACK — the previous build is running again at http://127.0.0.1:${back.port}.\n` +
+      `ROLLED BACK — the previous build is running again at ${localOrigin(back.port)}.\n` +
         `  The build that failed is kept at ${failedDir} for diagnosis.\n` +
         `  Nothing in data/ or config/ was touched.`,
     );
@@ -1249,7 +1249,7 @@ async function recover(p, args, { log, tell }) {
       finishedAt: new Date().toISOString(),
     });
     tell(
-      `RECOVERED — Dispatch is serving at http://127.0.0.1:${gate.port} (pid ${gate.report.pid}).\n` +
+      `RECOVERED — Dispatch is serving at ${localOrigin(gate.port)} (pid ${gate.report.pid}).\n` +
         `  current.json still describes ${String(readStamp(p).sha ?? "an unknown sha").slice(0, 12)};\n` +
         `  re-run the upgrade when you want the new one.`,
     );
