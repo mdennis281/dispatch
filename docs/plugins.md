@@ -2317,6 +2317,7 @@ sprinkled over the SPA's routes:
 |---|---|
 | `GET chats?projectId&status&blockedOnHuman&unmerged&since&before&q&limit&archived&cursor` (each chat's `prStatus[]`: state, CI, review — `shared/chat-pr-status.ts`) (→ `nextCursor` when the scan budget stops it; an unknown `status`, a bad boolean or `before ≤ since` is a 400 naming the valid values) | `chats:read` |
 | `GET chats/:id` (digest) · `GET chats/:id/messages?kinds&before&after&limit&fullText` | `chats:read` |
+| `GET chats/:id/stream?after&cursor&kinds&thinking` — Server-Sent Events: `ready`, `reset`, `delta`, `row`, `status`, `settled`, `end` (below) | `chats:read` |
 | `POST chats/:id/messages { text, delivery?, sender? }` | `chats:write` |
 | `POST chats { projectId, text, title?, modeId?, provider?, model?, effort? }` → 201 | `chats:create` |
 | `GET chats/:id/summary?focus` (429 + `Retry-After` past the limit) | `chats:read` |
@@ -2330,6 +2331,24 @@ sprinkled over the SPA's routes:
 | `GET openapi.json` | any |
 
 Token `projectIds` filter every route (a chat outside them is a 404).
+
+**The chat stream** (`routes/integration-stream.ts` for the socket,
+`services/chat-stream.ts` for what goes down it, frame types in
+`shared/integration-stream.ts`) exists because nothing else can show a reply as it
+is written: `message-chunk` is excluded from webhooks, the event feed records
+settled facts, and the WebSocket takes a browser ticket. `ChatStreamService` holds
+ONE bus subscription and buffers in-flight text for every chat whether or not it
+is watched, because `message-chunk` is never persisted and a caller that drops
+mid-reply reconnects to a chat nobody else is watching. Buffers end on the row,
+on a `result`, or at rest (not on `awaiting-input`, which is the same turn).
+The cursor (each frame's SSE `id`) is stateless: last row sent plus characters
+held per in-flight row. A connection listens BEFORE it reads the transcript,
+queues live events during the replay, then drains them dropping replayed rows and
+held characters — that seam is the "no gaps, no duplicates". Up to 500 rows are
+replayed; further behind is a `reset`. An open stream is one request against the
+token's rate limit; bounded instead by 8 per caller (a new stream on the same chat
+at the cap supersedes the oldest), a 60-minute max age, a token re-check on every
+15 s heartbeat, and a 4 MB unread cut-off. `settled` uses the shared settle rule.
 
 **The event feed** (`services/event-feed.ts`, contract in
 `shared/integration-events.ts`) is the pull-side twin of the webhooks, for a

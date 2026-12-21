@@ -10,7 +10,13 @@ OAuth grant if the client can do OAuth 2.1 + dynamic registration (every MCP SDK
 can); (3) scopes `chats:read`, `chats:write`, `attention:read`, `attention:answer`,
 `tools:chat` (and `projects:read`, `tools:project` to pick a project); (4) to be told
 when a chat finishes — a webhook subscription on `chat-settled` (needs
-`webhooks:manage` and an https public receiver), or polling `GET /api/integration/chats?since=`.
+`webhooks:manage` and an https public receiver), `GET chats/:id/stream` (SSE, below), or
+polling `GET /api/integration/chats?since=`.
+
+**To show a reply as it is written** (a chat UI in another app), open
+`GET /api/integration/chats/:id/stream` — see [The chat stream](#the-chat-stream-sse). Do not
+poll `GET …/messages` for it: every poll is a request against the 60/minute budget, and the
+stream is one request however long it stays open.
 
 ## Integration tokens
 
@@ -56,6 +62,7 @@ external tool are **offered** (`OFFERABLE_TOOL_SCOPES` in `@dispatch/shared`; to
 | `GET chats?projectId&status&blockedOnHuman&unmerged&since&before&q&limit&archived&cursor` → `{ chats, truncated, unscanned, nextCursor? }` — each chat carries `prStatus[]` (`state` open/merged/closed/unknown — `unknown` until the registry has seen the PR; `ci` none/running/failing/passing, `review`, `unresolvedThreads`); `unmerged=true` keeps chats with a PR not seen to merge or close (refused for `instance: stable`); `blockedOnHuman=true` is chats a permission prompt or question holds (`awaiting-input`); an unknown status is a 400 that lists the valid ones | `chats:read` |
 | `GET chats/:id` (digest) | `chats:read` |
 | `GET chats/:id/messages?kinds&before&after&limit&fullText` | `chats:read` |
+| `GET chats/:id/stream?after&cursor&kinds&thinking` — Server-Sent Events, below | `chats:read` |
 | `POST chats/:id/messages { text, delivery?: "queue"\|"interrupt", sender? }` | `chats:write` |
 | `POST chats { projectId, text, title?, modeId?, provider?, model?, effort? }` → 201 | `chats:create` |
 | `GET chats/:id/summary?focus` (cached; 429 + `Retry-After` past 30/h) | `chats:read` |
@@ -73,6 +80,50 @@ A token's `projectIds` filter every route (a chat outside them is a 404). Messag
 posted here land with `origin: "channel"` and the token's name — a card in the
 transcript, never the speech bubble, and the model is told it came from an
 integration. Sending never dismisses an open question card.
+
+## The chat stream (SSE)
+
+`GET /api/integration/chats/:id/stream` with `Authorization: Bearer dsp_…` and
+`Accept: text/event-stream`. `chats:read`; a chat outside the token's `projectIds` is a 404.
+Types for every frame: `IntegrationStreamEvents` / `IntegrationStreamRow` in `@dispatch/shared`.
+
+| `event:` | `data` |
+|---|---|
+| `ready` | `{ chatId, lastRowId, resumed }` — always first |
+| `reset` | `{ reason: "bad-cursor"\|"cursor-not-found"\|"too-far-behind", lastRowId }` — the cursor could not be honoured: re-read `GET …/messages`, the stream carries on from now |
+| `delta` | `{ messageId, channel: "text"\|"thinking", offset, delta }` — text of an assistant row still being written; `offset` is where `delta` starts in that row's text |
+| `row` | a row: `{ id, kind, ts, turn?, text?, origin?, sender?, toolUseId?, name?, label?, ok?, isError?, durationMs?, preview?, subtype?, result?, decision?, level?, status?, summary?, parentToolUseId? }` — prose whole; a `tool_use` as `label` (`Read: src/app.ts`), a `tool_result` as `ok` + a 300-char `preview` |
+| `status` | `{ status, blockedOnHuman, activity?: { state, label?, toolName?, target? }, queued?, pending? }` — `blockedOnHuman` = `awaiting-input` (a permission prompt or question waits on a person) |
+| `settled` | `{ status }` — the turn is over (same rule as `chat-settled`: at rest past the settle window, nothing queued). Once per turn |
+| `end` | `{ reason }` — `max-age`, `shutdown`, `superseded`, `slow-consumer`: reconnect; `unauthorized`, `deleted`: stop |
+
+- **Applying deltas.** Keep a buffer per `messageId`. Deltas arrive in order with no
+  overlap on one cursor; `offset` lets a client that is not sure apply them idempotently.
+  When the `row` with that id arrives, **replace** the buffer with `row.text` — the row is
+  the truth, and a reply interrupted mid-stream may never get one (drop buffers at `settled`
+  or a `result` row).
+- **Resume.** Every frame has an `id`. Reconnect with `Last-Event-ID: <id>` (or `?cursor=<id>`
+  where the header can't be set): rows after it are replayed from the transcript, then the
+  unsent tail of each reply still being written — nothing twice, nothing missing, across a
+  server restart too. Up to 500 rows are replayed; further behind is a `reset`.
+- **Where to start.** No cursor = from now. To start from what you already have, read
+  `GET …/messages` and pass `?after=<last row id>`. To catch a reply you are about to ask for,
+  open the stream BEFORE `POST …/messages`.
+- **Filters.** `kinds=` (comma-separated; default every kind but `system`) — a skipped row
+  still moves the cursor. `thinking=true` adds thinking deltas and `thinking` on assistant rows.
+- **Limits.** The stream is one request against the token's 60/minute, however long it runs.
+  At most 8 open per token: at the cap a new stream on a chat the token already streams ends
+  the oldest one there (`end: superseded`) — that is a reconnect whose dead predecessor the
+  server hasn't noticed yet; any other is a 429. The server ends a stream after 60 minutes
+  (`end: max-age`) and re-checks the token on every heartbeat (`end: unauthorized` once it
+  is revoked, expired, or an OAuth access token was replaced — refresh, then reconnect).
+  More than 4 MB unread is cut (`end: slow-consumer`).
+- **Through a proxy.** A `: heartbeat` comment every 15 s, so any proxy idle timeout above
+  that holds the stream open.
+  Responses carry `Cache-Control: no-cache, no-transform` (stops a compressing proxy buffering)
+  and `X-Accel-Buffering: no` (nginx). `retry: 3000` is sent first.
+- **Reconnect politely.** On a dropped socket or a reconnectable `end`, reconnect with the
+  last `id` after ~1–3 s, backing off on repeated failures; a 429 carries `Retry-After`.
 
 ## External MCP — `/api/mcp/integration/<category>`
 
