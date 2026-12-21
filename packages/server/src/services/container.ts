@@ -93,6 +93,7 @@ import { ScheduleRunner, scheduleRunParts, scheduleRunTitle } from "./schedule-r
 import { Notifier } from "./notifier.js";
 import { WebhookService } from "./webhooks.js";
 import { EventFeedService } from "./event-feed.js";
+import { ChatStreamService } from "./chat-stream.js";
 import { PushService } from "./push.js";
 import { AttentionQueue } from "./attention.js";
 import { HomeService } from "./home.js";
@@ -181,6 +182,7 @@ export interface ServiceOverrides {
   notifier?: Notifier;
   webhooks?: WebhookService;
   eventFeed?: EventFeedService;
+  chatStream?: ChatStreamService;
   push?: PushService;
   attention?: AttentionQueue;
   home?: HomeService;
@@ -281,6 +283,8 @@ export interface Services extends ServiceBase {
   webhooks: WebhookService;
   /** The durable "what happened" log integrations poll; see services/event-feed.ts. */
   eventFeed: EventFeedService;
+  /** Live per-chat SSE for integrations — `GET /api/integration/chats/:id/stream`; see services/chat-stream.ts. */
+  chatStream: ChatStreamService;
   /** Server-sent Web Push — the only delivery path an iOS home-screen app has. */
   push: PushService;
   attention: AttentionQueue;
@@ -857,6 +861,18 @@ export function createServices(
     new EventFeedService({
       bus,
       db: store.stateDb,
+      store,
+      getStatus: (chatId) => broker.getStatus(chatId),
+      hasPendingWork: (chatId) =>
+        broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId),
+    });
+  // The integration chat stream. Same settle inputs as the feed, for its
+  // `settled` frame; it buffers in-flight text for every chat, watched or not,
+  // because a dropped caller reconnects to a chat nobody else is watching.
+  const chatStream =
+    overrides.chatStream ??
+    new ChatStreamService({
+      bus,
       store,
       getStatus: (chatId) => broker.getStatus(chatId),
       hasPendingWork: (chatId) =>
@@ -1898,6 +1914,7 @@ export function createServices(
     notifier,
     webhooks,
     eventFeed,
+    chatStream,
     push,
     attention,
     home,
@@ -2068,6 +2085,7 @@ export function createServices(
       // every open PR as newly opened.
       safeStart("eventFeed", () => void eventFeed.start().catch((err: unknown) =>
         console.error("[Dispatch] event feed failed to start:", err)));
+      safeStart("chatStream", () => chatStream.start());
       safeStart("push", () => push.start());
       // Ahead of the limit sampler, so its first pass already sees the
       // built-in providers' accounts.
@@ -2274,6 +2292,7 @@ export function createServices(
       // Clears every retry timer; pending rows are resumed by the next boot.
       webhooks.dispose();
       eventFeed.dispose();
+      chatStream.dispose();
       push.stop();
       attention.stop();
       // Unsubscribe first, then let an in-flight sweep land rather than yanking

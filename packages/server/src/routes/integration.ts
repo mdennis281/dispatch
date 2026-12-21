@@ -26,6 +26,10 @@ import {
   INTEGRATION_EVENT_PAGE_MAX,
   INTEGRATION_EVENT_TYPES,
   INTEGRATION_SCOPES,
+  INTEGRATION_STREAM_DEFAULT_KINDS,
+  INTEGRATION_STREAM_HEARTBEAT_MS,
+  INTEGRATION_STREAM_MAX_AGE_MS,
+  INTEGRATION_STREAM_MAX_PER_TOKEN,
   isIntegrationEventType,
   INTEGRATION_TRUST_LEVELS,
   QuestionAnswerSchema,
@@ -40,6 +44,7 @@ import { personasFor } from "../services/personas.js";
 import { EventCursorError, eventReachFor } from "../services/event-feed.js";
 import { AttentionAnswerError, answerAttentionItem, buildAttentionEntries } from "../services/mcp/attention-tools.js";
 import { ProviderUnavailableError } from "../harness/index.js";
+import { registerIntegrationStreamRoute } from "./integration-stream.js";
 import {
   ScopeFailure,
   projectAllowed,
@@ -410,6 +415,9 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
     }),
   );
 
+  // Server-Sent Events for one chat — see integration-stream.ts.
+  registerIntegrationStreamRoute(app);
+
   /* -- attention -------------------------------------------------------- */
 
   app.get("/api/integration/attention", (req, reply) =>
@@ -625,6 +633,24 @@ const OPENAPI = {
           createdAt: { type: "integer" }, updatedAt: { type: "integer" },
         },
       },
+      StreamRow: {
+        type: "object",
+        description: "A `row` frame of the chat stream: prose whole, tools as a one-line label/preview",
+        required: ["id", "kind", "ts"],
+        properties: {
+          id: { type: "string" }, kind: { type: "string" }, ts: { type: "integer" }, turn: { type: "integer" },
+          parentToolUseId: { type: "string" }, text: { type: "string" }, thinking: { type: "string" },
+          origin: { type: "string", enum: ["human", "channel", "peer"] }, sender: { type: "string" }, steering: { type: "boolean" },
+          model: { type: "string" }, subagentType: { type: "string" }, toolUseId: { type: "string" }, name: { type: "string" },
+          label: { type: "string", description: "tool_use / permission: `Read: src/app.ts`, `Bash: pnpm test`" },
+          ok: { type: "boolean" }, isError: { type: "boolean" }, durationMs: { type: "integer" },
+          preview: { type: "string", description: "tool_result: the head of the output" },
+          subtype: { type: "string" }, result: { type: "string" },
+          decision: { type: "string", enum: ["allow", "deny", "pending"] },
+          level: { type: "string", enum: ["info", "warn", "error"] },
+          status: { type: "string", enum: ["completed", "failed", "stopped"] }, summary: { type: "string" },
+        },
+      },
       AttentionItem: {
         type: "object",
         properties: {
@@ -717,6 +743,37 @@ const OPENAPI = {
           properties: { text: { type: "string" }, delivery: { type: "string", enum: ["queue", "interrupt"] }, sender: { type: "string" } },
         } } } },
         responses: { "202": { description: "Accepted; `held` when the chat was mid-turn" }, "429": { description: "Peer rate limit" } } },
+    },
+    "/api/integration/chats/{id}/stream": {
+      get: {
+        ...scoped("chats:read"),
+        summary: "Server-Sent Events for one chat: text as it is generated, rows as they land, status, turn end",
+        description:
+          "`text/event-stream`. One open stream is ONE request against the rate limit however long it runs; at most " +
+          `${INTEGRATION_STREAM_MAX_PER_TOKEN} open per token (a new stream on a chat this token already streams replaces the oldest at the cap; otherwise 429). ` +
+          "Every frame has an `id`; reconnect with `Last-Event-ID: <id>` (or `?cursor=<id>`) to resume with no gaps and no duplicates — " +
+          "rows after it are replayed from the transcript, then the unsent tail of any reply still being written. " +
+          "Without a cursor the stream starts now; pass `after=<row id>` from `GET …/messages` to start from what you have read. " +
+          `A heartbeat comment every ${INTEGRATION_STREAM_HEARTBEAT_MS / 1000}s; the server ends a stream after ${INTEGRATION_STREAM_MAX_AGE_MS / 60_000} minutes with \`end\` — reconnect. ` +
+          "Events: `ready {chatId,lastRowId,resumed}` · `reset {reason,lastRowId}` (cursor unusable: re-read messages; the stream continues from now) · " +
+          "`delta {messageId,channel,offset,delta}` (apply at `offset`; the `row` with the same id supersedes it) · `row` (a StreamRow) · " +
+          "`status {status,blockedOnHuman,activity?,queued?,pending?}` · `settled {status}` (the turn is over — once per turn) · " +
+          "`end {reason}` (max-age, shutdown, superseded, slow-consumer: reconnect; unauthorized, deleted: stop).",
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+          { name: "Last-Event-ID", in: "header", schema: { type: "string" }, description: "The `id` of the last frame received" },
+          { name: "cursor", in: "query", schema: { type: "string" }, description: "Same as Last-Event-ID, for a client that cannot set the header" },
+          { name: "after", in: "query", schema: { type: "string" }, description: "Replay rows after this row id (ignored with a cursor)" },
+          { name: "kinds", in: "query", schema: { type: "string" }, description: `Comma-separated row kinds; default ${INTEGRATION_STREAM_DEFAULT_KINDS.join(",")}` },
+          { name: "thinking", in: "query", schema: { type: "boolean" }, description: "Also stream thinking deltas and include `thinking` on assistant rows" },
+        ],
+        responses: {
+          "200": { description: "The event stream", content: { "text/event-stream": { schema: { $ref: "#/components/schemas/StreamRow" } } } },
+          "400": { description: "Unknown row kind or bad query" },
+          "404": { description: "No such chat" },
+          "429": { description: "Too many open streams for this token, or the request rate limit" },
+        },
+      },
     },
     "/api/integration/attention": {
       get: { ...scoped("attention:read"), summary: "Everything waiting on a human",
