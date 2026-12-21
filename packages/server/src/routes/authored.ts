@@ -12,6 +12,7 @@
  *   GET    /api/authored/:kind                   → AuthoredItem[] (shipped, plugin, global)
  *   GET    /api/authored/:kind/:scope/:name      → { scope, path, description?, body }
  *   PUT    /api/authored/:kind/:name  { body, description? } → AuthoredItem (global)
+ *   POST   /api/authored/:kind/:name/customize { from, plugin? } → AuthoredItem | 409
  *   DELETE /api/authored/:kind/:name             → 204 | 404 (global)
  *
  * Writes go through the SAME `createAuthoringEditor` binding the config tools
@@ -29,6 +30,7 @@ import {
 } from "@dispatch/shared";
 import { createAuthoringEditor } from "../services/mcp/authoring-editor.js";
 import { parseFrontmatter } from "../services/project-config.js";
+import { AuthoredConflictError } from "../services/authored-config.js";
 
 interface WriteBody {
   body?: unknown;
@@ -105,6 +107,35 @@ export function registerAuthoredRoutes(app: FastifyInstance): void {
       }
       const item = (await ed.list(kind)).find((i) => i.scope === "global" && i.name === req.params.name);
       return item ?? reply.code(500).send({ error: "Written, but not found on re-read." });
+    },
+  );
+
+  // Customize: copy a shipped/plugin item into global, whole — see
+  // AuthoredConfigService.customize for why this is not a PUT of the body.
+  app.post<{ Params: { kind: string; name: string }; Body: { from?: unknown; plugin?: unknown } }>(
+    "/api/authored/:kind/:name/customize",
+    async (req, reply) => {
+      const kind = kindOf(req.params.kind);
+      const { from, plugin } = req.body ?? {};
+      if (!kind || (from !== "shipped" && from !== "plugin")) {
+        return reply.code(400).send({ error: "Customize needs a kind and from: shipped | plugin." });
+      }
+      const authored = app.services.authored;
+      const source = (await authored.list(kind)).find(
+        (i) =>
+          i.scope === from &&
+          i.name === req.params.name &&
+          (from !== "plugin" || plugin === undefined || i.plugin === plugin),
+      );
+      if (!source) return reply.code(404).send({ error: `No ${from} ${kind} named "${req.params.name}".` });
+      try {
+        await authored.customize(kind, req.params.name, source.path);
+      } catch (err) {
+        const code = err instanceof AuthoredConflictError ? 409 : 400;
+        return reply.code(code).send({ error: err instanceof Error ? err.message : String(err) });
+      }
+      const item = (await authored.list(kind)).find((i) => i.scope === "global" && i.name === req.params.name);
+      return item ?? reply.code(500).send({ error: "Copied, but not found on re-read." });
     },
   );
 

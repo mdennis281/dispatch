@@ -27,7 +27,8 @@
  * throw with a real reason, because the caller is a tool that has to report it.
  */
 import { join, dirname, resolve, basename } from "node:path";
-import { readdir, readFile, writeFile, mkdir, rm } from "node:fs/promises";
+import { readdir, readFile, writeFile, mkdir, rm, cp, copyFile } from "node:fs/promises";
+import { stringify as stringifyYaml } from "yaml";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -369,7 +370,7 @@ export class AuthoredConfigService {
       const dir = join(this.globalSkillsDir(), name);
       await mkdir(dir, { recursive: true });
       const path = join(dir, "SKILL.md");
-      await writeFile(path, renderSkill(name, description, body), "utf8");
+      await writeFile(path, renderSkill(name, description, body, await existingFrontmatter(path)), "utf8");
       return path;
     }
     const dir = kind === "persona" ? join(this.globalRoot, "personas") : this.globalInstructionsDir();
@@ -377,6 +378,41 @@ export class AuthoredConfigService {
     const path = join(dir, `${name}.md`);
     await writeFile(path, `${body.trimEnd()}\n`, "utf8");
     return path;
+  }
+
+  /**
+   * Copy a shipped/plugin item into the global scope under the same name — the
+   * Settings page's "Customize". A COPY, not a write of the body: a shipped
+   * skill like `mcp-setup` is a directory whose SKILL.md cites
+   * `references/*.md`, and the skill materializer ships the whole directory. A
+   * global override rebuilt from SKILL.md alone would shadow the original by
+   * name and leave the model following links to files that no longer exist.
+   *
+   * Refuses when a global copy already exists: that copy may hold edits, and
+   * "customize" silently resetting it to upstream is how they'd be lost.
+   */
+  async customize(kind: AuthoredKind, name: string, sourcePath: string): Promise<string> {
+    assertName(name);
+    if ((await this.list(kind)).some((i) => i.scope === "global" && i.name === name)) {
+      throw new AuthoredConflictError(`A global ${kind} named "${name}" already exists — edit that one instead.`);
+    }
+    if (kind === "skill") {
+      const target = join(this.globalSkillsDir(), name);
+      // A flat `skills/<name>.md` has no directory of its own — its dirname is
+      // the whole skills dir, which must never be copied wholesale.
+      if (basename(sourcePath).toLowerCase() === "skill.md") {
+        await cp(dirname(sourcePath), target, { recursive: true });
+      } else {
+        await mkdir(target, { recursive: true });
+        await copyFile(sourcePath, join(target, "SKILL.md"));
+      }
+      return join(target, "SKILL.md");
+    }
+    const dir = kind === "persona" ? join(this.globalRoot, "personas") : this.globalInstructionsDir();
+    await mkdir(dir, { recursive: true });
+    const target = join(dir, `${name}.md`);
+    await copyFile(sourcePath, target);
+    return target;
   }
 
   /**
@@ -459,10 +495,38 @@ export function assertName(name: string): void {
  * description to decide whether to surface the skill at all, so a skill written
  * without one is a skill the model never reaches for.
  */
-export function renderSkill(name: string, description: string | undefined, body: string): string {
+export function renderSkill(
+  name: string,
+  description: string | undefined,
+  body: string,
+  /** Frontmatter keys to carry over from the file being replaced (allowed-tools,
+   *  model, …). `name`/`description` here are ignored — the arguments win. */
+  extra?: Record<string, unknown>,
+): string {
   const desc = (description ?? "").replace(/\r?\n/g, " ").trim();
-  const front = ["---", `name: ${name}`, `description: ${desc || name}`, "---", ""];
+  const rest = Object.fromEntries(
+    Object.entries(extra ?? {}).filter(([k]) => k !== "name" && k !== "description"),
+  );
+  const carried = Object.keys(rest).length ? stringifyYaml(rest).trimEnd().split("\n") : [];
+  const front = ["---", `name: ${name}`, `description: ${desc || name}`, ...carried, "---", ""];
   return `${front.join("\n")}\n${body.trim()}\n`;
+}
+
+/** A write/customize that would clobber an existing item — a 409, not a 400. */
+export class AuthoredConflictError extends Error {}
+
+/**
+ * The frontmatter of a skill file about to be overwritten, so a save from an
+ * editor that only knows `description` + body doesn't silently strip the keys
+ * it never showed (`allowed-tools`, `model`, …). Empty when there is no file or
+ * its frontmatter doesn't parse.
+ */
+async function existingFrontmatter(path: string): Promise<Record<string, unknown>> {
+  try {
+    return parseFrontmatter(await readFile(path, "utf8")).data;
+  } catch {
+    return {};
+  }
 }
 
 /** Last path segment, tolerant of either separator. */

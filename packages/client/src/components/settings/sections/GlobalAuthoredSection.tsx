@@ -306,18 +306,27 @@ function AuthoredEditor({
     }
   };
 
+  // Viewing the struck-through upstream row of something already customized:
+  // Customize would reset the global copy to upstream and lose its edits, so
+  // the only offer is to go edit that copy.
+  const hasGlobal = editing.mode === "view" && taken.has(editing.item.name);
+
   const customize = async () => {
     if (editing.mode !== "view") return;
-    // Copy the upstream body into a global file of the same name, then edit
-    // that. Writing first (rather than opening a blank "new" form) is what
-    // makes the override exist the moment you click, matching what the row
-    // list will show when you come back.
+    if (hasGlobal) {
+      onCustomize(editing.item.name);
+      return;
+    }
+    // Server-side copy, not a save of `body`: a skill is a DIRECTORY whose
+    // SKILL.md can cite `references/*.md`, and frontmatter beyond
+    // `description` that this editor never shows — both survive a copy and
+    // neither survives a rebuild from two text fields.
     setBusy(true);
     setError(null);
     try {
-      await api.authored.save(kind, editing.item.name, {
-        body,
-        ...(kind === "skill" ? { description: description.trim() } : {}),
+      await api.authored.customize(kind, editing.item.name, {
+        scope: editing.item.scope,
+        plugin: editing.item.plugin,
       });
       onCustomize(editing.item.name);
     } catch (err) {
@@ -397,8 +406,13 @@ function AuthoredEditor({
           {readOnly ? "Close" : "Cancel"}
         </Button>
         {readOnly ? (
-          <Button variant="primary" leftIcon={<Copy />} disabled={busy || loading} onClick={() => void customize()}>
-            Customize as global
+          <Button
+            variant="primary"
+            leftIcon={hasGlobal ? <SquarePen /> : <Copy />}
+            disabled={busy || loading}
+            onClick={() => void customize()}
+          >
+            {hasGlobal ? "Edit your global copy" : "Customize as global"}
           </Button>
         ) : (
           <Button variant="primary" disabled={!canSave} onClick={() => void save()}>

@@ -1133,6 +1133,12 @@ export const api = {
       get<AuthoredBody>(`/api/authored/${kind}/${scope}/${encodeURIComponent(name)}`),
     save: (kind: AuthoredKind, name: string, body: { body: string; description?: string }) =>
       put<AuthoredItem>(`/api/authored/${kind}/${encodeURIComponent(name)}`, body),
+    /** Copy a shipped/plugin item (whole directory, for a skill) into global. 409 if one exists. */
+    customize: (kind: AuthoredKind, name: string, from: { scope: AuthoredScope; plugin?: string }) =>
+      post<AuthoredItem>(`/api/authored/${kind}/${encodeURIComponent(name)}/customize`, {
+        from: from.scope,
+        plugin: from.plugin,
+      }),
     remove: (kind: AuthoredKind, name: string) =>
       del<void>(`/api/authored/${kind}/${encodeURIComponent(name)}`),
   },
