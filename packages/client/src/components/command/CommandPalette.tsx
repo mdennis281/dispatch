@@ -535,7 +535,7 @@ export function CommandPalette({
         subtitle: s.blurb,
         group: "Navigate",
         icon: <s.icon />,
-        keywords: `settings preferences ${s.blurb}`,
+        keywords: `settings preferences ${s.blurb} ${s.keywords ?? ""}`,
         run: () => openAppSettings(s.id),
         ...(s.id === "keybinds" ? { keybind: "settings.keybinds" as const } : {}),
       });

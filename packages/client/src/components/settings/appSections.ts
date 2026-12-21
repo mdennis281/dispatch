@@ -29,6 +29,7 @@ import {
   HardDrive,
   GitPullRequest,
   Activity,
+  Wand2,
 } from "lucide-react";
 import type { AppSettingsSection } from "../../stores/view.js";
 import { useSlots, type Registered } from "../../plugins/slots.js";
@@ -43,6 +44,9 @@ export interface AppSectionDef {
   /** Shown under the heading in the detail pane. Omitted where the section's
    *  own component already opens with an explanation (auth, updates, system). */
   explainer?: string;
+  /** What the settings search matches beyond label + blurb: the names of the
+   *  controls on the page, and the words someone would type looking for them. */
+  keywords?: string;
 }
 
 export const APP_SECTIONS: AppSectionDef[] = [
@@ -53,6 +57,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Light, dark, or follow the OS",
     explainer:
       "Saved in this browser only, and applies immediately.",
+    keywords: "theme light dark mode colour color os system font",
   },
   {
     id: "keybinds",
@@ -63,6 +68,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
       "Saved in this browser only, and applies immediately — shortcuts belong to a keyboard, " +
       "so a Mac, a PC and a phone each keep their own. Click a shortcut, then press the keys " +
       "you want.",
+    keywords: "keyboard shortcuts hotkeys keys send enter submit bindings",
   },
   {
     id: "chat",
@@ -71,6 +77,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "What a new chat starts as",
     explainer:
       "What a new chat starts as. Projects and individual chats can override these.",
+    keywords: "default model effort harness provider mode persona new chat claude codex",
   },
   {
     id: "review",
@@ -79,6 +86,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Reviewer, review rounds, worktree cleanup",
     explainer:
       "Who reviews agents' PRs, for how many rounds, and what is cleaned up after a merge.",
+    keywords: "reviewer pr pull request rounds worktree cleanup merge shipping",
   },
   {
     id: "permissions",
@@ -87,6 +95,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Tools that never ask first",
     explainer:
       "Tools every chat may use without asking. Saved immediately.",
+    keywords: "allow tools always allow auto-allow prompt approve bash",
   },
   {
     id: "accounts",
@@ -95,6 +104,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Several accounts per provider",
     explainer:
       "Logins for each provider. A chat runs under one, picked from its composer.",
+    keywords: "login logins provider subscription api key claude codex account",
   },
   {
     // The id stays `context` (palette, deep links); only the label moved. It was
@@ -106,6 +116,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Concurrency, idle chats, compaction",
     explainer:
       "How many chats run at once, when idle ones stop, and how context is compacted.",
+    keywords: "concurrency sessions idle retire compaction compact auto-compact token limits context window",
   },
   {
     id: "retention",
@@ -114,6 +125,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "How much history loads, and how long it is kept",
     explainer:
       "How many chats load, and when expired data and idle chats are deleted.",
+    keywords: "history delete expire prune chats load archive",
   },
   {
     id: "storage",
@@ -122,6 +134,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "What this browser keeps, and the artifact cache",
     explainer:
       "What this browser stores for Dispatch, including the artifact cache.",
+    keywords: "cache artifact browser indexeddb localstorage quota",
   },
   {
     id: "agent-context",
@@ -130,6 +143,16 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "House rules and memory, on every turn",
     explainer:
       "House rules and memory sent with every turn. Each costs tokens; projects can override.",
+    keywords: "house rules memory budget tokens prompt",
+  },
+  {
+    id: "authored",
+    icon: Wand2,
+    label: "Skills & personas",
+    blurb: "Global skills, personas and instructions",
+    explainer:
+      "Guidance for every project on this machine. A project's own copy of the same name wins.",
+    keywords: "skill skills persona personas instruction instructions global prompt role procedure slash command",
   },
   {
     id: "notifications",
@@ -138,6 +161,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Desktop toasts and push webhooks",
     explainer:
       "How Dispatch reaches you when an agent needs you or finishes.",
+    keywords: "toast desktop push webhook ntfy alert sound",
   },
   {
     id: "plugins",
@@ -146,6 +170,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Installed extensions, and catalogs to add more",
     explainer:
       "Built-in and installed extensions. Turning one on needs a restart.",
+    keywords: "extensions mods catalog install marketplace",
   },
   {
     id: "auth",
@@ -154,6 +179,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Who can reach this instance",
     explainer:
       "Who can reach this instance over the network.",
+    keywords: "password network remote login token access lan",
   },
   {
     id: "integrations",
@@ -162,6 +188,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Tokens and webhooks for outside tools",
     explainer:
       "Tokens for tools that call Dispatch, and webhooks it sends. Both apply immediately.",
+    keywords: "api tokens webhooks outside tools cli",
   },
   {
     // UpdateBanner renders nothing on a build run from source, where an update
@@ -172,6 +199,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Channel, version, and installing",
     explainer:
       "Which release channel this install follows, and installing updates.",
+    keywords: "channel stable unstable prerelease version upgrade release install",
   },
   {
     id: "system",
@@ -180,6 +208,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Restart or stop the server",
     explainer:
       "Restart or stop the server. Both interrupt every running chat.",
+    keywords: "restart stop shutdown server quit",
   },
 ];
 

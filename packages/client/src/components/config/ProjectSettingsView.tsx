@@ -520,6 +520,8 @@ export function ProjectSettingsView() {
         label: s.label,
         blurb: s.blurb,
         group: s.group,
+        // The explainer is the one place each section names what it holds.
+        keywords: `${s.noun} ${s.explainer}`,
         count: s.countable === false || s.id === "personas" || s.id === "secrets" ? null : sectionItems(s.id, config, memories).length,
         // Every pane that edits a draft behind the ONE Save gets the warn dot.
         // Marking only Workflow meant reviewer edits looked saved from the

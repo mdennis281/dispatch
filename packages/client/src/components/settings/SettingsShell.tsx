@@ -21,13 +21,14 @@
  * selected lives in the view store (see stores/view), so the command palette can
  * address a subpage directly and the choice survives a trip to a chat and back.
  */
-import { Fragment, useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { ChevronLeft } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { ChevronLeft, Search, X } from "lucide-react";
 import { Chip } from "../ui/Chip.js";
 import { IconButton } from "../ui/IconButton.js";
 import { ScrollArea } from "../ui/ScrollArea.js";
 import { useLayoutMode } from "../../stores/layout.js";
 import { cn } from "../../lib/cn.js";
+import { matchSections } from "./sectionSearch.js";
 
 export interface ShellSection<Id extends string> {
   id: Id;
@@ -46,6 +47,12 @@ export interface ShellSection<Id extends string> {
    * without them, one with a handful doesn't need them.
    */
   group?: string;
+  /**
+   * Extra words the rail's search box matches, beyond label and blurb — the
+   * names of the settings INSIDE the section. "Where is the update channel"
+   * is answered by typing "channel", not by knowing it lives under Updates.
+   */
+  keywords?: string;
 }
 
 export function SettingsShell<Id extends string>({
@@ -85,6 +92,13 @@ export function SettingsShell<Id extends string>({
     if (compact) setShowIndex(true);
   }, [compact]);
 
+  const [query, setQuery] = useState("");
+  const shown = useMemo(() => matchSections(sections, query), [sections, query]);
+  const pick = (id: Id) => {
+    onSelect(id);
+    setShowIndex(false);
+  };
+
   const activeSection = sections.find((s) => s.id === active) ?? sections[0];
   const showRail = !compact || showIndex;
   const showDetail = !compact || !showIndex;
@@ -97,12 +111,52 @@ export function SettingsShell<Id extends string>({
       )}
       aria-label={`${title} sections`}
     >
+      <div className="shrink-0 px-2 pt-2">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter opens the best match, so "type, Enter" is the whole trip.
+              if (e.key === "Enter" && shown[0]) {
+                e.preventDefault();
+                pick(shown[0].id);
+              } else if (e.key === "Escape" && query) {
+                e.stopPropagation();
+                setQuery("");
+              }
+            }}
+            placeholder={`Search ${title.toLowerCase()}…`}
+            aria-label={`Search ${title.toLowerCase()}`}
+            className={cn(
+              "w-full rounded-md border border-line bg-inset py-1.5 pl-7 pr-7 text-sm text-primary",
+              "placeholder:text-faint outline-none transition-colors hover:border-line-strong focus:border-accent-line",
+              "[&::-webkit-search-cancel-button]:hidden",
+            )}
+          />
+          {query && (
+            <IconButton
+              size="sm"
+              tip="Clear search"
+              className="absolute right-0.5 top-1/2 -translate-y-1/2"
+              onClick={() => setQuery("")}
+            >
+              <X />
+            </IconButton>
+          )}
+        </div>
+      </div>
       <ScrollArea className="min-h-0 flex-1 p-2">
         <div className="space-y-0.5">
-          {sections.map((s, i) => {
+          {shown.length === 0 && (
+            <p className="px-2.5 py-3 text-xs text-faint">Nothing matches “{query.trim()}”.</p>
+          )}
+          {shown.map((s, i) => {
             const Icon = s.icon;
             const selected = !compact && s.id === active;
-            const heading = s.group && s.group !== sections[i - 1]?.group ? s.group : null;
+            const heading = s.group && s.group !== shown[i - 1]?.group ? s.group : null;
             return (
               <Fragment key={s.id}>
                 {heading && (
@@ -123,10 +177,7 @@ export function SettingsShell<Id extends string>({
                   // is current — the rail IS the index, and the detail it would
                   // point at isn't on screen.
                   aria-current={selected ? "page" : undefined}
-                  onClick={() => {
-                    onSelect(s.id);
-                    setShowIndex(false);
-                  }}
+                  onClick={() => pick(s.id)}
                   className={cn(
                     // 44px minimum on the index, where these are thumb targets.
                     "flex w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors [&_svg]:size-4",
@@ -142,7 +193,7 @@ export function SettingsShell<Id extends string>({
                     {/* The blurb only earns its line on the index, where the row
                         is the whole screen wide and there's nothing beside it to
                         explain what the label means. */}
-                    {compact && (
+                    {(compact || query.trim()) && (
                       <span className="block truncate text-2xs text-faint">{s.blurb}</span>
                     )}
                   </span>

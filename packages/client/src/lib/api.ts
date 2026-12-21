@@ -5,6 +5,9 @@
  * changing call sites.
  */
 import type {
+  AuthoredItem,
+  AuthoredKind,
+  AuthoredScope,
   CommitMessageAvailability,
   Persona,
   ScheduleInput,
@@ -597,6 +600,14 @@ export class ApiError extends Error {
 /** Base for all requests. Same-origin in prod; Vite proxies /api in dev. */
 const BASE = "";
 
+/** One authored item's editable content. A skill's frontmatter is split out. */
+export interface AuthoredBody {
+  scope: AuthoredScope;
+  path: string;
+  description?: string;
+  body: string;
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -1110,6 +1121,20 @@ export const api = {
       ),
     remove: (projectId: string, name: string) =>
       del<void>(`/api/projects/${projectId}/memory/${encodeURIComponent(name)}`),
+  },
+
+  /**
+   * App-level skills, personas and instructions (routes/authored.ts). Lists
+   * every scope above `project`; only `global` is writable.
+   */
+  authored: {
+    list: (kind: AuthoredKind) => get<AuthoredItem[]>(`/api/authored/${kind}`),
+    read: (kind: AuthoredKind, scope: AuthoredScope, name: string) =>
+      get<AuthoredBody>(`/api/authored/${kind}/${scope}/${encodeURIComponent(name)}`),
+    save: (kind: AuthoredKind, name: string, body: { body: string; description?: string }) =>
+      put<AuthoredItem>(`/api/authored/${kind}/${encodeURIComponent(name)}`, body),
+    remove: (kind: AuthoredKind, name: string) =>
+      del<void>(`/api/authored/${kind}/${encodeURIComponent(name)}`),
   },
 
   /* house rules — the human-owned, size-capped block every session gets */
