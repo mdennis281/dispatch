@@ -13,6 +13,7 @@ import { WsClientActionSchema, type WsServerEvent } from "@dispatch/shared";
 import { readInstalledRelease } from "../services/release.js";
 import { dispatchClientAction } from "./dispatch.js";
 import type { PermissionActor } from "../services/session-broker.js";
+import { READ_ONLY_MESSAGE, viewerMaySend } from "../viewer-policy.js";
 
 /** ws readyState OPEN (avoids importing the `ws` package for a constant). */
 const WS_OPEN = 1;
@@ -124,6 +125,10 @@ export function registerWsRoutes(app: FastifyInstance): void {
     // session, and an integration token cannot mint one (routes/auth.ts).
     const sessionIdentity = req.authIdentity?.kind === "user" ? req.authIdentity : undefined;
     const actor = socketActor(req.authIdentity);
+    // Fixed for the socket's life, like `actor`: the identity poll below closes
+    // the socket if the account's role changes, so a demoted viewer reconnects
+    // as one rather than keeping the rights they had when they connected.
+    const readOnly = sessionIdentity?.user.role === "viewer";
     const unsubRevocation = sessionIdentity
       ? app.auth.onSessionRevoked((id) => {
           if (id === sessionIdentity.sessionId) socket.close(4401, "session revoked");
@@ -185,6 +190,13 @@ export function registerWsRoutes(app: FastifyInstance): void {
       // this one connection, not about any chat.
       if (parsed.data.type === "ping") {
         send({ type: "pong", nonce: parsed.data.nonce });
+        return;
+      }
+      // Checked after parsing so a viewer's malformed frame still gets the
+      // same "invalid" answer as anyone's, and before dispatch so a refused
+      // action never reaches a service. Default-deny: see viewer-policy.ts.
+      if (readOnly && !viewerMaySend(parsed.data.type)) {
+        send({ type: "error", code: "read-only", message: READ_ONLY_MESSAGE, detail: `refused: ${parsed.data.type}` });
         return;
       }
       void dispatchClientAction(app.services, parsed.data, actor);

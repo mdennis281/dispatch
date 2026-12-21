@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import type { UserRole } from "@dispatch/shared";
 import { AuthFailure, REFRESH_COOKIE, type RequestIdentity } from "../services/auth.js";
-import { refuseNonOwner } from "./owner-only.js";
+import { refuseBelowRole } from "./role-gate.js";
 
 function bearer(req: FastifyRequest): string | undefined {
   const value = req.headers.authorization;
@@ -63,9 +64,9 @@ export function registerAuthRoutes(app: FastifyInstance): void {
   // sign-in off for everyone. With auth off there is no identity and the local
   // user is the owner, which is the fresh-install prompt this exists for.
   app.post("/api/auth/first-run/dismiss", (req, reply) => {
-    const refused = refuseNonOwner(req, reply, {
+    const refused = refuseBelowRole(req, reply, "owner", {
       token: "Integration tokens cannot change sign-in.",
-      member: "Only the owner can change sign-in.",
+      insufficient: "Only the owner can change sign-in.",
     });
     if (refused) return refused;
     return run(async () => { await auth.dismissFirstRun(); return { ok: true }; }, reply);
@@ -128,7 +129,11 @@ export function registerAuthRoutes(app: FastifyInstance): void {
     if (typeof value !== "string") throw new AuthFailure(400, "`value` must be a string.");
     return auth.setTrustProxy(identity(req), value);
   }, reply));
-  app.post("/api/auth/setup-codes", (req, reply) => run(() => auth.createSetupCode(identity(req)), reply));
+  // A bodyless POST still mints a member link: that is what every invite was
+  // before roles, and what an older SPA (the other instance's) still sends.
+  app.post("/api/auth/setup-codes", (req, reply) => run(() => auth.createSetupCode(
+    identity(req), (req.body as { role?: UserRole } | undefined)?.role ?? "member",
+  ), reply));
   app.post("/api/auth/password", (req, reply) => run(async () => {
     await auth.updatePassword(identity(req), req.body as { currentPassword: string; password: string }); return { ok: true };
   }, reply));
@@ -153,6 +158,9 @@ export function registerAuthRoutes(app: FastifyInstance): void {
   app.post("/api/auth/users/:id/reset", (req, reply) => run(async () => {
     await auth.ownerResetUser(identity(req), (req.params as { id: string }).id, (req.body as { password?: string })?.password ?? ""); return { ok: true };
   }, reply));
+  app.put("/api/auth/users/:id/role", (req, reply) => run(() => auth.setUserRole(
+    identity(req), (req.params as { id: string }).id, (req.body as { role?: UserRole } | undefined)?.role as UserRole,
+  ), reply));
   app.delete("/api/auth/users/:id", (req, reply) => run(async () => {
     await auth.ownerDeleteUser(identity(req), (req.params as { id: string }).id); return { ok: true };
   }, reply));

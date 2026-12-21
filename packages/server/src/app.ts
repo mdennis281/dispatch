@@ -12,6 +12,7 @@ import fastifyStatic from "@fastify/static";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { existsSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { config as defaultConfig, type ServerConfig } from "./config.js";
 import { bus as defaultBus, type EventBus } from "./bus.js";
 import { Store } from "./store/index.js";
@@ -39,6 +40,7 @@ import {
   loopbackPortsOf,
   originCheckApplies,
 } from "./same-origin.js";
+import { isWithin, viewerPathParams, viewerRefusal } from "./viewer-policy.js";
 import { AuthService, type AnyRequestIdentity } from "./services/auth.js";
 import { OAuthServer } from "./services/oauth-server.js";
 import { INTEGRATION_TOKEN_PREFIX } from "@dispatch/shared";
@@ -243,6 +245,24 @@ export async function buildApp(
     return reply.code(401).send({ error: message });
   };
 
+  /**
+   * Whether a viewer-supplied repo path is a registered project's checkout or
+   * lies under its worktree root. Both sides go through `realpath`, so a
+   * junction inside a project that points elsewhere on disk is judged by where
+   * it LEADS — git follows it, so this has to.
+   */
+  const insideAProject = async (candidate: string): Promise<boolean> => {
+    const target = await realpath(candidate).catch(() => resolve(candidate));
+    for (const project of realProjects(await store.listProjects().catch(() => []))) {
+      if (!project.repoPath) continue;
+      for (const root of [project.repoPath, services.worktrees.worktreeRoot(project)]) {
+        const real = await realpath(root).catch(() => resolve(root));
+        if (isWithin(real, target)) return true;
+      }
+    }
+    return false;
+  };
+
   // A single gate covers every current and future API route. Missing auth
   // settings resolve to disabled.
   app.addHook("onRequest", async (req, reply) => {
@@ -324,6 +344,8 @@ export async function buildApp(
       const found = await auth.authenticateWs(ticket);
       if (!found) return reply.code(401).send({ error: "Authentication required." });
       req.authIdentity = found;
+      // A viewer may open both sockets — watching is the point — and is held
+      // to reads frame by frame inside them (ws.ts, browser-preview.ts).
       return;
     }
     if (!path.startsWith("/api/")) return;
@@ -360,6 +382,18 @@ export async function buildApp(
     const found = await auth.authenticateAccess(token);
     if (!found) return unauthorized(reply, path, "Authentication required.");
     req.authIdentity = found;
+    // Read-only accounts are held here, once, for every route that exists or
+    // will — see viewer-policy.ts for why this is default-deny rather than a
+    // check in each handler.
+    if (found.user.role === "viewer") {
+      const refusal = viewerRefusal(req.method, path);
+      if (refusal) return reply.code(403).send({ error: refusal, readOnly: true });
+      for (const candidate of viewerPathParams(path, (req.query ?? {}) as Record<string, unknown>)) {
+        if (!(await insideAProject(candidate))) {
+          return reply.code(403).send({ error: "Read-only access covers repositories inside a project only.", readOnly: true });
+        }
+      }
+    }
   });
 
   await app.register(fastifyWebsocket);

@@ -38,7 +38,7 @@ import {
   PluginUpdateRequestSchema,
 } from "@dispatch/shared";
 import { PluginLifecycleError, PluginNotFound, PluginSettingsInvalid } from "../plugins/service.js";
-import { refuseNonOwner } from "./owner-only.js";
+import { refuseBelowRole } from "./role-gate.js";
 import { PluginInspectError } from "../plugins/inspect/index.js";
 
 const EnabledBody = z.object({ enabled: z.boolean() });
@@ -66,7 +66,7 @@ const InstallBody = PluginInstallRequestSchema.extend({
  */
 const INSTALL_REFUSALS = {
   token: "Integration tokens cannot install plugins.",
-  member: "Only the owner can install, update or remove plugins.",
+  insufficient: "Only the owner can install, update or remove plugins.",
 };
 
 function inspectFailure(reply: FastifyReply, err: unknown): FastifyReply {
@@ -140,7 +140,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
 
   // Owner-only: the policy decides whether code gets installed unattended.
   app.put<{ Params: { id: string } }>("/api/plugins/:id/auto-update", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     const parsed = PluginAutoUpdateRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "policy must be off, notify or auto" });
@@ -152,7 +152,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   });
 
   app.get("/api/plugins/updates", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     return app.services.pluginUpdates.status();
   });
@@ -165,7 +165,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   });
 
   app.post("/api/plugins/inspect", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     const parsed = PluginInspectRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "url is required" });
@@ -177,7 +177,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   });
 
   app.post("/api/plugins/install", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     const parsed = InstallBody.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -194,7 +194,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   // Owner-only for the same reason as inspect: a check makes this server
   // fetch from the recorded remote, and an update installs code.
   app.post<{ Params: { id: string } }>("/api/plugins/:id/check-update", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     try {
       return await app.services.pluginInspector.checkUpdate(req.params.id);
@@ -204,7 +204,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   });
 
   app.post<{ Params: { id: string } }>("/api/plugins/:id/update", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     const parsed = PluginUpdateRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues.map((i) => i.message).join("; ") });
@@ -216,7 +216,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   });
 
   app.get<{ Params: { id: string } }>("/api/plugins/:id/uninstall", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     try {
       return await plugins.uninstallPreview(req.params.id);
@@ -226,7 +226,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   });
 
   app.post<{ Params: { id: string } }>("/api/plugins/:id/uninstall", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     const parsed = PluginUninstallRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "purge must be a boolean" });
@@ -241,7 +241,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   // forget them once the owner has cleaned up by hand. Owner-only, like
   // uninstall — discarding is how an orphaned container stops being tracked.
   app.post<{ Params: { id: string } }>("/api/plugins/:id/cleanups/retry", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     try {
       // Answers at once; the retry runs on (see `retryCleanups`).
@@ -252,7 +252,7 @@ export function registerPluginRoutes(app: FastifyInstance): void {
   });
 
   app.delete<{ Params: { id: string } }>("/api/plugins/:id/cleanups", async (req, reply) => {
-    const refused = refuseNonOwner(req, reply, INSTALL_REFUSALS);
+    const refused = refuseBelowRole(req, reply, "owner", INSTALL_REFUSALS);
     if (refused) return refused;
     try {
       return await plugins.discardCleanups(req.params.id);

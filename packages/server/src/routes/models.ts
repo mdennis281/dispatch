@@ -23,7 +23,7 @@ import {
   subscriptionFor,
 } from "@dispatch/shared";
 import { accountOf, subscriptionStatuses } from "../services/subscriptions.js";
-import { refuseNonOwner } from "./owner-only.js";
+import { refuseBelowRole } from "./role-gate.js";
 import { AccountLoginError } from "../services/account-login.js";
 
 /**
@@ -33,7 +33,7 @@ import { AccountLoginError } from "../services/account-login.js";
  */
 const SIGN_IN_REFUSALS = {
   token: "Integration tokens cannot sign accounts in.",
-  member: "Only the owner can sign accounts in.",
+  insufficient: "Only the owner can sign accounts in.",
 };
 
 function loginFailure(reply: FastifyReply, err: unknown): FastifyReply {
@@ -112,7 +112,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   });
 
   app.post<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseNonOwner(req, reply, SIGN_IN_REFUSALS)) return reply;
+    if (refuseBelowRole(req, reply, "owner", SIGN_IN_REFUSALS)) return reply;
     try {
       return await app.services.accountLogins.start(req.params.id);
     } catch (err) {
@@ -121,7 +121,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   });
 
   app.get<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseNonOwner(req, reply, SIGN_IN_REFUSALS)) return reply;
+    if (refuseBelowRole(req, reply, "owner", SIGN_IN_REFUSALS)) return reply;
     // "None ran" is an answer, not an error: the pane asks on every visit, and
     // a 404 per account was a console full of red for nothing.
     return { flow: app.services.accountLogins.get(req.params.id) ?? null };
@@ -130,7 +130,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string }; Body: { code?: unknown } }>(
     "/api/subscriptions/:id/login/code",
     async (req, reply) => {
-      if (refuseNonOwner(req, reply, SIGN_IN_REFUSALS)) return reply;
+      if (refuseBelowRole(req, reply, "owner", SIGN_IN_REFUSALS)) return reply;
       const code = req.body?.code;
       if (typeof code !== "string" || !code.trim() || code.length > 4096) {
         return reply.code(400).send({ error: "A code is required." });
@@ -144,7 +144,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   );
 
   app.delete<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseNonOwner(req, reply, SIGN_IN_REFUSALS)) return reply;
+    if (refuseBelowRole(req, reply, "owner", SIGN_IN_REFUSALS)) return reply;
     app.services.accountLogins.cancel(req.params.id);
     return { ok: true };
   });
