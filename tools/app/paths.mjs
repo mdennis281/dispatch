@@ -31,6 +31,27 @@ export function localDataDir(env = process.env) {
   );
 }
 
+/** The addresses Node reads as "every interface" — mirrors WILDCARD in packages/server/src/start.ts. */
+const WILDCARD_HOSTS = new Set(["0.0.0.0", "::", "::0"]);
+
+/**
+ * Where THIS machine reaches the installed server. MIRROR of `local_host()` in
+ * launch.py, which binds `DISPATCH_HOST` (default every interface). Loopback
+ * under a wildcard bind; under a specific address nothing may be listening on
+ * 127.0.0.1 at all, and a probe there reads a healthy server as dead — which
+ * after a swap is a rollback of a good upgrade.
+ */
+export function localHost(env = process.env) {
+  const host = env.DISPATCH_HOST || "0.0.0.0";
+  return WILDCARD_HOSTS.has(host) ? "127.0.0.1" : host;
+}
+
+/** `http://<localHost>:<port>`, bracketing an IPv6 address. MIRROR of `local_url()` in launch.py. */
+export function localOrigin(port, env = process.env) {
+  const host = localHost(env);
+  return `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+}
+
 /** Root of the installed deployment. `DISPATCH_HOME` overrides for testing. */
 export function desktopRoot(env = process.env) {
   if (env.DISPATCH_HOME) return resolve(env.DISPATCH_HOME);

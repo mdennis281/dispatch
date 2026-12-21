@@ -671,6 +671,18 @@ function createPosixLauncher(root, python) {
   }
 }
 
+/**
+ * Where this machine reaches the server launch.py is about to start — a copy
+ * of `localOrigin` in tools/app/paths.mjs, inlined because the bootstrap
+ * scripts fetch this file on its own. Loopback unless DISPATCH_HOST names a
+ * specific address, where nothing may be on 127.0.0.1 to open.
+ */
+export function localOrigin(port, env = process.env) {
+  const wanted = env.DISPATCH_HOST || "0.0.0.0";
+  const host = ["0.0.0.0", "::", "::0"].includes(wanted) ? "127.0.0.1" : wanted;
+  return `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+}
+
 function openBrowser(url) {
   const commands =
     platform() === "win32"
@@ -918,7 +930,7 @@ async function main() {
         if (args.start) {
           const launcher = join(app, "tools", "app", "launch.py");
           launch(python, launcher, ["--no-window", "--target", root]);
-          if (args.open) openBrowser("http://127.0.0.1:4318");
+          if (args.open) openBrowser(localOrigin(4318));
         }
 
         if (autostart) registerAutostart();
@@ -936,7 +948,7 @@ async function main() {
         console.log(`  app   : ${app}`);
         console.log(`  data  : ${join(root, "data")}`);
         console.log(`  config: ${join(root, "config")}`);
-        if (args.start) console.log("  open  : http://127.0.0.1:4318");
+        if (args.start) console.log(`  open  : ${localOrigin(4318)}`);
         console.log(`  login : ${autostart ? "starts automatically" : "manual (--no-autostart)"}`);
         // Said rather than asked: this runs unattended (install-smoke, the
         // in-app updater), so it must never prompt. Worded to be true whether
