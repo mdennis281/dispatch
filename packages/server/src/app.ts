@@ -30,6 +30,15 @@ import { registerRequestLog } from "./request-log.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 import { describeTrustProxy, parseTrustProxy, trustProxyError } from "./trust-proxy.js";
 import { isLocalRequest, LOCAL_ONLY_MESSAGE, LOCAL_ONLY_PAGE } from "./local-only.js";
+import {
+  FOREIGN_HOST_MESSAGE,
+  FOREIGN_HOST_PAGE,
+  FOREIGN_ORIGIN_MESSAGE,
+  isOwnHost,
+  isOwnOrigin,
+  loopbackPortsOf,
+  originCheckApplies,
+} from "./same-origin.js";
 import { AuthService, type AnyRequestIdentity } from "./services/auth.js";
 import { OAuthServer } from "./services/oauth-server.js";
 import { INTEGRATION_TOKEN_PREFIX } from "@dispatch/shared";
@@ -190,7 +199,17 @@ export async function buildApp(
   // the box — without this, `POST /api/oauth/token` answers 415 to every
   // connector before the handler runs. Parsed to a flat object; a repeated key
   // keeps its last value, which is all the grant parameters ever need.
-  app.addContentTypeParser<string>("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => {
+  //
+  // ONLY there. Registered globally, it made a form-encoded body valid input
+  // for every route, which is exactly what a cross-site `<form method=post>`
+  // sends without a CORS preflight: `chatId=…&command=…` was a well-formed
+  // `POST /api/terminals/run`. The Origin check in the gate is what refuses
+  // that page; this keeps a browser that ever omits Origin from getting a body
+  // parsed anywhere else. Nothing in the SPA posts a native form.
+  app.addContentTypeParser<string>("application/x-www-form-urlencoded", { parseAs: "string" }, (req, body, done) => {
+    if (!isOAuthExchangePath(req.url.split("?", 1)[0]!)) {
+      return done(Object.assign(new Error("Unsupported Media Type: application/x-www-form-urlencoded"), { statusCode: 415 }));
+    }
     done(null, Object.fromEntries(new URLSearchParams(body)));
   });
 
@@ -234,12 +253,48 @@ export async function buildApp(
     // LAN. Every path, the SPA and setup included: a fresh install's
     // first-owner wizard is exactly what a peer must not get to first. See
     // `local-only.ts` for the callers this was checked against.
-    if (!(await auth.enabled())) {
-      if (isLocalRequest(req.raw)) return;
-      const api = path.startsWith("/api/") || path === "/ws";
-      if (api) return reply.code(403).send({ error: LOCAL_ONLY_MESSAGE });
-      return reply.code(403).type("text/html; charset=utf-8").send(LOCAL_ONLY_PAGE);
+    const enabled = await auth.enabled();
+    const api = path.startsWith("/api/") || path === "/ws";
+    if (!enabled) {
+      if (!isLocalRequest(req.raw)) {
+        if (api) return reply.code(403).send({ error: LOCAL_ONLY_MESSAGE });
+        return reply.code(403).type("text/html; charset=utf-8").send(LOCAL_ONLY_PAGE);
+      }
+      // DNS rebinding. A page on attacker.example that has re-resolved itself
+      // to 127.0.0.1 is local by peer address AND same-origin with itself, so
+      // neither the check above nor the Origin check below catches it. Its
+      // Host still says attacker.example. Sign-in off only: with it on, proxies
+      // and canonical-URL hosts send arbitrary Hosts, and a rebound page has no
+      // credentials. See `same-origin.ts`.
+      if (!isOwnHost(req.raw)) {
+        if (api) return reply.code(403).send({ error: FOREIGN_HOST_MESSAGE });
+        return reply.code(403).type("text/html; charset=utf-8").send(FOREIGN_HOST_PAGE);
+      }
     }
+    // Cross-site WebSocket hijacking and CORS simple requests. Any page in the
+    // owner's browser could open `/ws` (WebSockets ignore CORS; with sign-in
+    // off that socket IS the owner) or POST a form-encoded body to any route.
+    // The browser's Origin is the one thing such a page cannot fake, so where
+    // one is sent it must be Dispatch's. No Origin = not a browser page (CLI,
+    // agents, the MCP bridge, curl), and the OAuth exchange is exempt because
+    // it answers CORS `*` by design and carries its own proof. Both sign-in
+    // states: with sign-in on it is defence in depth, and login CSRF is still
+    // a thing. The caller inventory is in `same-origin.ts`.
+    const origin = req.headers.origin;
+    if (origin !== undefined && !isOAuthExchangePath(path) &&
+        originCheckApplies(req.method, path, isBrowserPreviewStreamPath(path))) {
+      const own = isOwnOrigin(origin, {
+        protocol: req.protocol,
+        host: req.host,
+        rawHost: req.headers.host,
+        loopbackPorts: loopbackPortsOf(req.raw),
+        // Read only for a request that carries an Origin that needs checking.
+        // Everything else would otherwise pay for a settings read.
+        canonicalUrl: (await auth.settings())?.canonicalUrl,
+      });
+      if (!own) return reply.code(403).send({ error: FOREIGN_ORIGIN_MESSAGE });
+    }
+    if (!enabled) return;
     // `/api/update/progress` is exempt for the same reason `/api/health` is: the
     // updating screen polls it across a restart, and it must answer during the
     // window where the tab has no live session to authenticate with. It gates
