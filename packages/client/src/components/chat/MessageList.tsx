@@ -39,6 +39,8 @@ import {
 import { presentationFilterCategory, useShellFilter } from "../../lib/shellFilter.js";
 import { cn } from "../../lib/cn.js";
 import { useChats } from "../../stores/chats.js";
+import { useReadOnly } from "../../stores/auth.js";
+import { ReadOnlyHint } from "../ui/ReadOnly.js";
 
 /**
  * The row that explains a chat's current `failed`/`error` status, if it is in
@@ -164,6 +166,7 @@ export const MessageList = memo(function MessageList({ chatId, messages }: Messa
   const errored = status === "failed" || status === "error";
   const errorRowId = useMemo(() => (errored ? currentErrorRowId(roots) : undefined), [errored, roots]);
   const clearError = useCallback(() => actions.clearError(chatId), [chatId]);
+  const readOnly = useReadOnly();
 
   // Stable across renders (deps only change when the transcript does) so the
   // memoized row components actually get to bail out.
@@ -227,7 +230,19 @@ export const MessageList = memo(function MessageList({ chatId, messages }: Messa
         case "tool_result":
           return null; // folded into its ToolCallCard
         case "permission":
-          return (
+          // Every interactive card — permission, question, plan, plugin
+          // approval, secret, review, browser takeover — is dispatched from
+          // PermissionCard, so a viewer's are disabled here once rather than
+          // card by card: a `<fieldset disabled>` reaches every button and
+          // input inside, including ones a card adds later. The prompt itself
+          // stays readable; only answering it is withheld (the server refuses
+          // `answer-*` from a viewer regardless — viewer-policy.ts).
+          return readOnly ? (
+            <fieldset key={row.id} disabled aria-disabled className="m-0 min-w-0 border-0 p-0">
+              <PermissionCard row={row} />
+              {row.decision === "pending" && <ReadOnlyHint className="mt-1 px-1" />}
+            </fieldset>
+          ) : (
             <PermissionCard
               key={row.id}
               row={row}
@@ -263,7 +278,7 @@ export const MessageList = memo(function MessageList({ chatId, messages }: Messa
           return null;
       }
     },
-    [chatId, continued, resultsByUse, runsById, taskStatus, errorRowId, clearError],
+    [chatId, continued, resultsByUse, runsById, taskStatus, errorRowId, clearError, readOnly],
   );
 
   return (

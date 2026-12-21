@@ -31,6 +31,8 @@ import { Popover, MenuItem } from "../ui/Popover.js";
 import { StatusDot, statusMeta } from "../ui/StatusDot.js";
 import { TitleText } from "../ui/TitleText.js";
 import { Spinner } from "../ui/Spinner.js";
+import { ReadOnlyHint } from "../ui/ReadOnly.js";
+import { useReadOnly } from "../../stores/auth.js";
 import { ChatHeaderBadges } from "./ChatHeaderBadges.js";
 import { useBrowserProbe } from "../browser/useBrowserProbe.js";
 import { AttachmentsMenu } from "./AttachmentsMenu.js";
@@ -223,6 +225,7 @@ function FailedTranscriptBanner({ onRetry }: { onRetry: () => void }) {
 
 export function ChatView({ chat }: { chat: Chat }) {
   const messages = useChatMessages(chat.id);
+  const readOnly = useReadOnly();
   // The live-browser badge and "Watch live" read this; it fetches only the
   // probe, never a frame.
   useBrowserProbe(chat.id);
@@ -917,8 +920,16 @@ export function ChatView({ chat }: { chat: Chat }) {
         )}
       </div>
 
-      {/* composer */}
-      <Composer chat={chat} agents={agents} modes={modes} />
+      {/* composer — a viewer gets the reason instead of a box whose every send
+          the server would refuse (viewer-policy.ts). Same bar, same column, so
+          the transcript above keeps its footprint. */}
+      {readOnly ? (
+        <div className="border-t border-line bg-surface/80 px-4 py-3">
+          <ReadOnlyHint className="mx-auto w-full max-w-[860px] justify-center py-1.5" />
+        </div>
+      ) : (
+        <Composer chat={chat} agents={agents} modes={modes} />
+      )}
 
       <DeleteChatDialog
         chatId={chat.id}

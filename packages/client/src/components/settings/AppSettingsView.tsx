@@ -17,7 +17,7 @@
  * Only the settings the server actually stores are exposed (see
  * AppSettingsSchema); saving merges + revalidates server-side.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import type { HarnessKind, ModelOption } from "@dispatch/shared";
 import { InlineError } from "../sidebar/Modal.js";
@@ -61,6 +61,11 @@ import { AuthSettings } from "../auth/AuthSettings.js";
 import { UpdateBanner } from "../update/UpdateBanner.js";
 import { StopDispatch } from "./StopDispatch.js";
 import { RestartDispatch } from "./RestartDispatch.js";
+import { ReadOnlyFieldset } from "../ui/ReadOnly.js";
+import { useReadOnly } from "../../stores/auth.js";
+
+/** Sections a viewer can still change — see the comment where it is used. */
+const VIEWER_EDITABLE_SECTIONS: ReadonlySet<AppSettingsSection> = new Set<AppSettingsSection>(["auth", "keybinds", "storage"]);
 
 export function AppSettingsView() {
   const section = useView((s) => s.appSection);
@@ -187,6 +192,13 @@ export function AppSettingsView() {
   }, [busy, draft, pushToast]);
 
   const sections = useAppSections();
+  // A viewer may browse every section but save none of them — the server
+  // refuses `PUT /api/settings` and every other write here (viewer-policy.ts).
+  // Except the three that are theirs: their own sign-in (password, 2FA,
+  // passkeys, sessions — the server's self-service allowlist) and the two that
+  // live in this browser and never reach the server at all.
+  const readOnly = useReadOnly();
+  const Locked = readOnly && !VIEWER_EDITABLE_SECTIONS.has(section) ? ReadOnlyFieldset : Fragment;
   // A plugin's section (host.slots.settingsSection), when the selected id is
   // one. Rendered by the plugin; the heading and blurb are the host's.
   const pluginSection = useSlots((s) => s.settingsSections).find((e) => e.key === section);
@@ -213,7 +225,7 @@ export function AppSettingsView() {
       }))}
       active={section}
       onSelect={setSection}
-      footer={settingsSaveBar({
+      footer={readOnly ? undefined : settingsSaveBar({
         error,
         dirty,
         busy: busy,
@@ -232,6 +244,7 @@ export function AppSettingsView() {
           )}
         </div>
 
+        <Locked key={section}>
         {loading && !draft ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted">
             <Spinner size={14} /> Loading settings…
@@ -288,6 +301,7 @@ export function AppSettingsView() {
         ) : (
           <NotificationsSection {...paneProps} />
         )}
+        </Locked>
       </div>
     </SettingsShell>
   );
