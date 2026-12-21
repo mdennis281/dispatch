@@ -56,6 +56,7 @@ import { PermissionsSection } from "./sections/PermissionsSection.js";
 import { NotificationsSection } from "./sections/NotificationsSection.js";
 import { IntegrationsSection } from "./sections/IntegrationsSection.js";
 import { PluginsSection } from "./sections/PluginsSection.js";
+import { GlobalAuthoredSection } from "./sections/GlobalAuthoredSection.js";
 import { AuthSettings } from "../auth/AuthSettings.js";
 import { UpdateBanner } from "../update/UpdateBanner.js";
 import { StopDispatch } from "./StopDispatch.js";
@@ -204,6 +205,7 @@ export function AppSettingsView() {
         icon: s.icon,
         label: s.label,
         blurb: s.blurb,
+        keywords: s.keywords,
         // Per section, so the dot points at what you actually edited. Auth,
         // accounts, plugins, updates and system never appear here — they save
         // through their own endpoints and have nothing in the draft.
@@ -256,6 +258,8 @@ export function AppSettingsView() {
           <AccountsSection />
         ) : section === "permissions" ? (
           <PermissionsSection />
+        ) : section === "authored" ? (
+          <GlobalAuthoredSection />
         ) : section === "plugins" ? (
           <PluginsSection />
         ) : section === "keybinds" ? (

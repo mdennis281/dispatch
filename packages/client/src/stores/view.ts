@@ -50,6 +50,7 @@ export type BuiltinAppSettingsSection =
   | "accounts"
   | "context"
   | "agent-context"
+  | "authored"
   | "retention"
   | "storage"
   | "notifications"
