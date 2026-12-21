@@ -20,6 +20,7 @@ import {
 import { isBrowserMcpServer } from "../services/mcp/browser-mcp.js";
 import type { PreviewViewerHandle } from "../services/browser-preview.js";
 import { READ_ONLY_MESSAGE, viewerMayDrivePreview } from "../viewer-policy.js";
+import { watchSocketIdentity } from "./socket-identity.js";
 
 const STREAM_PATH = /^\/api\/chats\/[^/]+\/browser\/[^/]+\/[^/]+\/stream$/;
 
@@ -68,17 +69,16 @@ export function registerBrowserPreviewRoutes(app: FastifyInstance): void {
       // A viewer may watch the screencast and nothing more: every input frame
       // would drive the agent's browser, which is acting on the owner's behalf.
       const readOnly = sessionIdentity?.user.role === "viewer";
-      // A signed-out session must not keep a socket that can drive a browser.
-      const unsubRevocation = sessionIdentity
-        ? app.auth.onSessionRevoked((sid) => {
-            if (sid === sessionIdentity.sessionId) socket.close(4401, "session revoked");
-          })
-        : () => {};
+      // A signed-out session must not keep a socket that can drive a browser,
+      // and neither may one whose role has since dropped to viewer: `readOnly`
+      // above is fixed at connect, so the socket has to close when that stops
+      // being true. Same watch as `/ws` — see socket-identity.ts.
+      const stopIdentityWatch = watchSocketIdentity(app.auth, sessionIdentity, (code, reason) => socket.close(code, reason));
 
       const teardown = (): void => {
         if (closed) return;
         closed = true;
-        unsubRevocation();
+        stopIdentityWatch();
         handle?.detach();
       };
       socket.on("close", teardown);

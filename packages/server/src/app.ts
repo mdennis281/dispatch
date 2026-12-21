@@ -41,6 +41,7 @@ import {
   originCheckApplies,
 } from "./same-origin.js";
 import { isWithin, viewerPathParams, viewerRefusal } from "./viewer-policy.js";
+import { canonicalRequestPath } from "./request-path.js";
 import { AuthService, type AnyRequestIdentity } from "./services/auth.js";
 import { OAuthServer } from "./services/oauth-server.js";
 import { INTEGRATION_TOKEN_PREFIX } from "@dispatch/shared";
@@ -209,7 +210,7 @@ export async function buildApp(
   // that page; this keeps a browser that ever omits Origin from getting a body
   // parsed anywhere else. Nothing in the SPA posts a native form.
   app.addContentTypeParser<string>("application/x-www-form-urlencoded", { parseAs: "string" }, (req, body, done) => {
-    if (!isOAuthExchangePath(req.url.split("?", 1)[0]!)) {
+    if (!isOAuthExchangePath(canonicalRequestPath(req.url))) {
       return done(Object.assign(new Error("Unsupported Media Type: application/x-www-form-urlencoded"), { statusCode: 415 }));
     }
     done(null, Object.fromEntries(new URLSearchParams(body)));
@@ -266,7 +267,10 @@ export async function buildApp(
   // A single gate covers every current and future API route. Missing auth
   // settings resolve to disabled.
   app.addHook("onRequest", async (req, reply) => {
-    const path = req.url.split("?", 1)[0]!;
+    // Canonical, not raw: the router decodes `%73` to `s` before matching, so a
+    // check against the raw string is a check against a different request.
+    // See request-path.ts.
+    const path = canonicalRequestPath(req.url);
     // Sign-in off means "nobody to authenticate", which is only true of the
     // person at this computer. The launcher binds every interface, and this
     // used to be a bare `return` — the whole API, shell included, open to the

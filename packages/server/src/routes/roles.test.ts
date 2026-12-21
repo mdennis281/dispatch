@@ -131,6 +131,10 @@ describe("viewer: writes are refused at the gate", () => {
       "/api/plugins/some-plugin/anything", "/api/debug/trace",
       `/api/git/status?repoPath=${encodeURIComponent(dir)}`,
       `/api/worktrees/diff?worktreePath=${encodeURIComponent(join(dir, ".."))}`,
+      // Percent-encoded spellings of the same routes: the router decodes these
+      // before matching, so the gate must too.
+      "/api/%73ecrets", "/api/%66s/roots", "/api/plugins/x/%64ata",
+      `/api/%67it/status?repoPath=${encodeURIComponent(dir)}`,
     ]) {
       const res = await instance.inject({ url, headers: bearer(viewer.token) });
       expect(res.statusCode, url).toBe(403);
@@ -179,6 +183,15 @@ describe("viewer: writes are refused at the gate", () => {
   });
 });
 
+describe("encoded paths", () => {
+  it("cannot skip authentication by percent-encoding the /api prefix", async () => {
+    const { instance } = await ownerAndViewer();
+    for (const url of ["/%61pi/projects", "/api/%73ecrets", "/%61pi/settings"]) {
+      expect((await instance.inject({ url })).statusCode, url).toBe(401);
+    }
+  });
+});
+
 describe("viewer: the event socket", () => {
   it("receives and subscribes, but every mutating action is refused before it reaches a service", async () => {
     const { instance, viewer } = await ownerAndViewer();
@@ -216,6 +229,19 @@ describe("viewer: the event socket", () => {
     expect(sock.frames.filter((f) => f.code === "read-only")).toEqual([]);
     sock.ws.close();
   });
+});
+
+describe("role change on a live socket", () => {
+  it("closes a member's socket once they are demoted, so it reconnects as a viewer", async () => {
+    const { instance, ownerToken } = await ownerAndViewer();
+    const member = await invite(instance, ownerToken, "member");
+    const sock = await socketFor(instance, member.token);
+    await sock.next((f) => f.type === "hello");
+    const closed = new Promise<number>((resolve) => sock.ws.addEventListener("close", (e) => resolve(e.code)));
+    expect((await instance.inject({ method: "PUT", url: `/api/auth/users/${member.user.id}/role`,
+      headers: bearer(ownerToken), payload: { role: "viewer" } })).statusCode).toBe(200);
+    expect(await closed).toBe(4401);
+  }, 20_000);
 });
 
 describe("member", () => {
