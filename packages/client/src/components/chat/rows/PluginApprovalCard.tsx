@@ -13,6 +13,7 @@ import { cn } from "../../../lib/cn.js";
 import { actions } from "../../../lib/actions.js";
 import { attentionCardId } from "../../attention/focus.js";
 import { useNowTick } from "../../../stores/agentRun.js";
+import { ReadOnlyDisabled } from "../../ui/ReadOnly.js";
 
 const OUTCOME_CHIP: Record<PluginApprovalDecision, { tone: Tone; label: string }> = {
   approved: { tone: "success", label: "approved" },
@@ -123,6 +124,7 @@ export function PluginApprovalCard({ row, card }: { row: PermissionRow; card: Pl
         )}
 
         {pending && (
+          <ReadOnlyDisabled>
           <div className="flex items-center gap-1.5 border-t border-line-soft bg-inset/60 px-3 py-2">
             <Button
               variant="primary"
@@ -148,6 +150,7 @@ export function PluginApprovalCard({ row, card }: { row: PermissionRow; card: Pl
               Deny
             </Button>
           </div>
+          </ReadOnlyDisabled>
         )}
 
         {/* No footer once settled: the decision's notice ("Approved by …") is

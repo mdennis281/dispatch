@@ -5,6 +5,7 @@ import { BROWSER_TAKEOVER_ANSWERS, type BrowserTakeoverOutcome } from "@dispatch
 import { Button } from "../ui/Button.js";
 import { actions } from "../../lib/actions.js";
 import { takeoverAnswer } from "../../lib/browserTakeover.js";
+import { ReadOnlyDisabled } from "../ui/ReadOnly.js";
 
 /**
  * Takeover cards answered from THIS tab, shared by the chat card and the
@@ -61,6 +62,7 @@ export function TakeoverActions({ chatId, requestId }: { chatId: string; request
   const [note, setNote] = useState("");
   const { sent, busy, resolve } = useTakeoverAnswer(chatId, requestId);
   return (
+    <ReadOnlyDisabled>
     <div className="flex flex-col gap-2">
       <input
         value={note}
@@ -76,5 +78,6 @@ export function TakeoverActions({ chatId, requestId }: { chatId: string; request
         <TakeoverButtons sent={sent} busy={busy} onResolve={(o) => resolve(o, note)} />
       </div>
     </div>
+    </ReadOnlyDisabled>
   );
 }

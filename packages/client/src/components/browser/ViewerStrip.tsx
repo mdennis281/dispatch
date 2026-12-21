@@ -11,6 +11,7 @@ import { Hand, MessageSquarePlus, TriangleAlert } from "lucide-react";
 import { cn } from "../../lib/cn.js";
 import { Button } from "../ui/Button.js";
 import { TakeoverButtons, useTakeoverAnswer } from "./TakeoverActions.js";
+import { ReadOnlyDisabled } from "../ui/ReadOnly.js";
 
 /**
  * The agent called `request_browser_takeover`. The reason is clamped to two
@@ -72,6 +73,7 @@ function RequestActions({ chatId, requestId }: { chatId: string; requestId: stri
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
   return (
+    <ReadOnlyDisabled>
     <>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <Button
@@ -106,6 +108,7 @@ function RequestActions({ chatId, requestId }: { chatId: string; requestId: stri
         />
       )}
     </>
+    </ReadOnlyDisabled>
   );
 }
 

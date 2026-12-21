@@ -230,18 +230,18 @@ export const MessageList = memo(function MessageList({ chatId, messages }: Messa
         case "tool_result":
           return null; // folded into its ToolCallCard
         case "permission":
-          // Every interactive card — permission, question, plan, plugin
-          // approval, secret, review, browser takeover — is dispatched from
-          // PermissionCard, so a viewer's are disabled here once rather than
-          // card by card: a `<fieldset disabled>` reaches every button and
-          // input inside, including ones a card adds later. The prompt itself
-          // stays readable; only answering it is withheld (the server refuses
-          // `answer-*` from a viewer regardless — viewer-policy.ts).
+          // A viewer reads every card but answers none (the server refuses
+          // `answer-*` from a viewer regardless — viewer-policy.ts). The
+          // answering controls are locked INSIDE each card, not by wrapping
+          // the card here: a card-wide `<fieldset disabled>` also froze the
+          // plan card's "Show full plan" and the takeover's "Open browser",
+          // leaving a long plan clipped and unreadable for the one role whose
+          // whole job is reading it. This hint says why the buttons are dead.
           return readOnly ? (
-            <fieldset key={row.id} disabled aria-disabled className="m-0 min-w-0 border-0 p-0">
+            <div key={row.id}>
               <PermissionCard row={row} />
               {row.decision === "pending" && <ReadOnlyHint className="mt-1 px-1" />}
-            </fieldset>
+            </div>
           ) : (
             <PermissionCard
               key={row.id}

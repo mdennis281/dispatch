@@ -23,6 +23,7 @@ import { actions } from "../../../lib/actions.js";
 import { attentionCardId } from "../../attention/focus.js";
 import { useChats } from "../../../stores/chats.js";
 import { rowHarnessLabel } from "../../../lib/harness.js";
+import { ReadOnlyDisabled } from "../../ui/ReadOnly.js";
 
 export interface PermissionCardProps {
   row: PermissionRow;
@@ -62,11 +63,17 @@ export function PermissionCard({ row }: PermissionCardProps) {
   // A human review is a question with a `review` payload beside it.
   if (row.toolName === "AskUserQuestion") {
     const secret = readSecretRequest(row.input);
-    if (secret) return <SecretCard row={row} secret={secret} />;
+    // Secret, review and question cards are answer forms end to end — no
+    // control in them only reads — so a viewer's is locked whole. The
+    // takeover card is not: "Open browser" lets a viewer watch, so it locks
+    // only its Done/Can't actions (browser/TakeoverActions).
+    if (secret) return <ReadOnlyDisabled><SecretCard row={row} secret={secret} /></ReadOnlyDisabled>;
     const review = readHumanReview(row.input);
-    if (review) return <ReviewCard row={row} review={review} />;
+    if (review) return <ReadOnlyDisabled><ReviewCard row={row} review={review} /></ReadOnlyDisabled>;
     const takeover = readBrowserTakeover(row.input);
-    return takeover ? <BrowserTakeoverCard row={row} takeover={takeover} /> : <QuestionCard row={row} />;
+    return takeover
+      ? <BrowserTakeoverCard row={row} takeover={takeover} />
+      : <ReadOnlyDisabled><QuestionCard row={row} /></ReadOnlyDisabled>;
   }
   if (row.toolName === "ExitPlanMode") return <PlanCard row={row} />;
   // A plugin asking for approval: no Edit, no Always allow, named for the plugin.
@@ -189,6 +196,7 @@ export function PermissionCard({ row }: PermissionCardProps) {
         )}
 
         {pending && (
+          <ReadOnlyDisabled>
           <div className="flex items-center gap-1.5 border-t border-line-soft bg-inset/60 px-3 py-2">
             <Button
               variant="primary"
@@ -234,6 +242,7 @@ export function PermissionCard({ row }: PermissionCardProps) {
               Deny
             </Button>
           </div>
+          </ReadOnlyDisabled>
         )}
 
         {!pending && row.message && (
