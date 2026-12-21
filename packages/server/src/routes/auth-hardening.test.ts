@@ -59,7 +59,9 @@ const STEP_MS = 30_000;
 /** Pin Date (only Date — fs and sockets keep real timers) a few seconds into `step`. */
 function atStep(step: number) { vi.setSystemTime(step * STEP_MS + 5_000); }
 
-async function bootstrap(instance: App, remoteAddress = "10.0.0.1") {
+// Loopback: with sign-in off the server refuses every other peer, first-owner
+// setup included (local-only.ts), so the owner is created at the machine.
+async function bootstrap(instance: App, remoteAddress = "127.0.0.1") {
   const response = await instance.inject({ method: "POST", url: "/api/auth/bootstrap", remoteAddress,
     headers: { "user-agent": ua, ...sessionHeaders },
     payload: { username: "Owner", password, canonicalUrl: "http://localhost" } });
