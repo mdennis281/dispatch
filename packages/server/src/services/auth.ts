@@ -63,7 +63,19 @@ interface PasskeyCredential {
   createdAt: number;
   lastUsedAt?: number;
 }
-interface TotpCredential { secret: string; enabledAt: number }
+interface TotpCredential {
+  secret: string;
+  enabledAt: number;
+  /**
+   * The highest RFC 6238 time-step ever accepted for this user. Without it a
+   * code stayed valid for its whole ~90 s drift window, so anyone who saw one
+   * (shoulder, screen share, a proxy log of the login body) could replay it.
+   * Persisted with the secret, in auth.json, so neither a restart nor the
+   * other instance sharing config reopens the window. Absent on credentials
+   * enrolled before this existed, which simply accept their next code.
+   */
+  lastStep?: number;
+}
 interface StoredUser {
   id: string;
   username: string;
@@ -335,18 +347,28 @@ function toBase32(value: Buffer): string {
 }
 
 export function verifyTotp(secret: string, code: string, at = Date.now()): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
+  return matchTotpStep(secret, code, at) !== null;
+}
+
+/**
+ * The time-step `code` belongs to, within ±1 step of `at`, or null. Callers
+ * that accept a code must also refuse any step at or below the last one they
+ * accepted (see `TotpCredential.lastStep`) — a match alone is replayable.
+ */
+export function matchTotpStep(secret: string, code: string, at = Date.now()): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
   for (let drift = -1; drift <= 1; drift++) {
-    let counter = Math.floor(at / 30_000) + drift;
+    const step = Math.floor(at / 30_000) + drift;
+    let counter = step;
     const buf = Buffer.alloc(8);
     for (let i = 7; i >= 0; i--) { buf[i] = counter & 0xff; counter = Math.floor(counter / 256); }
     const hmac = createHmac("sha1", parseBase32(secret)).update(buf).digest();
     const offset = hmac[hmac.length - 1]! & 0x0f;
     const value = ((hmac[offset]! & 0x7f) << 24) | (hmac[offset + 1]! << 16) |
       (hmac[offset + 2]! << 8) | hmac[offset + 3]!;
-    if (String(value % 1_000_000).padStart(6, "0") === code) return true;
+    if (String(value % 1_000_000).padStart(6, "0") === code) return step;
   }
-  return false;
+  return null;
 }
 
 export class AuthService {
@@ -359,6 +381,21 @@ export class AuthService {
   private writeChain: Promise<void> = Promise.resolve();
   private challenges = new Map<string, Challenge>();
   private rates = new Map<string, number[]>();
+  /**
+   * Password-login budgets. The account limit used to be keyed on the username
+   * alone, so anyone who knew a username could spend its budget and lock the
+   * real user out. Now the tight limit is per (username, client IP) and the
+   * username-only one is a ceiling sized so that ONE source can never reach it
+   * (8/min from one IP is at most 80 per 10 min) — it only trips on guessing
+   * spread across several addresses. The IP is `req.ip`, which honours the
+   * trusted-proxy setting (trust-proxy.ts). A field rather than constants so a
+   * test can shrink the ceiling instead of running hundreds of Argon2 hashes.
+   */
+  private loginLimits = {
+    perIp: { max: 8, windowMs: 60_000 },
+    perUserIp: { max: 8, windowMs: 60_000 },
+    perUser: { max: 200, windowMs: 10 * 60_000 },
+  };
   private revocationListeners = new Set<(sessionId: string) => void>();
   private settingsCache: { value: Awaited<ReturnType<Store["getSettings"]>>["auth"]; expiresAt: number } | null = null;
   private settingsLoad: Promise<Awaited<ReturnType<Store["getSettings"]>>["auth"]> | null = null;
@@ -810,22 +847,37 @@ export class AuthService {
     }
   }
 
+  // A shared mutation, not just `exclusive`: accepting a TOTP code writes its
+  // step to auth.json, which may only be written under the cross-process lock —
+  // and re-reading it under that lock is what stops the OTHER instance from
+  // accepting the same code in the same window.
   async login(input: { username: string; password: string; totp?: string }, meta: { ua: string; ip?: string }): Promise<{ session: AuthSessionResponse; refreshToken: string }> {
-    return this.exclusive(() => this.loginUnsafe(input, meta));
+    return this.sharedMutation(() => this.loginUnsafe(input, meta));
   }
 
   private async loginUnsafe(input: { username: string; password: string; totp?: string }, meta: { ua: string; ip?: string }): Promise<{ session: AuthSessionResponse; refreshToken: string }> {
     const data = await this.load();
-    this.limit(`login:${meta.ip ?? "local"}`);
+    const ip = meta.ip ?? "local";
+    const { perIp, perUserIp, perUser } = this.loginLimits;
+    this.limit(`login:${ip}`, perIp.max, perIp.windowMs);
     const username = normalizeUsername(input.username);
-    this.limit(`login-user:${digest(username)}`);
+    const userKey = digest(username);
+    // Order matters: a source that has spent its own budget is refused before
+    // its attempt can count against the account-wide ceiling.
+    this.limit(`login-user-ip:${userKey}:${ip}`, perUserIp.max, perUserIp.windowMs);
+    this.limit(`login-user:${userKey}`, perUser.max, perUser.windowMs);
     const user = data.users.find((u) => u.username === username && !u.disabled);
     // Always execute Argon2, so timing does not reveal whether an account exists.
     const fallback = "$argon2id$v=19$m=19456,t=3,p=1$ZGlzcGF0Y2gtZmFsbGJhY2s$4MCOGNkPQFwxrvDZjGuJTfRhXMAd5lZld0T4V0PC4tI";
     let valid = false;
     try { valid = await argonVerify(user?.password?.hash ?? fallback, input.password); } catch { valid = false; }
-    if (!user || !valid || (user.totp && !verifyTotp(user.totp.secret, input.totp ?? ""))) {
+    const step = user?.totp ? matchTotpStep(user.totp.secret, input.totp ?? "") : null;
+    if (!user || !valid || (user.totp && (step === null || step <= (user.totp.lastStep ?? -1)))) {
       throw new AuthFailure(401, "Invalid username or credentials.");
+    }
+    if (user.totp && step !== null) {
+      user.totp.lastStep = step;
+      await this.persistAuth();
     }
     return this.issueSession(user, meta);
   }
@@ -963,8 +1015,9 @@ export class AuthService {
     await this.saveAuthSettings({ ...settings.auth, enabled: false, firstRunDismissed: true });
   }
 
+  // Shared for the same reason as `login`, whose body this runs.
   async enableWithPassword(input: { username: string; password: string; totp?: string }, meta: { ua: string; ip?: string }) {
-    return this.exclusive(() => this.enableWithPasswordUnsafe(input, meta));
+    return this.sharedMutation(() => this.enableWithPasswordUnsafe(input, meta));
   }
 
   private async enableWithPasswordUnsafe(input: { username: string; password: string; totp?: string }, meta: { ua: string; ip?: string }) {
@@ -1074,9 +1127,12 @@ export class AuthService {
   private async confirmTotpUnsafe(identity: RequestIdentity, code: string): Promise<void> {
     const data = await this.load();
     const challenge = this.challenges.get(`totp:${identity.user.id}`);
-    if (!challenge || challenge.expiresAt < Date.now() || !verifyTotp(challenge.challenge, code)) throw new AuthFailure(400, "Invalid verification code.");
+    const step = challenge && challenge.expiresAt >= Date.now() ? matchTotpStep(challenge.challenge, code) : null;
+    if (!challenge || step === null) throw new AuthFailure(400, "Invalid verification code.");
     const user = data.users.find((u) => u.id === identity.user.id)!;
-    user.totp = { secret: challenge.challenge, enabledAt: Date.now() };
+    // The enrolment code counts as used: it was on screen moments ago and must
+    // not then double as a login.
+    user.totp = { secret: challenge.challenge, enabledAt: Date.now(), lastStep: step };
     this.challenges.delete(`totp:${identity.user.id}`);
     await this.bumpSecurity(user, identity.sessionId);
     await this.persistAuth();
