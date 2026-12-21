@@ -122,7 +122,7 @@ export async function writeProjectItem(
   body: string,
   description?: string,
 ): Promise<ProjectWriteResult> {
-  assertName(name);
+  name = assertName(name); // basename barrier for CodeQL js/path-injection — see assertName
   const loaded = await loadManifest(target);
   const configDir = loaded.paths.configDir;
 
@@ -168,7 +168,7 @@ export async function deleteProjectItem(
   kind: AuthoredKind,
   name: string,
 ): Promise<boolean> {
-  assertName(name);
+  name = assertName(name); // basename barrier for CodeQL js/path-injection — see assertName
   const loaded = await loadManifest(target);
   if (!loaded.existed) return false;
   const configDir = loaded.paths.configDir;
@@ -209,7 +209,7 @@ export async function readProjectItem(
   kind: AuthoredKind,
   name: string,
 ): Promise<{ path: string; text: string } | null> {
-  assertName(name);
+  name = assertName(name); // basename barrier for CodeQL js/path-injection — see assertName
   const loaded = await loadManifest(target);
   const configDir = loaded.paths.configDir;
   const candidates =
