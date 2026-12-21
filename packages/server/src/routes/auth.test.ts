@@ -7,7 +7,7 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { StateDb } from "../store/db.js";
 import { markMigration } from "../store/db.testkit.js";
-import { normalizeUserAgent, verifyTotp } from "../services/auth.js";
+import { matchTotpStep, normalizeUserAgent } from "../services/auth.js";
 
 const dirs: string[] = [];
 const sessionHeaders = { "x-dispatch-session": "refresh" } as const;
@@ -81,8 +81,10 @@ describe("optional authentication", () => {
   });
 
   it("accepts RFC-compatible TOTP codes within the clock-skew window", () => {
-    expect(verifyTotp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "287082", 59_000)).toBe(true);
-    expect(verifyTotp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "000000", 59_000)).toBe(false);
+    // RFC 6238 vector: T=59s is time-step 1. Pinning the step (not just a
+    // match) matters because login refuses any step <= the last one accepted.
+    expect(matchTotpStep("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "287082", 59_000)).toBe(1);
+    expect(matchTotpStep("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "000000", 59_000)).toBeNull();
   });
   it("treats a missing auth config as disabled for backward-compatible upgrades", async () => {
     const dir = await mkdtemp(join(tmpdir(), "dispatch-auth-upgrade-"));
