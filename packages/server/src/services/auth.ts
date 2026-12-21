@@ -382,10 +382,6 @@ function toBase32(value: Buffer): string {
   return out;
 }
 
-export function verifyTotp(secret: string, code: string, at = Date.now()): boolean {
-  return matchTotpStep(secret, code, at) !== null;
-}
-
 /**
  * The time-step `code` belongs to, within ±1 step of `at`, or null. Callers
  * that accept a code must also refuse any step at or below the last one they
