@@ -792,9 +792,25 @@ export class AuthService {
     };
   }
 
+  /**
+   * "Not now" on the fresh-install sign-in prompt. It records the dismissal and
+   * nothing else once sign-in is on: it used to write `enabled: false`
+   * unconditionally, which made it a second, unguarded "turn sign-in off" —
+   * one that skipped everything `disable()` does (owner check, revoking every
+   * session and token). Under the shared lock so it cannot read "off" while a
+   * concurrent bootstrap turns sign-in on, then write "off" over it.
+   */
   async dismissFirstRun(): Promise<void> {
-    const settings = await this.store.getSettings();
-    await this.saveAuthSettings({ ...settings.auth, enabled: false, firstRunDismissed: true });
+    return this.sharedMutation(async () => {
+      const settings = await this.store.getSettings();
+      if (settings.auth?.enabled === true) {
+        if (settings.auth.firstRunDismissed !== true) {
+          await this.saveAuthSettings({ ...settings.auth, firstRunDismissed: true });
+        }
+        return;
+      }
+      await this.saveAuthSettings({ ...settings.auth, enabled: false, firstRunDismissed: true });
+    });
   }
 
   async bootstrap(input: { username: string; displayName?: string; password: string; canonicalUrl: string; rpId?: string }, meta: { ua: string; ip?: string }): Promise<{ session: AuthSessionResponse; refreshToken: string }> {

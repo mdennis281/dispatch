@@ -17,12 +17,21 @@ change; the existing history is audited before publication.
 ## Network exposure
 
 The development/default server bind address is `127.0.0.1`. The installed launcher
-explicitly binds `0.0.0.0` so Dispatch is reachable from the LAN (including
-`<lan-ip>:4318`), while its health probe and PWA URL stay on
-`127.0.0.1`. This exposes a control plane that can run commands as your user. Authentication is optional and
-defaults off for backward compatibility; configure the bootstrap owner in
-Settings before exposing Dispatch outside a trusted network. Non-local passkeys
-require HTTPS and a stable canonical hostname.
+binds `0.0.0.0` unless `DISPATCH_HOST` is set, while its health probe and PWA URL
+stay on `127.0.0.1`. Dispatch is a control plane that can run commands as your
+user, so **with sign-in off it serves this computer only**: every request whose
+socket peer is not loopback (or the machine's own address) is refused with 403 —
+the API, `/ws`, the SPA and the first-run setup alike. A loopback request that
+carries `X-Forwarded-For`, `Forwarded` or `X-Real-IP` is refused too, so a
+reverse proxy on the same machine cannot relay other devices in. Sign-in is
+optional and defaults off; turning it on in Settings opens LAN access
+immediately, with no restart, because the bind address never changes. Nothing
+is exempt from this — there is no inbound webhook or callback that must reach an
+auth-off install from elsewhere. Non-local passkeys require HTTPS and a stable
+canonical hostname.
+
+Dismissing the first-run sign-in prompt never turns sign-in off once it is on,
+and only the owner may do it.
 
 Passwords use salted Argon2id hashes. Browser sessions use short-lived in-memory
 access tokens and rotating HttpOnly refresh cookies; refresh-token families are

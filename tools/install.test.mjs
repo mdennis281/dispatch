@@ -12,6 +12,7 @@ import {
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   CHANNEL_RETRY,
@@ -84,8 +85,37 @@ test("the installed supervisor enables LAN host mode while keeping its local pro
   // build-payload.mjs copies this launcher into every staging payload, and the
   // upgrader deliberately drives the freshly-swapped payload's copy.
   const launcher = await readFile(new URL("./app/launch.py", import.meta.url), "utf8");
-  assert.match(launcher, /"DISPATCH_HOST": "0\.0\.0\.0"/);
-  assert.match(launcher, /url = f"http:\/\/127\.0\.0\.1:\{port\}"/);
+  assert.match(launcher, /"DISPATCH_HOST": bind_host\(\)/);
+  assert.match(launcher, /os\.environ\.get\("DISPATCH_HOST"\) or "0\.0\.0\.0"/);
+  assert.match(launcher, /url = local_url\(port\)/);
+});
+
+test("the supervisor honours DISPATCH_HOST, and probes where that bind is reachable", (t) => {
+  // It used to hard-code 0.0.0.0 AFTER `**os.environ`, so a user's
+  // DISPATCH_HOST=127.0.0.1 was silently overwritten. Run the real functions
+  // rather than grep for them; skipped where no Python is on PATH.
+  const python = ["python3", "python"].find((cmd) => spawnSync(cmd, ["--version"]).status === 0);
+  if (!python) return t.skip("no python on PATH");
+  const launcher = fileURLToPath(new URL("./app/launch.py", import.meta.url));
+  const probe = (host) => {
+    const env = { ...process.env };
+    delete env.DISPATCH_HOST;
+    if (host !== undefined) env.DISPATCH_HOST = host;
+    const script = "import importlib.util,sys\n" +
+      "s=importlib.util.spec_from_file_location('launch',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)\n" +
+      "print(m.bind_host(), m.local_url(4318))";
+    const r = spawnSync(python, ["-I", "-c", script, launcher], { env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  assert.equal(probe(undefined), "0.0.0.0 http://127.0.0.1:4318");
+  assert.equal(probe(""), "0.0.0.0 http://127.0.0.1:4318");
+  assert.equal(probe("127.0.0.1"), "127.0.0.1 http://127.0.0.1:4318");
+  assert.equal(probe("::"), ":: http://127.0.0.1:4318");
+  // A specific address has nothing on loopback: probing 127.0.0.1 would read
+  // a healthy server as dead and roll the install back.
+  assert.equal(probe("10.0.0.5"), "10.0.0.5 http://10.0.0.5:4318");
+  assert.equal(probe("::1"), "::1 http://[::1]:4318");
 });
 
 test("renameWithRetry waits out transient Windows file locks", async () => {

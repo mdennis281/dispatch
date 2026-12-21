@@ -490,11 +490,17 @@ describe("the address a session list reports", () => {
       port: 0, host: "127.0.0.1", dataDir: dir, maxActiveSessions: 1, idleSessionMinutes: 30, trustProxy: "10.0.0.1",
     }});
     const ua = "Mozilla/5.0 Chrome/126.0 Windows NT 10.0";
-    // Signed in before the proxy forwarded anything: the row holds the proxy.
-    const signedIn = await instance.inject({ method: "POST", url: "/api/auth/bootstrap", remoteAddress: "10.0.0.1",
+    // Bootstrapped at the machine — with sign-in off nothing else may — then
+    // used through the proxy before it forwarded anything: the row holds the
+    // proxy.
+    const bootstrapped = await instance.inject({ method: "POST", url: "/api/auth/bootstrap",
       headers: { "user-agent": ua, ...sessionHeaders }, payload: {
         username: "Owner", password: "correct horse battery staple", canonicalUrl: "http://localhost",
       }});
+    expect(bootstrapped.statusCode).toBe(200);
+    const signedIn = await instance.inject({ method: "POST", url: "/api/auth/refresh", remoteAddress: "10.0.0.1",
+      headers: { cookie: `dispatch_refresh=${encodeURIComponent(rawCookie(bootstrapped.headers["set-cookie"] as string))}`,
+        "user-agent": ua, ...sessionHeaders } });
     expect(signedIn.statusCode).toBe(200);
     const sessionIp = async (accessToken: string) => ((await instance.inject({ url: "/api/auth/security",
       headers: { authorization: `Bearer ${accessToken}` } })).json() as { sessions: Array<{ ip?: string }> }).sessions[0]!.ip;

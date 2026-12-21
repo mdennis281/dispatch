@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { AuthFailure, REFRESH_COOKIE, type RequestIdentity } from "../services/auth.js";
+import { refuseNonOwner } from "./owner-only.js";
 
 function bearer(req: FastifyRequest): string | undefined {
   const value = req.headers.authorization;
@@ -57,9 +58,18 @@ export function registerAuthRoutes(app: FastifyInstance): void {
     });
 
   app.get("/api/auth/status", (req, reply) => run(() => auth.status(bearer(req)), reply));
-  app.post("/api/auth/first-run/dismiss", (_req, reply) => run(async () => {
-    await auth.dismissFirstRun(); return { ok: true };
-  }, reply));
+  // Owner-only: it was open to any signed-in account, and the service used to
+  // write `enabled: false` unconditionally — so an invited member could turn
+  // sign-in off for everyone. With auth off there is no identity and the local
+  // user is the owner, which is the fresh-install prompt this exists for.
+  app.post("/api/auth/first-run/dismiss", (req, reply) => {
+    const refused = refuseNonOwner(req, reply, {
+      token: "Integration tokens cannot change sign-in.",
+      member: "Only the owner can change sign-in.",
+    });
+    if (refused) return refused;
+    return run(async () => { await auth.dismissFirstRun(); return { ok: true }; }, reply);
+  });
 
   app.post("/api/auth/bootstrap", (req, reply) => run(async () => {
     sessionRequest(req);

@@ -938,6 +938,11 @@ async function main() {
         console.log(`  config: ${join(root, "config")}`);
         if (args.start) console.log("  open  : http://127.0.0.1:4318");
         console.log(`  login : ${autostart ? "starts automatically" : "manual (--no-autostart)"}`);
+        // Said rather than asked: this runs unattended (install-smoke, the
+        // in-app updater), so it must never prompt. Worded to be true whether
+        // or not this install already has sign-in on — the installer does not
+        // read the auth settings, and an update must not claim they are off.
+        console.log("  access: this computer only while sign-in is off; turn it on in Settings to use Dispatch from other devices");
         if (pruned.removed.length) {
           console.log(`  pruned: ${pruned.removed.length} superseded backup payload(s)`);
         }
