@@ -27,6 +27,7 @@ import { isBrowserPreviewStreamPath } from "./routes/browser-preview.js";
 import { healthReport } from "./health.js";
 import { startPerfMonitor } from "./perf.js";
 import { registerRequestLog } from "./request-log.js";
+import { registerSecurityHeaders } from "./security-headers.js";
 import { describeTrustProxy, parseTrustProxy, trustProxyError } from "./trust-proxy.js";
 import { AuthService, type AnyRequestIdentity } from "./services/auth.js";
 import { OAuthServer } from "./services/oauth-server.js";
@@ -196,6 +197,9 @@ export async function buildApp(
   // `perf.log`: that one says the loop stalled, this one says which request it
   // cost. Neither writes a byte while the server is healthy.
   registerRequestLog(app, { dataDir: config.dataDir });
+  // nosniff, referrer and frame protection on every reply. See the module for
+  // why it stops short of a full CSP and what it checked before denying framing.
+  registerSecurityHeaders(app);
 
   app.decorate("cm", { config, store, bus } satisfies CmContext);
   app.decorate("services", services);
