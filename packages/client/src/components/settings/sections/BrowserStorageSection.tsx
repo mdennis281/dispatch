@@ -60,6 +60,7 @@ import { SplitBar, SplitDot } from "../../ui/SplitBar.js";
 import { Spinner } from "../../ui/Spinner.js";
 import { Field, TextInput } from "../../sidebar/Modal.js";
 import type { AppPaneProps } from "./types.js";
+import { ReadOnlyDisabled } from "../../ui/ReadOnly.js";
 
 interface Survey {
   estimate: OriginEstimate | null;
@@ -376,7 +377,10 @@ export function BrowserStorageSection({ pane }: { pane: AppPaneProps | null }) {
             )}
           </>
         )}
-        {pane && <CacheLimitFields {...pane} />}
+        {/* Server-saved (they ride the settings draft and the page's Save
+            bar), unlike everything else here — so a viewer, who has no Save
+            bar, gets them disabled while the survey and Clear stay live. */}
+        {pane && <ReadOnlyDisabled><CacheLimitFields {...pane} /></ReadOnlyDisabled>}
       </div>
 
       {/* ------------------------------------------------------ other storage */}

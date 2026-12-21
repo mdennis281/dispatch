@@ -46,6 +46,8 @@ import { useChats } from "../../stores/chats.js";
 import { useProjectLayer } from "../../stores/config.js";
 import { useSettings } from "../../stores/settings.js";
 import { Select, type SelectOption } from "../ui/Select.js";
+import { ReadOnlyDisabled, ReadOnlyHint } from "../ui/ReadOnly.js";
+import { useReadOnly } from "../../stores/auth.js";
 
 const EMPTY_LINES: TerminalLine[] = [];
 
@@ -82,6 +84,7 @@ function CommandInput({ terminal }: { terminal: TerminalInfo }) {
   // wait for. So it's an explicit toggle, sticky per shell.
   const [background, setBackground] = useState(false);
   const busy = Boolean(terminal.busy);
+  const readOnly = useReadOnly();
 
   const submit = () => {
     const c = command.trim();
@@ -91,6 +94,12 @@ function CommandInput({ terminal }: { terminal: TerminalInfo }) {
       /* the failure shows up as stderr in the stream; nothing to add here */
     });
   };
+
+  // A viewer watches the output; typing into the shell is `POST
+  // /api/terminals/run`, which the server refuses them.
+  if (readOnly) {
+    return <ReadOnlyHint className="border-t border-line-soft px-3 py-2" />;
+  }
 
   return (
     <div className="flex items-center gap-1.5 border-t border-line-soft px-2 py-1.5">
@@ -397,6 +406,7 @@ function TerminalCard({
   );
 
   const closeButton = (
+    <ReadOnlyDisabled>
     <IconButton
       size="sm"
       tip="Close shell"
@@ -404,6 +414,7 @@ function TerminalCard({
     >
       <X />
     </IconButton>
+    </ReadOnlyDisabled>
   );
 
   if (!open) {
@@ -585,6 +596,7 @@ export function TerminalsPanel({ chat }: { chat: Chat }) {
   // host would flash "connecting" and vanish without a word.
   const live = mine.filter((t) => isLiveChatTerminal(t, chat.id) || t.location?.state === "failed");
   const [opening, setOpening] = useState(false);
+  const readOnly = useReadOnly();
 
   // Open a shell the way the agent's `terminal` tool does — same service, same
   // cwd rule. Until this button existed the ONLY door into this panel was
@@ -605,7 +617,7 @@ export function TerminalsPanel({ chat }: { chat: Chat }) {
   if (live.length === 0) {
     return (
       <div className="flex flex-col gap-2 p-3">
-        <TerminalBackendPicker chat={chat} />
+        <ReadOnlyDisabled><TerminalBackendPicker chat={chat} /></ReadOnlyDisabled>
         <ForwardedPorts chatId={chat.id} />
         <div className="px-1 py-7 text-center">
           <TerminalSquare className="mx-auto mb-2 size-5 text-faint" />
@@ -615,11 +627,13 @@ export function TerminalsPanel({ chat }: { chat: Chat }) {
             them with its <span className="cm-mono !text-2xs">terminal</span> tool;
             you can open one too.
           </p>
-          <div className="mt-3 flex justify-center">
-            <Button size="sm" variant="subtle" leftIcon={<Plus />} disabled={opening} onClick={openShell}>
-              New shell
-            </Button>
-          </div>
+          {!readOnly && (
+            <div className="mt-3 flex justify-center">
+              <Button size="sm" variant="subtle" leftIcon={<Plus />} disabled={opening} onClick={openShell}>
+                New shell
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -630,16 +644,18 @@ export function TerminalsPanel({ chat }: { chat: Chat }) {
     // stubs, and card spacing wider than the row itself reads as a gap in the
     // list rather than a list of small things.
     <div className="flex flex-col gap-2 p-3">
-      <TerminalBackendPicker chat={chat} />
+      <ReadOnlyDisabled><TerminalBackendPicker chat={chat} /></ReadOnlyDisabled>
       <ForwardedPorts chatId={chat.id} />
       {live.map((t) => (
         <TerminalCard key={t.id} terminal={t} projectId={chat.projectId} />
       ))}
-      <div className="flex justify-center pt-0.5">
-        <Button size="sm" variant="ghost" leftIcon={<Plus />} disabled={opening} onClick={openShell}>
-          New shell
-        </Button>
-      </div>
+      {!readOnly && (
+        <div className="flex justify-center pt-0.5">
+          <Button size="sm" variant="ghost" leftIcon={<Plus />} disabled={opening} onClick={openShell}>
+            New shell
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

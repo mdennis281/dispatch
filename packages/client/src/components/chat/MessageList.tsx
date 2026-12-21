@@ -39,6 +39,8 @@ import {
 import { presentationFilterCategory, useShellFilter } from "../../lib/shellFilter.js";
 import { cn } from "../../lib/cn.js";
 import { useChats } from "../../stores/chats.js";
+import { useReadOnly } from "../../stores/auth.js";
+import { ReadOnlyHint } from "../ui/ReadOnly.js";
 
 /**
  * The row that explains a chat's current `failed`/`error` status, if it is in
@@ -164,6 +166,7 @@ export const MessageList = memo(function MessageList({ chatId, messages }: Messa
   const errored = status === "failed" || status === "error";
   const errorRowId = useMemo(() => (errored ? currentErrorRowId(roots) : undefined), [errored, roots]);
   const clearError = useCallback(() => actions.clearError(chatId), [chatId]);
+  const readOnly = useReadOnly();
 
   // Stable across renders (deps only change when the transcript does) so the
   // memoized row components actually get to bail out.
@@ -227,7 +230,19 @@ export const MessageList = memo(function MessageList({ chatId, messages }: Messa
         case "tool_result":
           return null; // folded into its ToolCallCard
         case "permission":
-          return (
+          // A viewer reads every card but answers none (the server refuses
+          // `answer-*` from a viewer regardless — viewer-policy.ts). The
+          // answering controls are locked INSIDE each card, not by wrapping
+          // the card here: a card-wide `<fieldset disabled>` also froze the
+          // plan card's "Show full plan" and the takeover's "Open browser",
+          // leaving a long plan clipped and unreadable for the one role whose
+          // whole job is reading it. This hint says why the buttons are dead.
+          return readOnly ? (
+            <div key={row.id}>
+              <PermissionCard row={row} />
+              {row.decision === "pending" && <ReadOnlyHint className="mt-1 px-1" />}
+            </div>
+          ) : (
             <PermissionCard
               key={row.id}
               row={row}
@@ -263,7 +278,7 @@ export const MessageList = memo(function MessageList({ chatId, messages }: Messa
           return null;
       }
     },
-    [chatId, continued, resultsByUse, runsById, taskStatus, errorRowId, clearError],
+    [chatId, continued, resultsByUse, runsById, taskStatus, errorRowId, clearError, readOnly],
   );
 
   return (

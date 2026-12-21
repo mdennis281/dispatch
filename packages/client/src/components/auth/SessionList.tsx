@@ -175,8 +175,14 @@ function TrustProxyField({ security, onSave }: {
   </form>;
 }
 
-export function SessionList({ security, onRevoke, onToggleLookup, onSaveTrustProxy }: {
+export function SessionList({ security, admin, onRevoke, onToggleLookup, onSaveTrustProxy }: {
   security: AuthSecurityOverview;
+  /**
+   * Whether to offer the two install-wide controls below the list (IP lookup,
+   * trusted proxies). Both are owner-only on the server, and every other
+   * account used to be shown switches whose only outcome was a 403.
+   */
+  admin: boolean;
   onRevoke: (id: string) => Promise<void>;
   onToggleLookup: (enabled: boolean) => Promise<void>;
   onSaveTrustProxy: (value: string) => Promise<void>;
@@ -214,7 +220,7 @@ export function SessionList({ security, onRevoke, onToggleLookup, onSaveTrustPro
       </div>)}
     </div>
 
-    <div className="mt-2.5 cm-hairline-t pt-2.5">
+    {admin && <><div className="mt-2.5 cm-hairline-t pt-2.5">
       <Switch
         checked={security.ipLookup}
         onChange={(value) => void onToggleLookup(value)}
@@ -226,7 +232,7 @@ export function SessionList({ security, onRevoke, onToggleLookup, onSaveTrustPro
       </p>
     </div>
 
-    <TrustProxyField security={security} onSave={onSaveTrustProxy} />
+    <TrustProxyField security={security} onSave={onSaveTrustProxy} /></>}
 
     {open && <SessionDetail
       session={open}

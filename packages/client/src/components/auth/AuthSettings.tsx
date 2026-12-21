@@ -1,14 +1,27 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Copy, KeyRound, LogOut, Plus, Shield, Trash2 } from "lucide-react";
 import { startRegistration } from "@simplewebauthn/browser";
-import type { AuthSecurityOverview, AuthSessionResponse, AuthSetupCode, AuthTotpSetup, AuthUserSummary } from "@dispatch/shared";
+import type { AuthSecurityOverview, AuthSessionResponse, AuthSetupCode, AuthTotpSetup, AuthUserSummary, UserRole } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
+import { Select, type SelectOption } from "../ui/Select.js";
 import { Field, InlineError, TextInput } from "../sidebar/Modal.js";
 import { SectionLabel } from "../ui/Panel.js";
 import { SessionList } from "./SessionList.js";
 import { TotpQr } from "./TotpQr.js";
 import { authDelete, authPost, authPut, sessionFetch, useAuth } from "../../stores/auth.js";
 import { clearArtifactCacheOnLogout } from "../../lib/artifactCache.js";
+
+/**
+ * The three roles as the owner chooses between them. The hints are the whole
+ * contract in a line each — the server's `viewer-policy.ts` and `role-gate.ts`
+ * are what actually hold it.
+ */
+const ROLE_OPTIONS: SelectOption<UserRole>[] = [
+  { value: "member", label: "Member", hint: "Everything except accounts, sign-in and plugins" },
+  { value: "viewer", label: "Viewer", hint: "Read-only: browse chats, PRs and diffs" },
+  { value: "owner", label: "Owner", hint: "Everything, including accounts and plugins" },
+];
+const ROLE_LABEL: Record<UserRole, string> = { owner: "Owner", member: "Member", viewer: "Viewer" };
 
 async function get<T>(path: string): Promise<T> {
   const response = await sessionFetch(path);
@@ -61,6 +74,9 @@ export function AuthSettings() {
   const [totpCode, setTotpCode] = useState("");
   const [resetTarget, setResetTarget] = useState<AuthUserSummary | null>(null);
   const [resetPassword, setResetPassword] = useState("");
+  // New invites default to member: what every invite made before roles, and
+  // the least surprising of the three for an owner who doesn't look.
+  const [inviteRole, setInviteRole] = useState<UserRole>("member");
   const [canonicalUrl, setCanonicalUrl] = useState(status?.canonicalUrl ?? location.origin);
   const [rpId, setRpId] = useState(status?.rpId ?? location.hostname);
 
@@ -91,7 +107,7 @@ export function AuthSettings() {
     <SectionLabel className="mb-1.5 px-0"><span className="inline-flex items-center gap-1.5 [&_svg]:size-3"><Shield /> Authentication</span></SectionLabel>
     {!status.enabled ? <SetupAuth /> : <div className="space-y-3">
       <div className="flex items-center justify-between rounded-lg border border-line bg-inset/40 p-3">
-        <div><p className="text-sm font-medium text-primary">Signed in as {user?.displayName}</p><p className="text-xs text-muted">{user?.username}{user?.owner ? " · bootstrap owner" : ""}</p></div>
+        <div><p className="text-sm font-medium text-primary">Signed in as {user?.displayName}</p><p className="text-xs text-muted">{user?.username}{user ? ` · ${ROLE_LABEL[user.role]}` : ""}</p></div>
         <Button leftIcon={<LogOut />} onClick={guard(async () => {
           await authPost("/api/auth/logout"); useAuth.getState().clear();
           // Cached artifacts are this account's content on disk; the next
@@ -149,15 +165,51 @@ export function AuthSettings() {
 
       {security && <SessionList
         security={security}
+        admin={user?.owner === true}
         onRevoke={guard(async (id: string) => { await authDelete(`/api/auth/sessions/${id}`); await reload(); })}
         onToggleLookup={guard(async (enabled: boolean) => { await authPut("/api/auth/ip-lookup", { enabled }); await reload(); })}
         onSaveTrustProxy={guard(async (value: string) => { await authPut("/api/auth/trusted-proxies", { value }); await reload(); })}
       />}
 
       {user?.owner && <div className="rounded-lg border border-line p-3">
-        <div className="flex items-center justify-between"><div><p className="text-xs font-medium text-secondary">Accounts</p><p className="text-2xs text-faint">Every account sees the same chats and configuration.</p></div><Button leftIcon={<Plus />} onClick={guard(async () => setSetupLink(await authPost("/api/auth/setup-codes")))}>Invite user</Button></div>
-        {setupLink && <div className="mt-2 flex gap-2"><TextInput readOnly value={setupLink.url} /><Button leftIcon={<Copy />} onClick={() => void navigator.clipboard.writeText(setupLink.url)}>Copy</Button></div>}
-        <div className="mt-2 space-y-1">{users.map((account) => <div key={account.id} className="flex items-center justify-between rounded bg-inset px-2 py-1.5 text-xs"><span>{account.displayName} <span className="text-faint">@{account.username}{account.owner ? " · owner" : ""}</span></span>{!account.owner && <span className="flex gap-1"><Button onClick={() => { setResetTarget(account); setResetPassword(""); }}>Reset password</Button><Button variant="danger" leftIcon={<Trash2 />} onClick={guard(async () => { if (!confirm(`Delete @${account.username}? Their active sessions will be revoked.`)) return; await authDelete(`/api/auth/users/${account.id}`); await reload(); })}>Delete</Button></span>}</div>)}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><p className="text-xs font-medium text-secondary">Accounts</p><p className="text-2xs text-faint">Every account sees the same chats and projects; its role decides what it may change.</p></div>
+          <div className="flex items-center gap-1.5">
+            <Select<UserRole> label="As" options={ROLE_OPTIONS} value={inviteRole} onChange={setInviteRole} size="md" align="end" width={340} />
+            <Button leftIcon={<Plus />} onClick={guard(async () => setSetupLink(await authPost<AuthSetupCode>("/api/auth/setup-codes", { role: inviteRole })))}>Invite user</Button>
+          </div>
+        </div>
+        {setupLink && <div className="mt-2 space-y-1">
+          <div className="flex gap-2"><TextInput readOnly value={setupLink.url} /><Button leftIcon={<Copy />} onClick={() => void navigator.clipboard.writeText(setupLink.url)}>Copy</Button></div>
+          {/* Said here because the link carries the role: whoever opens it
+              gets exactly this, and it cannot be changed until they have
+              redeemed it and appear in the list below. */}
+          <p className="text-2xs text-faint">One-time link. The account it creates will be a {ROLE_LABEL[setupLink.role ?? "member"].toLowerCase()}.</p>
+        </div>}
+        <div className="mt-2 space-y-1">{users.map((account) => {
+          const self = account.id === user.id;
+          return <div key={account.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-inset px-2 py-1.5 text-xs">
+            <span className="min-w-0 truncate">{account.displayName} <span className="text-faint">@{account.username}{self ? " · you" : ""}</span></span>
+            <span className="flex items-center gap-1">
+              {/* The server refuses demoting or deleting the LAST owner and
+                  says so; the select is not pre-filtered for it, because
+                  "why can't I?" is better answered by that message than by
+                  an option that silently isn't there. */}
+              <Select<UserRole>
+                options={ROLE_OPTIONS}
+                value={account.role}
+                size="md"
+                align="end"
+                width={340}
+                onChange={(role) => void guard(async () => { await authPut(`/api/auth/users/${account.id}/role`, { role }); await reload(); })()}
+              />
+              {!self && <>
+                <Button onClick={() => { setResetTarget(account); setResetPassword(""); }}>Reset password</Button>
+                <Button variant="danger" leftIcon={<Trash2 />} onClick={guard(async () => { if (!confirm(`Delete @${account.username}? Their active sessions will be revoked.`)) return; await authDelete(`/api/auth/users/${account.id}`); await reload(); })}>Delete</Button>
+              </>}
+            </span>
+          </div>;
+        })}</div>
         {resetTarget && <form className="mt-2 rounded bg-inset p-2" onSubmit={(event) => {
           event.preventDefault();
           void guard(async () => {

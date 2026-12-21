@@ -43,6 +43,16 @@ export const useAuth = create<AuthStore>((set) => ({
     status: state.status ? { ...state.status, user: null } : state.status })); },
 }));
 
+/**
+ * Whether the signed-in account is a read-only viewer. False with sign-in off
+ * (no user — the person at this computer is the owner) and for owner/member.
+ * The server enforces this; the SPA reads it only to stop offering controls
+ * that would be refused. See components/ui/ReadOnly.tsx.
+ */
+export function useReadOnly(): boolean {
+  return useAuth((state) => state.user?.role === "viewer");
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
 async function refreshAttempt(retryConflict = true): Promise<boolean> {

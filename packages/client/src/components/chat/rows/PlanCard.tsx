@@ -11,6 +11,7 @@ import { actions } from "../../../lib/actions.js";
 import { attentionCardId } from "../../attention/focus.js";
 import { useChats } from "../../../stores/chats.js";
 import { rowHarnessLabel } from "../../../lib/harness.js";
+import { ReadOnlyDisabled } from "../../ui/ReadOnly.js";
 
 /** One pre-approval the plan asks for up front (`{ tool, prompt }`). */
 export interface AllowedPrompt {
@@ -195,6 +196,7 @@ export function PlanCard({ row }: PlanCardProps) {
         </div>
 
         {pending && (
+          <ReadOnlyDisabled>
           <div className="flex flex-col gap-2 border-t border-line-soft bg-inset/60 px-3 py-2.5">
             <input
               value={feedback}
@@ -225,6 +227,7 @@ export function PlanCard({ row }: PlanCardProps) {
               </Button>
             </div>
           </div>
+          </ReadOnlyDisabled>
         )}
 
         {!pending && row.message && (

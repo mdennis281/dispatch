@@ -7,6 +7,7 @@ import { UpdateCard } from "./update/UpdateCard.js";
 import { ResumedCard } from "./update/ResumedCard.js";
 import { useShouldOfferInstall } from "../lib/pwaInstall.js";
 import { useShouldAskToNotify } from "../lib/browserNotify.js";
+import { useReadOnly } from "../stores/auth.js";
 import { useShouldNudgeUpdate } from "../stores/update.js";
 import { useShouldShowResumed } from "../stores/restartResume.js";
 import { cn } from "../lib/cn.js";
@@ -39,6 +40,7 @@ export function Toasts() {
   const dismiss = useNotices((s) => s.dismiss);
   const offerInstall = useShouldOfferInstall();
   const askNotify = useShouldAskToNotify();
+  const readOnly = useReadOnly();
   const nudgeUpdate = useShouldNudgeUpdate();
   const showResumed = useShouldShowResumed();
   if (toasts.length === 0 && !offerInstall && !askNotify && !nudgeUpdate && !showResumed)
@@ -83,13 +85,16 @@ export function Toasts() {
       {/* Outranks all three nudges. It is the only one reporting something that
           ALREADY happened, unprompted, and whose undo stops being useful the
           longer the resumed turns run. The others will still be true later. */}
-      {showResumed ? (
+      {/* A viewer gets only the install nudge: the other three each end in a
+          write the server refuses them (undo the resumed turns, apply the
+          update) or offer pings about decisions they cannot make. */}
+      {showResumed && !readOnly ? (
         <ResumedCard />
-      ) : nudgeUpdate ? (
+      ) : nudgeUpdate && !readOnly ? (
         <UpdateCard />
       ) : offerInstall ? (
         <InstallCard />
-      ) : askNotify ? (
+      ) : askNotify && !readOnly ? (
         <EnableNotificationsCard />
       ) : null}
     </div>

@@ -6,6 +6,7 @@ import {
   Blocks,
   FileCog,
   FolderGit2,
+  Eye,
 } from "lucide-react";
 import { AttentionPopover } from "../attention/AttentionPopover.js";
 import { PausePopover } from "./PausePopover.js";
@@ -23,6 +24,9 @@ import {
 import { openWorkspace } from "../../stores/workspace.js";
 import { useLayout } from "../../stores/layout.js";
 import { controlsOnLeft, useWindowControlsOverlay } from "../../lib/windowControls.js";
+import { Chip } from "../ui/Chip.js";
+import { READ_ONLY_HINT, ReadOnlyDisabled } from "../ui/ReadOnly.js";
+import { useReadOnly } from "../../stores/auth.js";
 
 /**
  * The top bar. Two shapes, and they are deliberately NOT the same height.
@@ -228,13 +232,22 @@ function Actions({
   onSearch,
   attention,
 }: BarProps & { attention: false | "pill" | "icon" }) {
+  const readOnly = useReadOnly();
   return (
     <div className="flex shrink-0 items-center gap-1">
+      {/* Always on screen for a viewer, so a control that is missing or greyed
+          out reads as "my account can't" rather than "the app is broken". */}
+      {readOnly && (
+        <Chip tone="neutral" icon={<Eye />} title={READ_ONLY_HINT}>
+          {compact ? "View only" : "Read-only access"}
+        </Chip>
+      )}
       {attention && <AttentionPopover variant={attention} />}
       {/* Outside the `!compact` block: stopping everything is not a
           destination to hide in a sheet — on a phone it is the control you
-          reach for when something is going wrong. */}
-      <PausePopover compact={compact} />
+          reach for when something is going wrong. A viewer may not pause
+          anything (the server refuses it), so the trigger is disabled. */}
+      <ReadOnlyDisabled><PausePopover compact={compact} /></ReadOnlyDisabled>
       <IconButton
         tip="Search or run a command (⌘K)"
         onClick={onSearch}
