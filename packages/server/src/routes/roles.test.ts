@@ -114,7 +114,10 @@ describe("viewer: writes are refused at the gate", () => {
       { method: "POST", url: "/api/does-not-exist-yet" },
     ] as const;
     for (const w of writes) {
-      const res = await instance.inject({ ...w, headers: bearer(viewer.token) } as Parameters<App["inject"]>[0]);
+      const res = await instance.inject({
+        method: w.method, url: w.url, headers: bearer(viewer.token),
+        ...("payload" in w ? { payload: w.payload as object } : {}),
+      });
       expect(res.statusCode, `${w.method} ${w.url}`).toBe(403);
       expect((res.json() as { readOnly?: boolean }).readOnly, `${w.method} ${w.url}`).toBe(true);
     }
