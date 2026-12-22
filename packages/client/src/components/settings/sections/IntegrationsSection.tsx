@@ -14,7 +14,7 @@
  * with Copy right beside it, and the explanation says so in words.
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   INTEGRATION_FIXED_SCOPES,
   INTEGRATION_SCOPES,
@@ -23,6 +23,7 @@ import {
   type IntegrationScope,
   type IntegrationTokenCreated,
   type IntegrationTokenSummary,
+  type IntegrationTokenUpdateRequest,
   type IntegrationTrust,
 } from "@dispatch/shared";
 import { Button } from "../../ui/Button.js";
@@ -64,11 +65,11 @@ const createToken = (body: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-const setTokenTrust = (id: string, trust: IntegrationTrust) =>
+const updateToken = (id: string, patch: IntegrationTokenUpdateRequest) =>
   request<{ token: IntegrationTokenSummary }>(`/api/auth/tokens/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ trust }),
+    body: JSON.stringify(patch),
   });
 
 /* ---------------------------------------------------------------- scopes */
@@ -123,19 +124,127 @@ function FreshToken({ created, onDone }: { created: IntegrationTokenCreated; onD
   );
 }
 
-/* --------------------------------------------------------------- create */
+/* -------------------------------------------------------------- pickers */
 
-function CreateTokenForm({ onCreated, onCancel }: { onCreated: (t: IntegrationTokenCreated) => void; onCancel: () => void }) {
+/** The scope grid and tool-category pills — shared by mint and edit. */
+function ScopePicker({
+  scopes,
+  onToggle: toggle,
+}: {
+  scopes: ReadonlySet<IntegrationScope>;
+  onToggle: (scope: IntegrationScope, on: boolean) => void;
+}) {
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium text-secondary">Scopes</p>
+      <div className="grid gap-1 sm:grid-cols-2">
+        {INTEGRATION_FIXED_SCOPES.map((scope) => (
+          <label
+            key={scope}
+            className={cn(
+              "flex cursor-pointer items-start gap-2 rounded border px-2 py-1.5 text-xs",
+              scopes.has(scope) ? "border-accent-line bg-accent-ghost/30" : "border-line",
+            )}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={scopes.has(scope)}
+              onChange={(e) => toggle(scope, e.target.checked)}
+            />
+            <span className="min-w-0">
+              <span className="cm-mono !text-2xs text-primary">{scope}</span>
+              <span className="block text-2xs text-faint">{SCOPE_HINT[scope]}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="mb-1 mt-2 text-xs font-medium text-secondary">MCP tool categories</p>
+      <p className="mb-1 text-2xs leading-relaxed text-faint">
+        {/* Only tools that make sense with no chat of their own are offered;
+            session, shell and PR categories have nothing to serve. */}
+        Each unlocks <span className="cm-mono">/api/mcp/integration/&lt;category&gt;</span>.
+      </p>
+      <div className="flex flex-wrap gap-1">
+        {OFFERABLE_TOOL_CATEGORIES.map((category) => {
+          const scope = toolScope(category);
+          const on = scopes.has(scope);
+          // The kit's toggle: the pressed look reads off `aria-pressed`, so
+          // the accessible state and the visible one cannot drift.
+          // `type="button"` is load-bearing: inside a <form> a button defaults
+          // to submit, and the first pill clicked minted the token with
+          // whatever scopes happened to be ticked.
+          return (
+            <Button
+              key={scope}
+              type="button"
+              variant="toggle"
+              size="sm"
+              aria-pressed={on}
+              onClick={() => toggle(scope, !on)}
+              className="cm-mono !text-2xs"
+            >
+              {scope}
+            </Button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** "Every project" or an explicit allowlist — shared by mint and edit. */
+function ProjectPicker({
+  allProjects,
+  onAllProjects: setAllProjects,
+  projectIds,
+  onProjectIds: setProjectIds,
+}: {
+  allProjects: boolean;
+  onAllProjects: (all: boolean) => void;
+  projectIds: ReadonlySet<string>;
+  onProjectIds: (update: (prev: ReadonlySet<string>) => Set<string>) => void;
+}) {
   const projects = useRealProjects();
-  const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<Set<IntegrationScope>>(new Set(["chats:read"]));
-  const [allProjects, setAllProjects] = useState(true);
-  const [projectIds, setProjectIds] = useState<Set<string>>(new Set());
-  const [expiry, setExpiry] = useState<Expiry>("90d");
-  const [trust, setTrust] = useState<IntegrationTrust>("external");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  return (
+    <div>
+      <Switch
+        checked={allProjects}
+        onChange={setAllProjects}
+        label={allProjects ? "Every project" : "Only these projects"}
+      />
+      {!allProjects && (
+        <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
+          {projects.map((p) => (
+            <label key={p.id} className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={projectIds.has(p.id)}
+                onChange={(e) =>
+                  setProjectIds((prev) => {
+                    const next = new Set(prev);
+                    if (e.target.checked) next.add(p.id);
+                    else next.delete(p.id);
+                    return next;
+                  })
+                }
+              />
+              <span className="truncate">{p.name}</span>
+            </label>
+          ))}
+          {projects.length === 0 && <span className="text-2xs text-faint">No projects yet.</span>}
+        </div>
+      )}
+      <p className="mt-1 text-2xs leading-relaxed text-faint">
+        Memory and issue tools on the MCP mount need exactly one project to act on; a token for
+        those should name just one.
+      </p>
+    </div>
+  );
+}
 
+function useScopeSet(initial: Iterable<IntegrationScope>) {
+  const [scopes, setScopes] = useState<Set<IntegrationScope>>(() => new Set(initial));
   const toggle = (scope: IntegrationScope, on: boolean) =>
     setScopes((prev) => {
       const next = new Set(prev);
@@ -143,6 +252,20 @@ function CreateTokenForm({ onCreated, onCancel }: { onCreated: (t: IntegrationTo
       else next.delete(scope);
       return next;
     });
+  return [scopes, toggle] as const;
+}
+
+/* --------------------------------------------------------------- create */
+
+function CreateTokenForm({ onCreated, onCancel }: { onCreated: (t: IntegrationTokenCreated) => void; onCancel: () => void }) {
+  const [name, setName] = useState("");
+  const [scopes, toggle] = useScopeSet(["chats:read"]);
+  const [allProjects, setAllProjects] = useState(true);
+  const [projectIds, setProjectIds] = useState<ReadonlySet<string>>(new Set());
+  const [expiry, setExpiry] = useState<Expiry>("90d");
+  const [trust, setTrust] = useState<IntegrationTrust>("external");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -176,95 +299,13 @@ function CreateTokenForm({ onCreated, onCancel }: { onCreated: (t: IntegrationTo
         />
       </Field>
 
-      <div>
-        <p className="mb-1 text-xs font-medium text-secondary">Scopes</p>
-        <div className="grid gap-1 sm:grid-cols-2">
-          {INTEGRATION_FIXED_SCOPES.map((scope) => (
-            <label
-              key={scope}
-              className={cn(
-                "flex cursor-pointer items-start gap-2 rounded border px-2 py-1.5 text-xs",
-                scopes.has(scope) ? "border-accent-line bg-accent-ghost/30" : "border-line",
-              )}
-            >
-              <input
-                type="checkbox"
-                className="mt-0.5"
-                checked={scopes.has(scope)}
-                onChange={(e) => toggle(scope, e.target.checked)}
-              />
-              <span className="min-w-0">
-                <span className="cm-mono !text-2xs text-primary">{scope}</span>
-                <span className="block text-2xs text-faint">{SCOPE_HINT[scope]}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <p className="mb-1 mt-2 text-xs font-medium text-secondary">MCP tool categories</p>
-        <p className="mb-1 text-2xs leading-relaxed text-faint">
-          {/* Only tools that make sense with no chat of their own are offered;
-              session, shell and PR categories have nothing to serve. */}
-          Each unlocks <span className="cm-mono">/api/mcp/integration/&lt;category&gt;</span>.
-        </p>
-        <div className="flex flex-wrap gap-1">
-          {OFFERABLE_TOOL_CATEGORIES.map((category) => {
-            const scope = toolScope(category);
-            const on = scopes.has(scope);
-            // The kit's toggle: the pressed look reads off `aria-pressed`, so
-            // the accessible state and the visible one cannot drift.
-            // `type="button"` is load-bearing: inside a <form> a button defaults
-            // to submit, and the first pill clicked minted the token with
-            // whatever scopes happened to be ticked.
-            return (
-              <Button
-                key={scope}
-                type="button"
-                variant="toggle"
-                size="sm"
-                aria-pressed={on}
-                onClick={() => toggle(scope, !on)}
-                className="cm-mono !text-2xs"
-              >
-                {scope}
-              </Button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div>
-        <Switch
-          checked={allProjects}
-          onChange={setAllProjects}
-          label={allProjects ? "Every project" : "Only these projects"}
-        />
-        {!allProjects && (
-          <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
-            {projects.map((p) => (
-              <label key={p.id} className="flex items-center gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  checked={projectIds.has(p.id)}
-                  onChange={(e) =>
-                    setProjectIds((prev) => {
-                      const next = new Set(prev);
-                      if (e.target.checked) next.add(p.id);
-                      else next.delete(p.id);
-                      return next;
-                    })
-                  }
-                />
-                <span className="truncate">{p.name}</span>
-              </label>
-            ))}
-            {projects.length === 0 && <span className="text-2xs text-faint">No projects yet.</span>}
-          </div>
-        )}
-        <p className="mt-1 text-2xs leading-relaxed text-faint">
-          Memory and issue tools on the MCP mount need exactly one project to act on; a token for
-          those should name just one.
-        </p>
-      </div>
+      <ScopePicker scopes={scopes} onToggle={toggle} />
+      <ProjectPicker
+        allProjects={allProjects}
+        onAllProjects={setAllProjects}
+        projectIds={projectIds}
+        onProjectIds={setProjectIds}
+      />
 
       <Field label="Expires">
         <Select options={EXPIRY_OPTIONS} value={expiry} onChange={setExpiry} />
@@ -279,6 +320,77 @@ function CreateTokenForm({ onCreated, onCancel }: { onCreated: (t: IntegrationTo
         </Button>
         <Button type="submit" variant="primary" disabled={busy || !name.trim() || scopes.size === 0}>
           {busy ? "Creating…" : "Create token"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/* ----------------------------------------------------------------- edit */
+
+/**
+ * Change what a live token may do without reminting it: the bot keeps its
+ * value and the gate reads the new row on its next request. Name, expiry and
+ * trust are not here — trust has its own picker on the row (with its own
+ * confirmation), and the other two are not editable at all (see
+ * `IntegrationTokenUpdateRequest`).
+ */
+function EditTokenForm({
+  token,
+  onSaved,
+  onCancel,
+}: {
+  token: IntegrationTokenSummary;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const [scopes, toggle] = useScopeSet(token.scopes);
+  const [allProjects, setAllProjects] = useState(!token.projectIds?.length);
+  const [projectIds, setProjectIds] = useState<ReadonlySet<string>>(new Set(token.projectIds ?? []));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await updateToken(token.id, {
+        scopes: INTEGRATION_SCOPES.filter((s) => scopes.has(s)),
+        // An empty list is the wire's "every project".
+        projectIds: allProjects ? [] : [...projectIds],
+      });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="mt-2 space-y-3 rounded-md border border-line bg-inset/40 p-3" onSubmit={submit}>
+      <ScopePicker scopes={scopes} onToggle={toggle} />
+      <ProjectPicker
+        allProjects={allProjects}
+        onAllProjects={setAllProjects}
+        projectIds={projectIds}
+        onProjectIds={setProjectIds}
+      />
+      <p className="text-2xs leading-relaxed text-faint">
+        Applies from the token&apos;s next request — whatever holds it keeps working with the new permissions.
+      </p>
+      <InlineError message={error} />
+      <div className="flex justify-end gap-2">
+        <Button type="button" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={busy || scopes.size === 0 || (!allProjects && projectIds.size === 0)}
+        >
+          {busy ? "Saving…" : "Save"}
         </Button>
       </div>
     </form>
@@ -336,11 +448,14 @@ function TokenRow({
   token,
   onRevoke,
   onTrust,
+  onEdited,
 }: {
   token: IntegrationTokenSummary;
   onRevoke: () => void;
   onTrust: (trust: IntegrationTrust) => void;
+  onEdited: () => void;
 }) {
+  const [editing, setEditing] = useState(false);
   const now = Date.now();
   const state = tokenState(token, now);
   const dead = state !== "active";
@@ -368,8 +483,18 @@ function TokenRow({
             ? ` · expires ${new Date(token.expiresAt).toLocaleDateString()}`
             : ""}
         </p>
+        {editing && (
+          <EditTokenForm
+            token={token}
+            onCancel={() => setEditing(false)}
+            onSaved={() => {
+              setEditing(false);
+              onEdited();
+            }}
+          />
+        )}
       </div>
-      {!dead && (
+      {!dead && !editing && (
         <div className="flex shrink-0 items-center gap-1.5">
           {/* An OAuth token is replaced hourly; its level lives on the grant,
               in Connected apps below, where a change outlasts the rotation. */}
@@ -382,6 +507,13 @@ function TokenRow({
               value={token.trust}
               onChange={onTrust}
             />
+          )}
+          {/* An OAuth token's scopes are the grant's — the server refuses to
+              edit them, since the hourly rotation would put them back. */}
+          {!token.clientId && (
+            <Button size="sm" leftIcon={<Pencil />} onClick={() => setEditing(true)}>
+              Edit
+            </Button>
           )}
           <Button variant="danger" size="sm" leftIcon={<Trash2 />} onClick={onRevoke}>
             Revoke
@@ -469,9 +601,10 @@ export function TokensBlock() {
                 <TokenRow
                   key={t.id}
                   token={t}
+                  onEdited={() => void reload()}
                   onTrust={(trust) => {
                     if (trust === "owner" && !confirm(TRUST_CONFIRM(t.name))) return;
-                    void setTokenTrust(t.id, trust).then(reload, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+                    void updateToken(t.id, { trust }).then(reload, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
                   }}
                   onRevoke={() => {
                     if (!confirm(`Revoke "${t.name}"? Anything using it stops working immediately.`)) return;

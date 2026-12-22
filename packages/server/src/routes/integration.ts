@@ -151,7 +151,13 @@ const CreateTokenBody = z.object({
   trust: z.enum(INTEGRATION_TRUST_LEVELS).optional(),
 });
 
-const UpdateTokenBody = z.object({ trust: z.enum(INTEGRATION_TRUST_LEVELS) });
+// Scopes are strings here, not an enum: the core names the unknown ones in its
+// 400, which a zod enum failure would bury in a path-and-code dump.
+const UpdateTokenBody = z.object({
+  trust: z.enum(INTEGRATION_TRUST_LEVELS).optional(),
+  scopes: z.array(z.string()).optional(),
+  projectIds: z.array(z.string()).optional(),
+});
 
 function csv(value: string | undefined): string[] | undefined {
   const out = (value ?? "")
@@ -587,7 +593,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
     run(async () => {
       const parsed = UpdateTokenBody.safeParse(req.body ?? {});
       if (!parsed.success) throw new AuthFailure(400, parsed.error.message);
-      return { token: await app.auth.setIntegrationTokenTrust(person(req), req.params.id, parsed.data.trust) };
+      return { token: await app.auth.updateIntegrationToken(person(req), req.params.id, parsed.data) };
     }, reply),
   );
 

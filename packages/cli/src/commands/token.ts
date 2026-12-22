@@ -1,5 +1,5 @@
 /**
- * `dispatch token …` — mint, list and revoke integration tokens from a terminal.
+ * `dispatch token …` — mint, list, update and revoke integration tokens from a terminal.
  *
  * OFFLINE, against the instance's data directory, like `auth reset-owner`:
  * there is no credential a shell could present to the HTTP surface that is not
@@ -19,6 +19,7 @@ import {
   INTEGRATION_SCOPES,
   INTEGRATION_TRUST_LEVELS,
   type IntegrationTokenCreateRequest,
+  type IntegrationTokenUpdateRequest,
   type IntegrationTrust,
 } from "@dispatch/shared";
 import { CmError } from "../core/manifest.js";
@@ -30,6 +31,7 @@ import {
   parseExpiry,
   revokeIntegrationToken,
   summarizeIntegrationToken,
+  updateIntegrationToken,
 } from "../core/integration-tokens.js";
 
 const HELP = `dispatch token — integration tokens for bots and scripts
@@ -37,6 +39,7 @@ const HELP = `dispatch token — integration tokens for bots and scripts
 Usage:
   dispatch token create --name <name> --scopes <a,b,…> [--projects <id,…>] [--expires <30d|12h|ISO>] [--trust <external|owner>]
   dispatch token list [--all]
+  dispatch token update <id> [--scopes <a,b,…>] [--projects <id,…|all>] [--trust <external|owner>]
   dispatch token revoke <id>
 
 Every command needs the instance's roots:
@@ -51,6 +54,10 @@ instructions — agents then act on them as if you typed them here.
 
 Minting refuses while authentication is disabled: an open install has nothing
 to scope. The token is printed once and never stored in clear.
+
+Update changes a live token in place — the bot keeps its value, and the new
+permissions apply from its next request. --scopes and --projects REPLACE the
+list; --projects all lifts the project restriction.
 `;
 
 interface Roots {
@@ -112,6 +119,8 @@ export async function runTokenCommand(argv: string[]): Promise<void> {
       return create(args);
     case "list":
       return list(args);
+    case "update":
+      return update(args);
     case "revoke":
       return revoke(args);
     default:
@@ -171,6 +180,43 @@ async function list(args: ParsedArgs): Promise<void> {
     const used = r.lastUsedAt ? new Date(r.lastUsedAt).toISOString() : "never";
     process.stdout.write(`${r.id}  ${r.name}  [${state}]  trust=${r.trust}  scopes=${r.scopes.join(",")}  last used ${used}\n`);
   }
+}
+
+async function update(args: ParsedArgs): Promise<void> {
+  const { dataDir } = roots(args);
+  const id = args.positionals[0];
+  if (!id) throw new CmError("usage: dispatch token update <id> [--scopes …] [--projects …|all] [--trust …]");
+  const projects = flag(args, "projects");
+  const patch: IntegrationTokenUpdateRequest = {
+    ...(flag(args, "scopes") !== undefined ? { scopes: splitList(flag(args, "scopes")) } : {}),
+    // "all" rather than an empty value: `--projects ""` is too easy to produce
+    // by accident from an unset shell variable, and would silently widen a token.
+    ...(projects !== undefined ? { projectIds: projects.trim() === "all" ? [] : splitList(projects) } : {}),
+    ...(flag(args, "trust") ? { trust: flag(args, "trust") as IntegrationTrust } : {}),
+  };
+  if (patch.projectIds && !patch.projectIds.length && projects?.trim() !== "all") {
+    throw new CmError('--projects needs at least one id (or "all" for every project)');
+  }
+  const result = await updateIntegrationToken(integrationTokensPath(dataDir), id, patch);
+  if (!result.ok) {
+    throw new CmError(
+      result.reason === "oauth"
+        ? "that token was minted by an OAuth grant; its scopes come from the grant — disconnect and reconnect the app instead"
+        : `no token with id "${id}"`,
+    );
+  }
+  const summary = summarizeIntegrationToken(result.row);
+  if (emitJson(args, summary)) return;
+  process.stdout.write(
+    `Updated "${summary.name}" (${summary.id})
+` +
+      `  scopes:   ${summary.scopes.join(", ")}
+` +
+      `  projects: ${summary.projectIds ? summary.projectIds.join(", ") : "every project"}
+` +
+      `  trust:    ${summary.trust}
+`,
+  );
 }
 
 async function revoke(args: ParsedArgs): Promise<void> {

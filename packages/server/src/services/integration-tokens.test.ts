@@ -55,6 +55,17 @@ describe("IntegrationTokenService", () => {
     expect(await svc.setTrust("nope", "owner")).toBeNull();
   });
 
+  it("narrows a live token on its very next request, with no remint", async () => {
+    const { svc } = await service();
+    const { token, summary } = await svc.mint({ name: "relay", scopes: ["chats:read", "chats:write"] }, { authEpoch: 0 });
+    // Primed: the service now holds the row in its cache.
+    expect((await svc.authenticate(token, 0))?.scopes).toEqual(["chats:read", "chats:write"]);
+    const result = await svc.update(summary.id, { scopes: ["chats:read"], projectIds: ["p1"] });
+    expect(result).toMatchObject({ ok: true, summary: { scopes: ["chats:read"], projectIds: ["p1"] } });
+    expect(await svc.authenticate(token, 0)).toMatchObject({ scopes: ["chats:read"], projectIds: ["p1"] });
+    expect(await svc.update("nope", { scopes: ["chats:read"] })).toEqual({ ok: false, reason: "missing" });
+  });
+
   it("refuses an unknown trust level instead of storing it", async () => {
     const { svc } = await service();
     await expect(

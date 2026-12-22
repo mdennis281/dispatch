@@ -198,6 +198,43 @@ describe("trust", () => {
     expect(missing.statusCode).toBe(404);
     await instance.close();
   });
+
+  it("changes a live token's scopes and projects in place, and refuses an OAuth token's", async () => {
+    const { instance } = await app();
+    const access = await owner(instance);
+    const a = await project(instance, access, "a", dirs[0]!);
+    const { token, id } = await mint(instance, access, { name: "grok", scopes: ["chats:read", "projects:read"] });
+    expect((await instance.inject({ url: "/api/integration/projects", headers: bearer(token) })).statusCode).toBe(200);
+
+    const bad = await instance.inject({
+      method: "PATCH", url: `/api/auth/tokens/${id}`, headers: bearer(access), payload: { scopes: ["chats:rule"] },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).toContain("chats:rule");
+
+    const narrowed = await instance.inject({
+      method: "PATCH", url: `/api/auth/tokens/${id}`, headers: bearer(access), payload: { scopes: ["chats:read"], projectIds: [a.id] },
+    });
+    expect(narrowed.statusCode, narrowed.body).toBe(200);
+    expect(narrowed.json()).toMatchObject({ token: { id, scopes: ["chats:read"], projectIds: [a.id] } });
+    // The very next request is judged by the new row; the value never changed.
+    const after = await instance.inject({ url: "/api/integration/projects", headers: bearer(token) });
+    expect(after.statusCode).toBe(403);
+    expect(after.json()).toMatchObject({ scope: "projects:read" });
+
+    const widened = await instance.inject({
+      method: "PATCH", url: `/api/auth/tokens/${id}`, headers: bearer(access), payload: { scopes: ["projects:read"], projectIds: [] },
+    });
+    expect(widened.json().token).not.toHaveProperty("projectIds");
+    expect((await instance.inject({ url: "/api/integration/projects", headers: bearer(token) })).statusCode).toBe(200);
+
+    const oauth = await instance.auth.mintIntegrationToken({ kind: "oauth", clientId: "client-1" }, { name: "app", scopes: ["chats:read"] });
+    const refused = await instance.inject({
+      method: "PATCH", url: `/api/auth/tokens/${oauth.summary.id}`, headers: bearer(access), payload: { scopes: ["chats:write"] },
+    });
+    expect(refused.statusCode).toBe(409);
+    await instance.close();
+  });
 });
 
 describe("the gate", () => {

@@ -25,6 +25,7 @@ import {
   type IntegrationScope,
   type IntegrationTokenCreateRequest,
   type IntegrationTokenSummary,
+  type IntegrationTokenUpdateRequest,
   type IntegrationTrust,
 } from "@dispatch/shared";
 import {
@@ -34,8 +35,10 @@ import {
   readIntegrationTokenFile,
   summarizeIntegrationToken,
   trustOf,
+  updateIntegrationToken,
   withIntegrationTokenLock,
   writeIntegrationTokenFile,
+  type IntegrationTokenUpdateRefusal,
   type StoredIntegrationToken,
 } from "@dispatch/cli/core";
 
@@ -248,17 +251,30 @@ export class IntegrationTokenService {
    * leaves its row exactly as an ordinary one reads.
    */
   async setTrust(id: string, trust: IntegrationTrust): Promise<IntegrationTokenSummary | null> {
-    const summary = await withIntegrationTokenLock(this.path, async () => {
-      const fresh = await readIntegrationTokenFile(this.path);
-      const row = fresh.tokens.find((t) => t.id === id);
-      if (!row) return null;
-      if (trust === "owner") row.trust = trust;
-      else delete row.trust;
-      await writeIntegrationTokenFile(this.path, fresh);
-      return summarizeIntegrationToken(row);
-    });
-    this.data = null;
-    return summary;
+    const result = await this.update(id, { trust });
+    return result.ok ? result.summary : null;
+  }
+
+  /**
+   * Change scopes, projects and/or trust in place (see
+   * `updateIntegrationToken` in the CLI core for the rules). Throws the core's
+   * `CmError` on a bad patch; refuses rather than throws on a missing row or
+   * an OAuth row's scopes, so the caller can pick the status.
+   */
+  async update(
+    id: string,
+    patch: IntegrationTokenUpdateRequest,
+  ): Promise<{ ok: true; summary: IntegrationTokenSummary } | { ok: false; reason: IntegrationTokenUpdateRefusal }> {
+    try {
+      const result = await updateIntegrationToken(this.path, id, patch);
+      return result.ok ? { ok: true, summary: summarizeIntegrationToken(result.row) } : result;
+    } finally {
+      // Dropped even on refusal: the lock re-read the file, and the next
+      // authenticate must see a narrowed token at once — a scope removed in
+      // Settings that still worked until the stamp happened to move would be
+      // exactly the grant the owner just took away.
+      this.data = null;
+    }
   }
 
   async revoke(id: string): Promise<boolean> {
