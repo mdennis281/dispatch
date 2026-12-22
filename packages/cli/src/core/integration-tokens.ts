@@ -289,7 +289,15 @@ export function validateIntegrationTokenUpdate(patch: IntegrationTokenUpdateRequ
     out.scopes = scopes.scopes;
   }
   if (patch.projectIds !== undefined) {
-    out.projectIds = [...new Set(patch.projectIds.map((p) => p.trim()).filter(Boolean))];
+    const projectIds = [...new Set(patch.projectIds.map((p) => p.trim()).filter(Boolean))];
+    // Only a literally empty list means "every project". `[""]` or `[" "]`
+    // cleans to the same thing, and letting it through would turn a blank id
+    // (an unset variable in a script, say) into a token that can reach every
+    // project.
+    if (!projectIds.length && patch.projectIds.length) {
+      throw new CmError("project ids cannot be blank — send an empty list for every project");
+    }
+    out.projectIds = projectIds;
   }
   if (patch.trust !== undefined) {
     if (!isIntegrationTrust(patch.trust)) {

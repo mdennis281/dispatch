@@ -155,6 +155,8 @@ describe("updateIntegrationToken", () => {
     await expect(updateIntegrationToken(path, row.id, { scopes: [] })).rejects.toThrow(/at least one scope/);
     await expect(updateIntegrationToken(path, row.id, { scopes: ["chats:rule"] })).rejects.toThrow(/unknown scope/);
     await expect(updateIntegrationToken(path, row.id, {})).rejects.toThrow(/nothing to change/);
+    // A blank id must not clean down to `[]`, which would mean every project.
+    await expect(updateIntegrationToken(path, row.id, { projectIds: [" ", ""] })).rejects.toThrow(/cannot be blank/);
     expect((await listIntegrationTokens(path))[0]!.scopes).toEqual(["chats:read"]);
   });
 
