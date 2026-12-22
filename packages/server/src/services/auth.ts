@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { safeEqual } from "./safe-equal.js";
-import { mkdir, readFile, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { stat } from "node:fs/promises";
+import { withFileLock } from "@dispatch/cli/core";
 import { hash as argonHash, verify as argonVerify } from "@node-rs/argon2";
 import {
   generateAuthenticationOptions,
@@ -145,69 +145,12 @@ function emptyAuthData(): AuthData {
   return { version: 1, signingSecret: b64url(randomBytes(32)), sessionEpoch: 0, users: [], setupCodes: [] };
 }
 
-async function processIsAlive(pid: number): Promise<boolean> {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
-}
-
-async function withAuthFileLock<T>(authFile: string, task: () => Promise<T>): Promise<T> {
-  const lockDir = `${authFile}.lock`;
-  const ownerFile = join(lockDir, "owner.json");
-  const nonce = crypto.randomUUID();
-  const deadline = Date.now() + AUTH_LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      await mkdir(lockDir);
-      try {
-        await writeFile(ownerFile, JSON.stringify({ pid: process.pid, nonce, acquiredAt: Date.now() }), { mode: 0o600 });
-      } catch (error) {
-        await rmdir(lockDir).catch(() => {});
-        throw error;
-      }
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      let stale = false;
-      try {
-        const owner = JSON.parse(await readFile(ownerFile, "utf8")) as { pid?: unknown };
-        stale = typeof owner.pid === "number" && !(await processIsAlive(owner.pid));
-      } catch {
-        try { stale = Date.now() - (await stat(lockDir)).mtimeMs > 1_000; } catch { continue; }
-      }
-      if (stale) {
-        const quarantine = `${lockDir}.stale-${crypto.randomUUID()}`;
-        try {
-          await rename(lockDir, quarantine);
-          await unlink(join(quarantine, "owner.json")).catch(() => {});
-          await rmdir(quarantine).catch(() => {});
-        } catch (renameError) {
-          const code = (renameError as NodeJS.ErrnoException).code;
-          if (code !== "ENOENT" && code !== "EEXIST") throw renameError;
-        }
-        continue;
-      }
-      if (Date.now() >= deadline) throw new AuthFailure(503, "Authentication data is busy. Try again shortly.");
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-  }
-  try { return await task(); }
-  finally {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      try {
-        const owner = JSON.parse(await readFile(ownerFile, "utf8")) as { nonce?: unknown };
-        if (owner.nonce !== nonce) break;
-        await unlink(ownerFile).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOENT") throw error;
-        });
-        await rmdir(lockDir);
-        break;
-      } catch {
-        if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 25));
-        // A final failure leaves only this exact lock dir and owner metadata;
-        // the bounded stale-owner path above recovers it after process death.
-      }
-    }
-  }
+/** Serialise read-modify-write of `auth.json` across processes (see {@link withFileLock}). */
+function withAuthFileLock<T>(authFile: string, task: () => Promise<T>): Promise<T> {
+  return withFileLock(authFile, task, {
+    waitMs: AUTH_LOCK_WAIT_MS,
+    busy: () => new AuthFailure(503, "Authentication data is busy. Try again shortly."),
+  });
 }
 
 interface Challenge {

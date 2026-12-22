@@ -16,15 +16,14 @@
  * collision and one of the two tokens vanishes with no error. Every mutation
  * here therefore takes the lock, RE-READS, mutates, and writes atomically; the
  * server does the same for its own writes and re-reads the file whenever its
- * mtime moves. The lock is the mkdir-based one `auth.json` uses, kept in step by
- * hand: a shared implementation would have to live in a package both the server
- * and the CLI import from, and today this core is the only such place.
+ * mtime moves. The lock is the mkdir-based one `auth.json` uses — one
+ * implementation, {@link withFileLock}, so the two cannot drift.
  *
  * NEVER log, print or persist the token value anywhere but the one return value
  * of {@link mintIntegrationToken}. The file holds its SHA-256 only.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   INTEGRATION_TOKEN_NAME_MAX,
@@ -38,6 +37,7 @@ import {
   type IntegrationTokenSummary,
 } from "@dispatch/shared";
 import { CmError } from "./manifest.js";
+import { withFileLock } from "./file-lock.js";
 
 /** One token at rest. The hash, never the value. */
 export interface StoredIntegrationToken {
@@ -143,86 +143,12 @@ export async function writeIntegrationTokenFile(
 
 const LOCK_WAIT_MS = 5_000;
 
-async function processIsAlive(pid: number): Promise<boolean> {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-}
-
-/**
- * Cross-process mutual exclusion on the token file. Mirrors the auth-file lock:
- * `mkdir` is atomic on every filesystem Node runs on, and the owner record lets
- * a lock left behind by a crashed process be recovered rather than waited on
- * forever.
- */
+/** Cross-process mutual exclusion on the token file (see {@link withFileLock}). */
 export async function withIntegrationTokenLock<T>(path: string, task: () => Promise<T>): Promise<T> {
-  const lockDir = `${path}.lock`;
-  const ownerFile = join(lockDir, "owner.json");
-  const nonce = randomUUID();
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      await mkdir(lockDir, { recursive: false });
-      try {
-        await writeFile(ownerFile, JSON.stringify({ pid: process.pid, nonce, acquiredAt: Date.now() }), {
-          mode: 0o600,
-        });
-      } catch (error) {
-        await rmdir(lockDir).catch(() => {});
-        throw error;
-      }
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      let stale = false;
-      try {
-        const owner = JSON.parse(await readFile(ownerFile, "utf8")) as { pid?: unknown };
-        stale = typeof owner.pid === "number" && !(await processIsAlive(owner.pid));
-      } catch {
-        try {
-          stale = Date.now() - (await stat(lockDir)).mtimeMs > 1_000;
-        } catch {
-          continue;
-        }
-      }
-      if (stale) {
-        const quarantine = `${lockDir}.stale-${randomUUID()}`;
-        try {
-          await rename(lockDir, quarantine);
-          await unlink(join(quarantine, "owner.json")).catch(() => {});
-          await rmdir(quarantine).catch(() => {});
-        } catch (renameError) {
-          const code = (renameError as NodeJS.ErrnoException).code;
-          if (code !== "ENOENT" && code !== "EEXIST") throw renameError;
-        }
-        continue;
-      }
-      if (Date.now() >= deadline) {
-        throw new CmError("integration token file is busy; try again shortly");
-      }
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-  }
-  try {
-    return await task();
-  } finally {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      try {
-        const owner = JSON.parse(await readFile(ownerFile, "utf8")) as { nonce?: unknown };
-        if (owner.nonce !== nonce) break;
-        await unlink(ownerFile).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOENT") throw error;
-        });
-        await rmdir(lockDir);
-        break;
-      } catch {
-        if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    }
-  }
+  return withFileLock(path, task, {
+    waitMs: LOCK_WAIT_MS,
+    busy: () => new CmError("integration token file is busy; try again shortly"),
+  });
 }
 
 /* --------------------------------------------------------------- mutations */

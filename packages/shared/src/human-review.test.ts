@@ -6,7 +6,21 @@ import {
   parseHumanReviewAnswer,
   stripAnswerImages,
   readHumanReview,
+  withQuestionNotes,
 } from "./human-review.js";
+
+describe("withQuestionNotes", () => {
+  it("appends trimmed notes on the separator the parsers split on", () => {
+    const encoded = withQuestionNotes(HUMAN_REVIEW_ANSWERS.stop, "  wrong approach  ");
+    expect(encoded).toBe(`${HUMAN_REVIEW_ANSWERS.stop}${QUESTION_NOTES_SEPARATOR}wrong approach`);
+    expect(parseHumanReviewAnswer(encoded)).toEqual({ verdict: "stop", comment: "wrong approach" });
+  });
+
+  it("leaves the value bare when the notes are blank or absent", () => {
+    expect(withQuestionNotes("Yes")).toBe("Yes");
+    expect(withQuestionNotes("Yes", "   ")).toBe("Yes");
+  });
+});
 
 describe("parseHumanReviewAnswer", () => {
   it("reads each verdict label back, with and without a comment", () => {

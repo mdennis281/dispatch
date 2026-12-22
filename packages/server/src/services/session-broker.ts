@@ -143,7 +143,7 @@ import {
   isPrSettledIdle,
   parseHumanReviewAnswer,
   parseInlineMedia,
-  QUESTION_NOTES_SEPARATOR,
+  withQuestionNotes,
   notesWithImages,
   readHumanReview,
   readBrowserTakeover,
@@ -1625,14 +1625,6 @@ export function statusForTool(name: string, input?: Record<string, unknown>): Ch
 
 /* ------------------------------------------------------- internal helpers */
 
-/** Parse `mcp__<server>__<tool>` → server id. */
-function parseMcpServer(name: string): string | undefined {
-  if (!name.startsWith("mcp__")) return undefined;
-  const rest = name.slice("mcp__".length);
-  const i = rest.indexOf("__");
-  return i >= 0 ? rest.slice(0, i) : rest;
-}
-
 function safeHandoffJson(value: unknown): string {
   try {
     const text = JSON.stringify(value);
@@ -1716,23 +1708,8 @@ interface QuestionAnswerOpt {
   questionIndex?: number;
   optionId?: string;
   answer?: string;
-  /** Extra instructions typed alongside the choice (see {@link withNotes}). */
+  /** Extra instructions typed alongside the choice (see {@link withQuestionNotes}). */
   notes?: string;
-}
-
-/**
- * Fold the user's notes INTO the chosen answer string.
- *
- * The CLI tool reads exactly one thing off `updatedInput` — the `answers` map of
- * question text → answer string (confirmed live; see spikes/ask-user-question.ts).
- * Anything else we merge onto the input is ignored, so a separate `notes` field
- * would be silently dropped and the user would watch the model act as though
- * they'd never typed it. Appending keeps notes on the one channel that reaches
- * the model.
- */
-function withNotes(value: string, notes?: string): string {
-  const n = pickStr(notes);
-  return n ? `${value}${QUESTION_NOTES_SEPARATOR}${n}` : value;
 }
 
 function pickStr(v: unknown): string | undefined {
@@ -1836,7 +1813,7 @@ function buildQuestionAnswer(
     const key = questionTextOf(q, input);
     const value = resolveAnswerValue(q, input, a);
     if (key && value) {
-      const withNote = withNotes(value, a.notes);
+      const withNote = withQuestionNotes(value, a.notes);
       answers[key] = withNote;
       const header = pickStr(q?.header);
       summary.push(header && list.length > 1 ? `${header}: ${withNote}` : withNote);
@@ -3496,7 +3473,7 @@ export class SessionBroker {
         const summary: string[] = [];
         for (const a of answers) {
           const q = pending.questions?.find((x) => x.id === a.questionId);
-          const value = withNotes(a.selected.join(", "), a.notes);
+          const value = withQuestionNotes(a.selected.join(", "), a.notes);
           if (q?.question) byQuestion[q.question] = value;
           summary.push(q?.header && answers.length > 1 ? `${q.header}: ${value}` : value);
         }
@@ -6207,7 +6184,7 @@ export class SessionBroker {
           toolUseId: event.toolUseId,
           name: event.name,
           input: event.input,
-          server: event.server ?? parseMcpServer(event.name),
+          server: event.server ?? parseMcpToolName(event.name)?.server,
           parentToolUseId: event.parentToolUseId,
           subagentType: event.subagentType,
           effort: event.effort ?? this.threadEffort(session, event.parentToolUseId ?? null),
