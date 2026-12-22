@@ -179,9 +179,22 @@ export interface IntegrationTokenCreateRequest {
   trust?: IntegrationTrust;
 }
 
-/** What an edit to a live token may change — only what is safe to change in place. */
+/**
+ * What an edit to a live token may change — only what is safe to change in
+ * place. Every field is optional and an absent one is left alone; at least one
+ * must be present. The value, name and expiry are not here: a new value is a
+ * new token, and a later expiry would extend a credential past what its
+ * holder was told.
+ *
+ * Takes effect on the token's NEXT request: the gate reads the row every time,
+ * so the bot keeps its token and no remint has to be handed out.
+ */
 export interface IntegrationTokenUpdateRequest {
-  trust: IntegrationTrust;
+  trust?: IntegrationTrust;
+  /** Replaces the whole list. Validated like a mint: no unknowns, not empty. */
+  scopes?: string[];
+  /** Replaces the allowlist. An EMPTY list means every project. */
+  projectIds?: string[];
 }
 
 /** The ONE response that ever contains the token value. */

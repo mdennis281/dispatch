@@ -197,6 +197,23 @@ describe("GET /api/integration/chats/:id/stream", () => {
     }
   });
 
+  it("ends the stream once its token loses chats:read", async () => {
+    streamTimings.heartbeatMs = 50;
+    const { instance, origin, chatA, access, mint } = await setup();
+    const { token, summary } = await mint(["chats:read", "projects:read"]);
+    try {
+      const sse = reader(await fetch(`${origin}/api/integration/chats/${chatA.id}/stream`, { headers: { authorization: `Bearer ${token}` } }));
+      await sse.next("ready");
+      const patch = await instance.inject({
+        method: "PATCH", url: `/api/auth/tokens/${summary.id}`, headers: { authorization: `Bearer ${access}` }, payload: { scopes: ["projects:read"] },
+      });
+      expect(patch.statusCode, patch.body).toBe(200);
+      expect((await sse.next("end")).data).toEqual({ reason: "unauthorized" });
+    } finally {
+      await instance.close();
+    }
+  });
+
   it("cuts a reader that stops draining, and frees its slot", async () => {
     const { instance, origin, chatA, mint } = await setup();
     const { token, summary } = await mint(["chats:read"]);

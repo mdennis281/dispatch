@@ -35,6 +35,7 @@ import {
   type IntegrationTrust,
   type IntegrationTokenCreateRequest,
   type IntegrationTokenSummary,
+  type IntegrationTokenUpdateRequest,
 } from "@dispatch/shared";
 import { CmError } from "./manifest.js";
 import { withFileLock } from "./file-lock.js";
@@ -224,6 +225,87 @@ export async function mintIntegrationToken(
     await writeIntegrationTokenFile(path, data);
   });
   return { token, row };
+}
+
+/** Why {@link updateIntegrationToken} changed nothing. */
+export type IntegrationTokenUpdateRefusal = "missing" | "oauth";
+
+/**
+ * Change a token's scopes, project allowlist and/or trust in place, under the
+ * lock, onto a fresh read. Validates with {@link validateIntegrationTokenRequest}'s
+ * rules and words, so the pane, the route and `dispatch token update` refuse
+ * the same inputs the same way they refuse them at mint.
+ *
+ * An OAuth-minted row (`clientId`) refuses a scope or project change: the
+ * GRANT is the record of what the human consented to, and the hourly rotation
+ * remints from the grant — an edit here would be silently undone within the
+ * hour, or worse, quietly exceed the consent until then. Its trust stays
+ * settable, because the grant path itself sets it on the live row.
+ */
+export async function updateIntegrationToken(
+  path: string,
+  id: string,
+  patch: IntegrationTokenUpdateRequest,
+): Promise<{ ok: true; row: StoredIntegrationToken } | { ok: false; reason: IntegrationTokenUpdateRefusal }> {
+  const fields = validateIntegrationTokenUpdate(patch);
+  return withIntegrationTokenLock(path, async () => {
+    const data = await readIntegrationTokenFile(path);
+    const row = data.tokens.find((t) => t.id === id);
+    if (!row) return { ok: false, reason: "missing" } as const;
+    if (row.clientId !== undefined && (fields.scopes || fields.projectIds)) {
+      return { ok: false, reason: "oauth" } as const;
+    }
+    if (fields.scopes) row.scopes = fields.scopes;
+    if (fields.projectIds) {
+      // Stored ABSENT for "every project", as a mint without any stores it —
+      // an empty array on disk would read as "no project at all" to anything
+      // that forgot the `.length` check.
+      if (fields.projectIds.length) row.projectIds = fields.projectIds;
+      else delete row.projectIds;
+    }
+    if (fields.trust) {
+      if (fields.trust === "owner") row.trust = fields.trust;
+      else delete row.trust;
+    }
+    await writeIntegrationTokenFile(path, data);
+    return { ok: true, row } as const;
+  });
+}
+
+/** The validated form of an update; every present field is canonical. */
+export function validateIntegrationTokenUpdate(patch: IntegrationTokenUpdateRequest): {
+  scopes?: IntegrationScope[];
+  projectIds?: string[];
+  trust?: IntegrationTrust;
+} {
+  if (patch.scopes === undefined && patch.projectIds === undefined && patch.trust === undefined) {
+    throw new CmError("nothing to change — give scopes, projects or trust");
+  }
+  const out: { scopes?: IntegrationScope[]; projectIds?: string[]; trust?: IntegrationTrust } = {};
+  if (patch.scopes !== undefined) {
+    const scopes = parseIntegrationScopes(patch.scopes);
+    if (!scopes.ok) throw new CmError(`unknown scope(s): ${scopes.unknown.join(", ")}`);
+    if (!scopes.scopes.length) throw new CmError("a token needs at least one scope");
+    out.scopes = scopes.scopes;
+  }
+  if (patch.projectIds !== undefined) {
+    const projectIds = [...new Set(patch.projectIds.map((p) => p.trim()).filter(Boolean))];
+    // Only a literally empty list means "every project". `[""]` or `[" "]`
+    // cleans to the same thing, and letting it through would turn a blank id
+    // (an unset variable in a script, say) into a token that can reach every
+    // project.
+    if (!projectIds.length && patch.projectIds.length) {
+      throw new CmError("project ids cannot be blank — send an empty list for every project");
+    }
+    out.projectIds = projectIds;
+  }
+  if (patch.trust !== undefined) {
+    if (!isIntegrationTrust(patch.trust)) {
+      throw new CmError(`unknown trust level "${String(patch.trust)}" — use ${INTEGRATION_TRUST_LEVELS.join(" or ")}`);
+    }
+    out.trust = patch.trust;
+  }
+  return out;
 }
 
 export async function listIntegrationTokens(path: string): Promise<StoredIntegrationToken[]> {

@@ -34,7 +34,7 @@ import type {
   IntegrationTokenCreateRequest,
   IntegrationTokenCreated,
   IntegrationTokenSummary,
-  IntegrationTrust,
+  IntegrationTokenUpdateRequest,
 } from "@dispatch/shared";
 
 const ACCESS_SECONDS = 10 * 60;
@@ -712,17 +712,27 @@ export class AuthService {
 
   /**
    * Owner-only for the same reason minting is, and more so: `owner` trust tells
-   * every agent the token's words are the human's own.
+   * every agent the token's words are the human's own, and a scope added here
+   * is a grant the bot never had to ask for.
    */
-  async setIntegrationTokenTrust(
+  async updateIntegrationToken(
     identity: RequestIdentity,
     id: string,
-    trust: IntegrationTrust,
+    patch: IntegrationTokenUpdateRequest,
   ): Promise<IntegrationTokenSummary> {
     if (!identity.user.owner) throw new AuthFailure(403, "Owner access required.");
-    const summary = await this.tokens.setTrust(id, trust);
-    if (!summary) throw new AuthFailure(404, "Token not found.");
-    return summary;
+    let result: Awaited<ReturnType<IntegrationTokenService["update"]>>;
+    try {
+      result = await this.tokens.update(id, patch);
+    } catch (error) {
+      if (error instanceof Error && error.name === "CmError") throw new AuthFailure(400, error.message);
+      throw error;
+    }
+    if (result.ok) return result.summary;
+    if (result.reason === "oauth") {
+      throw new AuthFailure(409, "An app connected with OAuth gets its scopes from its grant. Disconnect it and connect again to change them.");
+    }
+    throw new AuthFailure(404, "Token not found.");
   }
 
   async revokeIntegrationToken(identity: RequestIdentity, id: string): Promise<void> {

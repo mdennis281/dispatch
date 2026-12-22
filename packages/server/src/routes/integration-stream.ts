@@ -14,8 +14,9 @@
  * point of the route. What bounds it instead is a concurrent cap per caller
  * (INTEGRATION_STREAM_MAX_PER_TOKEN) and a maximum age.
  *
- * AUTH is re-checked on every heartbeat. The gate authenticates once, and a
- * stream that outlived its token's revocation would be a reader nobody can
+ * AUTH is re-checked on every heartbeat — the token, its `chats:read` scope and
+ * its project allowlist. The gate authenticates once, and a stream that
+ * outlived its token's revocation (or narrowing) would be a reader nobody can
  * evict short of a restart.
  */
 import type { FastifyInstance } from "fastify";
@@ -90,6 +91,7 @@ export function registerIntegrationStreamRoute(app: FastifyInstance): void {
     }
     const chat = await store.getChat(req.params.id).catch(() => null);
     if (!chat || !projectAllowed(req, chat.projectId)) return reply.code(404).send({ error: "No such chat." });
+    const projectId = chat.projectId;
 
     const identity = req.authIdentity;
     const header = req.headers.authorization;
@@ -191,11 +193,16 @@ export function registerIntegrationStreamRoute(app: FastifyInstance): void {
 
     async function stillAuthorized(): Promise<boolean> {
       if (!identity) return true;
-      const found =
-        identity.kind === "integration"
-          ? await app.auth.authenticateIntegration(bearer).catch(() => null)
-          : await app.auth.authenticateAccess(bearer).catch(() => null);
-      return found !== null;
+      if (identity.kind !== "integration") return (await app.auth.authenticateAccess(bearer).catch(() => null)) !== null;
+      const found = await app.auth.authenticateIntegration(bearer).catch(() => null);
+      if (!found) return false;
+      // A token's scopes and projects are editable in place, so "still the
+      // same token" is not "still allowed to read this chat": an owner who
+      // unticked chats:read, or took this project off the list, would
+      // otherwise watch the stream they just closed keep running for its
+      // whole max age.
+      if (!found.scopes.includes("chats:read")) return false;
+      return !found.projectIds || (projectId !== undefined && found.projectIds.includes(projectId));
     }
 
     const lastEventId = req.headers["last-event-id"];
