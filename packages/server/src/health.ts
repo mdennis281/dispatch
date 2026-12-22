@@ -117,8 +117,16 @@ export function payloadSha(): string | undefined {
  * JSON parse for an answer that is constant for the life of the process.
  */
 let cachedVersion: string | null | undefined;
-function payloadVersion(): string | undefined {
-  if (cachedVersion === undefined) cachedVersion = readInstalledRelease()?.version ?? null;
+export function payloadVersion(): string | undefined {
+  if (cachedVersion === undefined) {
+    // A broken manifest is "no version", not a failed health check or a
+    // dropped socket hello (routes/ws.ts sends this on every connect).
+    try {
+      cachedVersion = readInstalledRelease()?.version ?? null;
+    } catch {
+      cachedVersion = null;
+    }
+  }
   return cachedVersion ?? undefined;
 }
 

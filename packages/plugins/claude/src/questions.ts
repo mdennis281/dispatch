@@ -18,7 +18,7 @@
  * it silently tells the model nobody answered, which is exactly the kind of
  * quiet failure worth isolating in one tested file.
  */
-import type { HarnessQuestion, HarnessQuestionAnswer } from "@dispatch/shared";
+import { withQuestionNotes, type HarnessQuestion, type HarnessQuestionAnswer } from "@dispatch/shared";
 
 function pickStr(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
@@ -72,17 +72,6 @@ export function neutralQuestions(input: Record<string, unknown>): HarnessQuestio
 }
 
 /**
- * Append the human's extra notes to a chosen value.
- *
- * Kept as a suffix on the value (rather than a separate field) because the tool
- * hands the model exactly this string and nothing else.
- */
-function withNotes(value: string, notes?: string): string {
-  const n = pickStr(notes);
-  return n ? `${value} — additional instructions: ${n}` : value;
-}
-
-/**
  * Neutral answers → the rewritten AskUserQuestion input.
  *
  * Multi-select answers are comma-joined, matching what the tool expects for a
@@ -99,7 +88,7 @@ export function buildQuestionAnswer(
     const q = Number.isFinite(index) ? questions[index] : undefined;
     const key = questionTextOf(q, input);
     const value = a.selected.filter((s) => pickStr(s)).join(", ");
-    if (key && value) out[key] = withNotes(value, a.notes);
+    if (key && value) out[key] = withQuestionNotes(value, a.notes);
   }
   return { ...input, answers: out };
 }

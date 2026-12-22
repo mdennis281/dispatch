@@ -53,6 +53,21 @@ export const HUMAN_REVIEW_ANSWERS: Record<HumanReviewVerdict, string> = {
 export const QUESTION_NOTES_SEPARATOR = " — additional instructions: ";
 
 /**
+ * Fold a human's notes INTO their chosen answer string — the encoder the parsers
+ * below (and the client's question card) split back apart.
+ *
+ * Every runtime's question tool hands the model exactly one answer string per
+ * question, so a separate `notes` field would be silently dropped and the human
+ * would watch the model act as though they'd never typed it. One encoder, beside
+ * the separator, so the server's own cards and each provider plugin cannot
+ * write a shape the decoders no longer read.
+ */
+export function withQuestionNotes(value: string, notes?: string): string {
+  const n = typeof notes === "string" ? notes.trim() : "";
+  return n ? `${value}${QUESTION_NOTES_SEPARATOR}${n}` : value;
+}
+
+/**
  * Opens the block that lists images attached to an answer's notes. Same reason
  * as the separator: an AskUserQuestion answer reaches the model as ONE string,
  * with no room for image blocks, so the pictures travel as absolute paths the

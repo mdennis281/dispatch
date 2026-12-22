@@ -18,6 +18,7 @@ import {
   MANAGER_TOOL_CATEGORY,
   isManagerServer,
   isManagerToolName,
+  parseMcpToolName,
   type MetricCategory,
 } from "@dispatch/shared";
 
@@ -28,17 +29,6 @@ export interface ClassifiedTool {
   identifier: string;
   /** Category-specific qualifier — the MCP server, or the carrying tool. */
   detail?: string;
-}
-
-/** Parse `mcp__<server>__<tool>` → `[server, tool]`, or null for a built-in. */
-function parseMcp(name: string): [server: string, tool: string] | null {
-  if (!name.startsWith("mcp__")) return null;
-  const rest = name.slice("mcp__".length);
-  const i = rest.indexOf("__");
-  // A malformed `mcp__foo` (no tool half) is still an MCP call — attribute the
-  // whole remainder to the server and let the tool read as the same string,
-  // rather than silently filing it as a built-in tool named `mcp__foo`.
-  return i >= 0 ? [rest.slice(0, i), rest.slice(i + 2)] : [rest, rest];
 }
 
 /** First string-valued key among `keys`, or undefined. */
@@ -70,9 +60,9 @@ const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
  * lean/hydrated transcript row can legitimately have dropped the input.
  */
 export function classifyTool(name: string, input?: Record<string, unknown>): ClassifiedTool {
-  const mcp = parseMcp(name);
+  const mcp = parseMcpToolName(name);
   if (mcp) {
-    const [server, tool] = mcp;
+    const { server, tool } = mcp;
     if (isManagerServer(server)) {
       // `detail` is the CATEGORY, not the server name, so a row recorded before
       // the servers were prefixed lands on the same value as one recorded after.
