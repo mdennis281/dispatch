@@ -138,6 +138,22 @@ describe("answerAttentionItem", () => {
     expect(calls[1]).toEqual(["decline", "r1"]);
   });
 
+  it("refuses to APPROVE a card the broker reserves for a person (an SSH key grant), but lets it be declined", () => {
+    const calls: unknown[] = [];
+    const d = {
+      attention: { get: (id: string) => queue.get(id) },
+      broker: {
+        answerQuestion: (req: string, a: unknown) => (calls.push(["answer", req, a]), true),
+        declineQuestion: (req: string) => (calls.push(["decline", req]), true),
+        answerRefusal: (req: string) => (req === "r1" ? "only a person can grant an SSH key" : undefined),
+      },
+    };
+    expect(status(() => answerAttentionItem(d, "q", { answer: "Allow for this project" }, visible))).toBe(409);
+    expect(calls).toEqual([]);
+    expect(answerAttentionItem(d, "q", { decline: true }, visible).declined).toBe(true);
+    expect(calls).toEqual([["decline", "r1"]]);
+  });
+
   it("refuses a permission card by name, and everything else with the right status", () => {
     const { deps: d, calls } = deps();
     expect(() => answerAttentionItem(d, "p", { answer: "allow" }, visible)).toThrow(/Permission items can't be answered/);

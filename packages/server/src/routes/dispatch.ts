@@ -581,13 +581,22 @@ export async function dispatchClientAction(
         // AskUserQuestion rides the permission channel; the broker feeds the
         // chosen answer back to the model as the tool's ALLOW result (with the
         // answer merged into the tool input as `answers`), not a raw input swap.
-        const ok = broker.answerQuestion(action.requestId, {
-          optionId: action.optionId,
-          answer: action.answer,
-          notes: action.notes,
-          images: action.images,
-          answers: action.answers,
-        });
+        const refused = broker.answerRefusal(action.requestId, actor);
+        if (refused) {
+          emitError(services, refused, action.requestId, action.chatId);
+          return;
+        }
+        const ok = broker.answerQuestion(
+          action.requestId,
+          {
+            optionId: action.optionId,
+            answer: action.answer,
+            notes: action.notes,
+            images: action.images,
+            answers: action.answers,
+          },
+          actor,
+        );
         if (!ok) {
           emitError(
             services,

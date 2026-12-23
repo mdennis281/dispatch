@@ -98,6 +98,8 @@ export interface PluginQuestionAnswerer {
     answer: { optionId?: string; answer?: string; notes?: string; answers?: QuestionAnswer[] },
   ): boolean;
   declineQuestion(requestId: string, message?: string): boolean;
+  /** Why a remote caller may not answer this card (an SSH key grant), if it may not. */
+  answerRefusal?(requestId: string): string | undefined;
 }
 
 /**
@@ -454,6 +456,11 @@ export function buildPluginContext(
           // tool-call prompt would be the one thing the consent model forbids.
           return { ok: false, message: `attention item "${itemId}" is a ${item.kind}, not a question` };
         }
+        // No actor: a plugin is a remote caller, so a card reserved for a
+        // person (an SSH key grant) refuses here — and inside answerQuestion
+        // too, so this line is the message, not the guard.
+        const refused = "decline" in answer ? undefined : deps.broker.answerRefusal?.(item.permissionRequestId);
+        if (refused) return { ok: false, message: refused };
         const ok =
           "decline" in answer
             ? deps.broker.declineQuestion(item.permissionRequestId)

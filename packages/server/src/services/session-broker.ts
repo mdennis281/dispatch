@@ -158,6 +158,8 @@ import {
   EMPTY_REFRESH_REPORT,
   SECRET_ANSWERS,
   type SecretRequestPayload,
+  type SshKeyRequestPayload,
+  readSshKeyRequest,
   type SecretScope,
   changedLines,
   prReviewAgentView,
@@ -227,6 +229,7 @@ import {
 } from "./mcp/manager-mcp.js";
 import type { PluginToolRegistry } from "../plugins/tools.js";
 import { expandSecretsInMcpServers, type SecretKey, type SecretsService } from "./secrets.js";
+import type { SshKeyQuestion, SshKeysService } from "./ssh-keys/service.js";
 import type { IssueService } from "./issues/service.js";
 import type { ArtifactService } from "./artifacts.js";
 import type { SecretRefresher } from "./secret-refresh.js";
@@ -336,6 +339,7 @@ export function buildManagerToolsDirective(caps: {
   inspect?: boolean;
   projects?: boolean;
   secrets?: boolean;
+  ssh?: boolean;
   issues?: boolean;
   artifacts?: boolean;
   bundledServers?: readonly string[];
@@ -369,6 +373,12 @@ export function buildManagerToolsDirective(caps: {
     lines.push(
       "- `dispatch-secrets` — ask the human for an API key/token on a card (never in chat) and " +
         "reference it as `${secret:NAME}` in config.",
+    );
+  }
+  if (caps.ssh) {
+    lines.push(
+      "- `dispatch-ssh` — the app's SSH keys: list them and ask the human to grant one to this chat. " +
+        "A granted key works in your shells through SSH_AUTH_SOCK; there is no key file.",
     );
   }
   if (caps.issues) {
@@ -1370,6 +1380,8 @@ export interface SessionBrokerOptions {
    * broker — it needs the broker to reconnect live chats.
    */
   secrets?: SecretsService;
+  /** App-level SSH keys and each chat's ssh-agent (omitted → no ssh tools, no SSH_AUTH_SOCK). */
+  sshKeys?: SshKeysService;
   secretRefresher?: () => SecretRefresher | undefined;
   /** The project's issue tracker behind `mcp__dispatch-issues__*`. */
   issues?: IssueService;
@@ -1694,6 +1706,8 @@ const SELF_GATED_TOOLS: ReadonlySet<string> = new Set(
       "request_human_review",
       // Same: the whole call is the takeover card.
       "request_browser_takeover",
+      // Same: the whole call is the grant card, which already offers "deny".
+      "ssh_key_request",
     ] as const satisfies readonly ManagerToolName[]
   ).map(managerToolQualifiedName),
 );
@@ -2547,6 +2561,7 @@ export class SessionBroker {
   private readonly mcpPlacement?: SessionBrokerOptions["mcpPlacement"];
   private readonly memory?: MemoryService;
   private readonly secrets?: SecretsService;
+  private readonly sshKeys?: SshKeysService;
   private readonly issues?: IssueService;
   private readonly artifacts?: ArtifactService;
   private readonly secretRefresher?: () => SecretRefresher | undefined;
@@ -2737,6 +2752,7 @@ export class SessionBroker {
     this.mcpPlacement = opts.mcpPlacement;
     this.memory = opts.memory;
     this.secrets = opts.secrets;
+    this.sshKeys = opts.sshKeys;
     this.issues = opts.issues;
     this.artifacts = opts.artifacts;
     this.secretRefresher = opts.secretRefresher;
@@ -3405,6 +3421,28 @@ export class SessionBroker {
    * question as unanswered and the model can't act on the choice. Returns false
    * if no pending request matches `requestId`.
    */
+  /**
+   * Why `actor` may not ANSWER this pending card, or undefined when it may.
+   * Today one card is restricted: an SSH key grant, which hands a credential
+   * to a chat. Only the owner — signed in, or the one local person on an
+   * install without sign-in — may approve one, matching Settings → SSH keys,
+   * where every grant is owner-only. No actor means a remote caller (an
+   * integration token, a plugin): refused. Declining is never restricted; it
+   * grants nothing.
+   *
+   * `answerQuestion` enforces this itself, so a caller that forgets to ask
+   * still can't approve; callers ask first only to report WHY.
+   */
+  answerRefusal(requestId: string, actor?: PermissionActor): string | undefined {
+    for (const session of this.sessions.values()) {
+      const pending = session.pendingPermissions.get(requestId);
+      if (!pending || !readSshKeyRequest(pending.input)) continue;
+      if (!actor) return "An SSH key grant can only be approved by a person in Dispatch. Decline it, or answer it in the app.";
+      if (!actor.owner) return "Only the owner can grant an SSH key. Ask them to answer this card, or decline it.";
+    }
+    return undefined;
+  }
+
   answerQuestion(
     requestId: string,
     given: {
@@ -3420,12 +3458,16 @@ export class SessionBroker {
         images?: ImageRef[];
       }[];
     },
+    /** Who is answering — the SPA's socket only. Absent for every remote caller. */
+    actor?: PermissionActor,
   ): boolean {
     for (const session of this.sessions.values()) {
       const pending = session.pendingPermissions.get(requestId);
       if (!pending) continue;
       // `answer-question` would otherwise ALLOW whatever card the id names.
       if (pending.pluginApproval) return false;
+      // A credential grant needs the owner, whichever path the answer took.
+      if (this.answerRefusal(requestId, actor)) return false;
       // Images pasted into the notes become absolute paths INSIDE the notes:
       // both delivery paths below carry notes into the one answer string the
       // model sees, and nothing else on that string survives the trip.
@@ -5446,6 +5488,7 @@ export class SessionBroker {
       // What this spawn enforces — see `refreshContextLimit` and `meterWindow`.
       session.compactLimit = contextTokenLimit;
       session.compactWindowHint = appSettings?.autoCompact?.window;
+      const sshEnv = await this.sshKeys?.envFor(session.chatId, session.projectId).catch(() => undefined);
       const spec: HarnessSessionSpec = {
         cwd: setup.cwd,
         permissionMode: setup.permissionMode,
@@ -5472,6 +5515,9 @@ export class SessionBroker {
         contextWindow: session.contextWindow,
         abortSignal: session.abortController.signal,
         account: session.account,
+        // The chat's own ssh-agent. Resolved per spawn but stable per chat, so a
+        // retired-and-resumed session keeps pointing at the same listener.
+        ...(sshEnv && Object.keys(sshEnv).length ? { env: sshEnv } : {}),
         // Every Dispatch guard, composed — see `buildToolGuard`. Its refusals
         // come back from the adapter as `guard-blocked`, which becomes the
         // persisted "Blocked: …" notice and drives restart-turn recovery.
@@ -7767,6 +7813,31 @@ export class SessionBroker {
    * card can press it having sent no value — and the store's own timestamp is
    * what decides whether anything was saved.
    */
+  /**
+   * Raise an SSH key grant card and wait. The flow (lookup, already-granted,
+   * recording the grant) lives in SshKeysService; this is only the card.
+   */
+  private async askSshKey(
+    chatId: string,
+    payload: SshKeyRequestPayload,
+    question: SshKeyQuestion,
+    signal?: AbortSignal,
+  ): Promise<{ answer: string } | { answer: null; message?: string }> {
+    const session = this.sessions.get(chatId);
+    if (!session) return { answer: null, message: "No live session is available to ask through." };
+    const result = await this.handlePermission(
+      session,
+      "AskUserQuestion",
+      { questions: [question], sshKey: payload },
+      { displayName: "SSH key", signal },
+    );
+    if (result.behavior !== "allow") return { answer: null, ...(result.message ? { message: result.message } : {}) };
+    // One question, so its one answer — not a lookup by (trimmed) question text.
+    const raw = result.updatedInput?.answers as Record<string, unknown> | undefined;
+    const answer = Object.values(raw ?? {}).find((v): v is string => typeof v === "string");
+    return answer ? { answer } : { answer: null, message: "The card was answered without a choice." };
+  }
+
   async requestSecret(
     chatId: string,
     input: { name: string; scope: SecretScope; why: string },
@@ -9358,6 +9429,15 @@ ${placedNote}`);
             },
           }
         : undefined,
+      ssh:
+        this.sshKeys && session.projectId
+          ? this.sshKeys.bind({
+              chatId: session.chatId,
+              projectId: session.projectId,
+              projectName: async () => (await this.store.getProject(session.projectId!).catch(() => null))?.name,
+              ask: (payload, question, signal) => this.askSshKey(session.chatId, payload, question, signal),
+            })
+          : undefined,
       secrets: this.secrets
         ? {
             request: (input, signal) => this.requestSecret(session.chatId, input, signal),
@@ -9777,6 +9857,7 @@ ${placedNote}`);
         worktrees: Boolean(this.worktrees && session.projectId),
         memory: Boolean(this.memory && session.projectId),
         secrets: Boolean(this.secrets),
+        ssh: Boolean(this.sshKeys && session.projectId),
         issues: Boolean(this.issues && session.projectId),
         artifacts: Boolean(this.artifacts),
         runner: Boolean(this.runner && this.worktrees),

@@ -6,6 +6,7 @@ import {
   readBrowserTakeover,
   readPluginApproval,
   readSecretRequest,
+  readSshKeyRequest,
   type PermissionRow,
 } from "@dispatch/shared";
 import { RowShell } from "./RowShell.js";
@@ -13,6 +14,7 @@ import { QuestionCard } from "./QuestionCard.js";
 import { ReviewCard } from "./ReviewCard.js";
 import { BrowserTakeoverCard } from "./BrowserTakeoverCard.js";
 import { SecretCard } from "./SecretCard.js";
+import { SshKeyCard } from "./SshKeyCard.js";
 import { PlanCard } from "./PlanCard.js";
 import { PluginApprovalCard } from "./PluginApprovalCard.js";
 import { Button } from "../../ui/Button.js";
@@ -68,6 +70,8 @@ export function PermissionCard({ row }: PermissionCardProps) {
     // takeover card is not: "Open browser" lets a viewer watch, so it locks
     // only its Done/Can't actions (browser/TakeoverActions).
     if (secret) return <ReadOnlyDisabled><SecretCard row={row} secret={secret} /></ReadOnlyDisabled>;
+    const sshKey = readSshKeyRequest(row.input);
+    if (sshKey) return <ReadOnlyDisabled><SshKeyCard row={row} sshKey={sshKey} /></ReadOnlyDisabled>;
     const review = readHumanReview(row.input);
     if (review) return <ReadOnlyDisabled><ReviewCard row={row} review={review} /></ReadOnlyDisabled>;
     const takeover = readBrowserTakeover(row.input);

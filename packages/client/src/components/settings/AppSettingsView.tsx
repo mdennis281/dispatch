@@ -55,6 +55,7 @@ import { enforceArtifactCacheLimits } from "../../lib/artifactCache.js";
 import { PermissionsSection } from "./sections/PermissionsSection.js";
 import { NotificationsSection } from "./sections/NotificationsSection.js";
 import { IntegrationsSection } from "./sections/IntegrationsSection.js";
+import { SshKeysSection } from "./sections/SshKeysSection.js";
 import { PluginsSection } from "./sections/PluginsSection.js";
 import { GlobalAuthoredSection } from "./sections/GlobalAuthoredSection.js";
 import { AuthSettings } from "../auth/AuthSettings.js";
@@ -261,6 +262,8 @@ export function AppSettingsView() {
           <AuthSettings />
         ) : section === "integrations" ? (
           <IntegrationsSection />
+        ) : section === "ssh-keys" ? (
+          <SshKeysSection />
         ) : section === "updates" ? (
           <UpdateBanner />
         ) : section === "system" ? (

@@ -496,7 +496,13 @@ export class ClaudeSession implements HarnessSession {
     // REPLACES the inherited environment rather than overlaying it, hence the
     // merge — and it stays unset for the default account.
     const env = envWithAccount(this.spec.account);
-    if (env) options.env = env;
+    if (this.spec.env && Object.keys(this.spec.env).length) {
+      // The chat's own overlay (its ssh-agent). The Bash tool inherits this
+      // process's env, which is what puts SSH_AUTH_SOCK in front of `ssh`.
+      options.env = { ...(env ?? process.env), ...this.spec.env };
+    } else if (env) {
+      options.env = env;
+    }
 
     // The neutral limit becomes the window Claude Code compacts short of, so
     // its own between-requests trigger lands on the threshold — see

@@ -39,6 +39,7 @@ export const MANAGER_CATEGORIES = [
   "session",
   "project",
   "secrets",
+  "ssh",
   "issues",
   "artifacts",
 ] as const;
@@ -225,6 +226,12 @@ export const MANAGER_TOOL_CATEGORY = {
   secret_list: "secrets",
   secret_delete: "secrets",
 
+  /* ssh — app-level SSH keys a chat may be granted. Neither tool returns a
+     private key: a grant makes the key usable through the chat's
+     SSH_AUTH_SOCK, which only ever hands out signatures. */
+  ssh_key_list: "ssh",
+  ssh_key_request: "ssh",
+
   /* issues — the project's issue tracker, whichever provider hosts it. Its own
      category rather than `github`: that server is the PR loop, and issues are
      meant to outlive GitHub being the only tracker. */
@@ -364,6 +371,11 @@ export const MANAGER_TOOL_EXTERNAL: Record<ManagerToolName, boolean> = {
   secret_request: false,
   secret_list: false,
   secret_delete: false,
+
+  /* ssh — the grant lands on a chat and is served through that chat's shells,
+     which an integration doesn't have. */
+  ssh_key_list: false,
+  ssh_key_request: false,
 
   /* issues — the tracker is per project, not per chat. */
   issue_list: true,

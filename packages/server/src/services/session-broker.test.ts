@@ -8,7 +8,7 @@ import { claudeOnlyRegistry } from "../harness/registry.testkit.js";
 import { TokenLedger } from "./metrics-tokens.js";
 import { EventBus } from "../bus.js";
 import type { WsServerEvent, Chat, Project } from "@dispatch/shared";
-import { EMPTY_REFRESH_REPORT, HUMAN_REVIEW_ANSWERS, SECRET_ANSWERS, isPrSettledIdle, readSentContext } from "@dispatch/shared";
+import { EMPTY_REFRESH_REPORT, HUMAN_REVIEW_ANSWERS, SECRET_ANSWERS, SSH_KEY_ANSWERS, isPrSettledIdle, readSentContext } from "@dispatch/shared";
 import { SecretsService, plainKeyProtector } from "./secrets.js";
 import { EXEMPTION_ANSWERS, createManagerTools, type ManagerMcpContext } from "./mcp/manager-mcp.js";
 import {
@@ -1538,6 +1538,53 @@ describe("SessionBroker — permissions", () => {
         status: "unavailable",
         message: "No live session is available to ask through.",
       });
+    });
+  });
+
+  describe("SSH key grant cards", () => {
+    // The guard lives inside answerQuestion, so a caller that forgets to ask
+    // answerRefusal (a plugin, an integration, a future path) still can't
+    // approve — the review of #608 found the plugin path doing exactly that.
+    it("only the owner can approve; a member or a remote caller is refused, and anyone may decline", async () => {
+      const broker = makeBroker(makeFakeQuery(() => [resultMsg()]).fn, 6);
+      await store.saveChat(chatFor("c1"));
+      broker.create(chatFor("c1"));
+      const payload = {
+        keyId: "k1",
+        keyName: "deploy",
+        fingerprint: "SHA256:x",
+        type: "ssh-ed25519" as const,
+        reason: "push the tag",
+        projectId: chatFor("c1").projectId,
+      };
+      const ask = (broker as unknown as {
+        askSshKey(chatId: string, p: typeof payload, q: unknown): Promise<{ answer: string | null }>;
+      }).askSshKey.bind(broker);
+      const question = {
+        header: "SSH key",
+        question: "Let this chat use deploy?",
+        multiSelect: false,
+        options: [{ label: SSH_KEY_ANSWERS.chat, description: "" }, { label: SSH_KEY_ANSWERS.deny, description: "" }],
+      };
+
+      const reqP = nextPermissionId();
+      const answerP = ask("c1", payload, question);
+      const reqId = await reqP;
+      const allow = { optionId: SSH_KEY_ANSWERS.chat, answer: SSH_KEY_ANSWERS.chat };
+
+      expect(broker.answerRefusal(reqId)).toMatch(/person in Dispatch/);
+      expect(broker.answerQuestion(reqId, allow)).toBe(false);
+      expect(broker.answerRefusal(reqId, { owner: false, name: "member" })).toMatch(/Only the owner/);
+      expect(broker.answerQuestion(reqId, allow, { owner: false, name: "member" })).toBe(false);
+      expect(broker.answerRefusal(reqId, { owner: true })).toBeUndefined();
+      expect(broker.answerQuestion(reqId, allow, { owner: true })).toBe(true);
+      expect(await answerP).toEqual({ answer: SSH_KEY_ANSWERS.chat });
+
+      // Declining is never restricted — it grants nothing.
+      const req2P = nextPermissionId();
+      const deniedP = ask("c1", payload, question);
+      expect(broker.declineQuestion(await req2P)).toBe(true);
+      expect((await deniedP).answer).toBeNull();
     });
   });
 

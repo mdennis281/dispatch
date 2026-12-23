@@ -34,6 +34,7 @@ import { registerWebhookRoutes } from "./webhooks.js";
 import { registerSettingsRoutes } from "./settings.js";
 import { registerReviewerRoutes } from "./reviewer.js";
 import { registerSecretRoutes } from "./secrets.js";
+import { registerSshKeyRoutes } from "./ssh-keys.js";
 import { registerIssueRoutes } from "./issues.js";
 import { registerArtifactRoutes } from "./artifacts.js";
 import { registerUsageRoutes } from "./usage.js";
@@ -88,6 +89,7 @@ export function registerRoutes(app: FastifyInstance): void {
   registerSettingsRoutes(app);
   registerReviewerRoutes(app);
   registerSecretRoutes(app);
+  registerSshKeyRoutes(app);
   registerIssueRoutes(app);
   registerArtifactRoutes(app);
   registerUsageRoutes(app);

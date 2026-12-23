@@ -97,7 +97,7 @@ export interface IntegrationContextDeps {
   /** The global attention queue behind the `attention_*` tools. */
   attention?: Pick<AttentionQueue, "list" | "dismiss" | "get">;
   /** Answers a question card — the SPA's own path. Absent → no `attention_answer`. */
-  questions?: Pick<SessionBroker, "answerQuestion" | "declineQuestion">;
+  questions?: Pick<SessionBroker, "answerQuestion" | "declineQuestion" | "answerRefusal">;
   now?: () => number;
 }
 

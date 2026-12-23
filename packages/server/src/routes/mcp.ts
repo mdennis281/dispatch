@@ -205,6 +205,8 @@ export function registerMcpRoutes(app: FastifyInstance): void {
     const bindings: Record<ManagerToolBinding, boolean> = {
       github: !!services.github,
       secrets: !!services.secrets,
+      // Bound per chat only when the chat has a project (see the broker's mount).
+      ssh: !!services.sshKeys,
       issues: !!services.issues,
       artifacts: !!services.artifacts,
       terminals: !!services.terminals,

@@ -470,6 +470,17 @@ export interface HarnessSessionSpec {
   abortSignal?: HostAbortSignal;
   /** The login account to run under; absent means the provider's default. */
   account?: HarnessAccount;
+  /**
+   * Extra environment for the runtime and every shell it starts, overlaid on
+   * the inherited one (after `account.env`). Per chat — today, SSH_AUTH_SOCK
+   * for the chat's own ssh-agent. Fixed at spawn: what changes later (a key
+   * granted mid-turn) must be resolved behind a stable value, not by
+   * re-reading this.
+   *
+   * A runtime that cannot honour it per session (Codex shares one app-server
+   * per account) leaves it unset, and the chat's shells go without.
+   */
+  env?: Record<string, string>;
 }
 
 /** A message pushed into a live session. */

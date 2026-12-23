@@ -1,0 +1,358 @@
+/**
+ * The SSH key store: app-level private keys plus who may use them.
+ *
+ * WHERE. `<config>/ssh-keys.json` + `<config>/ssh-keys.key`, beside the secret
+ * store, so the stable and dev instances share one set of keys and one set of
+ * project grants (they share `config/`, never `data/`). Chat grants live in
+ * the same file: chat ids are random and per-instance, so the other instance
+ * simply never matches them, and one file keeps "what can this chat use"
+ * a single read.
+ *
+ * AT REST. Each private key is sealed (AES-256-GCM, DPAPI-wrapped data key —
+ * see `data-key.ts`) with its id as the AAD; the summary fields beside it are
+ * public by nature (a public key and its fingerprint). In memory the keys are
+ * held as `KeyObject`s, because the agent must sign synchronously inside a
+ * socket handler.
+ *
+ * NOT A SECRET. Keys deliberately do not go through `SecretsService`: anything
+ * in that store can be spliced into an MCP server's env with `${secret:NAME}`,
+ * which is a way for an agent to read a value back. A key here has no path out
+ * of this process except a signature.
+ *
+ * TWO PROCESSES. Same discipline as the secret store: every mutation re-reads
+ * the current file under the mutex, every read re-checks the mtime, and a
+ * `watchFile` poll notices the other instance's saves.
+ */
+import { randomBytes } from "node:crypto";
+import { unwatchFile, watchFile } from "node:fs";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import * as z from "zod";
+import {
+  type SshGrantScope,
+  type SshKeyCreate,
+  type SshKeyGrant,
+  SshKeyGrantSchema,
+  type SshKeysListing,
+  type SshKeySummary,
+  SshKeySummarySchema,
+} from "@dispatch/shared";
+import { KeyedMutex, readJson, writeJsonAtomic } from "../../store/fsq.js";
+import { DataKeyFile, defaultKeyProtector, type KeyProtector, seal, unseal } from "../data-key.js";
+import type { AgentIdentity } from "./agent.js";
+import {
+  exportPrivate,
+  fingerprint,
+  generateEd25519,
+  loadPrivate,
+  parsePrivateKey,
+  publicKeyLine,
+  type SshPrivateKey,
+} from "./openssh.js";
+
+const KeyEntrySchema = SshKeySummarySchema.extend({ iv: z.string(), tag: z.string(), data: z.string() });
+type KeyEntry = z.infer<typeof KeyEntrySchema>;
+const FileSchema = z.object({
+  version: z.literal(1),
+  keys: z.array(KeyEntrySchema),
+  grants: z.array(SshKeyGrantSchema),
+});
+type StoreFile = z.infer<typeof FileSchema>;
+
+/** "Last used" is a hint for Settings, not an audit log — at most one write a minute per key. */
+const USE_FLUSH_MS = 60_000;
+
+export interface SshKeyStoreOptions {
+  configDir: string;
+  protector?: KeyProtector;
+}
+
+export interface GrantInput {
+  keyId: string;
+  scope: SshGrantScope;
+  projectId: string;
+  chatId?: string;
+  via: SshKeyGrant["via"];
+  reason?: string;
+}
+
+/** Thrown for a request the caller got wrong (→ 400/404), as opposed to an I/O failure. */
+export class SshKeyError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 | 409 = 400,
+  ) {
+    super(message);
+  }
+}
+
+const aad = (id: string) => `ssh-key|${id}`;
+const newId = () => randomBytes(9).toString("base64url");
+
+export class SshKeyStore {
+  private readonly file: string;
+  private readonly keys: DataKeyFile;
+  private readonly mutex = new KeyedMutex();
+  private state: StoreFile = { version: 1, keys: [], grants: [] };
+  private loaded: Map<string, SshPrivateKey> = new Map();
+  private mtimeMs = -1;
+  private synced = false;
+  private watching = false;
+  private listeners = new Set<() => void>();
+  /** keyId → last use not yet written. */
+  private pendingUse = new Map<string, number>();
+  private flushTimer: NodeJS.Timeout | null = null;
+
+  constructor(opts: SshKeyStoreOptions) {
+    this.file = join(opts.configDir, "ssh-keys.json");
+    this.keys = new DataKeyFile(join(opts.configDir, "ssh-keys.key"), opts.protector ?? defaultKeyProtector(), "SSH key store");
+  }
+
+  async start(opts: { watch?: boolean } = {}): Promise<void> {
+    await this.locked(() => this.sync()).catch((err) => {
+      console.warn(`[Dispatch] SSH keys could not be loaded: ${err instanceof Error ? err.message : err}`);
+    });
+    if (opts.watch) {
+      watchFile(this.file, { interval: 2_000, persistent: false }, () => {
+        void this.locked(() => this.sync(true)).catch(() => {});
+      });
+      this.watching = true;
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (this.watching) unwatchFile(this.file);
+    this.watching = false;
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    await this.flushUse().catch(() => {});
+  }
+
+  /** Any change, from this instance or the other one. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async list(): Promise<SshKeysListing> {
+    await this.locked(() => this.sync(true));
+    return this.snapshot();
+  }
+
+  /** The cached view, without touching disk — for tool calls that just ran `list()` or a mutation. */
+  snapshot(): SshKeysListing {
+    return {
+      keys: this.state.keys.map(summaryOf).sort((a, b) => a.name.localeCompare(b.name)),
+      grants: [...this.state.grants],
+    };
+  }
+
+  async create(input: SshKeyCreate): Promise<SshKeySummary> {
+    let key: SshPrivateKey;
+    let comment: string | undefined;
+    if (input.mode === "generate") {
+      key = generateEd25519();
+      comment = input.comment?.trim() || `dispatch:${input.name}`;
+    } else {
+      try {
+        const parsed = parsePrivateKey(input.privateKey, input.passphrase || undefined);
+        key = parsed.key;
+        comment = parsed.comment;
+      } catch (err) {
+        throw new SshKeyError(err instanceof Error ? err.message : String(err));
+      }
+    }
+    const fp = fingerprint(key.blob);
+    return this.mutate(async (s) => {
+      const dup = s.keys.find((k) => k.fingerprint === fp);
+      if (dup) throw new SshKeyError(`That key is already stored as "${dup.name}".`, 409);
+      const id = newId();
+      const summary: SshKeySummary = {
+        id,
+        name: input.name.trim(),
+        type: key.type,
+        fingerprint: fp,
+        publicKey: publicKeyLine(key, comment),
+        ...(comment ? { comment } : {}),
+        source: input.mode === "generate" ? "generated" : "imported",
+        createdAt: Date.now(),
+      };
+      s.keys.push({ ...summary, ...seal(await this.keys.get(), aad(id), exportPrivate(key)) });
+      this.loaded.set(id, key);
+      return summary;
+    });
+  }
+
+  async rename(id: string, name: string): Promise<SshKeySummary> {
+    return this.mutate(async (s) => {
+      const k = s.keys.find((e) => e.id === id);
+      if (!k) throw new SshKeyError("No such key.", 404);
+      k.name = name.trim();
+      return summaryOf(k);
+    });
+  }
+
+  /** Deleting a key takes every grant of it with it. */
+  async delete(id: string): Promise<boolean> {
+    return this.mutate(async (s) => {
+      const before = s.keys.length;
+      s.keys = s.keys.filter((k) => k.id !== id);
+      s.grants = s.grants.filter((g) => g.keyId !== id);
+      this.loaded.delete(id);
+      return s.keys.length !== before;
+    });
+  }
+
+  /** Idempotent: an identical grant that already exists is returned as is. */
+  async grant(input: GrantInput): Promise<SshKeyGrant> {
+    if ((input.scope === "chat") !== Boolean(input.chatId)) {
+      throw new SshKeyError("A chat grant needs a chatId, and only a chat grant has one.");
+    }
+    return this.mutate(async (s) => {
+      if (!s.keys.some((k) => k.id === input.keyId)) throw new SshKeyError("No such key.", 404);
+      const same = s.grants.find(
+        (g) => g.keyId === input.keyId && g.scope === input.scope && g.projectId === input.projectId && g.chatId === input.chatId,
+      );
+      if (same) return same;
+      const grant: SshKeyGrant = {
+        id: newId(),
+        keyId: input.keyId,
+        scope: input.scope,
+        projectId: input.projectId,
+        ...(input.chatId ? { chatId: input.chatId } : {}),
+        grantedAt: Date.now(),
+        via: input.via,
+        ...(input.reason ? { reason: input.reason } : {}),
+      };
+      s.grants.push(grant);
+      return grant;
+    });
+  }
+
+  async revoke(grantId: string): Promise<boolean> {
+    return this.mutate(async (s) => {
+      const before = s.grants.length;
+      s.grants = s.grants.filter((g) => g.id !== grantId);
+      return s.grants.length !== before;
+    });
+  }
+
+  /** A deleted chat's grants go with it. */
+  async revokeChat(chatId: string): Promise<void> {
+    if (!this.state.grants.some((g) => g.chatId === chatId)) return;
+    await this.mutate(async (s) => {
+      s.grants = s.grants.filter((g) => g.chatId !== chatId);
+    });
+  }
+
+  /** Every grant that lets this chat use `keyId` (a project grant and a chat grant may both exist). */
+  grantsFor(keyId: string, projectId: string, chatId: string): SshKeyGrant[] {
+    return this.state.grants.filter(
+      (g) => g.keyId === keyId && g.projectId === projectId && (g.scope === "project" || g.chatId === chatId),
+    );
+  }
+
+  /**
+   * What the chat's agent may serve right now. SYNC — called on every agent
+   * message — so it reads the cache the watcher keeps current; a revoke from
+   * the other instance lands within its 2 s poll.
+   */
+  identitiesFor(projectId: string, chatId: string): AgentIdentity[] {
+    const out: AgentIdentity[] = [];
+    for (const entry of this.state.keys) {
+      const key = this.loaded.get(entry.id);
+      if (!key || !this.grantsFor(entry.id, projectId, chatId).length) continue;
+      out.push({ key, comment: entry.name, onUse: () => this.recordUse(entry.id) });
+    }
+    return out;
+  }
+
+  /* ------------------------------------------------------------ internals */
+
+  private recordUse(keyId: string): void {
+    this.pendingUse.set(keyId, Date.now());
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.flushUse().catch(() => {});
+    }, USE_FLUSH_MS);
+    this.flushTimer.unref?.();
+  }
+
+  private async flushUse(): Promise<void> {
+    if (!this.pendingUse.size) return;
+    const uses = new Map(this.pendingUse);
+    this.pendingUse.clear();
+    await this.mutate(async (s) => {
+      for (const k of s.keys) {
+        const at = uses.get(k.id);
+        if (at && at > (k.lastUsedAt ?? 0)) k.lastUsedAt = at;
+      }
+    });
+  }
+
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    return this.mutex.run("ssh-keys", fn);
+  }
+
+  /** Read-modify-write of the CURRENT file, never the cached copy. */
+  private mutate<T>(fn: (s: StoreFile) => Promise<T>): Promise<T> {
+    return this.locked(async () => {
+      await this.sync(false);
+      const draft: StoreFile = structuredClone(this.state);
+      const result = await fn(draft);
+      await writeJsonAtomic(this.file, draft, { mode: 0o600 });
+      this.state = draft;
+      this.mtimeMs = (await stat(this.file).catch(() => null))?.mtimeMs ?? -1;
+      this.emit();
+      return result;
+    });
+  }
+
+  private async sync(announce = false): Promise<void> {
+    const st = await stat(this.file).catch(() => null);
+    const mtime = st?.mtimeMs ?? -1;
+    if (this.synced && mtime === this.mtimeMs) return;
+    const raw = st ? await readJson(this.file) : undefined;
+    const parsed: StoreFile | undefined =
+      raw === undefined ? { version: 1, keys: [], grants: [] } : FileSchema.safeParse(raw).data;
+    if (!parsed) throw new Error(`${this.file} is not a valid SSH key store`);
+    const loaded = new Map<string, SshPrivateKey>();
+    if (parsed.keys.length) {
+      const dataKey = await this.keys.get();
+      for (const e of parsed.keys) {
+        const have = this.loaded.get(e.id);
+        if (have && fingerprint(have.blob) === e.fingerprint) {
+          loaded.set(e.id, have);
+          continue;
+        }
+        try {
+          loaded.set(e.id, loadPrivate(unseal(dataKey, aad(e.id), e)));
+        } catch {
+          console.warn(`[Dispatch] SSH key "${e.name}" could not be decrypted and is unavailable.`);
+        }
+      }
+    }
+    const first = !this.synced;
+    this.state = parsed;
+    this.loaded = loaded;
+    this.mtimeMs = mtime;
+    this.synced = true;
+    if (announce && !first) this.emit();
+  }
+
+  private emit(): void {
+    for (const l of this.listeners) {
+      try {
+        l();
+      } catch (err) {
+        console.warn(`[Dispatch] SSH key change listener failed: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+  }
+}
+
+function summaryOf(e: KeyEntry): SshKeySummary {
+  const { iv: _iv, tag: _tag, data: _data, ...summary } = e;
+  return summary;
+}

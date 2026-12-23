@@ -1000,6 +1000,18 @@ export class CodexSession implements HarnessSession {
     if (this.spec.autoCompact !== false && this.spec.contextTokenLimit) {
       configured.model_auto_compact_token_limit = this.spec.contextTokenLimit;
     }
+    if (this.spec.env && Object.keys(this.spec.env).length) {
+      // One app-server serves every chat on this account, so the chat's own
+      // env (its ssh-agent's SSH_AUTH_SOCK) can't ride the process — it goes
+      // on the thread instead, as `shell_environment_policy.set`, which Codex
+      // applies to every command the thread runs. Only `set` is touched; the
+      // operator's `inherit`/`exclude` stay theirs.
+      const policy = (configured.shell_environment_policy as Record<string, unknown> | undefined) ?? {};
+      configured.shell_environment_policy = {
+        ...policy,
+        set: { ...((policy.set as Record<string, string> | undefined) ?? {}), ...this.spec.env },
+      };
+    }
     return configured;
   }
 
