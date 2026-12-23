@@ -22,6 +22,16 @@
  * TWO PROCESSES. Same discipline as the secret store: every mutation re-reads
  * the current file under the mutex, every read re-checks the mtime, and a
  * `watchFile` poll notices the other instance's saves.
+ *
+ * PLUGIN GRANTS GET THEIR OWN FILE, `<config>/ssh-key-plugin-grants.json`. The
+ * two instances are routinely different versions, and an older one parses
+ * `ssh-keys.json` with a schema that knows only chat and project grants: a
+ * plugin grant in there either fails that parse (and the older instance loses
+ * every key) or is stripped and written back without it on its next save — a
+ * "last used" flush is enough. A file it has never heard of it leaves alone.
+ * The cost is that an older instance deleting a key leaves its plugin grants
+ * behind; they name a key that no longer exists, so they are filtered out of
+ * every read here and grant nothing.
  */
 import { randomBytes } from "node:crypto";
 import { unwatchFile, watchFile } from "node:fs";
@@ -33,6 +43,8 @@ import {
   type SshKeyCreate,
   type SshKeyGrant,
   SshKeyGrantSchema,
+  type SshKeyPluginGrant,
+  SshKeyPluginGrantSchema,
   type SshKeysListing,
   type SshKeySummary,
   SshKeySummarySchema,
@@ -51,6 +63,7 @@ import {
 } from "./openssh.js";
 
 const KeyEntrySchema = SshKeySummarySchema.extend({ iv: z.string(), tag: z.string(), data: z.string() });
+const PluginGrantsFileSchema = z.object({ version: z.literal(1), grants: z.array(SshKeyPluginGrantSchema) });
 type KeyEntry = z.infer<typeof KeyEntrySchema>;
 const FileSchema = z.object({
   version: z.literal(1),
@@ -58,6 +71,7 @@ const FileSchema = z.object({
   grants: z.array(SshKeyGrantSchema),
 });
 type StoreFile = z.infer<typeof FileSchema>;
+type PluginGrantsFile = z.infer<typeof PluginGrantsFileSchema>;
 
 /** "Last used" is a hint for Settings, not an audit log — at most one write a minute per key. */
 const USE_FLUSH_MS = 60_000;
@@ -91,11 +105,14 @@ const newId = () => randomBytes(9).toString("base64url");
 
 export class SshKeyStore {
   private readonly file: string;
+  private readonly pluginFile: string;
   private readonly keys: DataKeyFile;
   private readonly mutex = new KeyedMutex();
   private state: StoreFile = { version: 1, keys: [], grants: [] };
+  private pluginGrants: SshKeyPluginGrant[] = [];
   private loaded: Map<string, SshPrivateKey> = new Map();
   private mtimeMs = -1;
+  private pluginMtimeMs = -1;
   private synced = false;
   private watching = false;
   private listeners = new Set<() => void>();
@@ -105,6 +122,7 @@ export class SshKeyStore {
 
   constructor(opts: SshKeyStoreOptions) {
     this.file = join(opts.configDir, "ssh-keys.json");
+    this.pluginFile = join(opts.configDir, "ssh-key-plugin-grants.json");
     this.keys = new DataKeyFile(join(opts.configDir, "ssh-keys.key"), opts.protector ?? defaultKeyProtector(), "SSH key store");
   }
 
@@ -113,15 +131,20 @@ export class SshKeyStore {
       console.warn(`[Dispatch] SSH keys could not be loaded: ${err instanceof Error ? err.message : err}`);
     });
     if (opts.watch) {
-      watchFile(this.file, { interval: 2_000, persistent: false }, () => {
-        void this.locked(() => this.sync(true)).catch(() => {});
-      });
+      for (const f of [this.file, this.pluginFile]) {
+        watchFile(f, { interval: 2_000, persistent: false }, () => {
+          void this.locked(() => this.sync(true)).catch(() => {});
+        });
+      }
       this.watching = true;
     }
   }
 
   async stop(): Promise<void> {
-    if (this.watching) unwatchFile(this.file);
+    if (this.watching) {
+      unwatchFile(this.file);
+      unwatchFile(this.pluginFile);
+    }
     this.watching = false;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
@@ -144,6 +167,7 @@ export class SshKeyStore {
     return {
       keys: this.state.keys.map(summaryOf).sort((a, b) => a.name.localeCompare(b.name)),
       grants: [...this.state.grants],
+      pluginGrants: this.livePluginGrants(),
     };
   }
 
@@ -194,10 +218,11 @@ export class SshKeyStore {
 
   /** Deleting a key takes every grant of it with it. */
   async delete(id: string): Promise<boolean> {
-    return this.mutate(async (s) => {
+    return this.mutate(async (s, p) => {
       const before = s.keys.length;
       s.keys = s.keys.filter((k) => k.id !== id);
       s.grants = s.grants.filter((g) => g.keyId !== id);
+      p.grants = p.grants.filter((g) => g.keyId !== id);
       this.loaded.delete(id);
       return s.keys.length !== before;
     });
@@ -229,11 +254,33 @@ export class SshKeyStore {
     });
   }
 
+  /** Hand a key to a plugin. Idempotent, like {@link grant}. */
+  async grantPlugin(keyId: string, pluginId: string): Promise<SshKeyPluginGrant> {
+    if (!SshKeyPluginGrantSchema.shape.pluginId.safeParse(pluginId).success) throw new SshKeyError("Not a plugin id.");
+    return this.mutate(async (s, p) => {
+      if (!s.keys.some((k) => k.id === keyId)) throw new SshKeyError("No such key.", 404);
+      const same = p.grants.find((g) => g.keyId === keyId && g.pluginId === pluginId);
+      if (same) return same;
+      const grant: SshKeyPluginGrant = { id: newId(), keyId, pluginId, grantedAt: Date.now(), via: "settings" };
+      p.grants.push(grant);
+      return grant;
+    });
+  }
+
+  /** Any grant — chat, project or plugin — by its id. */
   async revoke(grantId: string): Promise<boolean> {
-    return this.mutate(async (s) => {
-      const before = s.grants.length;
+    return this.mutate(async (s, p) => {
+      const before = s.grants.length + p.grants.length;
       s.grants = s.grants.filter((g) => g.id !== grantId);
-      return s.grants.length !== before;
+      p.grants = p.grants.filter((g) => g.id !== grantId);
+      return s.grants.length + p.grants.length !== before;
+    });
+  }
+
+  /** An uninstalled plugin's grants go with it. */
+  async revokePlugin(pluginId: string): Promise<void> {
+    await this.mutate(async (_s, p) => {
+      p.grants = p.grants.filter((g) => g.pluginId !== pluginId);
     });
   }
 
@@ -258,16 +305,53 @@ export class SshKeyStore {
    * the other instance lands within its 2 s poll.
    */
   identitiesFor(projectId: string, chatId: string): AgentIdentity[] {
+    return this.identities((id) => this.grantsFor(id, projectId, chatId).length > 0);
+  }
+
+  /**
+   * What a project's sub-apps may use: its PROJECT grants, never a chat's. A
+   * chat grant was approved for one conversation; the dev server or CI script
+   * that conversation launched belongs to the project and outlives it.
+   */
+  identitiesForProject(projectId: string): AgentIdentity[] {
+    return this.identities((id) =>
+      this.state.grants.some((g) => g.keyId === id && g.scope === "project" && g.projectId === projectId),
+    );
+  }
+
+  /** What a plugin's `ctx.ssh` agent may use — optionally just one key of them. */
+  identitiesForPlugin(pluginId: string, keyId?: string): AgentIdentity[] {
+    return this.identities(
+      (id) => (keyId === undefined || id === keyId) && this.pluginGrants.some((g) => g.keyId === id && g.pluginId === pluginId),
+    );
+  }
+
+  /** The keys granted to a plugin, from the cache. */
+  keysForPlugin(pluginId: string): SshKeySummary[] {
+    const granted = new Set(this.pluginGrants.filter((g) => g.pluginId === pluginId).map((g) => g.keyId));
+    return this.state.keys
+      .filter((k) => granted.has(k.id))
+      .map(summaryOf)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /* ------------------------------------------------------------ internals */
+
+  private identities(allowed: (keyId: string) => boolean): AgentIdentity[] {
     const out: AgentIdentity[] = [];
     for (const entry of this.state.keys) {
       const key = this.loaded.get(entry.id);
-      if (!key || !this.grantsFor(entry.id, projectId, chatId).length) continue;
+      if (!key || !allowed(entry.id)) continue;
       out.push({ key, comment: entry.name, onUse: () => this.recordUse(entry.id) });
     }
     return out;
   }
 
-  /* ------------------------------------------------------------ internals */
+  /** Plugin grants whose key still exists — see the header on an older instance's deletes. */
+  private livePluginGrants(): SshKeyPluginGrant[] {
+    const ids = new Set(this.state.keys.map((k) => k.id));
+    return this.pluginGrants.filter((g) => ids.has(g.keyId));
+  }
 
   private recordUse(keyId: string): void {
     this.pendingUse.set(keyId, Date.now());
@@ -295,24 +379,41 @@ export class SshKeyStore {
     return this.mutex.run("ssh-keys", fn);
   }
 
-  /** Read-modify-write of the CURRENT file, never the cached copy. */
-  private mutate<T>(fn: (s: StoreFile) => Promise<T>): Promise<T> {
+  /**
+   * Read-modify-write of the CURRENT files, never the cached copy. Each file
+   * is written only when the change touched it, so a key's rename never
+   * creates the plugin file and a plugin grant never rewrites the keys.
+   */
+  private mutate<T>(fn: (s: StoreFile, p: PluginGrantsFile) => Promise<T>): Promise<T> {
     return this.locked(async () => {
       await this.sync(false);
       const draft: StoreFile = structuredClone(this.state);
-      const result = await fn(draft);
-      await writeJsonAtomic(this.file, draft, { mode: 0o600 });
-      this.state = draft;
-      this.mtimeMs = (await stat(this.file).catch(() => null))?.mtimeMs ?? -1;
+      const pluginDraft: PluginGrantsFile = { version: 1, grants: structuredClone(this.pluginGrants) };
+      const before = JSON.stringify(this.pluginGrants);
+      const result = await fn(draft, pluginDraft);
+      if (JSON.stringify(draft) !== JSON.stringify(this.state)) {
+        await writeJsonAtomic(this.file, draft, { mode: 0o600 });
+        this.state = draft;
+        this.mtimeMs = (await stat(this.file).catch(() => null))?.mtimeMs ?? -1;
+      }
+      if (JSON.stringify(pluginDraft.grants) !== before) {
+        await writeJsonAtomic(this.pluginFile, pluginDraft, { mode: 0o600 });
+        this.pluginGrants = pluginDraft.grants;
+        this.pluginMtimeMs = (await stat(this.pluginFile).catch(() => null))?.mtimeMs ?? -1;
+      }
       this.emit();
       return result;
     });
   }
 
   private async sync(announce = false): Promise<void> {
+    const pluginChanged = await this.syncPluginGrants();
     const st = await stat(this.file).catch(() => null);
     const mtime = st?.mtimeMs ?? -1;
-    if (this.synced && mtime === this.mtimeMs) return;
+    if (this.synced && mtime === this.mtimeMs) {
+      if (pluginChanged && announce) this.emit();
+      return;
+    }
     const raw = st ? await readJson(this.file) : undefined;
     const parsed: StoreFile | undefined =
       raw === undefined ? { version: 1, keys: [], grants: [] } : FileSchema.safeParse(raw).data;
@@ -339,6 +440,23 @@ export class SshKeyStore {
     this.mtimeMs = mtime;
     this.synced = true;
     if (announce && !first) this.emit();
+  }
+
+  /**
+   * The plugin grants file. A broken one grants nothing rather than failing
+   * the key store with it: chats and sub-apps must not lose their keys over a
+   * file only plugins read.
+   */
+  private async syncPluginGrants(): Promise<boolean> {
+    const st = await stat(this.pluginFile).catch(() => null);
+    const mtime = st?.mtimeMs ?? -1;
+    if (this.synced && mtime === this.pluginMtimeMs) return false;
+    const raw = st ? await readJson(this.pluginFile).catch(() => undefined) : undefined;
+    const parsed = raw === undefined ? undefined : PluginGrantsFileSchema.safeParse(raw).data;
+    if (st && !parsed) console.warn(`[Dispatch] ${this.pluginFile} is not a valid plugin grant list; no plugin can use an SSH key until it is fixed.`);
+    this.pluginGrants = parsed?.grants ?? [];
+    this.pluginMtimeMs = mtime;
+    return true;
   }
 
   private emit(): void {

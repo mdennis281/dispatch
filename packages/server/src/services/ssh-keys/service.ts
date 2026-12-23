@@ -1,12 +1,21 @@
 /**
- * SSH keys, end to end: the store, one agent per chat, the env that points a
- * chat's shells at its agent, and the request → card → grant flow.
+ * SSH keys, end to end: the store, the agents, the env that points a chat's
+ * shells and a project's sub-apps at theirs, a plugin's `ctx.ssh`, and the
+ * request → card → grant flow.
  *
- * ONE AGENT PER CHAT, started the first time something asks for the chat's
- * env (a session spawning, a terminal opening) and kept until the chat is
- * deleted or the server stops. The socket path has to be fixed before the
- * runtime spawns — env is baked in then — so a grant approved later has to
- * reach the SAME listener; see agent.ts.
+ * ONE AGENT PER CONSUMER, each serving only what was granted to it:
+ *   - a CHAT — its chat grants plus its project's grants. Started the first
+ *     time something asks for the chat's env (a session spawning, a terminal
+ *     opening), kept until the chat is deleted or the server stops.
+ *   - a PROJECT'S SUB-APPS — its project grants only. One per project, shared
+ *     by every sub-app it runs, started at the first launch and kept until the
+ *     server stops (a sub-app outlives the chat that launched it, so it can't
+ *     ride that chat's agent, and chat grants must not reach it).
+ *   - a PLUGIN — its plugin grants only, optionally narrowed to one key. Kept
+ *     until the plugin goes down.
+ * The socket path has to be fixed before the consumer starts — env is baked
+ * in then — so a grant approved later has to reach the SAME listener; see
+ * agent.ts.
  *
  * WINDOWS POWERSHELL. SSH_AUTH_SOCK is a Cygwin socket (agent.ts explains
  * why), which Git's `ssh` reads and Windows' own `ssh.exe` does not ("error
@@ -25,13 +34,14 @@ import { delimiter, dirname, join } from "node:path";
 import {
   SSH_KEY_ANSWERS,
   parseSshKeyAnswer,
+  type PluginSshKey,
   type SshKeyGrant,
   type SshKeyRequestPayload,
   type SshKeySummary,
 } from "@dispatch/shared";
 import type { KeyProtector } from "../data-key.js";
 import type { ManagerMcpSsh, ManagerSshKeyListing, ManagerSshKeyRequestResult } from "../mcp/ssh-key-tools.js";
-import { ChatAgent, type AgentEndpoints } from "./agent.js";
+import { AgentServer, type AgentBackend, type AgentEndpoints } from "./agent.js";
 import { SshKeyStore } from "./store.js";
 
 export interface SshKeysServiceOptions {
@@ -69,15 +79,38 @@ export interface SshKeyChatBinding {
   ask: SshKeyAsk;
 }
 
+/** What a plugin's `ctx.ssh` is built over — one per activation, closed when it goes down. */
+export interface PluginSshBinding {
+  keys(): Promise<PluginSshKey[]>;
+  agent(opts?: { key?: string }): Promise<string>;
+  onChange(fn: (keys: PluginSshKey[]) => void): () => void;
+  /** Close its agents. Every later call rejects. */
+  close(): Promise<void>;
+}
+
+/** The slice the plugin host needs — narrow so its tests can fake it. */
+export interface PluginSshHost {
+  forPlugin(pluginId: string): PluginSshBinding;
+  /** The plugin was uninstalled: its grants go. */
+  pluginRemoved(pluginId: string): Promise<void>;
+}
+
 /** Git for Windows' own client — the one that speaks Cygwin sockets. */
 const GIT_SSH_TOOLS = ["ssh", "scp", "sftp", "ssh-add"] as const;
 
-export class SshKeysService {
+type Started = { agent: AgentServer; endpoints: AgentEndpoints };
+
+const chatSlot = (chatId: string) => `chat:${chatId}`;
+const projectSlot = (projectId: string) => `project:${projectId}`;
+const pluginSlot = (pluginId: string, keyId?: string) => `plugin:${pluginId}:${keyId ?? "*"}`;
+
+export class SshKeysService implements PluginSshHost {
   readonly store: SshKeyStore;
   private readonly runDir: string;
   private readonly dataDir: string;
   private readonly platform: NodeJS.Platform;
-  private agents = new Map<string, Promise<{ agent: ChatAgent; endpoints: AgentEndpoints } | null>>();
+  /** Keyed by {@link chatSlot} / {@link projectSlot} / {@link pluginSlot}. */
+  private agents = new Map<string, Promise<Started | null>>();
   /** chatId → projectId, fixed the first time the chat's agent starts. */
   private projects = new Map<string, string | undefined>();
   /** chatId → the env `envFor` resolved, for callers that can't await (terminal open). */
@@ -123,19 +156,94 @@ export class SshKeysService {
   async envFor(chatId: string, projectId: string | undefined): Promise<Record<string, string>> {
     const started = await this.agentFor(chatId, projectId);
     if (!started) return {};
-    const { endpoints } = started;
-    const env: Record<string, string> = { SSH_AUTH_SOCK: endpoints.authSock };
-    if (endpoints.pipe) env.DISPATCH_SSH_AGENT_PIPE = endpoints.pipe;
-    const shims = await this.shims();
-    if (shims) {
-      // Set the key the environment ALREADY uses: Windows spells it `Path`, and
-      // an overlay adding `PATH` beside it leaves two, of which a child picks
-      // one arbitrarily — which is how an early probe here ran Windows' ssh.
-      const key = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
-      env[key] = [shims, process.env[key]].filter(Boolean).join(delimiter);
-    }
-    if (this.agents.has(chatId)) this.envs.set(chatId, env);
+    const env = await this.agentEnv(started.endpoints, process.env);
+    if (this.agents.has(chatSlot(chatId))) this.envs.set(chatId, env);
     return env;
+  }
+
+  /**
+   * The env overlay for a project's sub-app, laid over `base` — the child's
+   * environment as the runner built it, whose PATH the shim dir goes in front
+   * of. Same shape as a chat's: SSH_AUTH_SOCK, DISPATCH_SSH_AGENT_PIPE on
+   * Windows, the PowerShell shims (which `cmd /c` — what a sub-app's `dev`
+   * runs under — finds by the same PATH order). Never throws: a sub-app whose
+   * agent can't start still runs, without keys.
+   */
+  async projectEnv(projectId: string, base: Record<string, string | undefined>): Promise<Record<string, string>> {
+    const started = await this.startAgent(projectSlot(projectId), {
+      identities: () => this.store.identitiesForProject(projectId),
+    });
+    return started ? this.agentEnv(started.endpoints, base) : {};
+  }
+
+  /** `ctx.ssh` for one activation of a plugin. */
+  forPlugin(pluginId: string): PluginSshBinding {
+    let closed = false;
+    const slots = new Set<string>();
+    const listeners = new Set<() => void>();
+    const keys = (): PluginSshKey[] =>
+      this.store.keysForPlugin(pluginId).map(({ id, name, type, fingerprint, publicKey }) => ({ id, name, type, fingerprint, publicKey }));
+    const live = () => {
+      if (closed || this.disposed) throw new Error("ctx.ssh is no longer available: the plugin was deactivated");
+    };
+    return {
+      keys: async () => {
+        live();
+        await this.store.list();
+        return keys();
+      },
+      agent: async (opts = {}) => {
+        live();
+        await this.store.list();
+        let keyId: string | undefined;
+        if (opts.key !== undefined) {
+          const key = findKey(this.store.keysForPlugin(pluginId), String(opts.key));
+          if (!key) throw new Error(`No SSH key "${opts.key}" is granted to this plugin. The owner grants keys in Settings → SSH keys.`);
+          keyId = key.id;
+        }
+        // Again after the awaits: a close() that landed during them has already
+        // released its slots, and one added now would outlive the plugin.
+        live();
+        const slot = pluginSlot(pluginId, keyId);
+        slots.add(slot);
+        // No Cygwin socket: the client is ssh2 in this very process, and it
+        // speaks the pipe — a loopback port would be one more door for nothing.
+        const started = await this.startAgent(slot, { identities: () => this.store.identitiesForPlugin(pluginId, keyId) }, { cygwin: false });
+        if (!started) throw new Error("The SSH agent could not be started; see the Dispatch log.");
+        // Closed while it was starting: don't hand out an endpoint that is about to vanish.
+        live();
+        return started.endpoints.pipe ?? started.endpoints.authSock;
+      },
+      onChange: (fn) => {
+        live();
+        // Only when what THIS plugin may use changed — the store also fires for
+        // "last used" flushes and every other consumer's grants.
+        let seen = JSON.stringify(keys());
+        const off = this.store.onChange(() => {
+          const next = keys();
+          const sig = JSON.stringify(next);
+          if (sig === seen || closed) return;
+          seen = sig;
+          fn(next);
+        });
+        listeners.add(off);
+        return () => {
+          listeners.delete(off);
+          off();
+        };
+      },
+      close: async () => {
+        closed = true;
+        for (const off of listeners) off();
+        listeners.clear();
+        await Promise.all([...slots].map((slot) => this.release(slot)));
+        slots.clear();
+      },
+    };
+  }
+
+  async pluginRemoved(pluginId: string): Promise<void> {
+    await this.store.revokePlugin(pluginId);
   }
 
   /**
@@ -152,11 +260,9 @@ export class SshKeysService {
 
   /** Close a chat's agent (its session ended for good). Grants are untouched. */
   async releaseChat(chatId: string): Promise<void> {
-    const p = this.agents.get(chatId);
-    this.agents.delete(chatId);
     this.projects.delete(chatId);
     this.envs.delete(chatId);
-    await (await p?.catch(() => null))?.agent.close();
+    await this.release(chatSlot(chatId));
   }
 
   /** A deleted chat: agent closed, chat grants removed. */
@@ -178,26 +284,49 @@ export class SshKeysService {
   /* ------------------------------------------------------------ internals */
 
   private agentFor(chatId: string, projectId: string | undefined) {
+    if (!this.agents.has(chatSlot(chatId))) this.projects.set(chatId, projectId);
+    return this.startAgent(chatSlot(chatId), {
+      identities: () => {
+        const pid = this.projects.get(chatId);
+        return pid ? this.store.identitiesFor(pid, chatId) : [];
+      },
+    });
+  }
+
+  /** The agent in `slot`, started on first ask. Null (logged) when it can't start. */
+  private startAgent(slot: string, backend: AgentBackend, opts: { cygwin?: boolean } = {}): Promise<Started | null> {
     if (this.disposed) return Promise.resolve(null);
-    let p = this.agents.get(chatId);
+    let p = this.agents.get(slot);
     if (!p) {
-      this.projects.set(chatId, projectId);
-      p = ChatAgent.start(
-        {
-          identities: () => {
-            const pid = this.projects.get(chatId);
-            return pid ? this.store.identitiesFor(pid, chatId) : [];
-          },
-        },
-        { runDir: this.runDir, platform: this.platform },
-      ).catch((err) => {
-        console.warn(`[Dispatch] SSH agent for chat ${chatId} could not start: ${err instanceof Error ? err.message : err}`);
-        this.agents.delete(chatId);
+      p = AgentServer.start(backend, { runDir: this.runDir, platform: this.platform, ...opts }).catch((err) => {
+        console.warn(`[Dispatch] SSH agent for ${slot} could not start: ${err instanceof Error ? err.message : err}`);
+        if (this.agents.get(slot) === p) this.agents.delete(slot);
         return null;
       });
-      this.agents.set(chatId, p);
+      this.agents.set(slot, p);
     }
     return p;
+  }
+
+  private async release(slot: string): Promise<void> {
+    const p = this.agents.get(slot);
+    this.agents.delete(slot);
+    await (await p?.catch(() => null))?.agent.close();
+  }
+
+  /** SSH_AUTH_SOCK, the pipe, and the shim dir in front of `base`'s PATH. */
+  private async agentEnv(endpoints: AgentEndpoints, base: Record<string, string | undefined>): Promise<Record<string, string>> {
+    const env: Record<string, string> = { SSH_AUTH_SOCK: endpoints.authSock };
+    if (endpoints.pipe) env.DISPATCH_SSH_AGENT_PIPE = endpoints.pipe;
+    const shims = await this.shims();
+    if (shims) {
+      // Set the key the environment ALREADY uses: Windows spells it `Path`, and
+      // an overlay adding `PATH` beside it leaves two, of which a child picks
+      // one arbitrarily — which is how an early probe here ran Windows' ssh.
+      const key = Object.keys(base).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+      env[key] = [shims, base[key]].filter(Boolean).join(delimiter);
+    }
+    return env;
   }
 
   private async listFor(b: SshKeyChatBinding): Promise<ManagerSshKeyListing> {
@@ -312,7 +441,7 @@ export function sshKeyQuestion(p: SshKeyRequestPayload): SshKeyQuestion {
       { label: SSH_KEY_ANSWERS.chat, description: "Only this chat. Ends when the chat is deleted, or revoke it in Settings → SSH keys." },
       {
         label: SSH_KEY_ANSWERS.project,
-        description: `Every chat in ${p.projectName ?? "this project"}, until you revoke it in Settings → SSH keys.`,
+        description: `Every chat and sub-app in ${p.projectName ?? "this project"}, until you revoke it in Settings → SSH keys.`,
       },
       { label: SSH_KEY_ANSWERS.deny, description: "Don't let it use this key." },
     ],

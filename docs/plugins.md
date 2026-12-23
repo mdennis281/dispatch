@@ -147,6 +147,7 @@ and a manifest whose range excludes it — or cannot be parsed — is listed as
 | `runner` | `ctx.runner.list/reservedPorts` — see "Local ports" |
 | `shared` | `ctx.shared` — values and leased locks every instance on the machine shares; see "Shared state and locks" |
 | `tools` | `ctx.tools.register` — tools every chat's agent can call, run as this plugin's code; see "Agent tools" |
+| `ssh` | `ctx.ssh.keys/agent/onChange` — an ssh-agent of the SSH keys the owner granted this plugin; see "SSH keys" |
 
 A capability the manifest does not declare is simply absent from the context
 object the plugin receives — the members are typed optional for that reason.
@@ -1277,6 +1278,71 @@ if (r?.decision !== "approved") return refuse();
   settles is a card nobody answers, which the request's `signal` withdraws).
   The default is `timeout`. Every request is recorded in `t.approvals` with its
   result, and the host's refusals reject there too.
+
+#### SSH keys
+
+`ssh` adds `ctx.ssh`: the plugin signs in to other machines with keys stored in
+Dispatch (Settings → SSH keys) **without ever receiving their bytes**. What it
+gets is an ssh-agent endpoint that lists and signs with the keys the owner
+handed to it, and nothing else — the same read-only agent a chat's shells get.
+
+```yaml
+# plugin.yaml — optional, so a host before `ssh` still loads the plugin (see "Optional capabilities")
+optionalCapabilities: [ssh]
+```
+
+```ts
+import { Client } from "ssh2";
+
+const ssh = ctx.ssh;                      // absent: an older host, or not granted the capability
+if (!ssh) return fallBackToKeyFile();
+
+const keys = await ssh.keys();            // [{ id, name, type, fingerprint, publicKey }] — public halves only
+const agent = await ssh.agent({ key: "cvx-mac" });   // or ssh.agent() for every granted key
+new Client().connect({ host, username, agent, hostVerifier });   // ssh2's own `agent` option
+
+ssh.onChange((keys) => reconnectIfNeeded(keys));    // a grant, a revoke, a granted key renamed or deleted
+```
+
+- **The grant is the owner's, made in Settings → SSH keys.** Each key's
+  "Grant to…" picker lists the installed plugins granted `ssh` under
+  *Plugins*; the grant shows on the key's Access list as `plugin`, with
+  **Revoke**. Owner-only, like every SSH key change (REST
+  `POST /api/ssh-keys/:id/grants {pluginId}` — refused for a plugin that does
+  not declare `ssh`). There is no card a plugin can raise to ask for one —
+  point the owner at Settings → SSH keys from your own settings section.
+- **`agent({ key })`** takes an id, a fingerprint or a name and serves that
+  ONE key, so a server with a low `MaxAuthTries` is not offered every key the
+  plugin holds first. It rejects when `key` names nothing granted to this
+  plugin. Without `key`, every granted key is served. The same call answers the
+  same endpoint for the life of the activation.
+- **What the endpoint is.** On Windows a named pipe (`\\.\pipe\dispatch-ssh-agent-…`).
+  ssh2 (1.x) routes a `\\.\pipe\` path to its `OpenSSHAgent`. Anything else on
+  Windows it reads as a Cygwin socket file. Windows' own `ssh.exe` takes the pipe
+  as `SSH_AUTH_SOCK` too. Git for Windows' `ssh` does not, so for a child
+  process use `C:\Windows\System32\OpenSSH\ssh.exe`. Elsewhere it is a unix
+  socket every client speaks.
+- **Live.** Grants are read on every agent request: a key granted in Settings
+  works on the next signature, a revoke stops the next one, and an open
+  connection keeps whatever it already authenticated. `onChange` fires only
+  when the keys THIS plugin may use change.
+- **Owned.** The endpoint closes when the plugin goes down (disable, update,
+  uninstall, restart); every later `ctx.ssh` call rejects. Ask again after the
+  next `activate`. **Uninstalling the plugin removes its grants** — purge or
+  not, unlike its settings and secrets: a credential stays with the code it
+  was handed to, and whatever is installed under that id next must be granted
+  it again.
+- **What it does not protect against.** Like a chat's agent, this is
+  least-privilege for a cooperating plugin, not containment: a plugin runs in
+  the server process as the same OS user, and code that set out to could read
+  the key store. The point is that a plugin which follows the API never holds
+  a key — nothing to log, persist or ship off the machine by mistake.
+- **Testing.** `createTestContext({ capabilities: ["ssh"], sshKeys, sshAgent })`:
+  `sshKeys` is what `keys()` returns, `sshAgent` (a string, or a function of
+  the narrowed key) what `agent()` resolves to — point it at a real
+  `ssh-agent` to test a connection. `t.ssh.grant(key)` / `t.ssh.revoke(id)`
+  play the owner and fire `onChange`; `t.ssh.agentCalls` records each call.
+  An ungranted `key` rejects there as on the host.
 
 #### Agent tools
 

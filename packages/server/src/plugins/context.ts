@@ -60,6 +60,7 @@ import type { ChatMessenger } from "../services/chat-messenger.js";
 import { PluginKv } from "./kv.js";
 import { buildPluginShared, type PluginSharedStore } from "./shared-state.js";
 import type { PluginOAuthService } from "./oauth.js";
+import type { PluginSshHost } from "../services/ssh-keys/service.js";
 
 /** The server's narrowing of the shared context: route handlers see Fastify's request and reply. */
 export type ServerPluginContext = PluginContext<FastifyRequest, FastifyReply>;
@@ -219,6 +220,12 @@ export interface PluginContextDeps {
    */
   dependencies?: NonNullable<PluginContext["dependencies"]>;
   provides?: NonNullable<PluginContext["provides"]>;
+  /**
+   * Where `ctx.ssh` lands — the SSH key service, which serves each plugin an
+   * agent of only the keys the owner granted it. Absent in a host built
+   * without one; then the member is absent too.
+   */
+  ssh?: PluginSshHost;
 }
 
 /** What the host must tear down when the plugin goes away. */
@@ -632,6 +639,22 @@ export function buildPluginContext(
     // Deactivation (disable, update, uninstall) takes them all back. A session
     // still holding the server gets "no longer available" from the next call.
     owned.offs.push(() => tools.unregisterAll(id));
+  }
+
+  if (has("ssh") && deps.ssh) {
+    // Bound to the MANIFEST's id: the grant names a plugin, and a plugin can
+    // only ever be handed an agent for its own.
+    const binding = deps.ssh.forPlugin(id);
+    ctx.ssh = {
+      keys: () => binding.keys(),
+      agent: (opts) => binding.agent(opts),
+      onChange: (fn) => binding.onChange(fn),
+    };
+    // Going down closes its agents: an ssh2 connection mid-handshake gets a
+    // closed socket rather than signatures from a plugin that is gone.
+    owned.offs.push(() => {
+      owned.settling.push(binding.close());
+    });
   }
 
   if (has("memory")) {

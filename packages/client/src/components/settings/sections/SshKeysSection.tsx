@@ -4,8 +4,9 @@
  * A key here is USED by agents, never read: a chat granted one signs with it
  * through its shells' SSH_AUTH_SOCK, and no route — this page included —
  * ever returns a private key. So the page is about two things: getting keys
- * in (generate, or paste one in once), and deciding who holds them (project
- * grants made here or from a chat's card, chat grants made only from cards).
+ * in (generate, or paste one in once), and deciding who holds them: project
+ * grants (every chat AND sub-app of the project) made here or from a chat's
+ * card, chat grants made only from cards, plugin grants made only here.
  *
  * Like Integrations, nothing here rides the settings draft: every action
  * applies the moment it's clicked, and the save bar ignores the section. The
@@ -14,7 +15,7 @@
  */
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Check, Copy, KeySquare, Pencil, Plus, Trash2, X } from "lucide-react";
-import type { SshKeyGrant, SshKeySummary } from "@dispatch/shared";
+import type { SshKeyGrant, SshKeyPluginGrant, SshKeyPluginOption, SshKeySummary } from "@dispatch/shared";
 import { Button } from "../../ui/Button.js";
 import { Chip } from "../../ui/Chip.js";
 import { Select } from "../../ui/Select.js";
@@ -47,6 +48,11 @@ export function SshKeysSection() {
     for (const g of listing?.grants ?? []) m.set(g.keyId, [...(m.get(g.keyId) ?? []), g]);
     return m;
   }, [listing]);
+  const pluginGrantsByKey = useMemo(() => {
+    const m = new Map<string, SshKeyPluginGrant[]>();
+    for (const g of listing?.pluginGrants ?? []) m.set(g.keyId, [...(m.get(g.keyId) ?? []), g]);
+    return m;
+  }, [listing]);
 
   return (
     <div className="space-y-3">
@@ -57,7 +63,9 @@ export function SshKeysSection() {
             <p className="text-2xs text-faint">
               Agents ask for a key with <span className="cm-mono">ssh_key_request</span>; you choose this chat or
               the whole project. Granted keys just work with <span className="cm-mono">ssh</span>,{" "}
-              <span className="cm-mono">git</span> and <span className="cm-mono">scp</span> in that chat's shells.
+              <span className="cm-mono">git</span> and <span className="cm-mono">scp</span> in that chat's shells — and a
+              project grant in the project's sub-apps too. Plugins that declare the{" "}
+              <span className="cm-mono">ssh</span> capability can be handed a key here.
             </p>
           </div>
           {canManage && !adding && (
@@ -93,6 +101,8 @@ export function SshKeysSection() {
                 key={k.id}
                 sshKey={k}
                 grants={grantsByKey.get(k.id) ?? []}
+                pluginGrants={pluginGrantsByKey.get(k.id) ?? []}
+                plugins={listing.plugins ?? []}
                 chatTitles={listing.chatTitles}
                 canManage={canManage}
                 onChanged={() => void load()}
@@ -185,12 +195,16 @@ function AddKeyForm({ mode, onDone, onCancel }: { mode: "generate" | "import"; o
 function KeyRow({
   sshKey,
   grants,
+  pluginGrants,
+  plugins,
   chatTitles,
   canManage,
   onChanged,
 }: {
   sshKey: SshKeySummary;
   grants: SshKeyGrant[];
+  pluginGrants: SshKeyPluginGrant[];
+  plugins: SshKeyPluginOption[];
   chatTitles: Record<string, string>;
   canManage: boolean;
   onChanged: () => void;
@@ -217,6 +231,19 @@ function KeyRow({
   const projectGrants = grants.filter((g) => g.scope === "project");
   const chatGrants = grants.filter((g) => g.scope === "chat");
   const grantable = projects.filter((p) => !projectGrants.some((g) => g.projectId === p.id));
+  const grantablePlugins = plugins.filter((p) => p.canUse && !pluginGrants.some((g) => g.pluginId === p.id));
+  const pluginOf = (id: string) => plugins.find((p) => p.id === id);
+  // One picker for both kinds; the value says which (`project:<id>` / `plugin:<id>`).
+  const pickOptions = [
+    { value: "", label: "Grant to…" },
+    ...grantable.map((p) => ({ value: `project:${p.id}`, label: p.name, group: "Projects — chats and sub-apps" })),
+    ...grantablePlugins.map((p) => ({ value: `plugin:${p.id}`, label: p.name, group: "Plugins" })),
+  ];
+  const grant = (value: string) => {
+    const cut = value.indexOf(":");
+    const [kind, target] = [value.slice(0, cut), value.slice(cut + 1)];
+    return kind === "plugin" ? api.sshKeys.grantPlugin(sshKey.id, target) : api.sshKeys.grantProject(sshKey.id, target);
+  };
 
   return (
     <div className="rounded-md border border-line-soft bg-panel-2/40 p-2.5">
@@ -286,7 +313,9 @@ function KeyRow({
 
       <div className="mt-2 space-y-1 border-t border-line-soft pt-2">
         <p className="text-2xs font-medium uppercase tracking-wide text-faint">Access</p>
-        {grants.length === 0 && <p className="text-xs text-faint">No project or chat can use this key yet.</p>}
+        {grants.length === 0 && pluginGrants.length === 0 && (
+          <p className="text-xs text-faint">No project, chat or plugin can use this key yet.</p>
+        )}
         {[...projectGrants, ...chatGrants].map((g) => (
           <div key={g.id} className="flex items-center gap-2 text-xs">
             <Chip tone={g.scope === "project" ? "accent" : "muted"}>{g.scope}</Chip>
@@ -294,6 +323,7 @@ function KeyRow({
               {g.scope === "project"
                 ? projectName(g.projectId)
                 : `${chatTitles[g.chatId ?? ""] ?? "Chat on another instance"} · ${projectName(g.projectId)}`}
+              {g.scope === "project" && <span className="text-faint"> · chats and sub-apps</span>}
               <span className="text-faint"> · {g.via === "approval" ? "approved" : "added"} {relTime(g.grantedAt)}</span>
             </span>
             {canManage && (
@@ -303,20 +333,37 @@ function KeyRow({
             )}
           </div>
         ))}
-        {canManage && grantable.length > 0 && (
+        {pluginGrants.map((g) => {
+          const p = pluginOf(g.pluginId);
+          // Said plainly: a grant that serves nothing right now must not read as live.
+          const state = !p
+            ? " · not installed on this instance"
+            : !p.canUse
+              ? " · no longer declares ssh — unused"
+              : !p.active
+                ? " · not running"
+                : "";
+          return (
+            <div key={g.id} className="flex items-center gap-2 text-xs">
+              <Chip tone="muted">plugin</Chip>
+              <span className="min-w-0 flex-1 truncate text-secondary">
+                {p?.name ?? g.pluginId}
+                <span className="text-faint">
+                  {state} · added {relTime(g.grantedAt)}
+                </span>
+              </span>
+              {canManage && (
+                <Button size="sm" onClick={() => void run(() => api.sshKeys.revoke(g.id))}>
+                  Revoke
+                </Button>
+              )}
+            </div>
+          );
+        })}
+        {canManage && pickOptions.length > 1 && (
           <div className={cn("flex items-center gap-2 pt-1")}>
-            <Select
-              options={[{ value: "", label: "Grant to a project…" }, ...grantable.map((p) => ({ value: p.id, label: p.name }))]}
-              value={pick}
-              onChange={setPick}
-              width={240}
-            />
-            <Button
-              disabled={!pick}
-              onClick={() =>
-                void run(() => api.sshKeys.grantProject(sshKey.id, pick)).then(() => setPick(""))
-              }
-            >
+            <Select options={pickOptions} value={pick} onChange={setPick} width={240} />
+            <Button disabled={!pick} onClick={() => void run(() => grant(pick)).then(() => setPick(""))}>
               Grant
             </Button>
           </div>

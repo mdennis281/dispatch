@@ -63,6 +63,8 @@ export type {
   PluginApprovalRequest,
   PluginApprovalResult,
   PluginApprovalDecision,
+  // `ctx.ssh` (docs/plugins.md → "SSH keys")
+  PluginSshKey,
   // `ctx.shared` (docs/plugins.md → "Shared state and locks")
   PluginSharedEntry,
   PluginSharedLock,

@@ -4,12 +4,19 @@
  *
  * Keys live once, for the whole app (`<config>/ssh-keys.json`, shared by the
  * stable and dev instances like the secret store). A key is USED, never read:
- * each chat's shells get an SSH_AUTH_SOCK served by Dispatch that lists and
- * signs with the keys granted to that chat, and nothing more. So a grant is
- * the whole permission model:
+ * each consumer gets an ssh-agent served by Dispatch that lists and signs with
+ * the keys granted to it, and nothing more. So a grant is the whole
+ * permission model:
  *
- *   - `project` — every chat in the project, until revoked in Settings.
- *   - `chat`    — this chat only; removed when the chat is deleted.
+ *   - `project` — every chat in the project AND every sub-app it launches
+ *                 (`run_subapp`, the sidebar's Run), until revoked in Settings.
+ *   - `chat`    — this chat only; removed when the chat is deleted. Never
+ *                 reaches a sub-app, even one that chat launched: a sub-app
+ *                 belongs to the project and outlives the turn that started it.
+ *   - plugin    — one installed plugin that declares the `ssh` capability,
+ *                 through `ctx.ssh`; made in Settings only, removed when the
+ *                 plugin is uninstalled. Kept apart from the other two
+ *                 ({@link SshKeyPluginGrant}) — see store.ts for why.
  *
  * Only the OWNER can approve a grant — on the card exactly as in Settings —
  * and no remote caller (integration token, plugin) can approve one at all;
@@ -24,6 +31,7 @@
  */
 import * as z from "zod";
 import { QUESTION_NOTES_SEPARATOR } from "./human-review.js";
+import { PLUGIN_ID_PATTERN } from "./plugin-manifest.js";
 
 export const SSH_KEY_NAME_MAX = 64;
 /** Cap on the agent's reason — read in the card and an Attention Queue row, often on a phone. */
@@ -80,10 +88,39 @@ export const SshKeyGrantSchema = z.object({
 });
 export type SshKeyGrant = z.infer<typeof SshKeyGrantSchema>;
 
+/**
+ * A key handed to one plugin (`ctx.ssh`). Its own type and its own file, not a
+ * third `scope` on {@link SshKeyGrant}: the stable and dev instances share the
+ * store, and an older host parses every grant with the two-scope schema — a
+ * plugin grant in `ssh-keys.json` would make it reject the whole file (every
+ * key gone) or, rewritten from its parse, silently drop the grant.
+ */
+export const SshKeyPluginGrantSchema = z.object({
+  id: z.string(),
+  keyId: z.string(),
+  pluginId: z.string().regex(PLUGIN_ID_PATTERN),
+  grantedAt: z.number(),
+  /** Only ever made by hand: a plugin has no card to ask on. */
+  via: z.literal("settings"),
+});
+export type SshKeyPluginGrant = z.infer<typeof SshKeyPluginGrantSchema>;
+
+/** An installed plugin as Settings → SSH keys lists it, beside `GET /api/ssh-keys`'s keys. */
+export interface SshKeyPluginOption {
+  id: string;
+  name: string;
+  /** It is granted the `ssh` capability — only then can a key be handed to it. */
+  canUse: boolean;
+  /** Running now; a grant to one that isn't applies the next time it starts. */
+  active: boolean;
+}
+
 /** `GET /api/ssh-keys`. */
 export interface SshKeysListing {
   keys: SshKeySummary[];
   grants: SshKeyGrant[];
+  /** Grants to plugins. Optional only so a listing from an older server still reads. */
+  pluginGrants?: SshKeyPluginGrant[];
 }
 
 /** `POST /api/ssh-keys`. */
@@ -101,8 +138,12 @@ export type SshKeyCreate = z.infer<typeof SshKeyCreateSchema>;
 /** `PATCH /api/ssh-keys/:id`. */
 export const SshKeyRenameSchema = z.object({ name: SshKeyNameSchema });
 
-/** `POST /api/ssh-keys/:id/grants` — a project grant made by hand in Settings. */
-export const SshKeyGrantCreateSchema = z.object({ projectId: z.string().min(1) });
+/** `POST /api/ssh-keys/:id/grants` — a project or plugin grant made by hand in Settings. */
+export const SshKeyGrantCreateSchema = z.union([
+  z.object({ projectId: z.string().min(1) }).strict(),
+  z.object({ pluginId: z.string().min(1) }).strict(),
+]);
+export type SshKeyGrantCreate = z.infer<typeof SshKeyGrantCreateSchema>;
 
 /** The option label each decision travels as. Both sides spell it from here. */
 export const SSH_KEY_ANSWERS = {

@@ -1,10 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { connect, type Socket } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SSH_KEY_ANSWERS } from "@dispatch/shared";
 import { plainKeyProtector } from "../data-key.js";
+import { SshReader } from "./openssh.js";
 import { SshKeysService, type SshKeyAsk } from "./service.js";
+
+/** The comments an agent endpoint lists — one REQUEST_IDENTITIES round trip. */
+async function listed(endpoint: string): Promise<string[]> {
+  const sock = await new Promise<Socket>((resolve, reject) => {
+    const s = connect(endpoint, () => resolve(s));
+    s.once("error", reject);
+  });
+  try {
+    const body = await new Promise<Buffer>((resolve, reject) => {
+      let buf = Buffer.alloc(0);
+      sock.on("data", (c: Buffer) => {
+        buf = Buffer.concat([buf, c]);
+        if (buf.length >= 4 && buf.length >= 4 + buf.readUInt32BE(0)) resolve(buf.subarray(4, 4 + buf.readUInt32BE(0)));
+      });
+      sock.once("error", reject);
+      sock.write(Buffer.from([0, 0, 0, 1, 11]));
+    });
+    const r = new SshReader(body);
+    expect(r.byte()).toBe(12);
+    return Array.from({ length: r.uint32() }, () => {
+      r.string();
+      return r.text();
+    });
+  } finally {
+    sock.destroy();
+  }
+}
+
+/** The endpoint a native client connects to: the pipe on Windows, the socket elsewhere. */
+const native = (env: Record<string, string>) => env.DISPATCH_SSH_AGENT_PIPE ?? env.SSH_AUTH_SOCK!;
 
 let dir: string;
 let svc: SshKeysService;
@@ -91,5 +123,103 @@ describe("SshKeysService.envFor", () => {
     await svc.chatDeleted("c1");
     expect(svc.cachedEnv("c1", "p1")).toBeUndefined();
     expect(svc.store.snapshot().grants).toEqual([]);
+  });
+});
+
+describe("SshKeysService.projectEnv (sub-apps)", () => {
+  it("serves the project's project grants — not a chat's — live, from one agent per project", async () => {
+    const proj = await svc.store.create({ mode: "generate", name: "proj" });
+    const chat = await svc.store.create({ mode: "generate", name: "chat" });
+    await svc.store.grant({ keyId: chat.id, scope: "chat", projectId: "p1", chatId: "c1", via: "approval" });
+    const base = { PATH: "/usr/bin", OTHER: "x" };
+    const env = await svc.projectEnv("p1", base);
+    expect(env.SSH_AUTH_SOCK).toBeTruthy();
+    expect(await listed(native(env))).toEqual([]);
+    // Granted while the sub-app runs: its next request sees it, no restart.
+    await svc.store.grant({ keyId: proj.id, scope: "project", projectId: "p1", via: "settings" });
+    expect(await listed(native(env))).toEqual(["proj"]);
+    // Same agent for the project's next sub-app; a different one for another project.
+    expect((await svc.projectEnv("p1", base)).SSH_AUTH_SOCK).toBe(env.SSH_AUTH_SOCK);
+    expect((await svc.projectEnv("p2", base)).SSH_AUTH_SOCK).not.toBe(env.SSH_AUTH_SOCK);
+    // Not the chat's agent either.
+    expect((await svc.envFor("c1", "p1")).SSH_AUTH_SOCK).not.toBe(env.SSH_AUTH_SOCK);
+    // Only the base's own PATH spelling, and only what the overlay sets.
+    expect(Object.keys(env).filter((k) => k.toUpperCase() === "PATH").every((k) => k === "PATH")).toBe(true);
+    expect(env.OTHER).toBeUndefined();
+  });
+});
+
+describe("SshKeysService.forPlugin (ctx.ssh)", () => {
+  it("lists and serves only the keys granted to that plugin, narrowed to one on request", async () => {
+    const a = await svc.store.create({ mode: "generate", name: "alpha" });
+    const b = await svc.store.create({ mode: "generate", name: "beta" });
+    await svc.store.create({ mode: "generate", name: "not-granted" });
+    await svc.store.grant({ keyId: b.id, scope: "project", projectId: "p1", via: "settings" });
+    await svc.store.grantPlugin(a.id, "rh");
+    await svc.store.grantPlugin(b.id, "rh");
+    await svc.store.grantPlugin(b.id, "other");
+    const ssh = svc.forPlugin("rh");
+
+    const keys = await ssh.keys();
+    expect(keys.map((k) => k.name)).toEqual(["alpha", "beta"]);
+    // Public halves only.
+    expect(Object.keys(keys[0]!).sort()).toEqual(["fingerprint", "id", "name", "publicKey", "type"]);
+
+    const all = await ssh.agent();
+    if (process.platform === "win32") expect(all).toMatch(/^\\\\\.\\pipe\\/);
+    expect(await listed(all)).toEqual(["alpha", "beta"]);
+    expect(await ssh.agent()).toBe(all);
+    const one = await ssh.agent({ key: "Alpha" });
+    expect(one).not.toBe(all);
+    expect(await listed(one)).toEqual(["alpha"]);
+    expect(await ssh.agent({ key: a.fingerprint })).toBe(one);
+    await expect(ssh.agent({ key: "not-granted" })).rejects.toThrow(/not.*granted|granted to this plugin/);
+
+    // Revoked in Settings: the next request has it gone.
+    const grant = svc.store.snapshot().pluginGrants!.find((g) => g.pluginId === "rh" && g.keyId === a.id)!;
+    await svc.store.revoke(grant.id);
+    expect(await listed(all)).toEqual(["beta"]);
+    expect(await listed(one)).toEqual([]);
+  });
+
+  it("tells the plugin when ITS keys change, not on every store write", async () => {
+    const a = await svc.store.create({ mode: "generate", name: "a" });
+    const ssh = svc.forPlugin("rh");
+    const seen: string[][] = [];
+    const off = ssh.onChange((keys) => seen.push(keys.map((k) => k.name)));
+    await svc.store.grant({ keyId: a.id, scope: "project", projectId: "p1", via: "settings" });
+    await svc.store.grantPlugin(a.id, "someone-else");
+    expect(seen).toEqual([]);
+    await svc.store.grantPlugin(a.id, "rh");
+    await svc.store.rename(a.id, "renamed");
+    expect(seen).toEqual([["a"], ["renamed"]]);
+    off();
+    await svc.store.delete(a.id);
+    expect(seen).toHaveLength(2);
+  });
+
+  it("closes its agents when the plugin goes down, and refuses every call after", async () => {
+    const a = await svc.store.create({ mode: "generate", name: "a" });
+    await svc.store.grantPlugin(a.id, "rh");
+    const ssh = svc.forPlugin("rh");
+    const endpoint = await ssh.agent();
+    const seen: unknown[] = [];
+    ssh.onChange((k) => seen.push(k));
+    await ssh.close();
+    await expect(listed(endpoint)).rejects.toThrow();
+    await expect(ssh.agent()).rejects.toThrow(/deactivated/);
+    await expect(ssh.keys()).rejects.toThrow(/deactivated/);
+    await svc.store.rename(a.id, "b");
+    expect(seen).toEqual([]);
+    // The next activation gets a fresh one.
+    expect(await listed(await svc.forPlugin("rh").agent())).toEqual(["b"]);
+  });
+
+  it("drops an uninstalled plugin's grants", async () => {
+    const a = await svc.store.create({ mode: "generate", name: "a" });
+    await svc.store.grantPlugin(a.id, "rh");
+    await svc.store.grantPlugin(a.id, "keep");
+    await svc.pluginRemoved("rh");
+    expect(svc.store.snapshot().pluginGrants!.map((g) => g.pluginId)).toEqual(["keep"]);
   });
 });
