@@ -12,7 +12,6 @@
     "declarationMap": false,
     "sourceMap": false,
     "useDefineForClassFields": true,
-    "noUncheckedIndexedAccess": true,
     "types": ["vite/client"]
   },
   "include": ["src", "scripts", "vite.config.ts"]
