@@ -45,8 +45,9 @@ export interface AppSectionDef {
   /** Shown under the heading in the detail pane. Omitted where the section's
    *  own component already opens with an explanation (auth, updates, system). */
   explainer?: string;
-  /** What the settings search matches beyond label + blurb: the names of the
-   *  controls on the page, and the words someone would type looking for them. */
+  /** What the command palette matches beyond label + blurb. The settings
+   *  page's own search doesn't read this — it matches each setting's own
+   *  label, description and keywords (see definitions/). */
   keywords?: string;
 }
 
@@ -224,10 +225,8 @@ export const APP_SECTIONS: AppSectionDef[] = [
   },
 ];
 
-export const APP_SECTION_BY_ID = new Map(APP_SECTIONS.map((s) => [s.id, s]));
-
 /** A plugin's section as the rail and the palette see it. Keyed by its namespaced slot key. */
-export function pluginSectionDef(entry: Registered<SettingsSectionDef>): AppSectionDef {
+function pluginSectionDef(entry: Registered<SettingsSectionDef>): AppSectionDef {
   return { id: entry.key, icon: entry.def.icon, label: entry.def.label, blurb: entry.def.blurb };
 }
 

@@ -31,7 +31,6 @@ import { Chip } from "../../ui/Chip.js";
 import { ScopeChips } from "../../ui/ScopeChips.js";
 import { Select } from "../../ui/Select.js";
 import { Field, InlineError, TextInput } from "../../sidebar/Modal.js";
-import { SectionLabel } from "../../ui/Panel.js";
 import { Switch } from "../../ui/Switch.js";
 import { sessionFetch, useAuth } from "../../../stores/auth.js";
 import { useRealProjects } from "../../../stores/projects.js";
@@ -623,21 +622,6 @@ export function TokensBlock() {
           <InlineError message={error} />
         </div>
       )}
-    </div>
-  );
-}
-
-export function IntegrationsSection() {
-  return (
-    <div className="space-y-3">
-      <SectionLabel className="mb-1.5 px-0">
-        <span className="inline-flex items-center gap-1.5 [&_svg]:size-3">
-          <KeyRound /> Integrations
-        </span>
-      </SectionLabel>
-      <TokensBlock />
-      <OAuthGrantsBlock />
-      <WebhooksBlock />
     </div>
   );
 }

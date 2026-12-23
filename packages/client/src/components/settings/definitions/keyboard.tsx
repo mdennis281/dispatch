@@ -1,7 +1,17 @@
+/**
+ * Settings → Keyboard: which key sends, and every other shortcut — one setting
+ * per shortcut, so searching "palette" or "new chat" lands on its recorder.
+ *
+ * Per browser and applied immediately, like Appearance — deliberately NOT part
+ * of the settings draft; see `stores/keybinds` for why.
+ *
+ * The send chord gets its own control at the top rather than only a row in the
+ * list, because it is the one setting here people actually come looking for
+ * ("let me send with Enter"), and the presets are the four everyone means. The
+ * row in the list below is the same binding — set it either way.
+ */
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { RotateCcw, TriangleAlert } from "lucide-react";
-import { SegmentedControl } from "../../ui/SegmentedControl.js";
-import { SectionLabel } from "../../ui/Panel.js";
 import { Button } from "../../ui/Button.js";
 import { IconButton } from "../../ui/IconButton.js";
 import { Kbd } from "../../ui/Kbd.js";
@@ -20,84 +30,80 @@ import {
 } from "../../../lib/keybinds.js";
 import { isApple } from "../../../lib/submitHint.js";
 import { useKeybindMap, useKeybinds } from "../../../stores/keybinds.js";
+import { custom, group, segmented, type SectionSettings, type SettingGroup } from "../schema/types.js";
 
-/**
- * Settings → Keyboard: which key sends, and every other shortcut.
- *
- * Per browser and applied immediately, like Appearance — deliberately NOT part
- * of the settings draft; see `stores/keybinds` for why.
- *
- * The send chord gets its own control at the top rather than only a row in the
- * list, because it is the one setting here people actually come looking for
- * ("let me send with Enter"), and the presets are the four everyone means. The
- * row in the list below is the same binding — set it either way.
- */
-export function KeybindsSection() {
-  const apple = isApple();
-  const bindings = useKeybindMap();
-  const overrides = useKeybinds((s) => s.overrides);
-  const setBinding = useKeybinds((s) => s.setBinding);
-  const resetAll = useKeybinds((s) => s.resetAll);
-  const conflicts = keybindConflicts(bindings);
-
-  // ⌃↵ only exists as a separate key on a Mac; everywhere else it IS mod↵.
-  const sendPresets = [
-    { value: "enter", label: "Enter" },
-    { value: "mod+enter", label: formatChord("mod+enter", apple) },
-    ...(apple ? [{ value: "ctrl+enter", label: formatChord("ctrl+enter", apple) }] : []),
-    { value: "mod+alt+enter", label: formatChord("mod+alt+enter", apple) },
-  ];
-  const send = bindings["composer.send"];
-  const newlines = newlineChords(bindings).map((c) => formatChord(c, apple));
-
+export function keyboardSettings(): SectionSettings {
   const groups = [...new Set(KEYBIND_ACTIONS.map((a) => a.group))];
+  return {
+    section: "keybinds",
+    groups: [
+      group(undefined, [
+        segmented<string>({
+          id: "keybinds.send",
+          label: "Send messages with",
+          description: "Which key sends a message from the composer. The other one starts a new line.",
+          keywords: "enter submit send newline composer return",
+          scope: "browser",
+          useControl: () => {
+            const apple = isApple();
+            const bindings = useKeybindMap();
+            const setBinding = useKeybinds((s) => s.setBinding);
+            const newlines = newlineChords(bindings).map((c) => formatChord(c, apple));
+            return {
+              value: bindings["composer.send"] ?? "",
+              set: (chord) => setBinding("composer.send", chord),
+              hint: newlines.length ? `new line: ${newlines.join(" or ")}` : undefined,
+              // ⌃↵ only exists as a separate key on a Mac; everywhere else it IS mod↵.
+              segments: [
+                { value: "enter", label: "Enter" },
+                { value: "mod+enter", label: formatChord("mod+enter", apple) },
+                ...(apple ? [{ value: "ctrl+enter", label: formatChord("ctrl+enter", apple) }] : []),
+                { value: "mod+alt+enter", label: formatChord("mod+alt+enter", apple) },
+              ],
+            };
+          },
+        }),
+      ]),
+      ...groups.map(
+        (title): SettingGroup =>
+          group(
+            title,
+            KEYBIND_ACTIONS.filter((a) => a.group === title).map((action) =>
+              custom({
+                id: `keybinds.${action.id}`,
+                label: action.label,
+                description: action.description,
+                keywords: "shortcut hotkey keybind key",
+                scope: "browser",
+                layout: "row",
+                Component: () => <ShortcutControl action={action} />,
+                useAnnotations: () => ({ note: <ShortcutWarning action={action} /> }),
+              }),
+            ),
+          ),
+      ),
+      group(undefined, [
+        custom({
+          id: "keybinds.reset",
+          label: "Reset all shortcuts",
+          description: "Put every shortcut back to the one it shipped with.",
+          keywords: "default restore keybinds",
+          scope: "browser",
+          layout: "row",
+          Component: ResetAll,
+        }),
+      ]),
+    ],
+  };
+}
 
+function ResetAll() {
+  const overrides = useKeybinds((s) => s.overrides);
+  const resetAll = useKeybinds((s) => s.resetAll);
   return (
-    <div className="flex flex-col gap-5">
-      {/* Not `Field`: that is a <label>, and a label forwards a click on its
-          text to its first labelable descendant — here the "Enter" segment, so
-          clicking the heading would silently switch Send to Enter. It would also
-          rename that button to the heading for a screen reader. */}
-      <div role="group" aria-labelledby="kb-send-label">
-        <div className="mb-1 flex items-baseline gap-1.5">
-          <span id="kb-send-label" className="text-xs font-medium text-secondary">
-            Send messages with
-          </span>
-          {newlines.length > 0 && (
-            <span className="ml-auto text-2xs text-faint">new line: {newlines.join(" or ")}</span>
-          )}
-        </div>
-        <SegmentedControl
-          size="md"
-          value={send ?? ""}
-          onChange={(chord) => setBinding("composer.send", chord)}
-          segments={sendPresets}
-        />
-      </div>
-
-      {groups.map((group) => (
-        <section key={group} className="flex flex-col">
-          <SectionLabel className="px-0 pb-1">{group}</SectionLabel>
-          {KEYBIND_ACTIONS.filter((a) => a.group === group).map((action) => (
-            <KeybindRow
-              key={action.id}
-              action={action}
-              bindings={bindings}
-              overridden={action.id in overrides}
-              warning={warningFor(action, bindings, conflicts, apple)}
-            />
-          ))}
-        </section>
-      ))}
-
-      {Object.keys(overrides).length > 0 && (
-        <div>
-          <Button leftIcon={<RotateCcw />} onClick={resetAll}>
-            Reset all shortcuts
-          </Button>
-        </div>
-      )}
-    </div>
+    <Button leftIcon={<RotateCcw />} disabled={Object.keys(overrides).length === 0} onClick={resetAll}>
+      Reset all
+    </Button>
   );
 }
 
@@ -128,42 +134,34 @@ function warningFor(
   return null;
 }
 
-function KeybindRow({
-  action,
-  bindings,
-  overridden,
-  warning,
-}: {
-  action: KeybindAction;
-  bindings: KeybindMap;
-  overridden: boolean;
-  warning: string | null;
-}) {
+function ShortcutWarning({ action }: { action: KeybindAction }) {
+  const bindings = useKeybindMap();
+  const warning = warningFor(action, bindings, keybindConflicts(bindings), isApple());
+  if (!warning) return null;
+  return (
+    <span className="flex items-center gap-1 text-warn [&_svg]:size-3 [&_svg]:shrink-0">
+      <TriangleAlert />
+      {warning}
+    </span>
+  );
+}
+
+function ShortcutControl({ action }: { action: KeybindAction }) {
   const apple = isApple();
   const id = action.id as KeybindId;
+  const bindings = useKeybindMap();
+  const overridden = useKeybinds((s) => id in s.overrides);
   const setBinding = useKeybinds((s) => s.setBinding);
   const resetBinding = useKeybinds((s) => s.resetBinding);
-  const chord = bindings[id];
   const defaultLabel = action.defaultChord ? formatChord(action.defaultChord, apple) : "unbound";
-
   return (
-    <div className="flex items-center gap-3 py-2 cm-hairline-b">
-      <div className="min-w-0 flex-1">
-        <div className="text-sm text-primary">{action.label}</div>
-        <div className="text-xs text-muted">{action.description}</div>
-        {warning && (
-          <div className="mt-0.5 flex items-center gap-1 text-xs text-warn [&_svg]:size-3 [&_svg]:shrink-0">
-            <TriangleAlert />
-            {warning}
-          </div>
-        )}
-      </div>
+    <div className="flex items-center gap-1.5">
       {overridden && (
         <IconButton tip={`Reset to ${defaultLabel}`} onClick={() => resetBinding(id)}>
           <RotateCcw />
         </IconButton>
       )}
-      <ChordRecorder chord={chord} label={action.label} onRecord={(c) => setBinding(id, c)} />
+      <ChordRecorder chord={bindings[id]} label={action.label} onRecord={(c) => setBinding(id, c)} />
     </div>
   );
 }

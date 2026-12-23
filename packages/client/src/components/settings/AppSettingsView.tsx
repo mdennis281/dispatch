@@ -7,9 +7,11 @@
  * server. Nothing connected any two of those except their scroll positions, and
  * the only way to reach the last one was to scroll past all the others.
  *
- * Now it's a page with a rail (see SettingsShell for the responsive behaviour)
- * and a registry (see appSections). Loading, the draft and the single Save stay
- * exactly where they were — only the layout changed. The draft itself lives in
+ * Now it's a page with a rail (see SettingsShell for the responsive behaviour),
+ * a section registry (appSections) and a SETTING registry (definitions/): every
+ * control on the page is a typed setting (schema/types), rendered by one row
+ * component, so the search can match a single setting and show it — live —
+ * beside the matches from every other section. The draft itself lives in
  * a store rather than in this component, because a page can be navigated away
  * from at any moment and half-typed settings should not be the price (see
  * stores/settingsDraft).
@@ -17,17 +19,18 @@
  * Only the settings the server actually stores are exposed (see
  * AppSettingsSchema); saving merges + revalidates server-side.
  */
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import type { HarnessKind, ModelOption } from "@dispatch/shared";
 import { InlineError } from "../sidebar/Modal.js";
-import { Spinner } from "../ui/Spinner.js";
+import { ReadOnlyHint } from "../ui/ReadOnly.js";
 import {
   api,
   type AppSettings,
   type AppSettingsDefaults,
   type HarnessInfo,
 } from "../../lib/api.js";
+import { enforceArtifactCacheLimits } from "../../lib/artifactCache.js";
 import { useNotices } from "../../stores/notices.js";
 import { useSettings } from "../../stores/settings.js";
 import { useView, type AppSettingsSection } from "../../stores/view.js";
@@ -36,37 +39,19 @@ import {
   appSettingsDirty,
   dirtyAppSections,
 } from "../../stores/settingsDraft.js";
-import { SettingsShell } from "./SettingsShell.js";
+import { useReadOnly } from "../../stores/auth.js";
+import { SettingsShell, type ShellSearch } from "./SettingsShell.js";
 import { normalizeAppSettings as normalize } from "./normalizeAppSettings.js";
 import { settingsSaveBar } from "./saveBar.js";
-import { APP_SECTIONS, APP_SECTION_BY_ID, pluginSectionDef, useAppSections } from "./appSections.js";
-import { useSlots } from "../../plugins/slots.js";
-import { PluginSlot } from "../../plugins/PluginSlot.js";
-import { AppearanceSection } from "./sections/AppearanceSection.js";
-import { KeybindsSection } from "./sections/KeybindsSection.js";
-import { AccountsSection } from "./sections/AccountsSection.js";
-import { ChatSection } from "./sections/ChatSection.js";
-import { ReviewSection } from "./sections/ReviewSection.js";
-import { ContextSection, normalizeContextLimits } from "./sections/ContextSection.js";
-import { AgentContextSection } from "./sections/AgentContextSection.js";
-import { RetentionSection } from "./sections/RetentionSection.js";
-import { BrowserStorageSection } from "./sections/BrowserStorageSection.js";
-import { enforceArtifactCacheLimits } from "../../lib/artifactCache.js";
-import { PermissionsSection } from "./sections/PermissionsSection.js";
-import { NotificationsSection } from "./sections/NotificationsSection.js";
-import { IntegrationsSection } from "./sections/IntegrationsSection.js";
-import { SshKeysSection } from "./sections/SshKeysSection.js";
-import { PluginsSection } from "./sections/PluginsSection.js";
-import { GlobalAuthoredSection } from "./sections/GlobalAuthoredSection.js";
-import { AuthSettings } from "../auth/AuthSettings.js";
-import { UpdateBanner } from "../update/UpdateBanner.js";
-import { StopDispatch } from "./StopDispatch.js";
-import { RestartDispatch } from "./RestartDispatch.js";
-import { ReadOnlyFieldset } from "../ui/ReadOnly.js";
-import { useReadOnly } from "../../stores/auth.js";
-
-/** Sections a viewer can still change — see the comment where it is used. */
-const VIEWER_EDITABLE_SECTIONS: ReadonlySet<AppSettingsSection> = new Set<AppSettingsSection>(["auth", "appearance", "keybinds", "storage"]);
+import { APP_SECTIONS, useAppSections } from "./appSections.js";
+import { useSettingsRegistry } from "./definitions/index.js";
+import { normalizeContextLimits } from "./definitions/sessions.js";
+import { SettingsDataProvider, useSettingsEnv, type SettingsData } from "./schema/context.js";
+import { SettingGroups, visibleGroups } from "./schema/SettingGroups.js";
+import { SearchResults } from "./schema/SearchResults.js";
+import { settingAnchor, viewerEditable } from "./schema/SettingRow.js";
+import { searchSettings } from "./schema/search.js";
+import type { SettingDef } from "./schema/types.js";
 
 export function AppSettingsView() {
   const section = useView((s) => s.appSection);
@@ -75,7 +60,6 @@ export function AppSettingsView() {
 
   const saved = useAppSettingsDraft((s) => s.saved);
   const draft = useAppSettingsDraft((s) => s.draft);
-  const patch = useAppSettingsDraft((s) => s.patch);
   const dirty = useAppSettingsDraft(appSettingsDirty);
   // Derived here rather than through a selector: `dirtyAppSections` builds a new
   // Set each call, and a selector that never returns a referentially-equal value
@@ -83,10 +67,10 @@ export function AppSettingsView() {
   // "getSnapshot should be cached" guard).
   const dirtySections = useMemo(() => dirtyAppSections({ saved, draft }), [saved, draft]);
 
-  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [harnesses, setHarnesses] = useState<HarnessInfo[]>([]);
+  const [harnessesLoaded, setHarnessesLoaded] = useState(false);
   const [serverDefaults, setServerDefaults] = useState<AppSettingsDefaults | null>(null);
   const [catalogs, setCatalogs] = useState<Partial<Record<HarnessKind, ModelOption[]>>>({});
 
@@ -97,7 +81,6 @@ export function AppSettingsView() {
   useEffect(() => {
     if (hasDraft) return;
     let cancelled = false;
-    setLoading(true);
     setError(null);
     api.settings
       .get()
@@ -108,9 +91,6 @@ export function AppSettingsView() {
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -129,6 +109,7 @@ export function AppSettingsView() {
       .list()
       .then((h) => {
         setHarnesses(h);
+        setHarnessesLoaded(true);
         for (const { kind } of h) {
           void api.models
             .list(kind)
@@ -192,22 +173,102 @@ export function AppSettingsView() {
     }
   }, [busy, draft, pushToast]);
 
+  const data = useMemo<SettingsData>(
+    () => ({ harnesses, catalogs, serverDefaults, harnessesLoaded }),
+    [harnesses, catalogs, serverDefaults, harnessesLoaded],
+  );
+
+  return (
+    <SettingsDataProvider value={data}>
+      <SettingsPage
+        section={section}
+        setSection={setSection}
+        dirtySections={dirtySections}
+        footer={settingsSaveBar({ error, dirty, busy, onDiscard: discard, onSave: () => void save() })}
+        loadError={draft ? null : error}
+      />
+    </SettingsDataProvider>
+  );
+}
+
+/**
+ * The page under the data provider — split out because the registry's
+ * visibility predicates read `useSettingsEnv`, which reads that provider.
+ */
+function SettingsPage({
+  section,
+  setSection,
+  dirtySections,
+  footer,
+  loadError,
+}: {
+  section: AppSettingsSection;
+  setSection: (s: AppSettingsSection) => void;
+  dirtySections: Set<string>;
+  footer: ReturnType<typeof settingsSaveBar>;
+  loadError: string | null;
+}) {
   const sections = useAppSections();
+  const registry = useSettingsRegistry();
+  const env = useSettingsEnv();
   // A viewer may browse every section but save none of them — the server
   // refuses `PUT /api/settings` and every other write here (viewer-policy.ts).
-  // Except the ones that are theirs: their own sign-in (password, 2FA,
-  // passkeys, sessions — the server's self-service allowlist) and the ones
-  // that live in this browser (theme, shortcuts, local storage). With no save
+  // Except the settings that are theirs (see `viewerEditable`); with no save
   // bar for a viewer, nothing they touch there can reach the server.
   const readOnly = useReadOnly();
-  const Locked = readOnly && !VIEWER_EDITABLE_SECTIONS.has(section) ? ReadOnlyFieldset : Fragment;
-  // A plugin's section (host.slots.settingsSection), when the selected id is
-  // one. Rendered by the plugin; the heading and blurb are the host's.
-  const pluginSection = useSlots((s) => s.settingsSections).find((e) => e.key === section);
-  const def =
-    APP_SECTION_BY_ID.get(section) ?? (pluginSection ? pluginSectionDef(pluginSection) : APP_SECTIONS[0]!);
+
+  // Visibility is resolved ONCE, here, for both the page and the search — so a
+  // section is never listed as a hit only to render nothing under its heading.
+  const visible = useMemo(
+    () =>
+      new Map(
+        sections.map((s) => [s.id, visibleGroups(registry.get(s.id)?.groups ?? [], env)] as const),
+      ),
+    [sections, registry, env],
+  );
+
+  // The setting a search hit was opened on: scrolled to and flashed once the
+  // section it lives in has rendered.
+  const [focus, setFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    const raf = requestAnimationFrame(() => {
+      const el = document.getElementById(settingAnchor(focus));
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.classList.remove("cm-setting-flash");
+        void el.offsetWidth; // restart the animation if it's the same row twice
+        el.classList.add("cm-setting-flash");
+      }
+      setFocus(null);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [focus, section]);
+
+  const select = useCallback(
+    (id: AppSettingsSection, settingId?: string) => {
+      setSection(id);
+      setFocus(settingId ?? null);
+    },
+    [setSection],
+  );
+
+  const sectionById = useMemo(() => new Map(sections.map((s) => [s.id, s])), [sections]);
+  const search = useMemo<ShellSearch<AppSettingsSection>>(() => {
+    const searchable = sections.map((s) => ({ id: s.id, label: s.label, groups: visible.get(s.id) ?? [] }));
+    const run = (q: string) => searchSettings<AppSettingsSection, SettingDef>(searchable, q);
+    return {
+      hits: (q) => run(q).map((h) => ({ id: h.id, count: h.count, first: h.first.id })),
+      render: (q, open) => (
+        <SearchResults query={q} hits={run(q)} sectionOf={(id) => sectionById.get(id)} open={open} />
+      ),
+    };
+  }, [sections, visible, sectionById]);
+
+  const def = sectionById.get(section) ?? APP_SECTIONS[0]!;
+  const groups = visible.get(def.id) ?? [];
+  const locked = readOnly && groups.some((g) => g.settings.some((s) => !viewerEditable(s)));
   const Icon = def.icon;
-  const paneProps = draft ? { draft, patch, harnesses, catalogs, serverDefaults } : null;
 
   return (
     <SettingsShell<AppSettingsSection>
@@ -220,20 +281,14 @@ export function AppSettingsView() {
         label: s.label,
         blurb: s.blurb,
         keywords: s.keywords,
-        // Per section, so the dot points at what you actually edited. Auth,
-        // accounts, plugins, updates and system never appear here — they save
-        // through their own endpoints and have nothing in the draft.
+        // Per section, so the dot points at what you actually edited. Sections
+        // that save through their own endpoints have nothing in the draft.
         dirty: dirtySections.has(s.id),
       }))}
       active={section}
-      onSelect={setSection}
-      footer={readOnly ? undefined : settingsSaveBar({
-        error,
-        dirty,
-        busy: busy,
-        onDiscard: discard,
-        onSave: () => void save(),
-      })}
+      onSelect={select}
+      search={search}
+      footer={readOnly ? undefined : footer}
     >
       <div className="space-y-3">
         <div>
@@ -245,67 +300,12 @@ export function AppSettingsView() {
             <p className="mt-1.5 text-xs leading-relaxed text-muted">{def.explainer}</p>
           )}
         </div>
-
-        <Locked key={section}>
-        {loading && !draft ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted">
-            <Spinner size={14} /> Loading settings…
-          </div>
-        ) : pluginSection ? (
-          <PluginSlot
-            pluginId={pluginSection.pluginId}
-            slot={`settingsSection ${pluginSection.def.id}`}
-            render={pluginSection.def.render}
-            args={[]}
-          />
-        ) : section === "auth" ? (
-          <AuthSettings />
-        ) : section === "integrations" ? (
-          <IntegrationsSection />
-        ) : section === "ssh-keys" ? (
-          <SshKeysSection />
-        ) : section === "updates" ? (
-          <UpdateBanner />
-        ) : section === "system" ? (
-          <div className="flex flex-col gap-4">
-            <RestartDispatch />
-            <StopDispatch />
-          </div>
-        ) : section === "accounts" ? (
-          <AccountsSection />
-        ) : section === "permissions" ? (
-          <PermissionsSection />
-        ) : section === "authored" ? (
-          <GlobalAuthoredSection />
-        ) : section === "plugins" ? (
-          <PluginsSection />
-        ) : section === "keybinds" ? (
-          // Ahead of the gate for the same reason as storage: it lives in this
-          // browser, so a server that can't load settings mustn't cost it.
-          <KeybindsSection />
-        ) : section === "storage" ? (
-          // Ahead of the `!paneProps` gate: the survey is of THIS device and
-          // needs nothing from the server, so a settings load failure costs
-          // only the two limit fields, not the page.
-          <BrowserStorageSection pane={paneProps} />
-        ) : !paneProps ? (
-          <InlineError message={error ?? "Settings could not be loaded."} />
-        ) : section === "appearance" ? (
-          <AppearanceSection {...paneProps} />
-        ) : section === "chat" ? (
-          <ChatSection {...paneProps} />
-        ) : section === "review" ? (
-          <ReviewSection {...paneProps} />
-        ) : section === "context" ? (
-          <ContextSection {...paneProps} />
-        ) : section === "agent-context" ? (
-          <AgentContextSection {...paneProps} />
-        ) : section === "retention" ? (
-          <RetentionSection {...paneProps} />
-        ) : (
-          <NotificationsSection {...paneProps} />
-        )}
-        </Locked>
+        {/* A load failure costs only the settings that live in the draft — they
+            say "Loading…" in place of a control — not the page: what lives in
+            this browser and what saves through its own endpoint still works. */}
+        <InlineError message={loadError} />
+        {locked && <ReadOnlyHint className="rounded-md border border-line-soft bg-inset px-3 py-2" />}
+        <SettingGroups key={def.id} groups={groups} />
       </div>
     </SettingsShell>
   );

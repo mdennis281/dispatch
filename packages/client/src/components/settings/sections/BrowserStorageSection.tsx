@@ -20,12 +20,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Eraser, HardDrive, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import {
-  ARTIFACT_CACHE_MB_CEILING,
-  ARTIFACT_PRELOAD_MB_CEILING,
-  DEFAULT_ARTIFACT_CACHE_MB,
-  DEFAULT_ARTIFACT_PRELOAD_MB,
-} from "@dispatch/shared";
-import {
   artifactCacheLimits,
   clear as clearArtifactCache,
   enforceArtifactCacheLimits,
@@ -47,7 +41,7 @@ import {
   type OriginEstimate,
   type WebStorageSurvey,
 } from "../../../lib/browserStorage.js";
-import { bytes, numberField } from "../../../lib/format.js";
+import { bytes } from "../../../lib/format.js";
 import { useChats } from "../../../stores/chats.js";
 import { useConfig } from "../../../stores/config.js";
 import { useProjects } from "../../../stores/projects.js";
@@ -58,9 +52,6 @@ import { IconButton } from "../../ui/IconButton.js";
 import { SectionLabel } from "../../ui/Panel.js";
 import { SplitBar, SplitDot } from "../../ui/SplitBar.js";
 import { Spinner } from "../../ui/Spinner.js";
-import { Field, TextInput } from "../../sidebar/Modal.js";
-import type { AppPaneProps } from "./types.js";
-import { ReadOnlyDisabled } from "../../ui/ReadOnly.js";
 
 interface Survey {
   estimate: OriginEstimate | null;
@@ -78,11 +69,12 @@ const KEYS_SHOWN = 8;
 const pctOf = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
 
 /**
- * `pane` is null while the settings draft has not loaded (or failed to): the
- * survey of this device needs nothing from the server, so it renders anyway
- * and only the limit fields wait.
+ * What this browser holds for Dispatch, and the buttons that clear it. The
+ * cache BUDGETS are not here: they are server-saved settings of their own
+ * (definitions/storage), so the survey needs nothing from the server and
+ * renders even when the settings draft failed to load.
  */
-export function BrowserStorageSection({ pane }: { pane: AppPaneProps | null }) {
+export function BrowserStorageSurvey() {
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [persistAsked, setPersistAsked] = useState<boolean | null>(null);
@@ -377,10 +369,6 @@ export function BrowserStorageSection({ pane }: { pane: AppPaneProps | null }) {
             )}
           </>
         )}
-        {/* Server-saved (they ride the settings draft and the page's Save
-            bar), unlike everything else here — so a viewer, who has no Save
-            bar, gets them disabled while the survey and Clear stay live. */}
-        {pane && <ReadOnlyDisabled><CacheLimitFields {...pane} /></ReadOnlyDisabled>}
       </div>
 
       {/* ------------------------------------------------------ other storage */}
@@ -505,67 +493,6 @@ function WebStorageBlock({ label, blurb, survey }: { label: string; blurb: strin
           )}
         </ul>
       )}
-    </div>
-  );
-}
-
-/**
- * The two budgets, edited in the page draft. Validated here as well as by the
- * server's schema so an out-of-range number is explained beside the field it
- * came from, not as a zod message in the save bar.
- */
-function CacheLimitFields({ draft, patch }: AppPaneProps) {
-  const r = draft.retention ?? {};
-  const set = (p: Partial<typeof r>) => patch({ retention: { ...r, ...p } });
-  const cacheErr =
-    r.artifactCacheMb != null && r.artifactCacheMb > ARTIFACT_CACHE_MB_CEILING
-      ? `At most ${ARTIFACT_CACHE_MB_CEILING.toLocaleString()} MB.`
-      : null;
-  const preloadErr =
-    r.artifactPreloadMb != null && r.artifactPreloadMb > ARTIFACT_PRELOAD_MB_CEILING
-      ? `At most ${ARTIFACT_PRELOAD_MB_CEILING} MB — no asset bundle is larger.`
-      : null;
-  return (
-    <div className="space-y-2 pt-1">
-      <div className="flex flex-wrap gap-3">
-        <Field
-          label="Cache up to, MB"
-          hint="0 = off"
-          className="w-44"
-        >
-          <TextInput
-            inputMode="numeric"
-            aria-label="Artifact cache limit (MB)"
-            placeholder={`${DEFAULT_ARTIFACT_CACHE_MB} (default)`}
-            aria-invalid={cacheErr ? true : undefined}
-            value={r.artifactCacheMb == null ? "" : String(r.artifactCacheMb)}
-            onChange={(e) => set({ artifactCacheMb: numberField(e.target.value) })}
-          />
-        </Field>
-        <Field
-          label="Preload files up to, MB"
-          hint="0 = page only"
-          className="w-52"
-        >
-          <TextInput
-            inputMode="numeric"
-            aria-label="Artifact preload limit (MB)"
-            placeholder={`${DEFAULT_ARTIFACT_PRELOAD_MB} (default)`}
-            aria-invalid={preloadErr ? true : undefined}
-            value={r.artifactPreloadMb == null ? "" : String(r.artifactPreloadMb)}
-            onChange={(e) => set({ artifactPreloadMb: numberField(e.target.value) })}
-          />
-        </Field>
-      </div>
-      {(cacheErr || preloadErr) && <p className="text-xs text-danger">{cacheErr ?? preloadErr}</p>}
-      <p className="text-xs leading-relaxed text-muted">
-        {/* Saved server-side, so every browser gets the same numbers and applies
-            them to its own storage. Preloading fetches a newly published artifact
-            in the open project before you open it, skipped under Data Saver. A
-            project can narrow both under its Retention. */}
-        Applies to every browser. Lowering the cache evicts the least recently opened artifacts on
-        save.
-      </p>
     </div>
   );
 }

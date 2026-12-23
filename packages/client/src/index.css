@@ -1259,6 +1259,33 @@ html[data-cm-nav="back"]::view-transition-new(cm-surface) {
   margin-left: 3px;
 }
 
+/*
+ * The setting a settings-search hit was opened on. Scrolling it to the middle
+ * of a long section is not enough on its own — every row looks alike, and the
+ * eye lands on the wrong one — so it washes accent once and fades.
+ */
+.cm-setting-flash {
+  animation: cm-setting-flash 1.6s var(--ease-out);
+  border-radius: 6px;
+}
+@keyframes cm-setting-flash {
+  0%,
+  35% {
+    background: var(--p-accent-ghost);
+    box-shadow: 0 0 0 6px var(--p-accent-ghost);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cm-setting-flash {
+    animation: none;
+    background: var(--p-accent-ghost);
+  }
+}
+
 /* Transcript search uses the CSS Custom Highlight API so React keeps ownership
  * of the message DOM while matches can span Markdown elements. */
 ::highlight(dispatch-transcript-search) {

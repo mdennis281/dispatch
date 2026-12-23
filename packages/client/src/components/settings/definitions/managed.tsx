@@ -1,0 +1,212 @@
+/**
+ * The sections that manage LISTS of things — accounts, tokens, keys, plugins,
+ * skills — or perform actions, rather than holding values.
+ *
+ * Each is one or more `custom` settings around an existing component, because
+ * what they edit is a collection with its own endpoint and its own save (an
+ * account list, a token you mint once and never see again), not a field of the
+ * settings draft. What the registry buys them is the same as any other
+ * setting: a label, a description and keywords that the search can land on,
+ * so "passkey" or "ed25519" finds the block that handles it.
+ */
+import type { ProviderDescriptor } from "@dispatch/shared";
+import { AuthSettings } from "../../auth/AuthSettings.js";
+import { UpdateBanner } from "../../update/UpdateBanner.js";
+import { RestartDispatch } from "../RestartDispatch.js";
+import { StopDispatch } from "../StopDispatch.js";
+import { AccountsSection } from "../sections/AccountsSection.js";
+import { GlobalAuthoredSection } from "../sections/GlobalAuthoredSection.js";
+import { TokensBlock } from "../sections/IntegrationsSection.js";
+import { OAuthGrantsBlock } from "../sections/OAuthGrantsBlock.js";
+import { PermissionsSection } from "../sections/PermissionsSection.js";
+import { PluginsSection } from "../sections/PluginsSection.js";
+import { SshKeysSection } from "../sections/SshKeysSection.js";
+import { WebhooksBlock } from "../sections/WebhooksBlock.js";
+import { custom, group, type SectionSettings } from "../schema/types.js";
+
+export const permissionsSettings = (): SectionSettings => ({
+  section: "permissions",
+  groups: [
+    group(undefined, [
+      // Saves on every change rather than through the draft: the permission
+      // card's "Always allow" appends to this same list from any chat at any
+      // moment, so a draft loaded before that click and saved after it would
+      // silently put the prompt back.
+      custom({
+        id: "permissions.autoAllowTools",
+        label: "Tools that never ask",
+        description: "Tools every chat may use without a permission card.",
+        keywords: "allow always auto-allow approve prompt bash shell mcp tool permission",
+        scope: "instant",
+        Component: PermissionsSection,
+      }),
+    ]),
+  ],
+});
+
+export const accountsSettings = (providers: ProviderDescriptor[]): SectionSettings => ({
+  section: "accounts",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "accounts.list",
+        label: "Provider accounts",
+        description: "Logins for each provider, their config directories, and which falls back to which.",
+        keywords: `login logins subscription api key account fallback config directory host ${providers.map((p) => p.label).join(" ")}`,
+        scope: "instant",
+        layout: "bare",
+        Component: AccountsSection,
+      }),
+    ]),
+  ],
+});
+
+export const authoredSettings = (): SectionSettings => ({
+  section: "authored",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "authored.items",
+        label: "Global skills, personas and instructions",
+        description: "Guidance for every project on this machine.",
+        keywords: "skill skills persona personas instruction instructions prompt role procedure slash command",
+        scope: "instant",
+        layout: "bare",
+        Component: GlobalAuthoredSection,
+      }),
+    ]),
+  ],
+});
+
+export const pluginsSettings = (): SectionSettings => ({
+  section: "plugins",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "plugins.list",
+        label: "Plugins",
+        description: "Installed extensions, their settings, and catalogs to add more.",
+        keywords: "extensions mods catalog install marketplace update uninstall enable disable",
+        scope: "instant",
+        layout: "bare",
+        Component: PluginsSection,
+      }),
+    ]),
+  ],
+});
+
+export const authSettings = (): SectionSettings => ({
+  section: "auth",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "auth.security",
+        label: "Sign-in and access",
+        description: "Your password, two-factor and passkeys, signed-in sessions, and who else may sign in.",
+        keywords:
+          "password passkey webauthn 2fa totp two-factor sessions sign out logout users invite role owner member viewer canonical url rp id network remote lan",
+        scope: "instant",
+        // A viewer's own sign-in is theirs to change — the server's
+        // self-service allowlist (password, 2FA, passkeys, sessions).
+        viewerEditable: true,
+        layout: "bare",
+        Component: AuthSettings,
+      }),
+    ]),
+  ],
+});
+
+export const integrationsSettings = (): SectionSettings => ({
+  section: "integrations",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "integrations.tokens",
+        label: "API tokens",
+        description: "Tokens for outside tools that call Dispatch, with their scopes and projects.",
+        keywords: "api token tokens cli integration scopes expiry revoke trust bearer",
+        scope: "instant",
+        layout: "bare",
+        Component: TokensBlock,
+      }),
+      custom({
+        id: "integrations.oauth",
+        label: "Connected apps",
+        description: "Apps you authorized through OAuth, and revoking them.",
+        keywords: "oauth grants connected apps authorize revoke",
+        scope: "instant",
+        layout: "bare",
+        Component: OAuthGrantsBlock,
+      }),
+      custom({
+        id: "integrations.webhooks",
+        label: "Outgoing webhooks",
+        description: "Subscriptions Dispatch POSTs events to, signed with a shared secret.",
+        keywords: "webhook webhooks subscription events secret signature http post",
+        scope: "instant",
+        layout: "bare",
+        Component: WebhooksBlock,
+      }),
+    ]),
+  ],
+});
+
+export const sshKeysSettings = (): SectionSettings => ({
+  section: "ssh-keys",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "ssh-keys.keys",
+        label: "SSH keys",
+        description: "Keys agents can ask for, and the chats and projects they're granted to.",
+        keywords: "ssh key keys ed25519 rsa deploy git authorized_keys agent ssh-agent grant revoke public private generate import",
+        scope: "instant",
+        layout: "bare",
+        Component: SshKeysSection,
+      }),
+    ]),
+  ],
+});
+
+export const updatesSettings = (): SectionSettings => ({
+  section: "updates",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "updates.channel",
+        label: "Release channel and updates",
+        description: "Which channel this install follows, and installing updates.",
+        keywords: "channel stable unstable prerelease version upgrade release install update",
+        scope: "instant",
+        layout: "bare",
+        Component: UpdateBanner,
+      }),
+    ]),
+  ],
+});
+
+export const systemSettings = (): SectionSettings => ({
+  section: "system",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "system.restart",
+        label: "Restart Dispatch",
+        description: "Restart the server. Interrupts every running chat.",
+        keywords: "restart reboot reload server",
+        scope: "instant",
+        layout: "bare",
+        Component: RestartDispatch,
+      }),
+      custom({
+        id: "system.stop",
+        label: "Stop Dispatch",
+        description: "Stop the server. Interrupts every running chat.",
+        keywords: "stop shutdown quit exit server",
+        scope: "instant",
+        layout: "bare",
+        Component: StopDispatch,
+      }),
+    ]),
+  ],
+});
