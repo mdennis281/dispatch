@@ -88,6 +88,9 @@ export function Select<T extends string>({
       trigger={({ open, toggle }) => {
         const btn = (
           <button
+            // Inside a <form> an untyped button is a submit button: opening the
+            // integration-token "Expires" picker minted the token on the spot.
+            type="button"
             onClick={toggle}
             aria-expanded={open}
             // Any size below `lg` has dropped the `label` prefix, so the button

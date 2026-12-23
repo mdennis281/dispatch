@@ -436,6 +436,9 @@ export function MenuItem({
 }) {
   return (
     <button
+      // Menus are portalled today, so this is defence: an item rendered inline
+      // in a <form> would otherwise submit it (see Select's trigger).
+      type="button"
       onClick={onClick}
       title={title}
       disabled={disabled}
