@@ -33,6 +33,8 @@
  * found about 50 hits across ~1,400 files. Changes to the presets, and the
  * additions, are each commented where they are set below.
  */
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import js from "@eslint/js";
 import { defineConfig, includeIgnoreFile } from "eslint/config";
 import reactHooks from "eslint-plugin-react-hooks";
@@ -41,14 +43,34 @@ import tseslint from "typescript-eslint";
 
 const root = import.meta.dirname;
 
+/**
+ * Every .gitignore in the repo, not only the root one. The provider plugins
+ * and example plugins each ignore their own build output (server/, client/)
+ * in a .gitignore beside them, and CI's `pnpm build` creates those dirs before
+ * Lint runs. Reading only the root file was the first version, and its first
+ * CI run linted hello-slot's built client/index.js, which never exists in a
+ * checkout that has not run the example builds.
+ */
+function gitignoreFiles() {
+  try {
+    const out = execFileSync(
+      "git",
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.gitignore"],
+      { cwd: root, encoding: "utf8" },
+    );
+    return out.split("\0").filter(Boolean).map((p) => resolve(root, p));
+  } catch {
+    return [resolve(root, ".gitignore")];
+  }
+}
+
 export default defineConfig(
-  // .gitignore already names everything that is not ours to lint: dist/, the
-  // gitignored .claude/ and .worktrees/ that can hold whole nested checkouts,
-  // and so on. Reusing it means a new ignored dir is ignored here too.
-  includeIgnoreFile(`${root}/.gitignore`),
-  // The provider plugins build into server/ through their own .gitignore,
-  // which includeIgnoreFile does not read.
-  { ignores: ["packages/plugins/*/server/"] },
+  // The .gitignore files already name everything that is not ours to lint:
+  // dist/ and other build output, plus the gitignored .claude/ and
+  // .worktrees/ that can hold whole nested checkouts. Reusing them means a
+  // newly ignored dir is ignored here too. `gitignoreResolution` reads each
+  // file's patterns relative to its own directory, as git does.
+  includeIgnoreFile(gitignoreFiles(), { gitignoreResolution: true }),
 
   js.configs.recommended,
   tseslint.configs.recommended,
