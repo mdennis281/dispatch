@@ -510,11 +510,6 @@ export interface PluginRouter<Req = unknown, Reply = unknown> {
   delete(path: string, handler: PluginRouteHandler<Req, Reply>): void;
 }
 
-/**
- * What `ctx.approvals.request` puts in front of the human. Everything here is
- * shown verbatim; nothing is shown that is not here. The card names the
- * plugin from its manifest, so `title` need not.
- */
 /** A key `ctx.ssh` may use — its public half, never its private one. */
 export interface PluginSshKey {
   id: string;
@@ -526,6 +521,11 @@ export interface PluginSshKey {
   publicKey: string;
 }
 
+/**
+ * What `ctx.approvals.request` puts in front of the human. Everything here is
+ * shown verbatim; nothing is shown that is not here. The card names the
+ * plugin from its manifest, so `title` need not.
+ */
 export interface PluginApprovalRequest {
   /** One line: what is being approved. "Run a command as root". At most 200 chars. */
   title: string;
