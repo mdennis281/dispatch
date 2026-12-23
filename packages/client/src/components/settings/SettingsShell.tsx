@@ -17,9 +17,17 @@
  *     subpage the whole screen. A rail squeezed beside a detail pane at 390px
  *     gives you two things you can't read instead of one you can.
  *
- * The shell owns the drill-down state and NOTHING else. Which section is
- * selected lives in the view store (see stores/view), so the command palette can
- * address a subpage directly and the choice survives a trip to a chat and back.
+ * The shell owns the drill-down state and the search box, and NOTHING else.
+ * Which section is selected lives in the view store (see stores/view), so the
+ * command palette can address a subpage directly and the choice survives a
+ * trip to a chat and back.
+ *
+ * Search comes in two strengths. With no `search` prop the box filters the
+ * rail by section label, blurb and keywords (`matchSections`) — enough for a
+ * page whose sections are its settings. With one, the page owns the matching
+ * and the box searches individual SETTINGS: the rail narrows to the sections
+ * with hits, each with a count, and the detail pane is replaced by the matching
+ * settings themselves, live, from every section at once.
  */
 import { Fragment, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronLeft, Search, X } from "lucide-react";
@@ -55,6 +63,14 @@ export interface ShellSection<Id extends string> {
   keywords?: string;
 }
 
+/** What a page supplies to search its settings rather than its section names. */
+export interface ShellSearch<Id extends string> {
+  /** The sections the query reaches, best first, with how many settings matched and the first of them. */
+  hits: (query: string) => { id: Id; count: number; first: string }[];
+  /** The detail pane while a query is live. `open` jumps to a section, landing on one setting. */
+  render: (query: string, open: (id: Id, focus?: string) => void) => ReactNode;
+}
+
 export function SettingsShell<Id extends string>({
   icon,
   title,
@@ -62,6 +78,7 @@ export function SettingsShell<Id extends string>({
   sections,
   active,
   onSelect,
+  search,
   actions,
   indexFooter,
   footer,
@@ -72,7 +89,9 @@ export function SettingsShell<Id extends string>({
   subtitle?: string;
   sections: ShellSection<Id>[];
   active: Id;
-  onSelect: (id: Id) => void;
+  /** `focus` is the setting a search hit was opened on — see `ShellSearch`. */
+  onSelect: (id: Id, focus?: string) => void;
+  search?: ShellSearch<Id>;
   /** Header-right controls, shown on every subpage. */
   actions?: ReactNode;
   /** Page-level actions, parked under the rail rather than in the header — at
@@ -93,10 +112,22 @@ export function SettingsShell<Id extends string>({
   }, [compact]);
 
   const [query, setQuery] = useState("");
-  const shown = useMemo(() => matchSections(sections, query), [sections, query]);
-  const pick = (id: Id) => {
-    onSelect(id);
+  const searching = !!search && query.trim() !== "";
+  const hits = useMemo(() => (search && query.trim() ? search.hits(query) : null), [search, query]);
+  const shown = useMemo(() => {
+    if (!hits) return matchSections(sections, query).map((s) => ({ ...s, hit: undefined }));
+    const byId = new Map(sections.map((s) => [s.id, s]));
+    return hits.flatMap((h) => {
+      const s = byId.get(h.id);
+      return s ? [{ ...s, hit: h }] : [];
+    });
+  }, [hits, sections, query]);
+  // Opening a section from a search drops the query: the detail pane is the
+  // results while one is live, so keeping it would open nothing you could see.
+  const pick = (id: Id, focus?: string) => {
+    onSelect(id, focus);
     setShowIndex(false);
+    if (searching) setQuery("");
   };
 
   const activeSection = sections.find((s) => s.id === active) ?? sections[0];
@@ -122,7 +153,7 @@ export function SettingsShell<Id extends string>({
               // Enter opens the best match, so "type, Enter" is the whole trip.
               if (e.key === "Enter" && shown[0]) {
                 e.preventDefault();
-                pick(shown[0].id);
+                pick(shown[0].id, shown[0].hit?.first);
               } else if (e.key === "Escape" && query) {
                 e.stopPropagation();
                 setQuery("");
@@ -148,6 +179,13 @@ export function SettingsShell<Id extends string>({
           )}
         </div>
       </div>
+      {compact && searching ? (
+        // At `sm` the rail IS the page, so the results replace the index
+        // rather than waiting behind a tap on a section.
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="p-3">{search!.render(query, pick)}</div>
+        </ScrollArea>
+      ) : (
       <ScrollArea className="min-h-0 flex-1 p-2">
         <div className="space-y-0.5">
           {shown.length === 0 && (
@@ -155,7 +193,9 @@ export function SettingsShell<Id extends string>({
           )}
           {shown.map((s, i) => {
             const Icon = s.icon;
-            const selected = !compact && s.id === active;
+            // While a settings search is live the detail pane is the results,
+            // not the active section — so nothing in the rail is "current".
+            const selected = !compact && !searching && s.id === active;
             const heading = s.group && s.group !== shown[i - 1]?.group ? s.group : null;
             return (
               <Fragment key={s.id}>
@@ -177,7 +217,7 @@ export function SettingsShell<Id extends string>({
                   // is current — the rail IS the index, and the detail it would
                   // point at isn't on screen.
                   aria-current={selected ? "page" : undefined}
-                  onClick={() => pick(s.id)}
+                  onClick={() => pick(s.id, s.hit?.first)}
                   className={cn(
                     // 44px minimum on the index, where these are thumb targets.
                     "flex w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors [&_svg]:size-4",
@@ -197,10 +237,16 @@ export function SettingsShell<Id extends string>({
                       <span className="block truncate text-2xs text-faint">{s.blurb}</span>
                     )}
                   </span>
-                  {s.count != null && (
-                    <Chip tone={s.count ? "accent" : "muted"} mono>
-                      {s.count}
+                  {s.hit ? (
+                    <Chip tone="accent" mono>
+                      {s.hit.count}
                     </Chip>
+                  ) : (
+                    s.count != null && (
+                      <Chip tone={s.count ? "accent" : "muted"} mono>
+                        {s.count}
+                      </Chip>
+                    )
                   )}
                   {s.dirty && <span className="size-1.5 shrink-0 rounded-full bg-warn" />}
                 </button>
@@ -212,6 +258,7 @@ export function SettingsShell<Id extends string>({
           <div className="mt-3 border-t border-line-soft pt-3">{indexFooter}</div>
         )}
       </ScrollArea>
+      )}
     </nav>
   );
 
@@ -248,7 +295,7 @@ export function SettingsShell<Id extends string>({
         {showRail && rail}
         {showDetail && (
           <ScrollArea className="min-h-0 min-w-0 flex-1">
-            <div className="mx-auto max-w-3xl p-4">{children}</div>
+            <div className="mx-auto max-w-3xl p-4">{searching ? search!.render(query, pick) : children}</div>
           </ScrollArea>
         )}
       </div>
