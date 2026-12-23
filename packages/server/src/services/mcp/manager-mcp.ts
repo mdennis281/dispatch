@@ -189,6 +189,7 @@ import { createChatArchiveTools, type ManagerMcpChatArchive } from "./chat-archi
 import { createAttentionTools, type ManagerMcpAttention } from "./attention-tools.js";
 import { createArtifactTools, type ManagerMcpArtifacts } from "./artifact-tools.js";
 import { createSshKeyTools, type ManagerMcpSsh } from "./ssh-key-tools.js";
+import { SSH_TOOL_GATES, SSH_TOOL_WIRE_NAMES, sshToolsBound } from "./ssh-key-tool-names.js";
 import type { EventBus } from "../../bus.js";
 import type { BackgroundEnd } from "../terminal.js";
 import { exitNoticeLine, formatDuration } from "../terminal-exit-notice.js";
@@ -9099,8 +9100,7 @@ const TOOL_WIRE_NAME: Record<ManagerToolKey, ManagerToolName> = {
   secretRequest: "secret_request",
   secretList: "secret_list",
   secretDelete: "secret_delete",
-  sshKeyList: "ssh_key_list",
-  sshKeyRequest: "ssh_key_request",
+  ...SSH_TOOL_WIRE_NAMES,
   askUser: "ask_user",
   requestHumanReview: "request_human_review",
   requestBrowserTakeover: "request_browser_takeover",
@@ -9262,8 +9262,7 @@ const MANAGER_TOOL_GATE: Record<ManagerToolName, ManagerToolBinding | null> = {
   secret_request: "secrets",
   secret_list: "secrets",
   secret_delete: "secrets",
-  ssh_key_list: "ssh",
-  ssh_key_request: "ssh",
+  ...SSH_TOOL_GATES,
   issue_list: "issues",
   issue_read: "issues",
   issue_create: "issues",
@@ -9393,8 +9392,7 @@ function boundTools(ctx: ManagerMcpContext): Record<ManagerToolName, boolean> {
     secret_request: Boolean(ctx.secrets),
     secret_list: Boolean(ctx.secrets),
     secret_delete: Boolean(ctx.secrets),
-    ssh_key_list: Boolean(ctx.ssh),
-    ssh_key_request: Boolean(ctx.ssh),
+    ...sshToolsBound(ctx),
     // Read and write together: an agent handling an issue that can read it but
     // not say anything on it has no way to report back where the reporter looks.
     issue_list: Boolean(ctx.issues),

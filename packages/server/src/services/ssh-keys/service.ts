@@ -40,9 +40,17 @@ import {
   type SshKeySummary,
 } from "@dispatch/shared";
 import type { KeyProtector } from "../data-key.js";
-import type { ManagerMcpSsh, ManagerSshKeyListing, ManagerSshKeyRequestResult } from "../mcp/ssh-key-tools.js";
+import type {
+  ManagerMcpSsh,
+  ManagerSshKeyCreateResult,
+  ManagerSshKeyListing,
+  ManagerSshKeyRequestResult,
+} from "../mcp/ssh-key-tools.js";
 import { AgentServer, type AgentBackend, type AgentEndpoints } from "./agent.js";
-import { SshKeyStore } from "./store.js";
+import { SshKeyNameTaken, SshKeyStore } from "./store.js";
+
+/** For the broker, which already imports this module: see ssh-key-tool-names.ts. */
+export { SSH_SELF_GATED_TOOLS } from "../mcp/ssh-key-tool-names.js";
 
 export interface SshKeysServiceOptions {
   configDir: string;
@@ -278,6 +286,7 @@ export class SshKeysService implements PluginSshHost {
     return {
       list: () => this.listFor(binding),
       request: (input, signal) => this.request(binding, input, signal),
+      create: (input, signal) => this.create(binding, input, signal),
     };
   }
 
@@ -400,6 +409,74 @@ export class SshKeysService implements PluginSshHost {
     return { status: "granted", scope: grant.scope, key, already: false };
   }
 
+  /**
+   * `ssh_key_create`: one card approves making the key AND the grant. The key
+   * is generated only after an allow — see `SshKeyRequestPayload.create` for
+   * why not before.
+   */
+  private async create(
+    b: SshKeyChatBinding,
+    input: { name: string; comment?: string; reason: string },
+    signal?: AbortSignal,
+  ): Promise<ManagerSshKeyCreateResult> {
+    if (!b.projectId) {
+      return { status: "unavailable", message: "This chat has no project, and SSH key grants belong to a project's chats." };
+    }
+    const name = input.name.trim();
+    const { keys } = await this.store.list();
+    // Names are what the human tells keys apart by in Settings and on cards,
+    // and `findKey` resolves by name — a second "ai-box" would make
+    // ssh_key_request ambiguous for every later chat.
+    // Checked here to spare the human a card that can only fail, and again by
+    // the store under its lock (`uniqueName`) — the card can wait indefinitely.
+    const clash = keys.find((k) => k.name.toLowerCase() === name.toLowerCase());
+    if (clash) return nameTaken(clash.name, clash.fingerprint);
+
+    const projectName = await b.projectName?.().catch(() => undefined);
+    const payload: SshKeyRequestPayload = {
+      keyId: "",
+      keyName: name,
+      fingerprint: "",
+      type: "ssh-ed25519",
+      reason: input.reason,
+      projectId: b.projectId,
+      ...(projectName ? { projectName } : {}),
+      create: true,
+    };
+    const reply = await b.ask(payload, sshKeyQuestion(payload), signal);
+    if (reply.answer === null) return { status: "denied", ...(reply.message ? { message: reply.message } : {}) };
+    const { decision, note } = parseSshKeyAnswer(reply.answer);
+    if (decision === "deny") return { status: "denied", ...(note ? { message: note } : {}) };
+
+    let key: SshKeySummary;
+    try {
+      key = await this.store.create(
+        { mode: "generate", name, ...(input.comment ? { comment: input.comment } : {}) },
+        { uniqueName: true },
+      );
+    } catch (err) {
+      if (err instanceof SshKeyNameTaken) return nameTaken(err.existingName, err.existingFingerprint);
+      return { status: "unavailable", message: `Approved, but the key could not be created: ${err instanceof Error ? err.message : err}` };
+    }
+    try {
+      await this.store.grant({
+        keyId: key.id,
+        scope: decision,
+        projectId: b.projectId,
+        ...(decision === "chat" ? { chatId: b.chatId } : {}),
+        via: "approval",
+        reason: input.reason,
+      });
+    } catch (err) {
+      // A key nobody can use is clutter the human would have to find and
+      // delete; it was made for this grant alone.
+      await this.store.delete(key.id).catch(() => undefined);
+      return { status: "unavailable", message: `Approved, but the grant could not be saved: ${err instanceof Error ? err.message : err}` };
+    }
+    await this.agentFor(b.chatId, b.projectId);
+    return { status: "created", scope: decision, key };
+  }
+
   /** Windows only, and only where Git for Windows' ssh can be found. Built once. */
   private shims(): Promise<string | null> {
     if (this.platform !== "win32") return Promise.resolve(null);
@@ -433,6 +510,13 @@ export function slashPipe(pipe: string): string {
   return pipe.replace(/\\/g, "/");
 }
 
+function nameTaken(name: string, fingerprint: string): ManagerSshKeyCreateResult {
+  return {
+    status: "unavailable",
+    message: `A key named "${name}" already exists (${fingerprint}). ssh_key_request it if it's the right one, or pick a different name.`,
+  };
+}
+
 /** By id, then fingerprint, then name (case-insensitive). */
 function findKey(keys: SshKeySummary[], ref: string): SshKeySummary | undefined {
   const r = ref.trim();
@@ -444,9 +528,13 @@ function findKey(keys: SshKeySummary[], ref: string): SshKeySummary | undefined 
 }
 
 export function sshKeyQuestion(p: SshKeyRequestPayload): SshKeyQuestion {
+  // The question text is what an older client (and the notifier) shows, so a
+  // create card has to say "new key" there too, not only in the payload flag.
   return {
     header: "SSH key",
-    question: `Let this chat use the SSH key "${p.keyName}"? ${p.reason}`,
+    question: p.create
+      ? `Create a new ${p.type} SSH key "${p.keyName}" and let this chat use it? ${p.reason}`
+      : `Let this chat use the SSH key "${p.keyName}"? ${p.reason}`,
     multiSelect: false,
     options: [
       { label: SSH_KEY_ANSWERS.chat, description: "Only this chat. Ends when the chat is deleted, or revoke it in Settings → SSH keys." },
@@ -454,7 +542,10 @@ export function sshKeyQuestion(p: SshKeyRequestPayload): SshKeyQuestion {
         label: SSH_KEY_ANSWERS.project,
         description: `Every chat and sub-app in ${p.projectName ?? "this project"}, until you revoke it in Settings → SSH keys.`,
       },
-      { label: SSH_KEY_ANSWERS.deny, description: "Don't let it use this key." },
+      {
+        label: SSH_KEY_ANSWERS.deny,
+        description: p.create ? "Don't create it. Nothing is made." : "Don't let it use this key.",
+      },
     ],
   };
 }

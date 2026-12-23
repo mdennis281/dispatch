@@ -18,7 +18,8 @@ export interface SshKeyCardProps {
 
 /**
  * An `ssh_key_request` card: let this chat use one of the app's SSH keys —
- * for this chat, for the whole project, or not at all.
+ * for this chat, for the whole project, or not at all. An `ssh_key_create`
+ * card is the same three answers for a key that doesn't exist yet.
  *
  * Three buttons and no notes box. The plain question card this replaces
  * offered free text too, which the server reads as a denial (a grant is never
@@ -43,12 +44,16 @@ export function SshKeyCard({ row, sshKey }: SshKeyCardProps) {
   };
 
   const project = sshKey.projectName ?? "this project";
+  // ssh_key_create: the key is generated only if this is approved, so there's
+  // no fingerprint to show yet, and "granted" also means "made".
+  const create = sshKey.create === true;
+  const done = create ? "created" : "granted";
   const chip: { text: string; tone: Tone } = live
-    ? { text: sent ? "sending…" : "wants a key", tone: sent ? "muted" : "accent" }
+    ? { text: sent ? "sending…" : create ? "wants a new key" : "wants a key", tone: sent ? "muted" : "accent" }
     : decision === "project"
-      ? { text: "granted · project", tone: "success" }
+      ? { text: `${done} · project`, tone: "success" }
       : decision === "chat"
-        ? { text: "granted · chat", tone: "success" }
+        ? { text: `${done} · chat`, tone: "success" }
         : { text: "denied", tone: "muted" };
 
   return (
@@ -74,11 +79,14 @@ export function SshKeyCard({ row, sshKey }: SshKeyCardProps) {
         <div className="flex items-start gap-2 px-3 py-2">
           <div className="min-w-0 flex-1">
             <p className="text-xs text-muted">
-              {provider} {live ? "wants to use" : "asked to use"} an SSH key
+              {provider} {create ? (live ? "wants to create" : "asked to create") : live ? "wants to use" : "asked to use"}{" "}
+              {create ? "a new SSH key" : "an SSH key"}
             </p>
             <p className="break-words text-base font-semibold text-primary">{sshKey.keyName}</p>
             <p className="cm-mono break-all text-2xs text-faint">
-              {sshKey.type} · {sshKey.fingerprint}
+              {create
+                ? `${sshKey.type} · ${live ? "generated in Dispatch if you allow it" : "new key"}`
+                : `${sshKey.type} · ${sshKey.fingerprint}`}
             </p>
           </div>
           <Chip tone={chip.tone} className="mt-0.5 shrink-0">
@@ -126,10 +134,10 @@ export function SshKeyCard({ row, sshKey }: SshKeyCardProps) {
           <div className="border-t border-line-soft px-3 py-2">
             <p className="text-xs text-muted">
               {decision === "project"
-                ? `Granted to every chat in ${project}.`
+                ? `${create ? "Created and granted" : "Granted"} to every chat in ${project}.`
                 : decision === "chat"
-                  ? "Granted to this chat."
-                  : (row.message && row.decision !== "allow" ? row.message : "Denied.")}
+                  ? `${create ? "Created and granted" : "Granted"} to this chat.`
+                  : (row.message && row.decision !== "allow" ? row.message : create ? "Denied. No key was created." : "Denied.")}
             </p>
           </div>
         )}

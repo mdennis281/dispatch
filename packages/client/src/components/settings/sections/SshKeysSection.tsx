@@ -61,8 +61,8 @@ export function SshKeysSection() {
           <div className="min-w-0">
             <p className="text-xs font-medium text-secondary">Keys</p>
             <p className="text-2xs text-faint">
-              Agents ask for a key with <span className="cm-mono">ssh_key_request</span>; you choose this chat or
-              the whole project. Granted keys just work with <span className="cm-mono">ssh</span>,{" "}
+              Agents ask for a key with <span className="cm-mono">ssh_key_request</span>, or for a new one with{" "}
+              <span className="cm-mono">ssh_key_create</span>; you choose this chat or the whole project. Granted keys just work with <span className="cm-mono">ssh</span>,{" "}
               <span className="cm-mono">git</span> and <span className="cm-mono">scp</span> in that chat's shells — and a
               project grant in the project's sub-apps too. Plugins that declare the{" "}
               <span className="cm-mono">ssh</span> capability can be handed a key here.

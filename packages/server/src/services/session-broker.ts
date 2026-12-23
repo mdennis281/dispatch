@@ -229,7 +229,7 @@ import {
 } from "./mcp/manager-mcp.js";
 import type { PluginToolRegistry } from "../plugins/tools.js";
 import { expandSecretsInMcpServers, type SecretKey, type SecretsService } from "./secrets.js";
-import type { SshKeyQuestion, SshKeysService } from "./ssh-keys/service.js";
+import { SSH_SELF_GATED_TOOLS, type SshKeyQuestion, type SshKeysService } from "./ssh-keys/service.js";
 import type { IssueService } from "./issues/service.js";
 import type { ArtifactService } from "./artifacts.js";
 import type { SecretRefresher } from "./secret-refresh.js";
@@ -1706,8 +1706,8 @@ const SELF_GATED_TOOLS: ReadonlySet<string> = new Set(
       "request_human_review",
       // Same: the whole call is the takeover card.
       "request_browser_takeover",
-      // Same: the whole call is the grant card, which already offers "deny".
-      "ssh_key_request",
+      // Same: the whole call is the grant (or create-and-grant) card.
+      ...SSH_SELF_GATED_TOOLS,
     ] as const satisfies readonly ManagerToolName[]
   ).map(managerToolQualifiedName),
 );

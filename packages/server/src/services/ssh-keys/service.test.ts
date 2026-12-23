@@ -103,6 +103,62 @@ describe("SshKeysService.request", () => {
   });
 });
 
+describe("SshKeysService.create", () => {
+  it("makes the key only once the card is approved, grants it as chosen, and serves it at once", async () => {
+    const seen: Array<{ payload: Record<string, unknown>; question: { question: string } }> = [];
+    const b = svc.bind({ chatId: "c1", projectId: "p1", projectName: async () => "Lab", ask: async (payload, question) => {
+      // The card is up and nothing exists yet — the key is made after the answer.
+      expect(svc.store.snapshot().keys).toEqual([]);
+      seen.push({ payload, question });
+      return { answer: SSH_KEY_ANSWERS.project };
+    } });
+    const r = await b.create({ name: "ai-box (dipduo@10.0.0.77)", reason: "replace the password ssh-mcp" });
+    expect(r).toMatchObject({ status: "created", scope: "project", key: { name: "ai-box (dipduo@10.0.0.77)", type: "ssh-ed25519" } });
+    expect(seen[0]!.payload).toMatchObject({ create: true, keyId: "", fingerprint: "", type: "ssh-ed25519", projectName: "Lab" });
+    expect(seen[0]!.question.question).toContain("Create a new ssh-ed25519 SSH key");
+    if (r.status !== "created") throw new Error("unreachable");
+    expect(r.key.publicKey).toMatch(/^ssh-ed25519 \S+ dispatch:ai-box/);
+    expect(svc.store.snapshot().grants).toMatchObject([{ keyId: r.key.id, scope: "project", projectId: "p1", via: "approval" }]);
+    expect((await b.list()).keys[0]!.access).toBe("project");
+    expect(await listed(native(await svc.envFor("c1", "p1")))).toEqual(["ai-box (dipduo@10.0.0.77)"]);
+  });
+
+  it("creates nothing when the card is denied, dismissed or answered in prose", async () => {
+    for (const answer of [SSH_KEY_ANSWERS.deny, null, "yes please"]) {
+      const b = svc.bind({ chatId: `c-${answer}`, projectId: "p1", ask: answering(answer) });
+      expect((await b.create({ name: "new", reason: "r" })).status).toBe("denied");
+    }
+    expect(svc.store.snapshot()).toMatchObject({ keys: [], grants: [] });
+  });
+
+  it("refuses a name already taken (any case) without raising a card, and a chat with no project", async () => {
+    await svc.store.create({ mode: "generate", name: "Pi" });
+    const seen: unknown[] = [];
+    const b = svc.bind({ chatId: "c", projectId: "p", ask: answering(SSH_KEY_ANSWERS.chat, seen) });
+    const r = await b.create({ name: " pi ", reason: "r" });
+    expect(r).toMatchObject({ status: "unavailable" });
+    expect(r.status === "unavailable" && r.message).toContain("ssh_key_request");
+    expect(seen).toEqual([]);
+    const noProject = svc.bind({ chatId: "c", ask: answering(SSH_KEY_ANSWERS.chat) });
+    expect(await noProject.create({ name: "x", reason: "r" })).toMatchObject({ status: "unavailable" });
+    expect(svc.store.snapshot().keys).toHaveLength(1);
+  });
+
+  // Review finding on #615: the pre-card check alone let two approved cards
+  // (or a card and Settings) store two keys under one name.
+  it("re-checks the name after the answer: one taken while the card was up is refused, nothing made", async () => {
+    const b = svc.bind({ chatId: "c", projectId: "p", ask: async () => {
+      await svc.store.create({ mode: "generate", name: "AI-Box" }); // added in Settings meanwhile
+      return { answer: SSH_KEY_ANSWERS.chat };
+    } });
+    const r = await b.create({ name: "ai-box", reason: "r" });
+    expect(r).toMatchObject({ status: "unavailable" });
+    expect(r.status === "unavailable" && r.message).toContain('"AI-Box" already exists');
+    expect(svc.store.snapshot().keys.map((k) => k.name)).toEqual(["AI-Box"]);
+    expect(svc.store.snapshot().grants).toEqual([]);
+  });
+});
+
 describe("slashPipe", () => {
   it("spells a named pipe the way ssh.exe's -o IdentityAgent accepts it", () => {
     expect(slashPipe("\\\\.\\pipe\\dispatch-ssh-agent-ab12")).toBe("//./pipe/dispatch-ssh-agent-ab12");
