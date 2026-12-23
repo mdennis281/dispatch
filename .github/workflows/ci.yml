@@ -127,6 +127,13 @@ jobs:
       - name: Verify no stale tool names
         run: node tools/verify/no-stale-tool-names.mjs
 
+      # Before the build for the same reason: it reads files and nothing else.
+      # A red here means a file that was already over 1000 lines grew, or a new
+      # one crossed the line. The script's output says what to do about it, and
+      # its header says why this is a ratchet and not ESLint's `max-lines`.
+      - name: Verify file sizes
+        run: node tools/verify/file-size-ratchet.mjs
+
       # ORDER MATTERS AND IT IS NOT OBVIOUS. `@dispatch/shared` and
       # `@dispatch/cli` expose their types from `dist/` ("types":
       # "./dist/index.d.ts"), so on a CLEAN checkout `typecheck` cannot resolve
@@ -229,6 +236,9 @@ jobs:
 
       - name: Verify no stale tool names
         run: node tools/verify/no-stale-tool-names.mjs
+
+      - name: Verify file sizes
+        run: node tools/verify/file-size-ratchet.mjs
 
       # Build before typecheck — shared/cli expose their types from dist/. See
       # the long note on the gate; it is load-bearing in both jobs.
