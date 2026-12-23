@@ -42,6 +42,8 @@ export interface SshKeysServiceOptions {
   runDir?: string;
   protector?: KeyProtector;
   platform?: NodeJS.Platform;
+  /** Any change to keys or grants, from this instance or the other (→ the `ssh-keys-changed` WS nudge). */
+  onChange?: () => void;
 }
 
 /** The question the card asks, in the shape `AskUserQuestion` takes. */
@@ -85,6 +87,7 @@ export class SshKeysService {
 
   constructor(opts: SshKeysServiceOptions) {
     this.store = new SshKeyStore({ configDir: opts.configDir, protector: opts.protector });
+    if (opts.onChange) this.store.onChange(opts.onChange);
     this.platform = opts.platform ?? process.platform;
     this.dataDir = opts.dataDir;
     // Windows: under data/ — per-instance, so start() may sweep what a crashed

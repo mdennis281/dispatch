@@ -147,6 +147,7 @@ export interface ServiceBase {
 /** Injectable service overrides (tests supply fakes; prod omits them). */
 export interface ServiceOverrides {
   secrets?: SecretsService;
+  sshKeys?: SshKeysService;
   issues?: IssueService;
   harnesses?: HarnessRegistry;
   logins?: ProviderLogins;
@@ -465,11 +466,13 @@ export function createServices(
   // instance, like secrets); each chat's agent socket and the PowerShell shims
   // are per-instance, under data/. Built before terminals, whose local shells
   // get the chat's SSH_AUTH_SOCK.
-  const sshKeys = new SshKeysService({
-    configDir: config.configDir ?? config.dataDir,
-    dataDir: config.dataDir,
-  });
-  sshKeys.store.onChange(() => bus.publish({ type: "ssh-keys-changed" }));
+  const sshKeys =
+    overrides.sshKeys ??
+    new SshKeysService({
+      configDir: config.configDir ?? config.dataDir,
+      dataDir: config.dataDir,
+      onChange: () => bus.publish({ type: "ssh-keys-changed" }),
+    });
   bus.on("chat-deleted", (e) => void sshKeys.chatDeleted(e.chatId));
   const terminals =
     overrides.terminals ??
