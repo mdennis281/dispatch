@@ -158,7 +158,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function failureMessage({ grown, added }, threshold) {
   const lines = [];
   if (grown.length) {
-    lines.push(`${plural(grown.length, "file")} grew past the size recorded for it:`, "");
+    const their = grown.length === 1 ? "its" : "their";
+    lines.push(`${plural(grown.length, "file")} grew past ${their} recorded size:`, "");
     for (const { path, recorded, current } of grown) {
       lines.push(`  ${path}`, `    recorded ${recorded} lines, now ${current} (+${current - recorded})`);
     }
