@@ -1,0 +1,461 @@
+{
+  "packages/cli/src/core/file-lock.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/cli/src/core/plugins.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/ErrorBoundary.tsx": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/artifacts/useArtifactStorage.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/auth/AuthSettings.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/browser/BrowserSurface.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "packages/client/src/components/browser/useBrowserProbe.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/browser/useBrowserStream.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/chat/ChatView.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/chat/Composer.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "packages/client/src/components/chat/rows/DispatchToolCard.tsx": {
+    "react-hooks/rules-of-hooks": {
+      "count": 2
+    }
+  },
+  "packages/client/src/components/chat/rows/MediaViewer.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/chat/todos.test.ts": {
+    "no-useless-assignment": {
+      "count": 3
+    }
+  },
+  "packages/client/src/components/chat/useSlashCommands.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/command/CommandPalette.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 9
+    }
+  },
+  "packages/client/src/components/debug/TraceViewer.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/layout/UsageMeter.tsx": {
+    "react-hooks/rules-of-hooks": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/mcp/McpCatalogView.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 5
+    }
+  },
+  "packages/client/src/components/memory/ClaudeMemoryPanel.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/monaco/MonacoPane.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/settings/definitions/index.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/settings/sections/IntegrationsSection.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "packages/client/src/lib/connectionProbe.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/client/src/lib/dropPaths.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/client/src/lib/eventTap.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/client/src/lib/interactionTrace.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/client/src/lib/prTranscript.test.ts": {
+    "react-hooks/rules-of-hooks": {
+      "count": 2
+    }
+  },
+  "packages/client/src/lib/ttsFeeder.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/client/src/lib/ws.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/client/src/main.tsx": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/client/src/plugins/loader.ts": {
+    "no-console": {
+      "count": 3
+    }
+  },
+  "packages/client/src/plugins/settings.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/plugins/goose/src/session.test.ts": {
+    "@typescript-eslint/no-this-alias": {
+      "count": 1
+    }
+  },
+  "packages/server/src/plugins/inspect/inspect.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/server/src/plugins/inspect/lifecycle.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/server/src/request-log.test.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "packages/server/src/routes/create-chat.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/server/src/routes/integration-stream.ts": {
+    "prefer-const": {
+      "count": 4
+    }
+  },
+  "packages/server/src/routes/update.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/agent-tasks.test.ts": {
+    "no-useless-escape": {
+      "count": 2
+    }
+  },
+  "packages/server/src/services/auth.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/browser-preview.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/container.ts": {
+    "no-console": {
+      "count": 23
+    }
+  },
+  "packages/server/src/services/data-key.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/event-feed.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/exec-binary.ts": {
+    "@typescript-eslint/no-empty-object-type": {
+      "count": 1
+    },
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/github.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/growth.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/home.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/instance.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/limit-ledger.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/mcp/lazy-browser-shim.mjs": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/mcp/manager-http.test.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/mcp/manager-mcp.integration.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/mcp/mcp-catalog.test.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/metrics-backfill.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/metrics-reader.ts": {
+    "no-console": {
+      "count": 3
+    }
+  },
+  "packages/server/src/services/metrics-tokens-backfill.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "packages/server/src/services/metrics-tokens.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "packages/server/src/services/metrics-worker.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "packages/server/src/services/metrics.ts": {
+    "no-console": {
+      "count": 3
+    }
+  },
+  "packages/server/src/services/pause.ts": {
+    "no-console": {
+      "count": 3
+    }
+  },
+  "packages/server/src/services/pr-review-watcher.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/release.test.ts": {
+    "no-irregular-whitespace": {
+      "count": 1
+    },
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/release.ts": {
+    "no-irregular-whitespace": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/retention.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/schedule-files.test.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/secret-refresh.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/secrets.ts": {
+    "no-console": {
+      "count": 3
+    }
+  },
+  "packages/server/src/services/session-broker.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-useless-escape": {
+      "count": 2
+    }
+  },
+  "packages/server/src/services/session-broker.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "no-case-declarations": {
+      "count": 7
+    },
+    "no-console": {
+      "count": 7
+    },
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/ssh-keys/service.ts": {
+    "no-console": {
+      "count": 3
+    }
+  },
+  "packages/server/src/services/ssh-keys/store.ts": {
+    "no-console": {
+      "count": 4
+    }
+  },
+  "packages/server/src/services/terminal-backends.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "packages/server/src/services/terminal.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "@typescript-eslint/no-misused-promises": {
+      "count": 3
+    }
+  },
+  "packages/server/src/services/terminal.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/webhooks.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/server/src/shutdown.test.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "packages/server/src/store/index.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "packages/shared/src/artifacts.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "packages/shared/src/layered.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/shared/src/media-blocks.ts": {
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/shared/src/plugin-membrane.test.ts": {
+    "no-prototype-builtins": {
+      "count": 1
+    }
+  },
+  "tools/app/backsync.mjs": {
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 1
+    }
+  },
+  "tools/app/migrate-data.mjs": {
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 1
+    }
+  },
+  "tools/app/migrate-store.mjs": {
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 1
+    }
+  },
+  "tools/install.mjs": {
+    "no-empty": {
+      "count": 1
+    },
+    "no-useless-escape": {
+      "count": 1
+    }
+  }
+}

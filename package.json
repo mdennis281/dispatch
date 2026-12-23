@@ -14,6 +14,8 @@
     "dev": "pnpm --filter @dispatch/server dev",
     "test": "pnpm --filter @dispatch/shared exec vitest run && pnpm --filter @dispatch/cli exec vitest run && pnpm --filter @dispatch/server exec vitest run && pnpm --filter @dispatch/plugin-sdk exec vitest run && pnpm -r --filter \"./packages/plugins/**\" test && pnpm -r --filter \"./examples/plugins/**\" test && node --test tools/install.test.mjs tools/app/migrate-config.test.mjs tools/app/autostart.test.mjs tools/app/migrate-home.test.mjs tools/app/failed-retention.test.mjs tools/release/lockfile.test.mjs tools/verify/file-size-ratchet.test.mjs",
     "typecheck": "pnpm -r typecheck",
+    "lint": "eslint --pass-on-unpruned-suppressions",
+    "lint:prune": "eslint --prune-suppressions",
     "verify": "node tools/verify/shot.mjs",
     "verify:tool-names": "node tools/verify/no-stale-tool-names.mjs",
     "verify:file-sizes": "node tools/verify/file-size-ratchet.mjs",
@@ -32,6 +34,11 @@
     "app:backsync": "node tools/app/backsync.mjs"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.77.0"
   }
 }
