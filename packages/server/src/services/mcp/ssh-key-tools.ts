@@ -46,7 +46,9 @@ function usageText(agent: ManagerSshKeyListing["agent"]): string {
     "there isn't one, and you can't read the private key, only use it." +
     (agent.pipe
       ? ` Git Bash's ssh (what git uses) reads SSH_AUTH_SOCK directly. Windows' own ssh.exe ` +
-        `(C:\\Windows\\System32\\OpenSSH) needs \`-o IdentityAgent=${agent.pipe}\` (also in $DISPATCH_SSH_AGENT_PIPE).`
+        `(C:\\Windows\\System32\\OpenSSH) needs \`-o IdentityAgent=${agent.pipe}\` — in PowerShell ` +
+        `\`ssh -o IdentityAgent=$env:DISPATCH_SSH_AGENT_PIPE user@host\`. Keep the forward slashes: ssh.exe reads a ` +
+        `backslashed pipe path in -o as "No such file".`
       : "") +
     " Sub-apps (run_subapp) get the PROJECT's grants on their own SSH_AUTH_SOCK — a chat-only grant never " +
     "reaches them, so a sub-app that needs a key needs it granted for the project." +

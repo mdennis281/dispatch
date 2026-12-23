@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { SSH_KEY_ANSWERS } from "@dispatch/shared";
 import { plainKeyProtector } from "../data-key.js";
 import { SshReader } from "./openssh.js";
-import { SshKeysService, type SshKeyAsk } from "./service.js";
+import { SshKeysService, slashPipe, type SshKeyAsk } from "./service.js";
 
 /** The comments an agent endpoint lists — one REQUEST_IDENTITIES round trip. */
 async function listed(endpoint: string): Promise<string[]> {
@@ -103,6 +103,12 @@ describe("SshKeysService.request", () => {
   });
 });
 
+describe("slashPipe", () => {
+  it("spells a named pipe the way ssh.exe's -o IdentityAgent accepts it", () => {
+    expect(slashPipe("\\\\.\\pipe\\dispatch-ssh-agent-ab12")).toBe("//./pipe/dispatch-ssh-agent-ab12");
+  });
+});
+
 describe("SshKeysService.envFor", () => {
   it("points the chat at its own agent, the same one every time", async () => {
     const a = await svc.envFor("c1", "p1");
@@ -110,7 +116,10 @@ describe("SshKeysService.envFor", () => {
     expect((await svc.envFor("c1", "p1")).SSH_AUTH_SOCK).toBe(a.SSH_AUTH_SOCK);
     expect((await svc.envFor("c2", "p1")).SSH_AUTH_SOCK).not.toBe(a.SSH_AUTH_SOCK);
     expect(svc.cachedEnv("c1", "p1")).toEqual(a);
-    if (process.platform === "win32") expect(a.DISPATCH_SSH_AGENT_PIPE).toMatch(/^\\\\\.\\pipe\\/);
+    // Forward slashes: ssh.exe's `-o IdentityAgent=` refuses the backslashed name.
+    if (process.platform === "win32") expect(a.DISPATCH_SSH_AGENT_PIPE).toMatch(/^\/\/\.\/pipe\/dispatch-ssh-agent-[0-9a-f]+$/);
+    if (process.platform === "win32") expect(await listed(a.DISPATCH_SSH_AGENT_PIPE!)).toEqual([]);
+    if (process.platform === "win32") expect((await svc.bind({ chatId: "c1", projectId: "p1", ask: answering(null) }).list()).agent?.pipe).toBe(a.DISPATCH_SSH_AGENT_PIPE);
     // Never a second PATH spelling beside the one the environment uses.
     const pathKeys = Object.keys({ ...process.env, ...a }).filter((k) => k.toUpperCase() === "PATH");
     expect(pathKeys).toHaveLength(1);
@@ -134,6 +143,8 @@ describe("SshKeysService.projectEnv (sub-apps)", () => {
     const base = { PATH: "/usr/bin", OTHER: "x" };
     const env = await svc.projectEnv("p1", base);
     expect(env.SSH_AUTH_SOCK).toBeTruthy();
+    // Same forward-slash spelling as a chat's, so ssh.exe -o IdentityAgent works in a sub-app too.
+    if (process.platform === "win32") expect(env.DISPATCH_SSH_AGENT_PIPE).toMatch(/^[/][/][.][/]pipe[/]/);
     expect(await listed(native(env))).toEqual([]);
     // Granted while the sub-app runs: its next request sees it, no restart.
     await svc.store.grant({ keyId: proj.id, scope: "project", projectId: "p1", via: "settings" });
