@@ -379,7 +379,7 @@
   },
   "packages/server/src/services/ssh-keys/store.ts": {
     "no-console": {
-      "count": 3
+      "count": 4
     }
   },
   "packages/server/src/services/terminal-backends.test.ts": {
