@@ -12,6 +12,7 @@
 import type { ComponentType } from "react";
 import { ArrowRight } from "lucide-react";
 import { ReadOnlyHint } from "../../ui/ReadOnly.js";
+import { RowButton } from "../../ui/RowButton.js";
 import { useReadOnly } from "../../../stores/auth.js";
 import { SettingGroups } from "./SettingGroups.js";
 import { viewerEditable } from "./SettingRow.js";
@@ -58,17 +59,16 @@ export function SearchResults<Id extends string>({
         const Icon = section.icon;
         return (
           <section key={h.id} aria-label={section.label}>
-            <button
-              type="button"
+            <RowButton
               onClick={() => open(h.id, h.first.id)}
-              className="group mb-1 flex w-full items-center gap-2 rounded-md py-1 text-left [&_svg]:size-4"
+              className="group mb-1 flex w-full items-center gap-2 rounded-md py-1 [&_svg]:size-4"
             >
               <Icon className="shrink-0 text-accent" />
               <span className="text-sm font-semibold text-primary">{section.label}</span>
               <span className="ml-auto flex items-center gap-1 text-2xs text-faint transition-colors group-hover:text-accent [&_svg]:size-3">
                 Open section <ArrowRight />
               </span>
-            </button>
+            </RowButton>
             <div className="rounded-lg border border-line bg-surface px-3 py-1">
               <SettingGroups groups={h.groups} compact />
             </div>
