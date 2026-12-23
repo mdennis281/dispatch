@@ -49,6 +49,9 @@ import type {
 import { AgentServer, type AgentBackend, type AgentEndpoints } from "./agent.js";
 import { SshKeyNameTaken, SshKeyStore } from "./store.js";
 
+/** For the broker, which already imports this module: see ssh-key-tools.ts. */
+export { SSH_SELF_GATED_TOOLS } from "../mcp/ssh-key-tools.js";
+
 export interface SshKeysServiceOptions {
   configDir: string;
   /** This instance's data dir: Windows agent sockets and the PowerShell shims go under it. */
