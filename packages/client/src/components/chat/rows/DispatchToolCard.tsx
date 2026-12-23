@@ -33,6 +33,7 @@ import {
   terminalWaitOutcome,
   toolPresentation,
   type DispatchToolCategory,
+  type DispatchToolPresentation,
 } from "../../../lib/toolPresentations.js";
 
 function toolState(result?: ToolResultRow, task?: TaskStatusRow): ToolDetailState {
@@ -268,20 +269,32 @@ function PeerArguments({ use, proseKey, text }: { use: ToolUseRow; proseKey?: st
   );
 }
 
-export const DispatchToolCard = memo(function DispatchToolCard({
-  use,
-  result,
-  task,
-  embedded = false,
-}: {
+interface DispatchToolCardProps {
   use: ToolUseRow;
   result?: ToolResultRow;
   task?: TaskStatusRow;
   embedded?: boolean;
-}) {
-  const [detailOpen, setDetailOpen] = useState(false);
-  const presentation = toolPresentation(use);
+}
+
+// The "not a dispatch tool" early return lives here, and every hook lives in
+// the body below. The body's hooks used to sit after that `return null`, which
+// React only tolerates while the branch never flips for a mounted row: it
+// matches hooks by call order, so a flip would throw "rendered more hooks
+// than during the previous render".
+export const DispatchToolCard = memo(function DispatchToolCard(props: DispatchToolCardProps) {
+  const presentation = toolPresentation(props.use);
   if (!presentation || presentation.kind !== "dispatch") return null;
+  return <DispatchToolCardBody {...props} presentation={presentation} />;
+});
+
+function DispatchToolCardBody({
+  use,
+  result,
+  task,
+  embedded = false,
+  presentation,
+}: DispatchToolCardProps & { presentation: DispatchToolPresentation }) {
+  const [detailOpen, setDetailOpen] = useState(false);
 
   const state = toolState(result, task);
   const backgrounded = !!result && (!!task || !!ackTaskId(result));
@@ -537,4 +550,4 @@ export const DispatchToolCard = memo(function DispatchToolCard({
       />
     </RowShell>
   );
-});
+}

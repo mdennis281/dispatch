@@ -9,7 +9,7 @@ import {
 } from "./toolPresentations.js";
 import { SHELL_FILTER_OPTIONS } from "./shellFilter.js";
 
-function use(name: string, input: Record<string, unknown> = {}, id = name): ToolUseRow {
+function toolUse(name: string, input: Record<string, unknown> = {}, id = name): ToolUseRow {
   return {
     id,
     chatId: "c1",
@@ -23,7 +23,7 @@ function use(name: string, input: Record<string, unknown> = {}, id = name): Tool
 }
 
 const mcp = (tool: string, input?: Record<string, unknown>, id?: string) =>
-  use(`mcp__dispatch-github__${tool}`, input, id);
+  toolUse(`mcp__dispatch-github__${tool}`, input, id);
 
 describe("PR calls leave the terminal frame", () => {
   it("groups adjacent PR calls into a run of their own", () => {
@@ -40,9 +40,9 @@ describe("PR calls leave the terminal frame", () => {
     // A terminal session and a pull request are different stories; interleaving
     // them made both unreadable, which is why PR tools moved out.
     const items = groupTranscriptRows([
-      use("Bash", { command: "pnpm test" }, "sh"),
+      toolUse("Bash", { command: "pnpm test" }, "sh"),
       mcp("watch_pr", { number: 96 }, "pr"),
-      use("Bash", { command: "git push" }, "sh2"),
+      toolUse("Bash", { command: "git push" }, "sh2"),
     ] as ChatMessage[]);
     expect(items.map((i) => i.kind)).toEqual(["shell", "pr", "shell"]);
   });
@@ -73,7 +73,7 @@ describe("PR calls leave the terminal frame", () => {
 
 describe("issue calls leave the terminal frame too", () => {
   const issues = (tool: string, input?: Record<string, unknown>, id?: string) =>
-    use(`mcp__dispatch-issues__${tool}`, input, id);
+    toolUse(`mcp__dispatch-issues__${tool}`, input, id);
 
   it("groups adjacent issue calls into a run of their own, apart from a PR run", () => {
     // Reading an issue then opening a PR for it are two stories; an issue read

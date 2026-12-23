@@ -49,11 +49,6 @@
       "count": 2
     }
   },
-  "packages/client/src/components/chat/rows/DispatchToolCard.tsx": {
-    "react-hooks/rules-of-hooks": {
-      "count": 2
-    }
-  },
   "packages/client/src/components/chat/rows/MediaViewer.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -76,11 +71,6 @@
   },
   "packages/client/src/components/debug/TraceViewer.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "packages/client/src/components/layout/UsageMeter.tsx": {
-    "react-hooks/rules-of-hooks": {
       "count": 1
     }
   },
@@ -127,11 +117,6 @@
   "packages/client/src/lib/interactionTrace.ts": {
     "no-useless-assignment": {
       "count": 1
-    }
-  },
-  "packages/client/src/lib/prTranscript.test.ts": {
-    "react-hooks/rules-of-hooks": {
-      "count": 2
     }
   },
   "packages/client/src/lib/ttsFeeder.ts": {
