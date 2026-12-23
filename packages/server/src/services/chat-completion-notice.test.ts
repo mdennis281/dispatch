@@ -434,6 +434,40 @@ describe("ChatCompletionNotices", () => {
     expect(h.sent).toHaveLength(1);
   });
 
+  /**
+   * chat_ask returns on the reply, mid-turn, and deregisters before the child
+   * is at rest — so the waiting check never sees it (review on #607).
+   */
+  it("stays quiet when the child answered the parent's chat_ask during the run", async () => {
+    const h = harness();
+    h.notices.arm({ chatId: "child", parentChatId: "parent" });
+    h.status("child", "running");
+    h.waiting.add("parent->child");
+    h.notices.noteAnswered("child", "parent");
+    h.waiting.delete("parent->child");
+    h.status("child", "waiting");
+    h.status("child", "running");
+    h.status("child", "idle");
+    await h.settle();
+    expect(h.sent).toEqual([]);
+
+    // Only for that run: the next one reports.
+    h.status("child", "running");
+    h.status("child", "idle");
+    await h.settle();
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it("ignores an answer to somebody other than the chat it reports to", async () => {
+    const h = harness();
+    h.notices.arm({ chatId: "child", parentChatId: "parent" });
+    h.status("child", "running");
+    h.notices.noteAnswered("child", "sibling");
+    h.status("child", "idle");
+    await h.settle();
+    expect(h.sent).toHaveLength(1);
+  });
+
   it("passes every notice through the gate, which may drop it", async () => {
     const seen: QueuedNotice[] = [];
     const h = harness({

@@ -77,9 +77,10 @@ export interface ChatCompletionNoticeOpts {
    */
   hasPendingWork?(chatId: string): boolean;
   /**
-   * Whether `waiter` is blocked RIGHT NOW in a call parked on `chatId` —
-   * `wait_for_chat`, `chat_ask` (`broker.isWaitingOn`). See
-   * {@link ChatCompletionNotices.onSettled} for how it is used.
+   * Whether `waiter` is blocked RIGHT NOW in a call parked on `chatId`
+   * (`broker.isWaitingOn`). Covers `wait_for_chat`, whose wait returns on the
+   * child's at-rest edge; `chat_ask` returns on a reply instead, mid-turn, and
+   * is covered by {@link ChatCompletionNotices.noteAnswered}.
    */
   isWaitingOn?(waiter: string, chatId: string): boolean;
   /** The triage seam every app-authored notice passes through. */
@@ -106,6 +107,10 @@ export class ChatCompletionNotices {
   private readonly titles = new Map<string, string>();
   /** Chats whose parent was parked on them when this run came to rest. */
   private readonly waitedAtRest = new Set<string>();
+  /** Chats that answered their parent's `chat_ask` during the current run. */
+  private readonly answered = new Set<string>();
+  /** Chats last seen at rest — so the next working edge marks a NEW run. */
+  private readonly resting = new Set<string>();
   private readonly offStatus: () => void;
   private disposed = false;
 
@@ -152,7 +157,18 @@ export class ChatCompletionNotices {
     this.targets.set(chatId, null);
     this.titles.delete(chatId);
     this.waitedAtRest.delete(chatId);
+    this.answered.delete(chatId);
+    this.resting.delete(chatId);
     this.watcher.drop(chatId);
+  }
+
+  /**
+   * `answerer` replied to a `chat_ask` from `asker`. If that asker is who it
+   * reports to, the parent already has what this run was for, and the notice
+   * at its end would be a second turn about news it acted on.
+   */
+  noteAnswered(answerer: string, asker: string): void {
+    if (this.targets.get(answerer) === asker) this.answered.add(answerer);
   }
 
   /** Whether `chatId` is known to report to somebody (for tests and callers). */
@@ -166,6 +182,8 @@ export class ChatCompletionNotices {
     this.watcher.dispose();
     this.targets.clear();
     this.waitedAtRest.clear();
+    this.answered.clear();
+    this.resting.clear();
   }
 
   private onStatus(chatId: string, status: ChatStatus): void {
@@ -177,13 +195,20 @@ export class ChatCompletionNotices {
     // to report to nobody is dropped from the watcher when the answer lands.
     if (target === undefined) this.lookup(chatId);
     if (isChatWorking(status)) {
-      // A new run: whatever a waiter saw belonged to the last one.
-      this.waitedAtRest.delete(chatId);
-    } else if (target && AT_REST.has(status) && this.isWaitingOn?.(target, chatId)) {
+      // A new run: whatever the parent was handed belonged to the last one.
+      // Only on the rest→working edge — an answer is itself given mid-turn,
+      // between working statuses, and clearing on each of them would erase it
+      // at once.
+      if (this.resting.delete(chatId)) {
+        this.waitedAtRest.delete(chatId);
+        this.answered.delete(chatId);
+      }
+    } else if (AT_REST.has(status)) {
+      this.resting.add(chatId);
       // Asked on the RAW edge, while the waiter is still registered — a
       // returning wait deregisters a microtask later, so by the settle check
       // it is gone either way and this is the only moment it can be seen.
-      this.waitedAtRest.add(chatId);
+      if (target && this.isWaitingOn?.(target, chatId)) this.waitedAtRest.add(chatId);
     }
     this.watcher.onStatus(chatId, status);
   }
@@ -208,14 +233,15 @@ export class ChatCompletionNotices {
   private onSettled(chatId: string, status: ChatStatus): void {
     const to = this.targets.get(chatId);
     if (typeof to !== "string") return;
-    // The parent was parked on this child when the run ended AND that call has
-    // since returned: it was handed this run's end (wait_for_chat) or its
-    // answer (chat_ask), so a notice too says it twice, the second time after
-    // the parent moved on. A waiter STILL parked got nothing — wait_for_chat
-    // does not return on `failed`, chat_ask returns on a reply, not on rest —
-    // and for it this notice is the only signal, so it goes out.
+    // The parent already has this run's outcome: its wait_for_chat was parked
+    // when the run ended AND has since returned with it, or the child answered
+    // its chat_ask during the run. A notice too says it twice, the second time
+    // after the parent moved on. A waiter STILL parked got nothing —
+    // wait_for_chat does not return on `failed` — and for it this notice is the
+    // only signal, so it goes out.
     const waited = this.waitedAtRest.delete(chatId);
-    if (waited && !this.isWaitingOn?.(to, chatId)) return;
+    const answered = this.answered.delete(chatId);
+    if (answered || (waited && !this.isWaitingOn?.(to, chatId))) return;
     void this.fire(chatId, to, status);
   }
 

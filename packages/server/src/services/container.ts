@@ -1633,6 +1633,9 @@ export function createServices(
         // not have that turn derailed by news it did not ask for right now.
         chatMessenger.send({ from, to, message, delivery: "queue" }),
     });
+  // chat_ask returns on the reply, mid-turn, and deregisters its wait before
+  // the child is at rest — so the notice is told about answers directly.
+  chatMessenger.onAnswered?.(({ asker, answerer }) => chatCompletionNotices.noteAnswered(answerer, asker));
   // "Your background command finished" — so a chat that started a long job
   // with `terminal({ background: true })` can end its turn and be woken,
   // instead of guessing a duration and sleeping on it. Straight to the broker

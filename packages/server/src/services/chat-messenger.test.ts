@@ -560,8 +560,12 @@ describe("ChatMessenger.ask / reply", () => {
     const askId = h.delivered[0]?.peer?.askId;
     expect(askId).toBeTruthy();
 
+    const answered: { asker: string; answerer: string }[] = [];
+    h.messenger.onAnswered((e) => answered.push(e));
     const replied = h.messenger.reply({ from: "dev", askId: askId!, answer: "yes, #42" });
     expect(replied).toEqual({ ok: true, askerChatId: "lead" });
+    // What the completion notice uses to not re-announce an answered run.
+    expect(answered).toEqual([{ asker: "lead", answerer: "dev" }]);
 
     const result = await pending;
     expect(result.answered).toBe(true);
