@@ -203,7 +203,7 @@ export function parseLinuxMounts(text: string): LinuxMount[] {
   for (const line of text.split("\n")) {
     const parts = line.trim().split(/\s+/);
     if (parts.length < 3) continue;
-    const [device, rawPoint, type] = parts;
+    const [device = "", rawPoint = "", type = ""] = parts;
     if (PSEUDO_FS_TYPES.has(type)) continue;
     const mountPoint = unescapeMountPath(rawPoint);
     if (!mountPoint.startsWith("/")) continue;
@@ -278,7 +278,7 @@ export function parsePasswd(text: string): Map<number, string> {
     if (!Number.isFinite(uid)) continue;
     // First definition wins — a duplicated uid (root:x:0 and toor:x:0) should
     // resolve to the canonical name, which is the one listed first.
-    if (!map.has(uid)) map.set(uid, parts[0]);
+    if (!map.has(uid)) map.set(uid, parts[0]!);
   }
   return map;
 }
@@ -292,7 +292,7 @@ export function parseGroup(text: string): Map<number, string> {
     if (parts.length < 3) continue;
     const gid = Number(parts[2]);
     if (!Number.isFinite(gid)) continue;
-    if (!map.has(gid)) map.set(gid, parts[0]);
+    if (!map.has(gid)) map.set(gid, parts[0]!);
   }
   return map;
 }
@@ -389,7 +389,7 @@ async function mapLimit<T, R>(
     for (;;) {
       const i = next++;
       if (i >= items.length) return;
-      out[i] = await work(items[i]);
+      out[i] = await work(items[i] as T);
     }
   });
   await Promise.all(runners);
@@ -1289,7 +1289,7 @@ export class FsExplorerService {
       return {
         ok: false,
         changed: [],
-        errors: [...errors, { path: norms[0], message: `could not move to trash: ${message(err)}` }],
+        errors: [...errors, { path: norms[0]!, message: `could not move to trash: ${message(err)}` }],
         // The trash call THREW: nothing is in the trash. Saying otherwise sends
         // someone to the Recycle Bin to recover a file that is still on disk.
         trashed: false,

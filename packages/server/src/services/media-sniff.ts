@@ -95,7 +95,7 @@ export function sniffMediaType(buf: Buffer): string | undefined {
   }
   if (ascii(buf, 0, 3) === "ID3") return "audio/mpeg";
   // MPEG audio frame sync: eleven set bits.
-  if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return "audio/mpeg";
+  if (buf[0] === 0xff && ((buf[1] ?? 0) & 0xe0) === 0xe0) return "audio/mpeg";
 
   // SVG is text, so it has no magic — but it IS an image, and getting it wrong
   // means a generated diagram renders as a download chip instead of a picture.
@@ -198,7 +198,7 @@ function jpegSize(buf: Buffer): { width: number; height: number } | undefined {
       off += 1;
       continue;
     }
-    const marker = buf[off + 1];
+    const marker = buf.readUInt8(off + 1); // in range: the loop needs off + 9 < length
     // Standalone markers carry no length field, so they can't be skipped by one.
     if (marker === 0xff || marker === 0xd8 || marker === 0x01) {
       off += 1 + (marker === 0xff ? 0 : 1);
@@ -226,8 +226,8 @@ function webpSize(buf: Buffer): { width: number; height: number } | undefined {
   const chunk = ascii(buf, 12, 4);
   if (chunk === "VP8X" && buf.length >= 30) {
     // Extended format: canvas size as two 24-bit little-endian minus-ones.
-    const w = buf[24] | (buf[25] << 8) | (buf[26] << 16);
-    const h = buf[27] | (buf[28] << 8) | (buf[29] << 16);
+    const w = buf.readUIntLE(24, 3);
+    const h = buf.readUIntLE(27, 3);
     return { width: w + 1, height: h + 1 };
   }
   if (chunk === "VP8L" && buf.length >= 25) {
@@ -272,7 +272,7 @@ function svgSize(buf: Buffer): { width: number; height: number } | undefined {
   if (!vb) return undefined;
   const parts = vb.split(/[,\s]+/).map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return undefined;
-  const [, , w, h] = parts;
+  const [, , w = 0, h = 0] = parts;
   return w > 0 && h > 0 ? { width: Math.round(w), height: Math.round(h) } : undefined;
 }
 

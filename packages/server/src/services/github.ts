@@ -908,7 +908,7 @@ export class GitHubService {
   }
 
   private splitRepo(repo: string): { owner: string; name: string } {
-    const [owner, name] = this.assertRepo(repo).split("/");
+    const [owner = "", name = ""] = this.assertRepo(repo).split("/");
     return { owner, name };
   }
 
@@ -1314,7 +1314,7 @@ export class GitHubService {
         "pr", "list", "--repo", r, "--head", branch,
         "--state", "all", "--json", PR_JSON_FIELDS, "--limit", "1",
       ])) ?? [];
-    return raw.length ? this.mapPr(raw[0]) : null;
+    return raw.length ? this.mapPr(raw[0]!) : null;
   }
 
   /** List PRs (default: open, 30). */

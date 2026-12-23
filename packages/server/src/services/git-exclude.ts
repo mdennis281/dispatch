@@ -87,7 +87,7 @@ function readGitdirPointer(dotGitFile: string, worktreeRoot: string): string | n
   try {
     const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGitFile, "utf8"));
     if (!m) return null;
-    const target = m[1].trim();
+    const target = m[1]!.trim();
     return isAbsolute(target) ? target : resolve(worktreeRoot, target);
   } catch {
     return null;
@@ -225,9 +225,10 @@ function removeFromBlock(current: string, drop: Set<string>): string {
   const kept = rows.slice(block.begin + 1, block.end).filter((l) => !drop.has(l.trim()));
   const rest = kept.some((l) => l.trim() !== "");
   // An empty block is litter in a file the user may read; take the whole thing.
-  const replacement = rest ? [rows[block.begin], ...kept, rows[block.end]] : [];
+  // findBlock returned the indices of the two marker rows, so both exist.
+  const replacement = rest ? [rows[block.begin]!, ...kept, rows[block.end]!] : [];
   rows.splice(block.begin, block.end - block.begin + 1, ...replacement);
-  if (!rest) while (rows.length && rows[rows.length - 1].trim() === "") rows.pop();
+  if (!rest) while (rows.length && rows[rows.length - 1]!.trim() === "") rows.pop();
   return rows.length ? rows.join(eol) + (rest ? "" : eol) : "";
 }
 
@@ -243,7 +244,7 @@ function spliceBlock(current: string, lines: string[]): string {
   }
 
   // No block (or a half-written one we won't try to repair) — append a new one.
-  while (rows.length && rows[rows.length - 1].trim() === "") rows.pop();
+  while (rows.length && rows[rows.length - 1]!.trim() === "") rows.pop();
   if (rows.length) rows.push("");
   rows.push(BEGIN, ...lines, END, "");
   return rows.join(eol);

@@ -1637,14 +1637,14 @@ export function resolveNumstatPath(specRaw: string): {
   const spec = unquotePath(specRaw.trim());
   const brace = spec.match(/^(.*)\{(.*?) => (.*?)\}(.*)$/);
   if (brace) {
-    const [, pre, from, to, post] = brace;
+    const [, pre = "", from = "", to = "", post = ""] = brace;
     return {
       path: normSlashes(pre + to + post),
       oldPath: normSlashes(pre + from + post),
     };
   }
   if (spec.includes(" => ")) {
-    const [from, to] = spec.split(" => ");
+    const [from = "", to = ""] = spec.split(" => ");
     return { path: to.trim(), oldPath: from.trim() };
   }
   return { path: spec };
@@ -1657,8 +1657,8 @@ export function parseNumstat(out: string): NumstatEntry[] {
     if (!line.trim()) continue;
     const parts = line.split("\t");
     if (parts.length < 3) continue;
-    const addS = parts[0];
-    const delS = parts[1];
+    const addS = parts[0]!;
+    const delS = parts[1]!;
     const spec = parts.slice(2).join("\t");
     const binary = addS === "-" || delS === "-";
     const { path, oldPath } = resolveNumstatPath(spec);
@@ -1716,10 +1716,10 @@ export function splitPatch(patch: string): Map<string, PatchSection> {
     // Fall back to the `diff --git a/x b/y` header (binary/rename-only sections
     // may lack ---/+++ lines).
     if (!newPath || !oldPath) {
-      const m = lines[0].match(/^diff --git a\/(.+) b\/(.+)$/);
+      const m = lines[0]?.match(/^diff --git a\/(.+) b\/(.+)$/);
       if (m) {
-        oldPath = oldPath ?? unquotePath(m[1]);
-        newPath = newPath ?? unquotePath(m[2]);
+        oldPath = oldPath ?? unquotePath(m[1]!);
+        newPath = newPath ?? unquotePath(m[2]!);
       }
     }
     const key = newPath ?? oldPath;

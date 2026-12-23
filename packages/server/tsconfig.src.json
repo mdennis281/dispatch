@@ -1,0 +1,21 @@
+{
+  /*
+   * Server SOURCE only, with `noUncheckedIndexedAccess` ON (from the base
+   * config). `pnpm typecheck` runs this before tsconfig.json, so a new
+   * unchecked index in server source fails CI.
+   *
+   * Why a second program instead of moving the tests out of tsconfig.json:
+   * editors and typescript-eslint's project service find a file's project only
+   * through `tsconfig.json`. A test file left out of it gets an inferred
+   * project with default options in every editor, and the type-aware lint
+   * rules refuse it outright. So tsconfig.json keeps the tests, keeps the flag
+   * off for their sake (see the comment there), and this file holds the
+   * source to it.
+   */
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true
+  },
+  "exclude": ["dist", "node_modules", "spikes", "src/**/*.test.ts"]
+}

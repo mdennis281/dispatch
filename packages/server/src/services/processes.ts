@@ -185,7 +185,7 @@ export function parseLsof(output: string): PortListener[] {
     const parts = line.trim().split(/\s+/);
     if (parts.length < 9) continue;
     const pid = Number(parts[1]);
-    const name = parts[parts.length - 1];
+    const name = parts[parts.length - 1]!;
     const port = Number(name.slice(name.lastIndexOf(":") + 1));
     if (Number.isInteger(pid) && pid > 0 && Number.isInteger(port) && port > 0) {
       out.push({ port, pid });
@@ -219,7 +219,7 @@ export function parseTasklist(output: string): Map<number, string> {
   for (const line of output.split(/\r?\n/)) {
     // "node.exe","12345","Console","1","120,000 K"
     const m = line.match(/^"([^"]*)","(\d+)"/);
-    if (m) map.set(Number(m[2]), m[1]);
+    if (m) map.set(Number(m[2]), m[1]!);
   }
   return map;
 }
@@ -242,7 +242,7 @@ const defaultDescribe: DescribeFn = async (pids) => {
   const map = new Map<number, string>();
   for (const line of (res.stdout ?? "").split(/\r?\n/)) {
     const m = line.trim().match(/^(\d+)\s+(.+)$/);
-    if (m) map.set(Number(m[1]), m[2]);
+    if (m) map.set(Number(m[1]), m[2]!);
   }
   return map;
 };
@@ -393,7 +393,7 @@ export function parsePsTable(
       // clock-shaped group it could confuse with `time`.
       const e = /^(\d+)\s+(\d+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+(.*)$/.exec(line);
       if (!e) continue;
-      startedAt = elapsedAt - parsePsTime(e[3]);
+      startedAt = elapsedAt - parsePsTime(e[3]!);
       line = `${e[1]} ${e[2]} ${e[4]}`;
     }
     const m = line.match(
@@ -418,13 +418,13 @@ export function parsePsTable(
 
 /** `[[dd-]hh:]mm:ss[.ff]` → milliseconds. The BSD fraction is KEPT, not floored. */
 function parsePsTime(t: string): number {
-  const [days, rest] = t.includes("-") ? t.split("-") : ["0", t];
+  const [days, rest = ""] = t.includes("-") ? t.split("-") : ["0", t];
   // `Number("00.03")` is 0.03, so the seconds field carries its own fraction
   // through without a separate branch.
   const parts = rest.split(":").map(Number);
   // Pad to [h, m, s] — `ps` drops the hours field until it's needed.
   while (parts.length < 3) parts.unshift(0);
-  const [h, m, s] = parts;
+  const [h = 0, m = 0, s = 0] = parts;
   return ((Number(days) * 24 + h) * 3600 + m * 60 + s) * 1000;
 }
 
