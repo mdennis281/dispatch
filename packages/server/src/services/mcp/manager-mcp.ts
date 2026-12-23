@@ -9101,6 +9101,7 @@ const TOOL_WIRE_NAME: Record<ManagerToolKey, ManagerToolName> = {
   secretDelete: "secret_delete",
   sshKeyList: "ssh_key_list",
   sshKeyRequest: "ssh_key_request",
+  sshKeyCreate: "ssh_key_create",
   askUser: "ask_user",
   requestHumanReview: "request_human_review",
   requestBrowserTakeover: "request_browser_takeover",
@@ -9264,6 +9265,7 @@ const MANAGER_TOOL_GATE: Record<ManagerToolName, ManagerToolBinding | null> = {
   secret_delete: "secrets",
   ssh_key_list: "ssh",
   ssh_key_request: "ssh",
+  ssh_key_create: "ssh",
   issue_list: "issues",
   issue_read: "issues",
   issue_create: "issues",
@@ -9395,6 +9397,7 @@ function boundTools(ctx: ManagerMcpContext): Record<ManagerToolName, boolean> {
     secret_delete: Boolean(ctx.secrets),
     ssh_key_list: Boolean(ctx.ssh),
     ssh_key_request: Boolean(ctx.ssh),
+    ssh_key_create: Boolean(ctx.ssh),
     // Read and write together: an agent handling an issue that can read it but
     // not say anything on it has no way to report back where the reporter looks.
     issue_list: Boolean(ctx.issues),

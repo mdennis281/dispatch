@@ -1708,6 +1708,8 @@ const SELF_GATED_TOOLS: ReadonlySet<string> = new Set(
       "request_browser_takeover",
       // Same: the whole call is the grant card, which already offers "deny".
       "ssh_key_request",
+      // Same card, approving creation and the grant together.
+      "ssh_key_create",
     ] as const satisfies readonly ManagerToolName[]
   ).map(managerToolQualifiedName),
 );

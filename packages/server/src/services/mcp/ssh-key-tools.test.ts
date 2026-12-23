@@ -11,6 +11,7 @@ function listWith(agent: { authSock: string; pipe?: string } | null) {
   const ssh: ManagerMcpSsh = {
     list: async () => ({ keys: [], agent }),
     request: async () => ({ status: "unavailable", message: "n/a" }),
+    create: async () => ({ status: "unavailable", message: "n/a" }),
   };
   return createSshKeyTools({ ssh }).sshKeyList.handler({} as never, {} as never);
 }
@@ -28,5 +29,34 @@ describe("ssh_key_list usage text", () => {
     const text = textOf(await listWith({ authSock: "/tmp/dsa-x/agent.sock" }));
     expect(text).not.toContain("IdentityAgent");
     expect(text).toContain("SSH_AUTH_SOCK");
+  });
+});
+
+describe("ssh_key_create", () => {
+  const key = {
+    id: "k1",
+    name: "box",
+    type: "ssh-ed25519" as const,
+    fingerprint: "SHA256:abc",
+    publicKey: "ssh-ed25519 AAAAC3Nz dispatch:box",
+    source: "generated" as const,
+    createdAt: 0,
+  };
+  const run = (create: ManagerMcpSsh["create"]) =>
+    createSshKeyTools({
+      ssh: { list: async () => ({ keys: [], agent: null }), request: async () => ({ status: "unavailable", message: "n/a" }), create },
+    }).sshKeyCreate.handler({ name: "box", comment: undefined, reason: "r" }, {} as never);
+
+  it("hands back the authorized_keys line once created", async () => {
+    const text = textOf(await run(async () => ({ status: "created", scope: "chat", key })));
+    expect(text).toContain("authorized_keys");
+    expect(text).toContain(key.publicKey);
+    expect(text).toContain("this chat");
+  });
+
+  it("tells the agent nothing was made, and not to make its own, when declined", async () => {
+    const text = textOf(await run(async () => ({ status: "denied" })));
+    expect(text).toContain("No key was made");
+    expect(text).toContain("Don't generate one yourself");
   });
 });

@@ -231,6 +231,7 @@ export const MANAGER_TOOL_CATEGORY = {
      SSH_AUTH_SOCK, which only ever hands out signatures. */
   ssh_key_list: "ssh",
   ssh_key_request: "ssh",
+  ssh_key_create: "ssh",
 
   /* issues — the project's issue tracker, whichever provider hosts it. Its own
      category rather than `github`: that server is the PR loop, and issues are
@@ -376,6 +377,7 @@ export const MANAGER_TOOL_EXTERNAL: Record<ManagerToolName, boolean> = {
      which an integration doesn't have. */
   ssh_key_list: false,
   ssh_key_request: false,
+  ssh_key_create: false,
 
   /* issues — the tracker is per project, not per chat. */
   issue_list: true,

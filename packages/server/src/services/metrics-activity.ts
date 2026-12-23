@@ -126,7 +126,8 @@ function isHumanWait(n: string, tool: string | undefined): boolean {
     // secret-refresh.ts, which answers the call that is parked on it.
     tool === "secret_request" ||
     // The grant card: chat, project or deny.
-    tool === "ssh_key_request"
+    tool === "ssh_key_request" ||
+    tool === "ssh_key_create"
   );
 }
 

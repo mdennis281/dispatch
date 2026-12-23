@@ -155,13 +155,23 @@ export type SshKeyDecision = keyof typeof SSH_KEY_ANSWERS;
 
 /** The `sshKey` payload riding an approval card's input. */
 export const SshKeyRequestPayloadSchema = z.object({
+  /** Empty on a {@link SshKeyRequestPayload.create} card: there is no key yet. */
   keyId: z.string(),
   keyName: z.string(),
+  /** Empty on a create card, for the same reason. */
   fingerprint: z.string(),
   type: z.enum(SSH_KEY_TYPES),
   reason: z.string().min(1).max(SSH_KEY_REASON_MAX),
   projectId: z.string(),
   projectName: z.string().optional(),
+  /**
+   * `ssh_key_create`: approving GENERATES the key (as `type`) and grants it in
+   * one step; denying leaves nothing behind. The key is made only after the
+   * answer, not before, so a card dismissed by a restart can't strand an
+   * ungranted key in the store. An older client ignores the flag and shows a
+   * plain grant card for `keyName`, whose answers still mean the same thing.
+   */
+  create: z.boolean().optional(),
 });
 export type SshKeyRequestPayload = z.infer<typeof SshKeyRequestPayloadSchema>;
 
