@@ -161,6 +161,16 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # AFTER the build, for the same reason as Typecheck: the type-aware rules
+      # (no-floating-promises, no-misused-promises) resolve shared/cli types from
+      # dist/. On a clean checkout those resolve to nothing, and a call whose
+      # return type is unknown cannot be seen to return a promise, so the rule
+      # passes code it should fail. Only NEW violations fail; the existing
+      # ones are baselined in eslint-suppressions.json. eslint.config.js says
+      # what to do when this goes red.
+      - name: Lint
+        run: pnpm lint
+
       # 1055 tests. The root script covers shared (63) + cli (41) + server (951).
       #
       # The server suite runs here at all only because its Windows-shaped path
@@ -247,6 +257,10 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      # After the build, like the gate's: type-aware rules need dist/ types.
+      - name: Lint
+        run: pnpm lint
 
       - name: Test (shared, cli, server)
         run: pnpm test
