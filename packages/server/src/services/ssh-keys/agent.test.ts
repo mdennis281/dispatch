@@ -3,7 +3,7 @@ import { connect, type Socket } from "node:net";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatAgent, type AgentIdentity } from "./agent.js";
+import { AgentServer, type AgentIdentity } from "./agent.js";
 import { generateEd25519, SshReader, SshWriter, verifySsh } from "./openssh.js";
 
 /** A minimal ssh-agent client: one request, one framed reply. */
@@ -41,20 +41,20 @@ const listIds = async (s: Socket) => {
 const signReq = (blob: Buffer, data: Buffer) => new SshWriter().byte(13).string(blob).string(data).uint32(0).toBuffer();
 
 let dir: string;
-let agent: ChatAgent | null = null;
+let agent: AgentServer | null = null;
 afterEach(async () => {
   await agent?.close();
   agent = null;
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
-describe("ChatAgent", () => {
+describe("AgentServer", () => {
   it("lists and signs with exactly the identities the backend grants, read per request", async () => {
     dir = await mkdtemp(join(tmpdir(), "dispatch-agent-"));
     const key = generateEd25519();
     let uses = 0;
     let granted: AgentIdentity[] = [];
-    const started = await ChatAgent.start({ identities: () => granted }, { runDir: dir });
+    const started = await AgentServer.start({ identities: () => granted }, { runDir: dir });
     agent = started.agent;
     // The native endpoint: the named pipe on Windows, the unix socket elsewhere.
     const s = await open(started.endpoints.pipe ?? started.endpoints.authSock);
@@ -79,7 +79,7 @@ describe("ChatAgent", () => {
   it("refuses every request but list and sign (no add, remove, lock, extension)", async () => {
     dir = await mkdtemp(join(tmpdir(), "dispatch-agent-"));
     const key = generateEd25519();
-    const started = await ChatAgent.start({ identities: () => [{ key, comment: "k" }] }, { runDir: dir });
+    const started = await AgentServer.start({ identities: () => [{ key, comment: "k" }] }, { runDir: dir });
     agent = started.agent;
     const s = await open(started.endpoints.pipe ?? started.endpoints.authSock);
     for (const type of [17 /* add */, 18 /* remove */, 19 /* remove all */, 22 /* lock */, 27 /* extension */]) {
@@ -93,7 +93,7 @@ describe("ChatAgent", () => {
   it.runIf(process.platform === "win32")("speaks Cygwin's socket handshake, and drops a wrong secret", async () => {
     dir = await mkdtemp(join(tmpdir(), "dispatch-agent-"));
     const key = generateEd25519();
-    const started = await ChatAgent.start({ identities: () => [{ key, comment: "k" }] }, { runDir: dir });
+    const started = await AgentServer.start({ identities: () => [{ key, comment: "k" }] }, { runDir: dir });
     agent = started.agent;
     const text = await readFile(started.endpoints.authSock, "latin1");
     const m = /^!<socket >(\d+) s ([0-9a-f]{8})-([0-9a-f]{8})-([0-9a-f]{8})-([0-9a-f]{8})\0$/.exec(text);

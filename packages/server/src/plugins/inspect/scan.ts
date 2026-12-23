@@ -124,6 +124,7 @@ const SERVER_MEMBERS: Record<string, { capability?: PluginCapability; methods?: 
   runner: { capability: "runner" },
   shared: { capability: "shared" },
   tools: { capability: "tools" },
+  ssh: { capability: "ssh" },
   projects: {},
 };
 

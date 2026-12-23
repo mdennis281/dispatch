@@ -1748,6 +1748,13 @@ export class PluginService implements PluginContributionSource {
     }
     this.records.delete(id);
     this.resolve();
+    // SSH key grants go on EVERY uninstall, purge or not. Settings and secrets
+    // stay so a reinstall picks up where it left off; a credential stays with
+    // the code it was handed to, and whatever is installed under this id next
+    // must be granted it again by the owner. Re-granting is one click.
+    await this.ctxDeps.ssh?.pluginRemoved(id).catch((err) => {
+      this.fault(`plugin "${id}" uninstall: its SSH key grants were not removed`, err);
+    });
     // Whatever it never managed to clean up is past saving: the code that
     // could run those hooks is gone, and a row nobody can retry would sit on
     // nothing forever. Its `onShutdown("uninstall")` above was the last word.

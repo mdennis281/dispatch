@@ -30,6 +30,7 @@ import type {
   PluginLiveChat,
   PluginModule,
   PluginShutdownReason,
+  PluginSshKey,
   PluginMemoryInput,
   PluginProjectSummary,
   PluginSendResult,
@@ -190,6 +191,17 @@ export interface TestContextOptions {
   provides?: Record<string, readonly number[]>;
   /** What `ctx.provides.dependents()` returns. Default: nobody. */
   dependents?: PluginDependent[];
+  /**
+   * The keys the owner has granted this plugin, as `ctx.ssh.keys()` finds
+   * them. Change them later through the context's `ssh.grant` / `ssh.revoke`
+   * to fire `onChange`, as a grant in Settings would.
+   */
+  sshKeys?: PluginSshKey[];
+  /**
+   * What `ctx.ssh.agent()` resolves to. Default: a placeholder string — point
+   * it at a real agent (an `ssh-agent` you started) to test a connection.
+   */
+  sshAgent?: string | ((key?: PluginSshKey) => string);
 }
 
 export interface TestRouteCall {
@@ -298,6 +310,17 @@ export interface TestContext {
   terminalPorts: TerminalPortForward[];
   /** The latest `ctx.terminals.setStatus` per backend id. Cleared by `unregisterBackend`. */
   terminalStatus: Map<string, TerminalBackendStatusInput>;
+  /**
+   * `ctx.ssh`, from the owner's side: the granted keys, and the Settings
+   * actions that change them (each fires the plugin's `onChange`).
+   */
+  ssh: {
+    keys: PluginSshKey[];
+    grant(key: PluginSshKey): void;
+    revoke(keyId: string): void;
+    /** Every `agent()` call, in order, with the key it was narrowed to. */
+    agentCalls: Array<{ key?: string }>;
+  };
   /**
    * Every `ctx.terminals.updateBackend` per backend id, merged in call order.
    * The backend object in `terminalBackends` is left as registered — the host
@@ -864,6 +887,39 @@ export function createTestContext(opts: TestContextOptions = {}): TestContext {
       subscribe: (fn) => {
         listeners.add(fn);
         return () => listeners.delete(fn);
+      },
+    };
+  }
+
+  const sshKeys: PluginSshKey[] = [...(opts.sshKeys ?? [])];
+  const sshListeners = new Set<(keys: PluginSshKey[]) => void>();
+  const sshAgentCalls: TestContext["ssh"]["agentCalls"] = [];
+  const sshChanged = () => {
+    const snapshot = [...sshKeys].sort((a, b) => a.name.localeCompare(b.name));
+    for (const fn of sshListeners) fn(snapshot);
+  };
+  if (has("ssh")) {
+    ctx.ssh = {
+      keys: async () => [...sshKeys].sort((a, b) => a.name.localeCompare(b.name)),
+      // Resolves a key the way the host does — id, fingerprint, then name —
+      // and rejects one that isn't granted, so the plugin's error path runs.
+      agent: async (o = {}) => {
+        sshAgentCalls.push(o.key === undefined ? {} : { key: o.key });
+        let key: PluginSshKey | undefined;
+        if (o.key !== undefined) {
+          const r = String(o.key).trim();
+          key =
+            sshKeys.find((k) => k.id === r) ??
+            sshKeys.find((k) => k.fingerprint === r || k.fingerprint === `SHA256:${r}`) ??
+            sshKeys.find((k) => k.name.toLowerCase() === r.toLowerCase());
+          if (!key) throw new Error(`No SSH key "${o.key}" is granted to this plugin. The owner grants keys in Settings → SSH keys.`);
+        }
+        const a = opts.sshAgent;
+        return typeof a === "function" ? a(key) : (a ?? `test-ssh-agent${key ? `:${key.id}` : ""}`);
+      },
+      onChange: (fn) => {
+        sshListeners.add(fn);
+        return () => sshListeners.delete(fn);
       },
     };
   }
@@ -1454,6 +1510,21 @@ export function createTestContext(opts: TestContextOptions = {}): TestContext {
     replied,
     answered,
     approvals: approvalLog,
+    ssh: {
+      keys: sshKeys,
+      grant: (key) => {
+        if (sshKeys.some((k) => k.id === key.id)) return;
+        sshKeys.push(key);
+        sshChanged();
+      },
+      revoke: (keyId) => {
+        const i = sshKeys.findIndex((k) => k.id === keyId);
+        if (i < 0) return;
+        sshKeys.splice(i, 1);
+        sshChanged();
+      },
+      agentCalls: sshAgentCalls,
+    },
     tools: {
       list: () => [...registeredTools.keys()].sort(),
       get: (name) => {

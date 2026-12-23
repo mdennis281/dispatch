@@ -82,6 +82,7 @@ export const PLUGIN_CAPABILITIES = [
   "runner",
   "shared",
   "tools",
+  "ssh",
 ] as const;
 export const PluginCapabilitySchema = z.enum(PLUGIN_CAPABILITIES);
 export type PluginCapability = z.infer<typeof PluginCapabilitySchema>;

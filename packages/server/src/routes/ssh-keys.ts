@@ -1,12 +1,12 @@
 /**
  * REST for Settings → SSH keys.
  *
- *   GET    /api/ssh-keys                     → SshKeysListing (+ chat titles for chat grants)
+ *   GET    /api/ssh-keys                     → SshKeysListing (+ chat titles, + plugins that may hold a key)
  *   POST   /api/ssh-keys                     → SshKeyCreate → { key }       (generate or import)
  *   PATCH  /api/ssh-keys/:id                 → { name } → { key }
  *   DELETE /api/ssh-keys/:id                 → { deleted }                  (takes its grants with it)
- *   POST   /api/ssh-keys/:id/grants          → { projectId } → { grant }    (project grant by hand)
- *   DELETE /api/ssh-keys/grants/:grantId     → { revoked }
+ *   POST   /api/ssh-keys/:id/grants          → { projectId } | { pluginId } → { grant }   (by hand)
+ *   DELETE /api/ssh-keys/grants/:grantId     → { revoked }                  (any kind)
  *
  * NO ROUTE RETURNS A PRIVATE KEY. Import is one-way, like a secret's value: a
  * hijacked browser session can add or delete keys but never walk off with one.
@@ -18,7 +18,7 @@
  * (viewer-policy.ts).
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { SshKeyCreateSchema, SshKeyGrantCreateSchema, SshKeyRenameSchema } from "@dispatch/shared";
+import { SshKeyCreateSchema, SshKeyGrantCreateSchema, SshKeyRenameSchema, type SshKeyPluginOption } from "@dispatch/shared";
 import { SshKeyError } from "../services/ssh-keys/store.js";
 import { refuseBelowRole } from "./role-gate.js";
 
@@ -33,7 +33,7 @@ function fail(reply: FastifyReply, err: unknown): FastifyReply {
 }
 
 export function registerSshKeyRoutes(app: FastifyInstance): void {
-  const { sshKeys, store } = app.services;
+  const { sshKeys, store, plugins } = app.services;
   const owner = (req: FastifyRequest, reply: FastifyReply) => refuseBelowRole(req, reply, "owner", OWNER_ONLY);
 
   app.get("/api/ssh-keys", async () => {
@@ -47,7 +47,15 @@ export function registerSshKeyRoutes(app: FastifyInstance): void {
       const chat = await store.getChat(g.chatId).catch(() => null);
       if (chat) chatTitles[g.chatId] = chat.title || "Untitled chat";
     }
-    return { ...listing, chatTitles };
+    // Every installed plugin GRANTED the `ssh` capability (declared, or
+    // optional and known here) — the ones a key can be handed to — plus any
+    // that holds a grant without it, so its row still names it.
+    const holders = new Set((listing.pluginGrants ?? []).map((g) => g.pluginId));
+    const sshPlugins: SshKeyPluginOption[] = plugins
+      .list()
+      .filter((p) => p.capabilities.includes("ssh") || holders.has(p.id))
+      .map((p) => ({ id: p.id, name: p.name, canUse: p.capabilities.includes("ssh"), active: p.status === "active" }));
+    return { ...listing, chatTitles, plugins: sshPlugins };
   });
 
   app.post("/api/ssh-keys", async (req, reply) => {
@@ -80,8 +88,23 @@ export function registerSshKeyRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>("/api/ssh-keys/:id/grants", async (req, reply) => {
     if (owner(req, reply)) return reply;
     const parsed = SshKeyGrantCreateSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "invalid" });
-    const project = await store.getProject(parsed.data.projectId).catch(() => null);
+    if (!parsed.success) return reply.code(400).send({ error: "Name a projectId or a pluginId." });
+    const body = parsed.data;
+    if ("pluginId" in body) {
+      const plugin = plugins.list().find((p) => p.id === body.pluginId);
+      if (!plugin) return reply.code(404).send({ error: "No such plugin is installed." });
+      // Refused rather than stored dormant: the owner should not be able to
+      // hand a credential to code that never asked for one on its consent card.
+      if (!plugin.capabilities.includes("ssh")) {
+        return reply.code(400).send({ error: `${plugin.name} doesn't declare the ssh capability, so it can't use SSH keys.` });
+      }
+      try {
+        return { grant: await sshKeys.store.grantPlugin(req.params.id, plugin.id) };
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }
+    const project = await store.getProject(body.projectId).catch(() => null);
     if (!project) return reply.code(404).send({ error: "No such project." });
     try {
       const grant = await sshKeys.store.grant({

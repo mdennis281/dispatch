@@ -45,6 +45,8 @@ export const PLUGIN_CAPABILITY_LINES: Record<z.infer<typeof PluginCapabilitySche
     "Adds tools every chat's agent can call. They run this plugin's code inside Dispatch, and are told which chat called.",
   shared:
     "Keeps data and locks that every Dispatch instance on this machine shares, and that survive its updates.",
+  ssh:
+    "Signs in to other machines with the SSH keys you grant it in Settings → SSH keys. It can use them, never read them.",
 };
 
 /** `machines@1, events@2` as the card says it: "its `machines` API v1, its `events` API v2". */

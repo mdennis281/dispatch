@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { plainKeyProtector } from "../data-key.js";
@@ -74,7 +74,7 @@ describe("SshKeyStore", () => {
 
     await s.grant({ keyId: a.id, scope: "project", projectId: "p1", via: "settings" });
     expect(await s.delete(a.id)).toBe(true);
-    expect(s.snapshot()).toEqual({ keys: [], grants: [] });
+    expect(s.snapshot()).toEqual({ keys: [], grants: [], pluginGrants: [] });
   });
 
   it("a second instance sharing the config dir sees grants the first made, and announces them", async () => {
@@ -100,5 +100,89 @@ describe("SshKeyStore", () => {
     expect((await s.list()).keys[0]!.lastUsedAt).toBeUndefined();
     await s.stop(); // flushes
     expect((await open().list()).keys[0]!.lastUsedAt).toBeTypeOf("number");
+  });
+});
+
+describe("SshKeyStore — sub-apps and plugins", () => {
+  it("serves a project's sub-apps its PROJECT grants only, never a chat's", async () => {
+    const s = open();
+    await s.start();
+    const proj = await s.create({ mode: "generate", name: "proj" });
+    const chat = await s.create({ mode: "generate", name: "chat" });
+    await s.grant({ keyId: proj.id, scope: "project", projectId: "p1", via: "settings" });
+    await s.grant({ keyId: chat.id, scope: "chat", projectId: "p1", chatId: "c1", via: "approval" });
+    expect(s.identitiesForProject("p1").map((i) => i.comment)).toEqual(["proj"]);
+    expect(s.identitiesForProject("p2")).toEqual([]);
+    // The chat itself still sees both.
+    expect(s.identitiesFor("p1", "c1").map((i) => i.comment).sort()).toEqual(["chat", "proj"]);
+  });
+
+  it("keeps plugin grants in their own file, leaving ssh-keys.json readable by an older instance", async () => {
+    const s = open();
+    await s.start();
+    const a = await s.create({ mode: "generate", name: "a" });
+    const b = await s.create({ mode: "generate", name: "b" });
+    const before = await readFile(join(dir, "ssh-keys.json"), "utf8");
+    const g = await s.grantPlugin(a.id, "remote-host");
+    expect(await s.grantPlugin(a.id, "remote-host")).toEqual(g); // idempotent
+    // The keys file was not touched: an older host parses it with a schema
+    // that knows chat and project grants only.
+    expect(await readFile(join(dir, "ssh-keys.json"), "utf8")).toBe(before);
+    const side = JSON.parse(await readFile(join(dir, "ssh-key-plugin-grants.json"), "utf8"));
+    expect(side).toMatchObject({ version: 1, grants: [{ keyId: a.id, pluginId: "remote-host", via: "settings" }] });
+
+    expect(s.identitiesForPlugin("remote-host").map((i) => i.comment)).toEqual(["a"]);
+    expect(s.identitiesForPlugin("remote-host", b.id)).toEqual([]);
+    expect(s.identitiesForPlugin("other")).toEqual([]);
+    // Plugin grants reach no chat or sub-app.
+    expect(s.identitiesForProject("p1")).toEqual([]);
+    expect(s.keysForPlugin("remote-host").map((k) => k.name)).toEqual(["a"]);
+
+    // A second process sees them.
+    const again = open();
+    await again.start();
+    expect((await again.list()).pluginGrants).toHaveLength(1);
+    expect(again.identitiesForPlugin("remote-host")).toHaveLength(1);
+
+    expect(await s.revoke(g.id)).toBe(true);
+    expect(s.identitiesForPlugin("remote-host")).toEqual([]);
+    await expect(s.grantPlugin(a.id, "Not An Id")).rejects.toThrow(/plugin id/);
+    await expect(s.grantPlugin("nope", "remote-host")).rejects.toThrow(/No such key/);
+  });
+
+  it("drops a plugin's grants on uninstall and a key's on delete, and ignores grants of a key an older instance deleted", async () => {
+    const s = open();
+    await s.start();
+    const a = await s.create({ mode: "generate", name: "a" });
+    const b = await s.create({ mode: "generate", name: "b" });
+    await s.grantPlugin(a.id, "x");
+    await s.grantPlugin(b.id, "x");
+    await s.grantPlugin(b.id, "y");
+    await s.delete(a.id);
+    expect((await s.list()).pluginGrants!.map((g) => `${g.pluginId}:${g.keyId}`).sort()).toEqual([`x:${b.id}`, `y:${b.id}`]);
+    await s.revokePlugin("x");
+    expect((await s.list()).pluginGrants!.map((g) => g.pluginId)).toEqual(["y"]);
+
+    // An older instance deletes key b: it rewrites ssh-keys.json and knows
+    // nothing of the plugin file, so the grant is left naming a missing key.
+    const raw = JSON.parse(await readFile(join(dir, "ssh-keys.json"), "utf8"));
+    raw.keys = raw.keys.filter((k: { id: string }) => k.id !== b.id);
+    await writeFile(join(dir, "ssh-keys.json"), JSON.stringify(raw));
+    const fresh = open();
+    await fresh.start();
+    expect((await fresh.list()).pluginGrants).toEqual([]);
+    expect(fresh.identitiesForPlugin("y")).toEqual([]);
+  });
+
+  it("a broken plugin grants file grants nothing, and costs the chats none of their keys", async () => {
+    const s = open();
+    await s.start();
+    const a = await s.create({ mode: "generate", name: "a" });
+    await s.grant({ keyId: a.id, scope: "project", projectId: "p1", via: "settings" });
+    await writeFile(join(dir, "ssh-key-plugin-grants.json"), "{ not json");
+    const fresh = open();
+    await fresh.start();
+    expect(fresh.identitiesFor("p1", "c1")).toHaveLength(1);
+    expect(fresh.identitiesForPlugin("x")).toEqual([]);
   });
 });

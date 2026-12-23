@@ -680,6 +680,7 @@ export function createServices(
       store,
       bus,
       expandSecrets: (projectId, value) => expandSecretsOnly(value, secrets.resolverFor(projectId)),
+      sshEnv: (projectId, base) => sshKeys.projectEnv(projectId, base),
     });
   // OS-level port/pid inspector + bulk kill: reaps orphaned dev-server
   // grandchildren the runner records lost track of (server restart, half-killed
@@ -1540,6 +1541,7 @@ export function createServices(
         },
         terminals: terminalBackends,
         terminalRuns: terminals,
+        ssh: sshKeys,
       },
       // Plugin processes run through the SAME runner as sub-apps — port
       // allocation, log ring, env quarantine, `stopAll()` at shutdown.

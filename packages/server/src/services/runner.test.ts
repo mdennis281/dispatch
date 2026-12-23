@@ -512,6 +512,73 @@ describe("RunnerService — manager env quarantine", () => {
   });
 });
 
+describe("RunnerService — the project's SSH agent", () => {
+  const sshRunner = (calls: Array<{ projectId: string; base: Record<string, string> }>) => {
+    let seen: Record<string, string> = {};
+    service = new RunnerService({
+      store,
+      bus,
+      // A dev Dispatch started from a chat shell inherits that chat's agent.
+      parentEnv: { ...MANAGER_ENV, SSH_AUTH_SOCK: "/tmp/the-chats-agent.sock" },
+      spawn: (_command, opts) => {
+        seen = opts.env;
+        return new MockChild();
+      },
+      getPort: async (p) => p ?? 0,
+      sshEnv: async (projectId, base) => {
+        calls.push({ projectId, base });
+        return { SSH_AUTH_SOCK: `/run/${projectId}.sock`, PATH: `/shims:${base.PATH}` };
+      },
+    });
+    return () => seen;
+  };
+
+  it("points a project's sub-app at the project's agent, over the scrubbed env and under the manifest", async () => {
+    const calls: Array<{ projectId: string; base: Record<string, string> }> = [];
+    const seen = sshRunner(calls);
+    await service.start(WT, DEV_SERVER, { projectId: "p1", chatId: "c1" });
+    // The project's — never the chat that launched it — and laid over the
+    // SCRUBBED env, so the shim dir goes in front of the PATH the child gets.
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.projectId).toBe("p1");
+    expect(calls[0]!.base.DISPATCH_DATA_DIR).toBeUndefined();
+    expect(seen().SSH_AUTH_SOCK).toBe("/run/p1.sock");
+    expect(seen().PATH).toBe("/shims:/usr/bin");
+
+    // A manifest that names SSH_AUTH_SOCK itself still wins.
+    await service.start(WT, { ...DEV_SERVER, env: { SSH_AUTH_SOCK: "/mine.sock" } }, { projectId: "p1" });
+    expect(seen().SSH_AUTH_SOCK).toBe("/mine.sock");
+  });
+
+  it("gives a launch with no project (a plugin's process) no agent", async () => {
+    const calls: Array<{ projectId: string; base: Record<string, string> }> = [];
+    const seen = sshRunner(calls);
+    await service.start(WT, DEV_SERVER, { owner: "plugin:x" });
+    expect(calls).toEqual([]);
+    expect(seen().PATH).toBe("/usr/bin");
+  });
+
+  it("still launches when the agent can't be had", async () => {
+    let seen: Record<string, string> = {};
+    service = new RunnerService({
+      store,
+      bus,
+      parentEnv: MANAGER_ENV,
+      spawn: (_command, opts) => {
+        seen = opts.env;
+        return new MockChild();
+      },
+      getPort: async (p) => p ?? 0,
+      sshEnv: async () => {
+        throw new Error("no agent");
+      },
+    });
+    const r = await service.start(WT, DEV_SERVER, { projectId: "p1" });
+    expect(r.status).toBe("running");
+    expect(seen.SSH_AUTH_SOCK).toBeUndefined();
+  });
+});
+
 describe("scrubManagerEnv", () => {
   it("covers both prefixes for every manager suffix", () => {
     // Derived from config.ts's ENV_PREFIXES, so this can't drift from envVar().

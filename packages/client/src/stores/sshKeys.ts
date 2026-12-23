@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import type { SshKeysListing } from "@dispatch/shared";
+import type { SshKeyPluginOption, SshKeysListing } from "@dispatch/shared";
 import { api } from "../lib/api.js";
 
-type Listing = SshKeysListing & { chatTitles: Record<string, string> };
+type Listing = SshKeysListing & { chatTitles: Record<string, string>; plugins?: SshKeyPluginOption[] };
 
 interface SshKeysStore {
   listing: Listing | null;

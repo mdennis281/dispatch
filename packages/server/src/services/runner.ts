@@ -211,6 +211,16 @@ export interface RunnerDeps {
    * secret has no business in `state.db`.
    */
   expandSecrets?: (projectId: string | undefined, value: string) => string;
+  /**
+   * The project's SSH agent env (SSH_AUTH_SOCK, DISPATCH_SSH_AGENT_PIPE, the
+   * PowerShell shim dir in front of PATH), laid over the child's scrubbed env.
+   * Only for a launch WITH a project: the agent serves that project's
+   * project-scope grants, so a plugin's process — which has no project — gets
+   * none. Resolved per launch, but the agent behind it is the project's one,
+   * and it reads grants per request: a grant made while the sub-app runs
+   * works on its next `ssh`, a revoke stops the next signature.
+   */
+  sshEnv?: (projectId: string, base: Record<string, string>) => Promise<Record<string, string>>;
 }
 
 /* -------------------------------------------------------------- default wiring */
@@ -372,6 +382,7 @@ export class RunnerService {
   private readonly maxLogLines: number;
   private readonly parentEnv: NodeJS.ProcessEnv;
   private readonly expandSecrets: RunnerDeps["expandSecrets"];
+  private readonly sshEnv: RunnerDeps["sshEnv"];
 
   private readonly live = new Map<string, LiveRunner>();
 
@@ -388,6 +399,7 @@ export class RunnerService {
     this.maxLogLines = deps.maxLogLines ?? 2000;
     this.parentEnv = deps.parentEnv ?? process.env;
     this.expandSecrets = deps.expandSecrets;
+    this.sshEnv = deps.sshEnv;
   }
 
   /* --------------------------------------------------------------- lifecycle */
@@ -509,8 +521,16 @@ export class RunnerService {
     // overlay. Overlay last on purpose: a manifest that names one of the
     // scrubbed vars outright always wins, so a subApp that genuinely wants a
     // specific data dir — or wants ours — can still ask for it.
+    //
+    // The project's SSH agent goes BETWEEN the two: it replaces an inherited
+    // SSH_AUTH_SOCK (a dev Dispatch started from a chat shell carries that
+    // chat's agent, whose chat grants must not leak into the project's
+    // sub-apps), and a manifest that sets SSH_AUTH_SOCK itself still wins.
+    const scrubbed = scrubManagerEnv(this.parentEnv);
+    const ssh = ctx.projectId && this.sshEnv ? await this.sshEnv(ctx.projectId, scrubbed).catch(() => ({})) : {};
     const childEnv: Record<string, string> = {
-      ...scrubManagerEnv(this.parentEnv),
+      ...scrubbed,
+      ...ssh,
       ...overlay,
     };
 

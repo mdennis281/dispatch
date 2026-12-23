@@ -48,6 +48,8 @@ function usageText(agent: ManagerSshKeyListing["agent"]): string {
       ? ` Git Bash's ssh (what git uses) reads SSH_AUTH_SOCK directly. Windows' own ssh.exe ` +
         `(C:\\Windows\\System32\\OpenSSH) needs \`-o IdentityAgent=${agent.pipe}\` (also in $DISPATCH_SSH_AGENT_PIPE).`
       : "") +
+    " Sub-apps (run_subapp) get the PROJECT's grants on their own SSH_AUTH_SOCK — a chat-only grant never " +
+    "reaches them, so a sub-app that needs a key needs it granted for the project." +
     " To let a host accept a key, put its public key line in that host's ~/.ssh/authorized_keys."
   );
 }
@@ -89,7 +91,8 @@ export function createSshKeyTools(ctx: { ssh?: ManagerMcpSsh; signal?: AbortSign
     name: "ssh_key_request",
     description:
       "Ask the human to let this chat use one of Dispatch's SSH keys, and wait for the card. They choose: this " +
-      "chat only, this whole project (until revoked in Settings), or deny. Once granted the key works " +
+      "chat only, this whole project — its chats and its sub-apps — until revoked in Settings, or deny. Once " +
+      "granted the key works " +
       "immediately in your shells through SSH_AUTH_SOCK — no restart, no key file. Returns at once if the key " +
       "is already granted.",
     inputSchema: requestShape,

@@ -1,6 +1,8 @@
 /**
- * A per-chat ssh-agent: the protocol (draft-miller-ssh-agent) and the
- * listeners `ssh`, `git`, `scp` and `rsync` reach it through.
+ * Dispatch's ssh-agent: the protocol (draft-miller-ssh-agent) and the
+ * listeners `ssh`, `git`, `scp`, `rsync` and ssh2 reach it through. One
+ * {@link AgentServer} per consumer — a chat, a project's sub-apps, a plugin —
+ * each answering from its own `identities()`.
  *
  * READ-ONLY AGENT. It answers exactly two requests — list identities, sign —
  * and refuses everything else (add/remove identity, lock, extensions) with
@@ -128,18 +130,26 @@ export interface AgentEndpoints {
   pipe?: string;
 }
 
-/** One chat's listeners. */
-export class ChatAgent {
+/** One consumer's listeners. */
+export class AgentServer {
   private servers: Server[] = [];
   private sockets = new Set<Socket>();
   private dir: string | null = null;
 
   private constructor(private readonly backend: AgentBackend) {}
 
-  static async start(backend: AgentBackend, opts: { runDir?: string; platform?: NodeJS.Platform } = {}): Promise<{ agent: ChatAgent; endpoints: AgentEndpoints }> {
-    const agent = new ChatAgent(backend);
+  /**
+   * `cygwin: false` skips the Cygwin socket on Windows — for an in-process
+   * client (a plugin's ssh2) that speaks the pipe, so no loopback port is
+   * opened that nothing will use. `authSock` is then the pipe too.
+   */
+  static async start(
+    backend: AgentBackend,
+    opts: { runDir?: string; platform?: NodeJS.Platform; cygwin?: boolean } = {},
+  ): Promise<{ agent: AgentServer; endpoints: AgentEndpoints }> {
+    const agent = new AgentServer(backend);
     try {
-      const endpoints = await agent.listen(opts.runDir ?? tmpdir(), opts.platform ?? process.platform);
+      const endpoints = await agent.listen(opts.runDir ?? tmpdir(), opts.platform ?? process.platform, opts.cygwin ?? true);
       return { agent, endpoints };
     } catch (err) {
       await agent.close();
@@ -152,8 +162,8 @@ export class ChatAgent {
     socket.on("close", () => this.sockets.delete(socket));
   };
 
-  private async listen(runDir: string, platform: NodeJS.Platform): Promise<AgentEndpoints> {
-    // A fresh 0700 directory per chat: the socket (or socket file, whose
+  private async listen(runDir: string, platform: NodeJS.Platform, cygwin: boolean): Promise<AgentEndpoints> {
+    // A fresh 0700 directory per agent: the socket (or socket file, whose
     // secret is the only thing standing between any local process and the
     // loopback port) is readable by this user alone.
     this.dir = await mkdtemp(join(runDir, "dsa-"));
@@ -164,6 +174,7 @@ export class ChatAgent {
     }
     const pipe = `\\\\.\\pipe\\dispatch-ssh-agent-${randomBytes(12).toString("hex")}`;
     await this.serve(pipe, (s) => serveAgentConnection(s, this.backend));
+    if (!cygwin) return { authSock: pipe, pipe };
     const authSock = await this.serveCygwin(join(this.dir, "agent.sock"));
     return { authSock, pipe };
   }

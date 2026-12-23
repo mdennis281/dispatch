@@ -199,9 +199,12 @@ export const APP_SECTIONS: AppSectionDef[] = [
     blurb: "Keys agents can use, and who may",
     explainer:
       "App-wide SSH keys. An agent asks for one on a card and you grant it to that chat or its whole project; " +
-      "it then signs through the chat's ssh-agent without ever seeing the key. Every chat runs as your OS user, " +
-      "so grants keep a cooperating agent to its keys rather than walling off one that tries to get around them.",
-    keywords: "ssh key keys ed25519 rsa deploy git authorized_keys agent ssh-agent grant revoke public private",
+      "it then signs through the chat's ssh-agent without ever seeing the key. A project grant also reaches the " +
+      "project's sub-apps, and a plugin that declares the ssh capability can be handed a key here. Everything runs " +
+      "as your OS user, so grants keep cooperating code to its keys rather than walling off code that tries to get " +
+      "around them.",
+    keywords:
+      "ssh key keys ed25519 rsa deploy git authorized_keys agent ssh-agent grant revoke public private sub-app subapp plugin",
   },
   {
     // UpdateBanner renders nothing on a build run from source, where an update

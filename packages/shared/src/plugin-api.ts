@@ -515,6 +515,17 @@ export interface PluginRouter<Req = unknown, Reply = unknown> {
  * shown verbatim; nothing is shown that is not here. The card names the
  * plugin from its manifest, so `title` need not.
  */
+/** A key `ctx.ssh` may use — its public half, never its private one. */
+export interface PluginSshKey {
+  id: string;
+  name: string;
+  type: string;
+  /** `SHA256:…`, as `ssh-keygen -l` prints it. */
+  fingerprint: string;
+  /** The `authorized_keys` line, for a plugin that installs it on a machine it manages. */
+  publicKey: string;
+}
+
 export interface PluginApprovalRequest {
   /** One line: what is being approved. "Run a command as root". At most 200 chars. */
   title: string;
@@ -840,6 +851,36 @@ export interface PluginContext<Req = unknown, Reply = unknown> {
    */
   approvals?: {
     request(chatId: string, req: PluginApprovalRequest): Promise<PluginApprovalResult>;
+  };
+
+  /**
+   * `ssh` — sign in to other machines with SSH keys stored in Dispatch,
+   * without ever holding their bytes. The owner grants a key to this plugin
+   * in Settings → SSH keys; there is no card a plugin can raise for one.
+   *
+   * What you get is an ssh-agent ENDPOINT that lists and signs with the keys
+   * granted to this plugin and nothing else. Hand it to ssh2 as `agent`
+   * (`new Client().connect({ host, username, agent: await ctx.ssh.agent() })`)
+   * or to a child `ssh` as `SSH_AUTH_SOCK`. On Windows it is a named pipe
+   * (`\\.\pipe\…`), which ssh2 and Windows' own `ssh.exe` both speak; Git for
+   * Windows' `ssh` does not. Elsewhere it is a unix socket.
+   *
+   * Grants are read on every request, so a grant made or revoked in Settings
+   * applies to the next signature without a reconnect. The endpoint lives
+   * until this plugin goes down; ask again after an `activate`.
+   */
+  ssh?: {
+    /** The keys granted to this plugin right now, public halves only, sorted by name. */
+    keys(): Promise<PluginSshKey[]>;
+    /**
+     * The agent endpoint. With `key` (an id, a fingerprint or a name) it
+     * serves that one key only — so a server with a low `MaxAuthTries` is not
+     * offered every key you hold first. Rejects when `key` names nothing
+     * granted to this plugin. The same call answers the same endpoint.
+     */
+    agent(opts?: { key?: string }): Promise<string>;
+    /** Fires when the keys this plugin may use change: a grant, a revoke, a granted key renamed or deleted. */
+    onChange(fn: (keys: PluginSshKey[]) => void): () => void;
   };
 
   /**
