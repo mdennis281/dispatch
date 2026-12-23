@@ -188,7 +188,8 @@ import { createChatTreeTools, type ManagerMcpChatTree } from "./chat-tree-tool.j
 import { createChatArchiveTools, type ManagerMcpChatArchive } from "./chat-archive-tool.js";
 import { createAttentionTools, type ManagerMcpAttention } from "./attention-tools.js";
 import { createArtifactTools, type ManagerMcpArtifacts } from "./artifact-tools.js";
-import { SSH_TOOL_GATES, SSH_TOOL_WIRE_NAMES, createSshKeyTools, sshToolsBound, type ManagerMcpSsh } from "./ssh-key-tools.js";
+import { createSshKeyTools, type ManagerMcpSsh } from "./ssh-key-tools.js";
+import { SSH_TOOL_GATES, SSH_TOOL_WIRE_NAMES, sshToolsBound } from "./ssh-key-tool-names.js";
 import type { EventBus } from "../../bus.js";
 import type { BackgroundEnd } from "../terminal.js";
 import { exitNoticeLine, formatDuration } from "../terminal-exit-notice.js";

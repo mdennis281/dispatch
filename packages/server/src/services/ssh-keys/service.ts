@@ -49,8 +49,8 @@ import type {
 import { AgentServer, type AgentBackend, type AgentEndpoints } from "./agent.js";
 import { SshKeyNameTaken, SshKeyStore } from "./store.js";
 
-/** For the broker, which already imports this module: see ssh-key-tools.ts. */
-export { SSH_SELF_GATED_TOOLS } from "../mcp/ssh-key-tools.js";
+/** For the broker, which already imports this module: see ssh-key-tool-names.ts. */
+export { SSH_SELF_GATED_TOOLS } from "../mcp/ssh-key-tool-names.js";
 
 export interface SshKeysServiceOptions {
   configDir: string;
