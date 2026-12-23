@@ -666,6 +666,16 @@ export const ProvidersChangedEventSchema = z.object({
 });
 
 /**
+ * The SSH key store changed — a key added, renamed or deleted, or a grant made
+ * or revoked (by an approval card, Settings, or the other instance). A bare
+ * signal: Settings → SSH keys re-reads `/api/ssh-keys`, so the grant an agent
+ * just got approved shows up without a reload. Never carries key material.
+ */
+export const SshKeysChangedEventSchema = z.object({
+  type: z.literal("ssh-keys-changed"),
+});
+
+/**
  * The server is going away ON PURPOSE — someone hit Stop, or a signal arrived.
  *
  * Without this a deliberate shutdown is indistinguishable from a crashed server
@@ -730,6 +740,7 @@ export const WsServerEventSchema = z.discriminatedUnion("type", [
   PluginEventSchema,
   PluginSettingsEventSchema,
   ProvidersChangedEventSchema,
+  SshKeysChangedEventSchema,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEventSchema>;
 export type WsServerEventType = WsServerEvent["type"];

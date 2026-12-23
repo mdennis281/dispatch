@@ -188,6 +188,7 @@ import { createChatTreeTools, type ManagerMcpChatTree } from "./chat-tree-tool.j
 import { createChatArchiveTools, type ManagerMcpChatArchive } from "./chat-archive-tool.js";
 import { createAttentionTools, type ManagerMcpAttention } from "./attention-tools.js";
 import { createArtifactTools, type ManagerMcpArtifacts } from "./artifact-tools.js";
+import { createSshKeyTools, type ManagerMcpSsh } from "./ssh-key-tools.js";
 import type { EventBus } from "../../bus.js";
 import type { BackgroundEnd } from "../terminal.js";
 import { exitNoticeLine, formatDuration } from "../terminal-exit-notice.js";
@@ -2426,6 +2427,11 @@ export interface ManagerMcpContext {
    * tools). Nothing on it returns a value — see `secrets.ts` in shared.
    */
   secrets?: ManagerMcpSecrets;
+  /**
+   * The app's SSH keys, bound to this chat (omitted → no `ssh_key_*` tools).
+   * Nothing on it returns key material — see ssh-key-tools.ts.
+   */
+  ssh?: ManagerMcpSsh;
   /** The project's issue tracker (omitted → no `issue_*` tools). */
   issues?: ManagerMcpIssues;
   /** This chat's artifact store (omitted → no `artifact_*` tools). See artifact-tools.ts. */
@@ -2526,13 +2532,13 @@ function clampSeconds(value: unknown, cap: number): number {
 }
 
 /** Pull an AbortSignal out of the MCP handler's `extra` arg, if present. */
-function extraSignal(extra: unknown): AbortSignal | undefined {
+export function extraSignal(extra: unknown): AbortSignal | undefined {
   const sig = (extra as { signal?: unknown } | undefined)?.signal;
   return sig instanceof AbortSignal ? sig : undefined;
 }
 
 /** One cancellation channel for both the MCP call and the owning chat session. */
-function combinedSignal(...signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
+export function combinedSignal(...signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
   const present = signals.filter((signal): signal is AbortSignal => signal instanceof AbortSignal);
   if (present.length < 2) return present[0];
   return AbortSignal.any(present);
@@ -9048,6 +9054,7 @@ ${JSON.stringify(r)}`);
     ...createChatArchiveTools(ctx),
     ...createAttentionTools(ctx),
     ...createArtifactTools(ctx),
+    ...createSshKeyTools(ctx),
     chatSetMode,
     chatSetPersona,
     projectInfo,
@@ -9092,6 +9099,8 @@ const TOOL_WIRE_NAME: Record<ManagerToolKey, ManagerToolName> = {
   secretRequest: "secret_request",
   secretList: "secret_list",
   secretDelete: "secret_delete",
+  sshKeyList: "ssh_key_list",
+  sshKeyRequest: "ssh_key_request",
   askUser: "ask_user",
   requestHumanReview: "request_human_review",
   requestBrowserTakeover: "request_browser_takeover",
@@ -9253,6 +9262,8 @@ const MANAGER_TOOL_GATE: Record<ManagerToolName, ManagerToolBinding | null> = {
   secret_request: "secrets",
   secret_list: "secrets",
   secret_delete: "secrets",
+  ssh_key_list: "ssh",
+  ssh_key_request: "ssh",
   issue_list: "issues",
   issue_read: "issues",
   issue_create: "issues",
@@ -9288,6 +9299,7 @@ export type ManagerToolBinding =
   | "archive"
   | "attention"
   | "secrets"
+  | "ssh"
   | "issues"
   | "artifacts"
   | "browser"
@@ -9381,6 +9393,8 @@ function boundTools(ctx: ManagerMcpContext): Record<ManagerToolName, boolean> {
     secret_request: Boolean(ctx.secrets),
     secret_list: Boolean(ctx.secrets),
     secret_delete: Boolean(ctx.secrets),
+    ssh_key_list: Boolean(ctx.ssh),
+    ssh_key_request: Boolean(ctx.ssh),
     // Read and write together: an agent handling an issue that can read it but
     // not say anything on it has no way to report back where the reporter looks.
     issue_list: Boolean(ctx.issues),

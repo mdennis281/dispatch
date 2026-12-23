@@ -56,6 +56,7 @@ export type BuiltinAppSettingsSection =
   | "notifications"
   | "plugins"
   | "integrations"
+  | "ssh-keys"
   | "auth"
   | "updates"
   | "system";

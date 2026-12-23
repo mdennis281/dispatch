@@ -176,6 +176,7 @@ import {
 } from "@dispatch/shared";
 import type { BrowserPreviewStatus } from "@dispatch/shared";
 import { sessionFetch } from "../stores/auth.js";
+import type { SshKeyCreate, SshKeyGrant, SshKeysListing, SshKeySummary } from "@dispatch/shared";
 import type {
   WebhookDelivery,
   WebhookSubscription,
@@ -1891,6 +1892,15 @@ export const api = {
    * The secret store (see routes/secrets.ts). Write-only: nothing here returns a
    * value, and there is deliberately no way to ask for one.
    */
+  sshKeys: {
+    list: () => get<SshKeysListing & { chatTitles: Record<string, string> }>("/api/ssh-keys"),
+    create: (body: SshKeyCreate) => post<{ key: SshKeySummary }>("/api/ssh-keys", body),
+    rename: (id: string, name: string) => patch<{ key: SshKeySummary }>(`/api/ssh-keys/${encodeURIComponent(id)}`, { name }),
+    remove: (id: string) => del<{ deleted: boolean }>(`/api/ssh-keys/${encodeURIComponent(id)}`),
+    grantProject: (id: string, projectId: string) =>
+      post<{ grant: SshKeyGrant }>(`/api/ssh-keys/${encodeURIComponent(id)}/grants`, { projectId }),
+    revoke: (grantId: string) => del<{ revoked: boolean }>(`/api/ssh-keys/grants/${encodeURIComponent(grantId)}`),
+  },
   secrets: {
     list: (projectId?: string) =>
       get<{

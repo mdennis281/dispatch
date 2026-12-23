@@ -44,6 +44,7 @@ import { useCheckpoints } from "./checkpoints.js";
 import { useNotices } from "./notices.js";
 import { useUsage } from "./usage.js";
 import { useSubscriptions } from "./subscriptions.js";
+import { useSshKeys } from "./sshKeys.js";
 import { useUpdate } from "./update.js";
 import { useRestartResume } from "./restartResume.js";
 import { useScheduler } from "./scheduler.js";
@@ -350,6 +351,10 @@ function reduceServerEvent(evt: WsServerEvent): void {
     // A provider plugin was enabled or disabled. Re-read the list: a chat's
     // "provider unavailable" state is derived from it, so this is what lets a
     // chat on a re-enabled plugin recover without a reload (#426).
+    case "ssh-keys-changed":
+      if (useSshKeys.getState().loaded) void useSshKeys.getState().load();
+      return;
+
     case "providers-changed":
       void refreshHarnesses();
       // Each account's login rides on the account list, and a login flip is

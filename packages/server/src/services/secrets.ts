@@ -19,8 +19,6 @@
  * path re-checks the file's mtime first, so a secret saved in one instance is
  * seen by the other on its next access rather than being overwritten by it.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
 import { unwatchFile, watchFile } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -34,6 +32,9 @@ import {
   type SecretSummary,
 } from "@dispatch/shared";
 import { KeyedMutex, readJson, writeJsonAtomic } from "../store/fsq.js";
+import { DataKeyFile, defaultKeyProtector, type KeyProtector, seal, unseal } from "./data-key.js";
+
+export { dpapiKeyProtector, type KeyProtector, plainKeyProtector } from "./data-key.js";
 
 const EntrySchema = z.object({
   name: SecretNameSchema,
@@ -47,63 +48,6 @@ const EntrySchema = z.object({
 type Entry = z.infer<typeof EntrySchema>;
 
 const FileSchema = z.object({ version: z.literal(1), entries: z.array(EntrySchema) });
-
-const KeyFileSchema = z.object({
-  version: z.literal(1),
-  protection: z.enum(["dpapi", "none"]),
-  key: z.string(),
-});
-
-/**
- * Wraps/unwraps the data key. Injected so tests don't spawn PowerShell, and so
- * a platform without DPAPI is one implementation rather than a branch in every
- * read.
- */
-export interface KeyProtector {
-  readonly kind: "dpapi" | "none";
-  protect(key: Buffer): Promise<string>;
-  unprotect(stored: string): Promise<Buffer>;
-}
-
-export const plainKeyProtector: KeyProtector = {
-  kind: "none",
-  protect: async (key) => key.toString("base64"),
-  unprotect: async (stored) => Buffer.from(stored, "base64"),
-};
-
-/**
- * DPAPI through Windows PowerShell 5.1 — always present on Windows, and the key
- * travels on STDIN, never argv, because a command line is readable by every
- * process on the box for as long as the child lives.
- */
-export const dpapiKeyProtector: KeyProtector = {
-  kind: "dpapi",
-  protect: (key) => runDpapi("Protect", key.toString("base64")),
-  unprotect: async (stored) => Buffer.from(await runDpapi("Unprotect", stored), "base64"),
-};
-
-function runDpapi(op: "Protect" | "Unprotect", inputB64: string): Promise<string> {
-  const script =
-    "Add-Type -AssemblyName System.Security;" +
-    "$in=[Console]::In.ReadToEnd().Trim();" +
-    `$out=[Security.Cryptography.ProtectedData]::${op}([Convert]::FromBase64String($in),$null,'CurrentUser');` +
-    "[Console]::Out.Write([Convert]::ToBase64String($out))";
-  return new Promise((resolve, reject) => {
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-      windowsHide: true,
-    });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (d: Buffer) => (out += d.toString("utf8")));
-    child.stderr.on("data", (d: Buffer) => (err += d.toString("utf8")));
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code === 0 && out.trim()) resolve(out.trim());
-      else reject(new Error(`DPAPI ${op} failed (exit ${code}): ${err.trim() || "no output"}`));
-    });
-    child.stdin.end(inputB64);
-  });
-}
 
 export interface SecretsServiceOptions {
   configDir: string;
@@ -126,10 +70,8 @@ export type SecretsChangeListener = (changed: SecretKey[]) => void | Promise<voi
 
 export class SecretsService {
   private readonly file: string;
-  private readonly keyFile: string;
-  private readonly protector: KeyProtector;
+  private readonly keys: DataKeyFile;
   private readonly mutex = new KeyedMutex();
-  private key: Buffer | null = null;
   /** `scope|projectId|name` → decrypted value. */
   private values = new Map<string, string>();
   private entries: Entry[] = [];
@@ -141,9 +83,7 @@ export class SecretsService {
 
   constructor(opts: SecretsServiceOptions) {
     this.file = join(opts.configDir, "secrets.json");
-    this.keyFile = join(opts.configDir, "secrets.key");
-    this.protector =
-      opts.protector ?? (process.platform === "win32" ? dpapiKeyProtector : plainKeyProtector);
+    this.keys = new DataKeyFile(join(opts.configDir, "secrets.key"), opts.protector ?? defaultKeyProtector(), "secrets");
   }
 
   /**
@@ -222,19 +162,10 @@ export class SecretsService {
     const k = normalize(key);
     const summary = await this.mutex.run("secrets", async () => {
       await this.sync();
-      const dataKey = await this.dataKey();
-      const iv = randomBytes(12);
-      const cipher = createCipheriv("aes-256-gcm", dataKey, iv);
-      // The entry's identity is bound into the tag, so a ciphertext copied onto a
-      // different name or project fails to decrypt instead of silently answering
-      // for a secret it was never saved as.
-      cipher.setAAD(Buffer.from(slot(k), "utf8"));
-      const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
       const entry: Entry = {
         ...k,
-        iv: iv.toString("base64"),
-        tag: cipher.getAuthTag().toString("base64"),
-        data: data.toString("base64"),
+        // The entry's identity is the AAD (see `seal`).
+        ...seal(await this.keys.get(), slot(k), value),
         // Strictly after any previous save, so a card that raced a same-millisecond
         // write can still tell its own save happened.
         updatedAt: Math.max(Date.now(), (this.entries.find((e) => sameKey(e, k))?.updatedAt ?? 0) + 1),
@@ -283,10 +214,10 @@ export class SecretsService {
     const before = new Map(this.entries.map((e) => [slot(e), e.updatedAt]));
     const values = new Map<string, string>();
     if (parsed.entries.length) {
-      const dataKey = await this.dataKey();
+      const dataKey = await this.keys.get();
       for (const e of parsed.entries) {
         try {
-          values.set(slot(e), decrypt(dataKey, e));
+          values.set(slot(e), unseal(dataKey, slot(e), e));
         } catch {
           console.warn(`[Dispatch] secret ${e.name} (${e.scope}) could not be decrypted and is ignored.`);
         }
@@ -302,39 +233,6 @@ export class SecretsService {
     for (const e of parsed.entries) if (before.get(slot(e)) !== e.updatedAt) changed.push(keyOf(e));
     for (const s of before.keys()) if (!after.has(s)) changed.push(parseSlot(s));
     if (changed.length) void this.emit(changed);
-  }
-
-  private async dataKey(): Promise<Buffer> {
-    if (this.key) return this.key;
-    const raw = await readJson(this.keyFile);
-    if (raw !== undefined) {
-      const kf = KeyFileSchema.parse(raw);
-      const protector = kf.protection === "dpapi" ? dpapiKeyProtector : plainKeyProtector;
-      // Tests inject a protector; honour it for the kind it claims to be.
-      const use = this.protector.kind === kf.protection ? this.protector : protector;
-      this.key = await use.unprotect(kf.key);
-      return this.key;
-    }
-    const fresh = randomBytes(32);
-    let protection: KeyProtector = this.protector;
-    let stored: string;
-    try {
-      stored = await protection.protect(fresh);
-    } catch (err) {
-      console.warn(
-        `[Dispatch] could not protect the secrets key with ${protection.kind} ` +
-          `(${err instanceof Error ? err.message : err}); storing it as a 0600 file instead.`,
-      );
-      protection = plainKeyProtector;
-      stored = await protection.protect(fresh);
-    }
-    await writeJsonAtomic(
-      this.keyFile,
-      { version: 1, protection: protection.kind, key: stored },
-      { mode: 0o600 },
-    );
-    this.key = fresh;
-    return fresh;
   }
 
   private async emit(changed: SecretKey[]): Promise<void> {
@@ -403,11 +301,4 @@ function keyOf(e: Entry): SecretKey {
 
 function sameKey(a: SecretKey, b: SecretKey): boolean {
   return slot(a) === slot(b);
-}
-
-function decrypt(dataKey: Buffer, e: Entry): string {
-  const decipher = createDecipheriv("aes-256-gcm", dataKey, Buffer.from(e.iv, "base64"));
-  decipher.setAAD(Buffer.from(slot(e), "utf8"));
-  decipher.setAuthTag(Buffer.from(e.tag, "base64"));
-  return Buffer.concat([decipher.update(Buffer.from(e.data, "base64")), decipher.final()]).toString("utf8");
 }

@@ -40,6 +40,7 @@ import {
 } from "@dispatch/shared";
 import { launchAgentTask } from "./agent-tasks.js";
 import { SecretsService } from "./secrets.js";
+import { SshKeysService } from "./ssh-keys/service.js";
 import { SecretRefresher } from "./secret-refresh.js";
 import { resolveReviewer } from "./reviewer.js";
 import type { EventBus } from "../bus.js";
@@ -148,6 +149,7 @@ export interface ServiceBase {
 /** Injectable service overrides (tests supply fakes; prod omits them). */
 export interface ServiceOverrides {
   secrets?: SecretsService;
+  sshKeys?: SshKeysService;
   issues?: IssueService;
   harnesses?: HarnessRegistry;
   logins?: ProviderLogins;
@@ -236,6 +238,8 @@ export interface Services extends ServiceBase {
   broker: SessionBroker;
   /** Encrypted app-wide + per-project secrets behind `${secret:NAME}`. */
   secrets: SecretsService;
+  /** App-level SSH keys, their grants, and each chat's ssh-agent. */
+  sshKeys: SshKeysService;
   /** Which tracker a project's issues live in, and a provider-neutral handle on it. */
   issues: IssueService;
   /** Pages, SVGs and documents agents publish into the pane beside a chat. */
@@ -465,8 +469,26 @@ export function createServices(
       // `plugins` is assigned further down; only called once a chat opens a shell.
       settled: () => plugins.activationSettled(),
     });
+  // App-level SSH keys sit in the CONFIG root (shared with the other
+  // instance, like secrets); each chat's agent socket and the PowerShell shims
+  // are per-instance, under data/. Built before terminals, whose local shells
+  // get the chat's SSH_AUTH_SOCK.
+  const sshKeys =
+    overrides.sshKeys ??
+    new SshKeysService({
+      configDir: config.configDir ?? config.dataDir,
+      dataDir: config.dataDir,
+      onChange: () => bus.publish({ type: "ssh-keys-changed" }),
+    });
+  bus.on("chat-deleted", (e) => void sshKeys.chatDeleted(e.chatId));
   const terminals =
-    overrides.terminals ?? new TerminalService({ bus, store, backends: terminalBackends });
+    overrides.terminals ??
+    new TerminalService({
+      bus,
+      store,
+      backends: terminalBackends,
+      envFor: (chatId, projectId) => sshKeys.cachedEnv(chatId, projectId),
+    });
   // A backend whose plugin goes away takes the transport its shells ride on
   // with it; end them now so the next command re-resolves instead of writing
   // into a dead channel.
@@ -696,6 +718,7 @@ export function createServices(
       mcpPlacement,
       memory,
       secrets,
+      sshKeys,
       issues,
       artifacts,
       // Built below, after the broker it depends on; only ever called from a tool.
@@ -1920,6 +1943,7 @@ export function createServices(
     managerMcp,
     broker,
     secrets,
+    sshKeys,
     issues,
     artifacts,
     secretRefresher,
@@ -2055,6 +2079,9 @@ export function createServices(
       // Best-effort — a bad config surfaces as a structured error, never a block.
       // Before project config: its first load expands `${secret:NAME}`.
       await secrets.start({ watch: true });
+      await sshKeys.start().catch((err) => {
+        console.warn(`[Dispatch] SSH keys failed to start: ${err instanceof Error ? err.message : err}`);
+      });
       await projectConfig.start().catch(() => {});
 
       // The usage ledger's flush timer. Rows buffer whether or not it is armed,
@@ -2388,6 +2415,8 @@ export function createServices(
       await restartResume.drain().catch(() => {});
       await restartResume.capture(broker.interruptionSnapshot()).catch(() => {});
       await broker.dispose().catch(() => {});
+      // After the broker: its sessions' shells were the agents' only clients.
+      await sshKeys.dispose().catch(() => {});
       await harnesses.dispose().catch(() => {});
       // AFTER the broker: it is the thing still recording, and disarming the
       // flush earlier would strand the last turn's rows in the buffer. This only

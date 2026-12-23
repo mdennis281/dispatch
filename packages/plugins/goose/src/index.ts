@@ -490,6 +490,7 @@ export class AcpHarness implements Harness {
           gooseAutoCompactThreshold(spec.contextTokenLimit, spec.contextWindow, spec.autoCompact),
         ),
         ...(spec.account?.env ?? {}),
+        ...(spec.env ?? {}),
       },
     });
     return new AcpSession({ spec, conn, genId: this.genId });

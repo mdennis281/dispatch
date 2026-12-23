@@ -16,6 +16,7 @@ import {
   Bell,
   BookMarked,
   KeyRound,
+  KeySquare,
   Keyboard,
   MessageSquare,
   Palette,
@@ -189,6 +190,17 @@ export const APP_SECTIONS: AppSectionDef[] = [
     explainer:
       "Tokens for tools that call Dispatch, and webhooks it sends. Both apply immediately.",
     keywords: "api tokens webhooks outside tools cli",
+  },
+  {
+    id: "ssh-keys",
+    icon: KeySquare,
+    label: "SSH keys",
+    blurb: "Keys agents can use, and who may",
+    explainer:
+      "App-wide SSH keys. An agent asks for one on a card and you grant it to that chat or its whole project; " +
+      "it then signs through the chat's ssh-agent without ever seeing the key. Every chat runs as your OS user, " +
+      "so grants keep a cooperating agent to its keys rather than walling off one that tries to get around them.",
+    keywords: "ssh key keys ed25519 rsa deploy git authorized_keys agent ssh-agent grant revoke public private",
   },
   {
     // UpdateBanner renders nothing on a build run from source, where an update

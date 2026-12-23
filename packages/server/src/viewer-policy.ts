@@ -55,6 +55,11 @@ const VIEWER_DENIED_GETS: ReadonlyArray<{ path: RegExp; why: string }> = [
       "Viewers browse projects through the routes scoped to them.",
   },
   {
+    path: /^\/api\/ssh-keys(?:\/|$)/,
+    why: "Which SSH keys exist and which projects and chats may use them — the " +
+      "map of what reaches which machine. No viewer screen needs it.",
+  },
+  {
     path: /^\/api\/secrets$/,
     why: "The secret inventory and where each is wired. Names, not values, but " +
       "it is the map of what to go after and no viewer screen needs it.",

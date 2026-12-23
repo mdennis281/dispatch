@@ -95,6 +95,7 @@ describe("mcp-catalog — builder", () => {
         prewarm: true,
         exemptions: true,
         secrets: true,
+        ssh: true,
         issues: true,
         artifacts: true,
         browser: true,
@@ -163,6 +164,7 @@ describe("mcp-catalog — builder", () => {
     // every other tool has flattened params.
     const NO_ARG_TOOLS = new Set([
       "secret_list",
+      "ssh_key_list",
       "artifact_list",
       "context_usage",
       "compact_context",
@@ -566,7 +568,7 @@ describe("GET /api/projects/:projectId/mcp", () => {
       manager.tools.every(
         (t) =>
           t.params.length > 0 ||
-          ["context_usage", "compact_context", "mcp_list", "prewarm_mcp", "secret_list", "artifact_list"].includes(t.name),
+          ["context_usage", "compact_context", "mcp_list", "prewarm_mcp", "secret_list", "ssh_key_list", "artifact_list"].includes(t.name),
       ),
     ).toBe(true);
 

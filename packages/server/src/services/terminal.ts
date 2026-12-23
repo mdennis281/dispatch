@@ -145,8 +145,11 @@ export interface ShellProcess {
   pid?: number;
 }
 
-/** Factory for a shell process rooted at `cwd`. Defaults to piped PowerShell. */
-export type SpawnShell = (cwd: string) => ShellProcess;
+/**
+ * Factory for a shell process rooted at `cwd`. Defaults to piped PowerShell.
+ * `env` overlays the server's environment (the chat's ssh-agent, today).
+ */
+export type SpawnShell = (cwd: string, env?: Record<string, string>) => ShellProcess;
 
 /**
  * Which shell this platform drives, and how to ask it for the sentinel.
@@ -162,14 +165,12 @@ export type ShellFlavour = "powershell" | "posix";
 export const shellFlavour: ShellFlavour = process.platform === "win32" ? "powershell" : "posix";
 
 /** Default shell: a persistent, stdin-piped PowerShell or bash (see file header). */
-export const defaultSpawnShell: SpawnShell = (cwd) =>
-  (shellFlavour === "powershell"
-    ? nodeSpawn(
-        "powershell.exe",
-        ["-NoLogo", "-NoProfile", "-Command", "-"],
-        { cwd, windowsHide: true, env: process.env },
-      )
-    : nodeSpawn(posixShell(), [], { cwd, env: process.env })) as unknown as ShellProcess;
+export const defaultSpawnShell: SpawnShell = (cwd, overlay) => {
+  const env = overlay ? { ...process.env, ...overlay } : process.env;
+  return (shellFlavour === "powershell"
+    ? nodeSpawn("powershell.exe", ["-NoLogo", "-NoProfile", "-Command", "-"], { cwd, windowsHide: true, env })
+    : nodeSpawn(posixShell(), [], { cwd, env })) as unknown as ShellProcess;
+};
 
 /** `bash` where it exists, else `sh`. Resolved per spawn: PATH can change. */
 function posixShell(): string {
@@ -428,6 +429,12 @@ export interface TerminalServiceOptions {
   stallPauseMaxMs?: number;
   /** Plugin terminal backends. Absent (or empty) ⇒ every shell is local. */
   backends?: TerminalBackendSource;
+  /**
+   * Per-chat env overlay for LOCAL shells (SSH_AUTH_SOCK for the chat's
+   * ssh-agent). Sync because opening a shell is: it reads what the chat's
+   * session already set up, and a chat with nothing set up yet gets none.
+   */
+  envFor?: (chatId: string, projectId: string | undefined) => Record<string, string> | undefined;
   deps?: TerminalServiceDeps;
 }
 
@@ -764,6 +771,7 @@ class ConnectingShell implements ShellProcess {
 export class TerminalService {
   private readonly bus: EventBus;
   private readonly spawn: SpawnShell;
+  private readonly envFor?: TerminalServiceOptions["envFor"];
   private readonly flavour: ShellFlavour;
   private readonly genId: () => string;
   private readonly now: () => number;
@@ -800,6 +808,7 @@ export class TerminalService {
   constructor(opts: TerminalServiceOptions) {
     this.bus = opts.bus;
     this.spawn = opts.deps?.spawn ?? defaultSpawnShell;
+    this.envFor = opts.envFor;
     this.flavour = opts.deps?.flavour ?? shellFlavour;
     this.genId = opts.deps?.genId ?? (() => nanoid());
     this.now = opts.deps?.now ?? (() => Date.now());
@@ -985,6 +994,12 @@ export class TerminalService {
     };
   }
 
+  /** A local shell, with the chat's env overlay when there is one. */
+  private spawnLocal(cwd: string, chatId: string, projectId: string | undefined): ShellProcess {
+    const env = this.envFor?.(chatId, projectId);
+    return env && Object.keys(env).length ? this.spawn(cwd, env) : this.spawn(cwd);
+  }
+
   /** Spawn + register a shell for `key`. */
   private open(
     key: string,
@@ -1009,7 +1024,7 @@ export class TerminalService {
         ? location !== LOCAL_TERMINAL_BACKEND
         : (backends.wantsResolve?.({ chatId: ident.chatId, projectId: ident.projectId }) ?? backends.size > 0);
     const connecting = resolveFirst ? new ConnectingShell() : undefined;
-    const proc = connecting ?? this.spawn(cwd);
+    const proc = connecting ?? this.spawnLocal(cwd, ident.chatId, ident.projectId);
     const now = this.now();
     // Re-opening a name whose transcript we still hold keeps writing to the SAME
     // log: a shell that died and was restarted under one name is one story, and
@@ -1136,7 +1151,7 @@ export class TerminalService {
             : `the terminal backend ${named} is not installed, or its plugin is switched off`,
         );
       } else {
-        this.attach(term, this.spawn(cwd));
+        this.attach(term, this.spawnLocal(cwd, term.chatId, term.projectId));
       }
       return;
     }
@@ -1265,7 +1280,7 @@ export class TerminalService {
       level: "warn",
       text: `Terminal '${term.name}': ${text}`,
     });
-    this.attach(term, this.spawn(cwd));
+    this.attach(term, this.spawnLocal(cwd, term.chatId, term.projectId));
     this.publishUpdate(term);
   }
 

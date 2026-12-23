@@ -75,6 +75,7 @@ describe("createServices().start() resilience", () => {
       // from `config`, and this test's config is a bare `{ maxActiveSessions }`.
       push: stub(),
       secrets: stub(),
+      sshKeys: stub(),
       attention: stub({
         start: () => {
           throw new Error("attention boom");
@@ -138,6 +139,7 @@ describe("createServices().start() resilience", () => {
         notifier: stub(),
         push: stub(),
         secrets: stub(),
+        sshKeys: stub(),
         attention: stub(),
       },
     );
@@ -192,6 +194,7 @@ describe("createServices().start() resilience", () => {
         notifier: stub(),
         push: stub(),
         secrets: stub(),
+        sshKeys: stub(),
         attention: stub(),
       },
     );
@@ -247,6 +250,7 @@ describe("createServices().start() resilience", () => {
         notifier: stub(),
         push: stub(),
         secrets: stub(),
+        sshKeys: stub(),
         attention: stub(),
       },
     );
@@ -286,6 +290,7 @@ describe("the boot split: start() vs warm()", () => {
       notifier: stub(),
       push: stub(),
       secrets: stub(),
+      sshKeys: stub(),
       attention: stub(),
       // The five that scale with the size of the install.
       worktreeDetector: stub({ start: async () => void order.push("worktreeDetector.start") }),
@@ -536,6 +541,7 @@ describe("broker.spawnChat attribution", () => {
         notifier: stub(),
         push: stub(),
         secrets: stub(),
+        sshKeys: stub(),
         attention: stub(),
       },
     );

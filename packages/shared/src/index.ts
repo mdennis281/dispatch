@@ -70,6 +70,7 @@ export * from "./integration.js";
 export * from "./oauth.js";
 export * from "./human-review.js";
 export * from "./secrets.js";
+export * from "./ssh-keys.js";
 export * from "./issues.js";
 export * from "./authoring.js";
 export * from "./global-chat.js";

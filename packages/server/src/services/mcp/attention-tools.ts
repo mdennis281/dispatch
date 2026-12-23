@@ -126,6 +126,8 @@ export function answerAttentionItem(
     broker: {
       answerQuestion(requestId: string, answer: Omit<AttentionAnswerInput, "decline">): boolean;
       declineQuestion(requestId: string): boolean;
+      /** Why this card can't be answered from here (no actor = a remote caller), if it can't. */
+      answerRefusal?(requestId: string): string | undefined;
     };
   },
   id: string,
@@ -144,6 +146,11 @@ export function answerAttentionItem(
   if (item.kind !== "question" || !item.permissionRequestId) {
     throw new AttentionAnswerError(409, `Only question items can be answered; this one is "${item.kind}". Dismiss it with attention_dismiss.`, item.kind);
   }
+  // Declining is always fine — it grants nothing. Answering a credential grant
+  // is not: a token that can answer questions would otherwise be a token that
+  // can hand SSH keys to chats, including the one that asked.
+  const refusal = input.decline ? undefined : deps.broker.answerRefusal?.(item.permissionRequestId);
+  if (refusal) throw new AttentionAnswerError(409, refusal, item.kind);
   const hasAnswer =
     Boolean(input.answer?.trim() || input.optionId?.trim()) ||
     Boolean(input.answers?.some((a) => a.answer?.trim() || a.optionId?.trim()));

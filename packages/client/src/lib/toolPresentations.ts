@@ -224,6 +224,8 @@ const DISPATCH_COPY: Record<string, { title: string; activity: string; category:
   secret_request: { title: "Request secret", activity: "Waiting for a secret", category: "config" },
   secret_list: { title: "List secrets", activity: "Listing secrets", category: "config" },
   secret_delete: { title: "Delete secret", activity: "Deleting secret", category: "config" },
+  ssh_key_list: { title: "List SSH keys", activity: "Listing SSH keys", category: "config" },
+  ssh_key_request: { title: "Request SSH key", activity: "Waiting for SSH key access", category: "config" },
   issue_list: { title: "List issues", activity: "Listing issues", category: "issue" },
   issue_read: { title: "Read issue", activity: "Reading issue", category: "issue" },
   issue_create: { title: "Open issue", activity: "Opening issue", category: "issue" },
