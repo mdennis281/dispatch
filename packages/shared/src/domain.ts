@@ -998,6 +998,17 @@ export const ChatSchema = z.object({
    * dangling id costs a row its indentation and nothing else.
    */
   parentChatId: z.string().optional(),
+  /**
+   * The chat to message every time this one finishes a run — set by
+   * `spawn_chat` for its caller unless it passed `notifyWhenComplete: false`.
+   *
+   * NOT {@link parentChatId}: that is the sidebar's display edge and a detached
+   * spawn deliberately has none, yet still asked to hear back. Persisted rather
+   * than held in memory because the notice is per RUN, not per spawn — a parent
+   * that hands its child more work with `chat_send` after a restart must still
+   * be told when that work is done, and an in-process map is empty by then.
+   */
+  notifyChatId: z.string().optional(),
   /** Last-known live status (authoritative source is the SessionBroker). */
   status: ChatStatusSchema.optional(),
   /** Why this chat exists, when the app spawned it for a job. Display-only. */

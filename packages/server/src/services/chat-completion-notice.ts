@@ -1,5 +1,5 @@
 /**
- * "THE CHAT YOU SPAWNED IS DONE" — a one-shot notice back to the caller.
+ * "THE CHAT YOU SPAWNED FINISHED A RUN" — a notice back to the caller, every run.
  *
  * `spawn_chat` returns the instant the new chat is started, which leaves the
  * caller with two bad options: block on `wait_for_chat` (and spend its own turn
@@ -14,93 +14,41 @@
  * something" is exactly what this is, and a second transport would be a second
  * thing to keep honest.
  *
- * WHY A SERVICE RATHER THAN A FEW LINES IN `broker.spawnChat`: the firing rule
- * is the whole subtlety (see {@link ChatCompletionNotices.arm}), and it is
- * untestable inside the container's wiring.
+ * EVERY RUN, NOT JUST THE FIRST. It used to be one-shot per spawn, so a parent
+ * that handed its child a second piece of work with `chat_send` heard nothing
+ * when THAT finished — the same silence, one round later. Now any run the child
+ * finishes notifies, including one the human started by typing in the child
+ * directly; sorting out which of those matter is {@link NoticeGate}'s job, not
+ * a rule baked in here.
  *
- * DURABILITY LIMIT, stated rather than discovered, and the same one
- * `ChatMessenger.held` documents: an armed notice lives only in this process's
- * map and is LOST if the server restarts before it fires. A restart kills the
- * child's live session too, so the turn being watched for does not survive
- * either — but the honest consequence is that a spawn interrupted by a restart
- * notifies nobody, and a parent that was told to end its turn is left waiting
- * for a message that is not coming. Making that survive needs the intent
- * persisted AND re-armed by restart recovery, which in turn has to reconstruct
- * whether the child's turn had already ended; that is its own change, not a
- * flag on this one.
+ * DURABLE because of that. The target is `Chat.notifyChatId`, read back (and
+ * cached) the first time the child publishes a status in this process, so a
+ * restart between two runs does not quietly end the arrangement.
+ *
+ * The firing rule — seen working, then at rest, then STILL at rest after the
+ * settle window with nothing queued — is {@link ChatSettleWatcher}'s, shared
+ * with webhooks and the event feed so the three cannot drift.
  */
 import type { ChatStatus } from "@dispatch/shared";
 import { isChatWorking } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
+import { AT_REST, ChatSettleWatcher } from "./chat-settle.js";
+import { admitNotice, type NoticeGate } from "./queued-notice.js";
 
-/**
- * Statuses that mean the child's turn is over and nothing is running in it.
- *
- * DELIBERATELY WIDER than `wait_for_chat`'s terminal set, which omits `failed`:
- * a wait resumes the waiter either way, so the distinction costs it nothing,
- * whereas a parent told nothing about a child whose turn failed has been handed
- * the exact silence this service exists to remove. A turn that died on a usage
- * limit is the notice worth the most, not the one to suppress.
- */
-export const AT_REST: ReadonlySet<ChatStatus> = new Set<ChatStatus>([
-  "idle",
-  "done",
-  "failed",
-  "error",
-]);
 
-/** How long an armed notice waits for a child that never comes to rest. */
-export const NOTICE_TTL_MS = 24 * 60 * 60_000;
+export { AT_REST, NOTICE_QUIESCE_TRIES, NOTICE_SETTLE_MS } from "./chat-settle.js";
 
-/**
- * How long to wait after an at-rest status before believing it — then re-read
- * the live status and only fire if the chat really did stay put.
- *
- * NOT paranoia; `at rest` is genuinely published mid-flight. `onTurnEnd`
- * publishes `idle` and THEN calls `flushPendingSends`, which starts the next
- * turn from whatever was queued during the last one, and `ChatMessenger` flushes
- * its held peer messages off that same event. Firing on the raw edge tells the
- * parent "nothing is running in it now" about a child that is already a
- * sentence into its next turn.
- *
- * Generous rather than tight, because nothing here is latency-sensitive: a
- * completion notice that arrives a second late costs nobody anything, and the
- * flush it is waiting out goes through `sendMessage`, which is several awaits
- * deep. A working status arriving inside the window cancels the fire outright,
- * so the timer is the backstop for a flip this never saw an event for.
- */
-export const NOTICE_SETTLE_MS = 1_500;
-
-/**
- * How many settle windows in a row the notice will wait out while the chat
- * still has work pending, before it stops re-checking and goes back to waiting
- * for a status edge.
- *
- * A bound is needed because the re-check is the ONLY thing watching some of
- * these transitions. Both queue flushers swallow a delivery error and just
- * clear their pending flag — no status event follows — so a send that was
- * still preparing at the first check and then failed would leave the notice
- * armed until its 24h TTL with nothing ever looking again. Re-checking turns
- * that into a notice one window late.
- *
- * ~60s of polling at 1.5s. Long enough to outlast any plausible preparation,
- * short enough that a genuinely stuck chat is not polled for a day; past it the
- * notice stays armed and the next `running` → at-rest edge opens a fresh budget.
- */
-export const NOTICE_QUIESCE_TRIES = 40;
-
-/** One child chat being watched on its parent's behalf. */
+/** Registering a child at spawn time — see {@link ChatCompletionNotices.arm}. */
 export interface ChatCompletionNotice {
-  /** The spawned chat whose completion is being waited for. */
+  /** The spawned chat whose runs are reported. */
   chatId: string;
-  /** The chat that called `spawn_chat` and gets the message. */
+  /** The chat that called `spawn_chat` and gets the messages. */
   parentChatId: string;
   /**
    * Fallback title for the notice text, used only when {@link
    * ChatCompletionNoticeOpts.getTitle} has nothing. The live title is preferred
    * because at arm time the child is usually still called whatever `createChat`
-   * named it — the auto-titler renames it a turn later, which is before this
-   * notice is ever written.
+   * named it — the auto-titler renames it a turn later.
    */
   title?: string;
 }
@@ -112,223 +60,199 @@ export interface ChatCompletionNoticeOpts {
    * needs so the test doesn't have to build a messenger.
    */
   send(input: { from: string; to: string; message: string }): Promise<unknown>;
+  /**
+   * The chat a given chat reports its runs to — `Chat.notifyChatId` — or
+   * undefined for the (vast majority of) chats nobody asked about. Read once
+   * per chat per process and cached, negative answers included.
+   */
+  getTarget(chatId: string): Promise<string | undefined>;
   /** The child's CURRENT title, read when the notice fires. Optional. */
   getTitle?(chatId: string): Promise<string | undefined>;
-  /**
-   * The child's live broker status, re-read after {@link NOTICE_SETTLE_MS} to
-   * confirm it really is at rest. Absent — for a caller that cannot supply one
-   * — means the settle window is still waited out but the raw edge is trusted.
-   */
+  /** Live broker status, re-read after the settle window. See ChatSettleWatcher. */
   getStatus?(chatId: string): ChatStatus | undefined;
   /**
-   * Whether the chat has work that will open a turn even though its status does
-   * not say so yet — a queued message mid-flush, a parked peer message.
-   *
-   * The reason the settle window is not the whole answer: it is elapsed time,
-   * and preparing a turn (posture refresh, rules lookup, the user row) can take
-   * longer than any window worth waiting. This makes the decision on a FACT
-   * instead. Wired to `broker.hasPendingWork` + `ChatMessenger.hasPending`.
+   * A turn about to open under an at-rest status — a queued message mid-flush,
+   * a parked peer message. Wired to `broker.hasPendingWork` +
+   * `ChatMessenger.hasPending`.
    */
   hasPendingWork?(chatId: string): boolean;
+  /**
+   * Whether `waiter` is blocked RIGHT NOW in a call parked on `chatId`
+   * (`broker.isWaitingOn`). Covers `wait_for_chat`, whose wait returns on the
+   * child's at-rest edge; `chat_ask` returns on a reply instead, mid-turn, and
+   * is covered by {@link ChatCompletionNotices.noteAnswered}.
+   */
+  isWaitingOn?(waiter: string, chatId: string): boolean;
+  /** The triage seam every app-authored notice passes through. */
+  gate?: NoticeGate;
   deps?: {
     setTimer?(fn: () => void, ms: number): unknown;
     clearTimer?(handle: unknown): void;
-    ttlMs?: number;
     settleMs?: number;
   };
 }
 
-interface Armed extends ChatCompletionNotice {
-  /**
-   * Whether this child has been seen mid-turn yet — the gate described in
-   * {@link ChatCompletionNotices.arm}.
-   */
-  working: boolean;
-  timer: unknown;
-  /** The settle timer, while an at-rest edge is being confirmed. */
-  settle?: unknown;
-  /** Re-checks spent on the current at-rest edge (see NOTICE_QUIESCE_TRIES). */
-  tries: number;
-}
-
 export class ChatCompletionNotices {
-  private readonly bus: EventBus;
   private readonly sendFn: ChatCompletionNoticeOpts["send"];
+  private readonly getTarget: ChatCompletionNoticeOpts["getTarget"];
   private readonly getTitle?: ChatCompletionNoticeOpts["getTitle"];
-  private readonly getStatus?: ChatCompletionNoticeOpts["getStatus"];
-  private readonly hasPendingWork?: ChatCompletionNoticeOpts["hasPendingWork"];
-  private readonly setTimer: (fn: () => void, ms: number) => unknown;
-  private readonly clearTimer: (handle: unknown) => void;
-  private readonly ttlMs: number;
-  private readonly settleMs: number;
+  private readonly isWaitingOn?: ChatCompletionNoticeOpts["isWaitingOn"];
+  private readonly gate?: NoticeGate;
+  private readonly watcher: ChatSettleWatcher;
 
-  private readonly armed = new Map<string, Armed>();
-  private offStatus?: () => void;
+  /** chatId → who it reports to; `null` = nobody (cached negative). */
+  private readonly targets = new Map<string, string | null>();
+  private readonly lookups = new Set<string>();
+  /** Fallback titles from {@link arm}. */
+  private readonly titles = new Map<string, string>();
+  /** Chats whose parent was parked on them when this run came to rest. */
+  private readonly waitedAtRest = new Set<string>();
+  /** Chats that answered their parent's `chat_ask` during the current run. */
+  private readonly answered = new Set<string>();
+  /** Chats last seen at rest — so the next working edge marks a NEW run. */
+  private readonly resting = new Set<string>();
+  private readonly offStatus: () => void;
   private disposed = false;
 
   constructor(opts: ChatCompletionNoticeOpts) {
-    this.bus = opts.bus;
     this.sendFn = opts.send;
+    this.getTarget = opts.getTarget;
     this.getTitle = opts.getTitle;
-    this.getStatus = opts.getStatus;
-    this.hasPendingWork = opts.hasPendingWork;
-    this.ttlMs = opts.deps?.ttlMs ?? NOTICE_TTL_MS;
-    this.settleMs = opts.deps?.settleMs ?? NOTICE_SETTLE_MS;
-    this.setTimer =
-      opts.deps?.setTimer ??
-      ((fn, ms) => {
-        const t = setTimeout(fn, ms);
-        // A pending notice must never be the reason the process stays up.
-        (t as unknown as { unref?: () => void }).unref?.();
-        return t;
-      });
-    this.clearTimer =
-      opts.deps?.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+    this.isWaitingOn = opts.isWaitingOn;
+    this.gate = opts.gate;
+    this.watcher = new ChatSettleWatcher({
+      onSettled: (chatId, status) => this.onSettled(chatId, status),
+      getStatus: opts.getStatus,
+      hasPendingWork: opts.hasPendingWork,
+      setTimer: opts.deps?.setTimer,
+      clearTimer: opts.deps?.clearTimer,
+      settleMs: opts.deps?.settleMs,
+    });
+    // PERMANENT, unlike the old lazily-armed subscription: a child spawned
+    // before this process started has nothing to arm it, so the only way to
+    // find it is to notice it publishing. The per-event cost for a chat nobody
+    // asked about is one Map hit — the negative answer is cached.
+    this.offStatus = opts.bus.on("chat-status", (e) => this.onStatus(e.chatId, e.status));
   }
 
   /**
-   * Watch `chatId` and message `parentChatId` once it comes to rest.
+   * Register a freshly spawned child. CALL THIS BEFORE ITS BRIEF IS SENT: the
+   * first run is reported only if its working edge is seen, and a short turn
+   * would otherwise finish before a store lookup came back.
    *
-   * CALL THIS BEFORE THE CHILD'S BRIEF IS SENT. The subscription has to exist
-   * before the turn it is watching for, or a short turn finishes into a bus
-   * nobody is listening to.
-   *
-   * Which is why the firing rule is not "the child is at rest": arming happens
-   * moments after `ensureSession`, and a session that has started but has no
-   * work yet IS at rest. Firing on that would announce the child as finished
-   * before its brief had even been delivered. So a notice fires on the first
-   * at-rest status AFTER the child has been seen mid-turn — `running`,
-   * `waiting` or `queued`, per `isChatWorking`.
-   *
-   * The deliberate consequence: a child whose brief never starts a turn at all
-   * never notifies. That is the right failure. A notice announcing a chat as
-   * complete when it never ran is worse than no notice, because the parent acts
-   * on it — it goes and reads an empty transcript and concludes the work was
-   * done and produced nothing.
-   *
-   * One-shot. Re-arming the same child replaces the pending notice rather than
-   * stacking a second one, so a parent cannot be told twice about one spawn.
+   * The persisted `Chat.notifyChatId` is what keeps the arrangement after this
+   * process; this is the same fact, primed so the first run cannot race it.
    */
   arm(notice: ChatCompletionNotice): void {
-    if (this.disposed) return;
-    if (notice.chatId === notice.parentChatId) return;
-    this.disarm(notice.chatId);
-    this.armed.set(notice.chatId, {
-      ...notice,
-      working: false,
-      tries: 0,
-      timer: this.setTimer(() => this.disarm(notice.chatId), this.ttlMs),
-    });
-    this.watch();
+    if (this.disposed || notice.chatId === notice.parentChatId) return;
+    this.targets.set(notice.chatId, notice.parentChatId);
+    if (notice.title) this.titles.set(notice.chatId, notice.title);
   }
 
-  /** Forget any notice pending for `chatId` without sending it. */
+  /**
+   * Stop reporting `chatId` for the rest of this process. For the spawn whose
+   * brief never landed; the caller clears the persisted field too.
+   */
   disarm(chatId: string): void {
-    const entry = this.armed.get(chatId);
-    if (!entry) return;
-    this.armed.delete(chatId);
-    this.clearTimer(entry.timer);
-    if (entry.settle !== undefined) this.clearTimer(entry.settle);
-    if (this.armed.size === 0) this.unwatch();
+    this.targets.set(chatId, null);
+    this.titles.delete(chatId);
+    this.waitedAtRest.delete(chatId);
+    this.answered.delete(chatId);
+    this.resting.delete(chatId);
+    this.watcher.drop(chatId);
   }
 
-  /** Whether a notice is still pending for `chatId` (for tests and callers). */
+  /**
+   * `answerer` replied to a `chat_ask` from `asker`. If that asker is who it
+   * reports to, the parent already has what this run was for, and the notice
+   * at its end would be a second turn about news it acted on.
+   */
+  noteAnswered(answerer: string, asker: string): void {
+    if (this.targets.get(answerer) === asker) this.answered.add(answerer);
+  }
+
+  /** Whether `chatId` is known to report to somebody (for tests and callers). */
   pending(chatId: string): boolean {
-    return this.armed.has(chatId);
+    return typeof this.targets.get(chatId) === "string";
   }
 
   dispose(): void {
     this.disposed = true;
-    for (const chatId of [...this.armed.keys()]) this.disarm(chatId);
-    this.unwatch();
+    this.offStatus();
+    this.watcher.dispose();
+    this.targets.clear();
+    this.waitedAtRest.clear();
+    this.answered.clear();
+    this.resting.clear();
   }
 
-  /**
-   * Subscribe lazily, and only while something is armed.
-   *
-   * The same reasoning as `ChatMessenger.watchStatus`: most chats spawn nothing,
-   * and a permanent subscriber on a bus every chat publishes to is a cost paid
-   * by everyone for a feature most turns don't use.
-   */
-  private watch(): void {
-    if (this.offStatus || this.disposed) return;
-    this.offStatus = this.bus.on("chat-status", (e) => {
-      const entry = this.armed.get(e.chatId);
-      if (!entry) return;
-      if (isChatWorking(e.status)) {
-        entry.working = true;
-        // The child picked work back up inside the settle window — the queued
-        // message it had waiting, most likely. The notice stays armed for
-        // whenever THAT turn ends.
-        if (entry.settle !== undefined) {
-          this.clearTimer(entry.settle);
-          entry.settle = undefined;
-        }
+  private onStatus(chatId: string, status: ChatStatus): void {
+    if (this.disposed) return;
+    const target = this.targets.get(chatId);
+    if (target === null) return;
+    // Unknown yet: look it up, and feed the watcher meanwhile so this run's
+    // working edge is not lost to the lookup's latency. A chat that turns out
+    // to report to nobody is dropped from the watcher when the answer lands.
+    if (target === undefined) this.lookup(chatId);
+    if (isChatWorking(status)) {
+      // A new run: whatever the parent was handed belonged to the last one.
+      // Only on the rest→working edge — an answer is itself given mid-turn,
+      // between working statuses, and clearing on each of them would erase it
+      // at once.
+      if (this.resting.delete(chatId)) {
+        this.waitedAtRest.delete(chatId);
+        this.answered.delete(chatId);
+      }
+    } else if (AT_REST.has(status)) {
+      this.resting.add(chatId);
+      // Asked on the RAW edge, while the waiter is still registered — a
+      // returning wait deregisters a microtask later, so by the settle check
+      // it is gone either way and this is the only moment it can be seen.
+      if (target && this.isWaitingOn?.(target, chatId)) this.waitedAtRest.add(chatId);
+    }
+    this.watcher.onStatus(chatId, status);
+  }
+
+  private lookup(chatId: string): void {
+    if (this.lookups.has(chatId)) return;
+    this.lookups.add(chatId);
+    void this.getTarget(chatId)
+      .then((t) => {
+        // `arm` may have answered while this was in flight; it wins.
+        if (this.targets.has(chatId)) return;
+        const resolved = t && t !== chatId ? t : null;
+        this.targets.set(chatId, resolved);
+        if (resolved === null) this.watcher.drop(chatId);
+      })
+      // Not cached: a store hiccup must not end a child's reporting for the
+      // life of the process. The next status event asks again.
+      .catch(() => {})
+      .finally(() => this.lookups.delete(chatId));
+  }
+
+  private onSettled(chatId: string, status: ChatStatus): void {
+    const to = this.targets.get(chatId);
+    if (typeof to !== "string") return;
+    // The parent already has this run's outcome: its wait_for_chat was parked
+    // when the run ended AND has since returned with it, or the child answered
+    // its chat_ask during the run. A notice too says it twice, the second time
+    // after the parent moved on. A waiter STILL parked got nothing —
+    // wait_for_chat does not return on `failed` — and for it this notice is the
+    // only signal, so it goes out.
+    const waited = this.waitedAtRest.delete(chatId);
+    const answered = this.answered.delete(chatId);
+    if (answered || (waited && !this.isWaitingOn?.(to, chatId))) return;
+    void this.fire(chatId, to, status);
+  }
+
+  private async fire(chatId: string, to: string, status: ChatStatus): Promise<void> {
+    try {
+      const title = (await this.getTitle?.(chatId).catch(() => undefined)) ?? this.titles.get(chatId);
+      const message = completionNotice({ chatId, title }, status);
+      if (!(await admitNotice(this.gate, { kind: "child-run-ended", chatId: to, fromChatId: chatId, status, text: message }))) {
         return;
       }
-      if (!entry.working || !AT_REST.has(e.status)) return;
-      // Already confirming this chat: the pending re-check is authoritative, so
-      // a second at-rest edge needs no second timer.
-      if (entry.settle !== undefined) return;
-      // A fresh edge, so a fresh re-check budget: the last one was spent on a
-      // turn that has since been and gone.
-      entry.tries = 0;
-      entry.settle = this.setTimer(() => this.confirm(e.chatId, e.status), this.settleMs);
-    });
-  }
-
-  private unwatch(): void {
-    this.offStatus?.();
-    this.offStatus = undefined;
-  }
-
-  /**
-   * The settle window elapsed. Fire only if the chat is STILL at rest and has
-   * nothing queued that is about to open another turn.
-   *
-   * `getStatus` returning undefined counts as at rest: no live session is the
-   * most finished a chat gets.
-   *
-   * Either check failing leaves the notice ARMED and re-checks, up to
-   * {@link NOTICE_QUIESCE_TRIES} windows. Re-checking rather than simply waiting
-   * for the next status edge because a pending flush can CLEAR without one —
-   * both flushers swallow a delivery error and just drop their pending flag —
-   * and nothing else would ever look again.
-   *
-   * The cost of being wrong this way is a notice that arrives a window or two
-   * late. The cost of the other way is telling the parent its delegated work is
-   * finished while the child is mid-sentence.
-   */
-  private confirm(chatId: string, status: ChatStatus): void {
-    const entry = this.armed.get(chatId);
-    if (!entry) return;
-    entry.settle = undefined;
-    const live = this.getStatus?.(chatId);
-    if ((live !== undefined && !AT_REST.has(live)) || this.hasPendingWork?.(chatId)) {
-      // Past the budget, stop polling and fall back to the status edge: a chat
-      // this busy will publish one, and a chat that never does was never going
-      // to be answered by a 41st look.
-      if (entry.tries >= NOTICE_QUIESCE_TRIES) return;
-      entry.tries += 1;
-      entry.settle = this.setTimer(() => this.confirm(chatId, status), this.settleMs);
-      return;
-    }
-    // Disarmed BEFORE the await: delivering the notice starts a turn in the
-    // parent, and nothing stops the bus re-entering the handler for the child
-    // in the meantime. Without the handoff the parent gets told twice.
-    this.disarm(chatId);
-    void this.fire(entry, live ?? status);
-  }
-
-  private async fire(entry: Armed, status: ChatStatus): Promise<void> {
-    try {
-      const title =
-        (await this.getTitle?.(entry.chatId).catch(() => undefined)) ?? entry.title;
-      await this.sendFn({
-        from: entry.chatId,
-        to: entry.parentChatId,
-        message: completionNotice({ chatId: entry.chatId, title }, status),
-      });
+      await this.sendFn({ from: chatId, to, message });
     } catch {
       // Best-effort by design. A notice that cannot be delivered — the parent
       // was deleted, the rate limit refused it — must not become an unhandled
@@ -341,7 +265,7 @@ export class ChatCompletionNotices {
  * The notice text.
  *
  * Exported for the test, and because the wording is the feature: it has to say
- * what happened, what to do next, and how to turn it off — a parent told only
+ * what happened, what to do next, and why it is arriving — a parent told only
  * "chat X is done" either ignores it or guesses at a follow-up.
  */
 export function completionNotice(
@@ -352,11 +276,11 @@ export function completionNotice(
   const outcome =
     status === "error" || status === "failed"
       ? "stopped on an error and may not have finished the work"
-      : "finished its turn and is now idle";
+      : "finished a run and is now idle";
   return (
-    `${name} — the chat you spawned — ${outcome}. Nothing is running in it now.\n` +
+    `${name} — a chat you spawned — ${outcome}. Nothing is running in it now.\n` +
     `Read what it actually did with chat_read({ chatId: "${notice.chatId}" }) before ` +
     "acting on this; send it more work with chat_send, or carry on with your own.\n" +
-    "(You asked for this by spawning it with notifyWhenComplete — pass false to skip it.)"
+    "(You hear about every run it finishes because you spawned it with notifyWhenComplete.)"
   );
 }

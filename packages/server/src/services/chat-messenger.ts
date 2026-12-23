@@ -569,7 +569,27 @@ export class ChatMessenger {
       };
     }
     pending.resolve(input.answer);
+    for (const fn of [...this.answeredListeners]) {
+      try {
+        fn({ asker: pending.from, answerer: input.from });
+      } catch {
+        // A listener cannot break a reply that has already been delivered.
+      }
+    }
     return { ok: true, askerChatId: pending.from };
+  }
+
+  private readonly answeredListeners = new Set<(e: { asker: string; answerer: string }) => void>();
+
+  /**
+   * Hear every `chat_ask` that was answered. The completion notice needs it: the
+   * asker deregisters its wait the moment the reply lands — mid-turn, before the
+   * answering chat is at rest — so "was it waiting" can no longer be asked by
+   * the time the run ends (review on #607).
+   */
+  onAnswered(fn: (e: { asker: string; answerer: string }) => void): () => void {
+    this.answeredListeners.add(fn);
+    return () => this.answeredListeners.delete(fn);
   }
 
   /* ---------------------------------------------------------- projection */

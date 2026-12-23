@@ -30,8 +30,7 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
-import { ChatSettleWatcher } from "./chat-settle.js";
-import { AT_REST } from "./chat-completion-notice.js";
+import { AT_REST, ChatSettleWatcher } from "./chat-settle.js";
 
 /* ---------------------------------------------------------------- limits */
 
