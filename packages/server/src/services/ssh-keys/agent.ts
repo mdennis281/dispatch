@@ -37,7 +37,8 @@
  * because Claude Code's Bash snapshot re-exports a login PATH that puts
  * `/usr/bin` (MSYS ssh) first whatever we prepend, so that is the client an
  * agent actually runs. The pipe goes in DISPATCH_SSH_AGENT_PIPE for anyone
- * driving ssh.exe (`ssh -o IdentityAgent=…`).
+ * driving ssh.exe (`ssh -o IdentityAgent=…`), spelled `//./pipe/…` — see
+ * `slashPipe` in service.ts for why.
  */
 import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";

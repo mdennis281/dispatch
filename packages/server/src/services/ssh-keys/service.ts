@@ -317,7 +317,7 @@ export class SshKeysService implements PluginSshHost {
   /** SSH_AUTH_SOCK, the pipe, and the shim dir in front of `base`'s PATH. */
   private async agentEnv(endpoints: AgentEndpoints, base: Record<string, string | undefined>): Promise<Record<string, string>> {
     const env: Record<string, string> = { SSH_AUTH_SOCK: endpoints.authSock };
-    if (endpoints.pipe) env.DISPATCH_SSH_AGENT_PIPE = endpoints.pipe;
+    if (endpoints.pipe) env.DISPATCH_SSH_AGENT_PIPE = slashPipe(endpoints.pipe);
     const shims = await this.shims();
     if (shims) {
       // Set the key the environment ALREADY uses: Windows spells it `Path`, and
@@ -334,7 +334,7 @@ export class SshKeysService implements PluginSshHost {
     const started = await this.agentFor(b.chatId, b.projectId);
     return {
       keys: keys.map((k) => ({ ...k, access: this.accessOf(k.id, b) })),
-      agent: started ? { authSock: started.endpoints.authSock, ...(started.endpoints.pipe ? { pipe: started.endpoints.pipe } : {}) } : null,
+      agent: started ? { authSock: started.endpoints.authSock, ...(started.endpoints.pipe ? { pipe: slashPipe(started.endpoints.pipe) } : {}) } : null,
     };
   }
 
@@ -420,6 +420,17 @@ export class SshKeysService implements PluginSshHost {
     });
     return this.shimDir;
   }
+}
+
+/**
+ * The pipe as `//./pipe/…` for the env and the agent's text. Windows
+ * OpenSSH's `ssh -o IdentityAgent=\\.\pipe\…` fails with
+ * "ssh_get_authentication_socket: No such file" (its option parsing eats the
+ * backslashes); the forward-slash form works there, and in node's
+ * `net.connect` (which ssh2 uses) too. The listener keeps its native name.
+ */
+export function slashPipe(pipe: string): string {
+  return pipe.replace(/\\/g, "/");
 }
 
 /** By id, then fingerprint, then name (case-insensitive). */

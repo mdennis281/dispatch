@@ -1319,7 +1319,9 @@ ssh.onChange((keys) => reconnectIfNeeded(keys));    // a grant, a revoke, a gran
 - **What the endpoint is.** On Windows a named pipe (`\\.\pipe\dispatch-ssh-agent-…`).
   ssh2 (1.x) routes a `\\.\pipe\` path to its `OpenSSHAgent`. Anything else on
   Windows it reads as a Cygwin socket file. Windows' own `ssh.exe` takes the pipe
-  as `SSH_AUTH_SOCK` too. Git for Windows' `ssh` does not, so for a child
+  as `SSH_AUTH_SOCK` too; passed as `-o IdentityAgent=` it must be written with
+  forward slashes (`//./pipe/…`), or ssh.exe reports "No such file". Git for
+  Windows' `ssh` does not take the pipe at all, so for a child
   process use `C:\Windows\System32\OpenSSH\ssh.exe`. Elsewhere it is a unix
   socket every client speaks.
 - **Live.** Grants are read on every agent request: a key granted in Settings
