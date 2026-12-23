@@ -143,6 +143,20 @@ describe("SshKeysService.create", () => {
     expect(await noProject.create({ name: "x", reason: "r" })).toMatchObject({ status: "unavailable" });
     expect(svc.store.snapshot().keys).toHaveLength(1);
   });
+
+  // Review finding on #615: the pre-card check alone let two approved cards
+  // (or a card and Settings) store two keys under one name.
+  it("re-checks the name after the answer: one taken while the card was up is refused, nothing made", async () => {
+    const b = svc.bind({ chatId: "c", projectId: "p", ask: async () => {
+      await svc.store.create({ mode: "generate", name: "AI-Box" }); // added in Settings meanwhile
+      return { answer: SSH_KEY_ANSWERS.chat };
+    } });
+    const r = await b.create({ name: "ai-box", reason: "r" });
+    expect(r).toMatchObject({ status: "unavailable" });
+    expect(r.status === "unavailable" && r.message).toContain('"AI-Box" already exists');
+    expect(svc.store.snapshot().keys.map((k) => k.name)).toEqual(["AI-Box"]);
+    expect(svc.store.snapshot().grants).toEqual([]);
+  });
 });
 
 describe("slashPipe", () => {

@@ -47,7 +47,7 @@ import type {
   ManagerSshKeyRequestResult,
 } from "../mcp/ssh-key-tools.js";
 import { AgentServer, type AgentBackend, type AgentEndpoints } from "./agent.js";
-import { SshKeyStore } from "./store.js";
+import { SshKeyNameTaken, SshKeyStore } from "./store.js";
 
 export interface SshKeysServiceOptions {
   configDir: string;
@@ -424,13 +424,10 @@ export class SshKeysService implements PluginSshHost {
     // Names are what the human tells keys apart by in Settings and on cards,
     // and `findKey` resolves by name — a second "ai-box" would make
     // ssh_key_request ambiguous for every later chat.
+    // Checked here to spare the human a card that can only fail, and again by
+    // the store under its lock (`uniqueName`) — the card can wait indefinitely.
     const clash = keys.find((k) => k.name.toLowerCase() === name.toLowerCase());
-    if (clash) {
-      return {
-        status: "unavailable",
-        message: `A key named "${clash.name}" already exists (${clash.fingerprint}). ssh_key_request it if it's the right one, or pick a different name.`,
-      };
-    }
+    if (clash) return nameTaken(clash.name, clash.fingerprint);
 
     const projectName = await b.projectName?.().catch(() => undefined);
     const payload: SshKeyRequestPayload = {
@@ -450,8 +447,12 @@ export class SshKeysService implements PluginSshHost {
 
     let key: SshKeySummary;
     try {
-      key = await this.store.create({ mode: "generate", name, ...(input.comment ? { comment: input.comment } : {}) });
+      key = await this.store.create(
+        { mode: "generate", name, ...(input.comment ? { comment: input.comment } : {}) },
+        { uniqueName: true },
+      );
     } catch (err) {
+      if (err instanceof SshKeyNameTaken) return nameTaken(err.existingName, err.existingFingerprint);
       return { status: "unavailable", message: `Approved, but the key could not be created: ${err instanceof Error ? err.message : err}` };
     }
     try {
@@ -504,6 +505,13 @@ export class SshKeysService implements PluginSshHost {
  */
 export function slashPipe(pipe: string): string {
   return pipe.replace(/\\/g, "/");
+}
+
+function nameTaken(name: string, fingerprint: string): ManagerSshKeyCreateResult {
+  return {
+    status: "unavailable",
+    message: `A key named "${name}" already exists (${fingerprint}). ssh_key_request it if it's the right one, or pick a different name.`,
+  };
 }
 
 /** By id, then fingerprint, then name (case-insensitive). */

@@ -90,6 +90,16 @@ export interface GrantInput {
   reason?: string;
 }
 
+/** `create(…, { uniqueName: true })` found the name in use. */
+export class SshKeyNameTaken extends Error {
+  constructor(
+    readonly existingName: string,
+    readonly existingFingerprint: string,
+  ) {
+    super(`A key named "${existingName}" already exists.`);
+  }
+}
+
 /** Thrown for a request the caller got wrong (→ 400/404), as opposed to an I/O failure. */
 export class SshKeyError extends Error {
   constructor(
@@ -171,7 +181,15 @@ export class SshKeyStore {
     };
   }
 
-  async create(input: SshKeyCreate): Promise<SshKeySummary> {
+  /**
+   * `uniqueName` refuses a name already in use (case-insensitive), checked
+   * under the same lock as the write. `ssh_key_create` needs that: its card
+   * can sit unanswered indefinitely, so a name free when it went up may be
+   * taken by Settings or another chat's card by the time it is approved, and
+   * `findKey` resolving by name would then be ambiguous. Settings and import
+   * don't pass it, so their behaviour is unchanged.
+   */
+  async create(input: SshKeyCreate, opts: { uniqueName?: boolean } = {}): Promise<SshKeySummary> {
     let key: SshPrivateKey;
     let comment: string | undefined;
     if (input.mode === "generate") {
@@ -190,10 +208,13 @@ export class SshKeyStore {
     return this.mutate(async (s) => {
       const dup = s.keys.find((k) => k.fingerprint === fp);
       if (dup) throw new SshKeyError(`That key is already stored as "${dup.name}".`, 409);
+      const name = input.name.trim();
+      const taken = opts.uniqueName ? s.keys.find((k) => k.name.toLowerCase() === name.toLowerCase()) : undefined;
+      if (taken) throw new SshKeyNameTaken(taken.name, taken.fingerprint);
       const id = newId();
       const summary: SshKeySummary = {
         id,
-        name: input.name.trim(),
+        name,
         type: key.type,
         fingerprint: fp,
         publicKey: publicKeyLine(key, comment),
