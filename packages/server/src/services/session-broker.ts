@@ -5874,6 +5874,15 @@ export class SessionBroker {
    * {@link tierOf} can put that target first. Counted, not flagged: a subagent
    * can open a second wait while the main loop holds one.
    */
+  /**
+   * Whether `waiter` has a blocking call parked on chat `target` right now
+   * (`wait_for_chat`, `chat_ask`) — the raw registration, regardless of slots.
+   * The completion notice reads it to avoid telling a parent twice.
+   */
+  isWaitingOn(waiter: string, target: string): boolean {
+    return this.sessions.get(waiter)?.waitingOn.chats.has(target) ?? false;
+  }
+
   noteWaitingOn(chatId: string, target: { chatId?: string; pr?: number }, on: boolean): void {
     const session = this.sessions.get(chatId);
     if (!session) return;

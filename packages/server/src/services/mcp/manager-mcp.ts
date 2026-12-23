@@ -2033,8 +2033,9 @@ export interface SpawnChatRequest {
    */
   detached?: boolean;
   /**
-   * Message the CALLER once the new chat comes to rest, so it learns the
-   * delegated work is done without blocking on `wait_for_chat`.
+   * Message the CALLER every time the new chat finishes a run, so it learns
+   * delegated work is done without blocking on `wait_for_chat` — including
+   * work it handed over later with `chat_send`.
    *
    * Opt-OUT, like `detached`, and for a sharper reason: a chat that spawns work
    * and is never told it finished is the common failure, not the rare one. The
@@ -6799,8 +6800,9 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         .boolean()
         .optional()
         .describe(
-          "Send YOU a message when the new chat finishes its turn, so you hear about " +
-            "it without blocking. Default TRUE — leave it on and end your turn rather " +
+          "Send YOU a message each time the new chat finishes a run (the brief, and " +
+            "anything you chat_send it later), so you hear about it without blocking. " +
+            "Default TRUE — leave it on and end your turn rather " +
             "than sitting in wait_for_chat. Pass false only for work whose outcome you " +
             "genuinely never need to see.",
         ),
@@ -6942,7 +6944,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             // spending its whole turn watching a chat that was going to come back
             // to it regardless.
             (request.notifyWhenComplete
-              ? "You will be messaged when it comes to rest, so END YOUR TURN rather " +
+              ? "You will be messaged each time it finishes a run, so END YOUR TURN rather " +
                 "than blocking — reach for wait_for_chat only if you genuinely cannot " +
                 "continue until it is done.\n"
               : "You asked for NO completion notice, so nothing will tell you when it " +

@@ -5,8 +5,8 @@ import {
   ChatCompletionNotices,
   NOTICE_QUIESCE_TRIES,
   NOTICE_SETTLE_MS,
-  NOTICE_TTL_MS,
 } from "./chat-completion-notice.js";
+import type { NoticeGate, QueuedNotice } from "./queued-notice.js";
 
 interface Sent {
   from: string;
@@ -24,21 +24,15 @@ interface Sent {
  * contradict a moment later.
  */
 function harness(
-  opts: { titles?: Record<string, string>; sendFails?: boolean } = {},
+  opts: {
+    titles?: Record<string, string>;
+    sendFails?: boolean;
+    /** Persisted `Chat.notifyChatId`s — what a restarted process finds. */
+    stored?: Record<string, string>;
+    gate?: NoticeGate;
+  } = {},
 ) {
   const bus = new EventBus();
-  // `EventBus.listenerCount()` counts the ALL channel, not per-type
-  // subscribers, so the lazy-subscribe assertion counts them here instead.
-  let subs = 0;
-  const realOn = bus.on.bind(bus);
-  bus.on = ((type: Parameters<typeof realOn>[0], fn: Parameters<typeof realOn>[1]) => {
-    subs += 1;
-    const off = realOn(type, fn);
-    return () => {
-      subs -= 1;
-      off();
-    };
-  }) as typeof bus.on;
 
   const sent: Sent[] = [];
   const live = new Map<string, ChatStatus>();
@@ -46,6 +40,9 @@ function harness(
   const pending = new Set<string>();
   const timers = new Map<number, { fn: () => void; ms: number }>();
   let nextTimer = 1;
+  /** `waiter→chatId` pairs with a wait_for_chat / chat_ask parked right now. */
+  const waiting = new Set<string>();
+  let lookups = 0;
 
   const notices = new ChatCompletionNotices({
     bus,
@@ -54,6 +51,12 @@ function harness(
       sent.push(input);
     },
     getTitle: async (chatId) => opts.titles?.[chatId],
+    getTarget: async (chatId) => {
+      lookups += 1;
+      return opts.stored?.[chatId];
+    },
+    isWaitingOn: (waiter, chatId) => waiting.has(`${waiter}->${chatId}`),
+    gate: opts.gate,
     getStatus: (chatId) => live.get(chatId),
     hasPendingWork: (chatId) => pending.has(chatId),
     deps: {
@@ -101,10 +104,12 @@ function harness(
     status,
     quietly,
     settle,
-    expire: () => fire(NOTICE_TTL_MS),
     pending,
     timers,
-    subs: () => subs,
+    waiting,
+    lookups: () => lookups,
+    /** Let a getTarget lookup resolve. */
+    tick: () => new Promise((r) => setImmediate(r)),
   };
 }
 
@@ -122,7 +127,8 @@ describe("ChatCompletionNotices", () => {
     // The LIVE title, not the placeholder it was armed with.
     expect(h.sent[0].message).toContain("Fix the flaky test");
     expect(h.sent[0].message).toContain('chat_read({ chatId: "child" })');
-    expect(h.notices.pending("child")).toBe(false);
+    // Still registered: the NEXT run reports too.
+    expect(h.notices.pending("child")).toBe(true);
   });
 
   /**
@@ -284,7 +290,7 @@ describe("ChatCompletionNotices", () => {
     }
   });
 
-  it("notifies only once, however many at-rest events follow", async () => {
+  it("notifies once per run, however many at-rest events a run publishes", async () => {
     const h = harness();
     h.notices.arm({ chatId: "child", parentChatId: "parent" });
     h.status("child", "running");
@@ -293,10 +299,12 @@ describe("ChatCompletionNotices", () => {
     await h.settle();
     expect(h.sent).toHaveLength(1);
 
+    // A second run — the parent chat_sent it more work, or the human typed in
+    // it. This is the one the old one-shot notice never reported.
     h.status("child", "running");
     h.status("child", "idle");
     await h.settle();
-    expect(h.sent).toHaveLength(1);
+    expect(h.sent).toHaveLength(2);
   });
 
   it("re-arming replaces the pending notice instead of stacking a second", async () => {
@@ -307,7 +315,6 @@ describe("ChatCompletionNotices", () => {
     h.status("child", "idle");
     await h.settle();
     expect(h.sent).toHaveLength(1);
-    // Both the TTL and the settle timer are cleaned up.
     expect(h.timers.size).toBe(0);
   });
 
@@ -336,36 +343,11 @@ describe("ChatCompletionNotices", () => {
     expect(h.sent).toEqual([]);
   });
 
-  it("expires a notice for a child that never comes to rest", async () => {
-    const h = harness();
-    h.notices.arm({ chatId: "child", parentChatId: "parent" });
-    expect([...h.timers.values()][0].ms).toBe(NOTICE_TTL_MS);
-
-    h.expire();
-    expect(h.notices.pending("child")).toBe(false);
-
-    h.status("child", "running");
-    h.status("child", "idle");
-    await h.settle();
-    expect(h.sent).toEqual([]);
-  });
-
-  it("unsubscribes from the bus once nothing is armed", () => {
-    const h = harness();
-    expect(h.subs()).toBe(0);
-    h.notices.arm({ chatId: "child", parentChatId: "parent" });
-    expect(h.subs()).toBe(1);
-    h.notices.arm({ chatId: "child2", parentChatId: "parent" });
-    expect(h.subs()).toBe(1);
-    h.notices.disarm("child");
-    expect(h.subs()).toBe(1);
-    h.notices.disarm("child2");
-    expect(h.subs()).toBe(0);
-  });
-
   it("dispose drops everything and stops arming", () => {
     const h = harness();
     h.notices.arm({ chatId: "child", parentChatId: "parent" });
+    h.status("child", "running");
+    h.status("child", "idle");
     h.notices.dispose();
     expect(h.notices.pending("child")).toBe(false);
     expect(h.timers.size).toBe(0);
@@ -383,6 +365,103 @@ describe("ChatCompletionNotices", () => {
     h.status("child", "running");
     h.status("child", "idle");
     await h.settle();
-    expect(h.notices.pending("child")).toBe(false);
+    expect(h.sent).toEqual([]);
+  });
+
+  /**
+   * The restart case the old in-memory-only notice documented as a known gap:
+   * nothing arms a child spawned before this process started, so the target is
+   * read back from the chat itself on its first status.
+   */
+  it("finds a child's target from the store when nothing armed it", async () => {
+    const h = harness({ stored: { child: "parent" } });
+    h.status("child", "running");
+    await h.tick();
+    h.status("child", "idle");
+    await h.settle();
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toMatchObject({ from: "child", to: "parent" });
+  });
+
+  it("looks a chat up once and then ignores it when nobody asked about it", async () => {
+    const h = harness();
+    h.status("loner", "running");
+    await h.tick();
+    h.status("loner", "idle");
+    h.status("loner", "running");
+    h.status("loner", "idle");
+    await h.settle();
+    expect(h.sent).toEqual([]);
+    expect(h.lookups()).toBe(1);
+    // No settle timer left running for a chat nobody is told about.
+    expect(h.timers.size).toBe(0);
+  });
+
+  /**
+   * A parent parked in wait_for_chat is handed the child's end by that call. The
+   * notice on top is the same news a second time, arriving after it moved on.
+   */
+  it("stays quiet when the parent's wait returned with this run's end", async () => {
+    const h = harness();
+    h.notices.arm({ chatId: "child", parentChatId: "parent" });
+    h.status("child", "running");
+    h.waiting.add("parent->child");
+    h.status("child", "idle");
+    // The wait returned and deregistered, as it does a microtask later.
+    h.waiting.delete("parent->child");
+    await h.settle();
+    expect(h.sent).toEqual([]);
+
+    // The claim was for THAT run only.
+    h.status("child", "running");
+    h.status("child", "idle");
+    await h.settle();
+    expect(h.sent).toHaveLength(1);
+  });
+
+  /**
+   * wait_for_chat does not return on `failed`, and chat_ask returns on a reply,
+   * not on rest — a waiter still parked at the settle check was handed nothing,
+   * and for it the notice is the only signal.
+   */
+  it("still notifies a parent whose wait is still parked", async () => {
+    const h = harness();
+    h.notices.arm({ chatId: "child", parentChatId: "parent" });
+    h.status("child", "running");
+    h.waiting.add("parent->child");
+    h.status("child", "failed");
+    await h.settle();
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it("passes every notice through the gate, which may drop it", async () => {
+    const seen: QueuedNotice[] = [];
+    const h = harness({
+      gate: (n) => {
+        seen.push(n);
+        return false;
+      },
+    });
+    h.notices.arm({ chatId: "child", parentChatId: "parent" });
+    h.status("child", "running");
+    h.status("child", "idle");
+    await h.settle();
+    expect(h.sent).toEqual([]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ kind: "child-run-ended", chatId: "parent", fromChatId: "child", status: "idle" });
+  });
+
+  /** A triage step that breaks must not become a silent filter. */
+  it("delivers when the gate throws", async () => {
+    const h = harness({
+      gate: () => {
+        throw new Error("triage model down");
+      },
+    });
+    h.notices.arm({ chatId: "child", parentChatId: "parent" });
+    h.status("child", "running");
+    h.status("child", "idle");
+    await h.settle();
+    expect(h.sent).toHaveLength(1);
   });
 });

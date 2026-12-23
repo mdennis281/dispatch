@@ -36,6 +36,7 @@ import {
   latestArtifactVersion,
   resolveRetention,
   summarizeArtifactMeta,
+  isChatWorking,
 } from "@dispatch/shared";
 import { launchAgentTask } from "./agent-tasks.js";
 import { SecretsService } from "./secrets.js";
@@ -50,6 +51,7 @@ import { ChannelChatService } from "./channel-chats.js";
 import { ChatSummaryService } from "./chat-summary.js";
 import { ChatCompletionNotices } from "./chat-completion-notice.js";
 import { TerminalExitNotices } from "./terminal-exit-notice.js";
+import type { NoticeGate } from "./queued-notice.js";
 import { BrowserPreviewService } from "./browser-preview.js";
 import { SessionBroker } from "./session-broker.js";
 import { TerminalService } from "./terminal.js";
@@ -209,6 +211,11 @@ export interface ServiceOverrides {
   prRegistry?: PrRegistry;
   chatMessenger?: ChatMessenger;
   chatCompletionNotices?: ChatCompletionNotices;
+  /**
+   * Triage for the app's own unprompted messages (child-run and background-exit
+   * notices). Absent = deliver everything. See `queued-notice.ts`.
+   */
+  noticeGate?: NoticeGate;
   plugins?: PluginService;
   pluginInspector?: PluginInspector;
   pluginUpdates?: PluginUpdateWatcher;
@@ -1589,14 +1596,24 @@ export function createServices(
   // What `request_browser_takeover` checks before it puts a card up: a card
   // for a browser nobody can open is a card the human can only dismiss.
   broker.browserPreviewStatus = (chatId) => browserPreview.status(chatId);
-  // "The chat you spawned is done" — armed by `broker.spawnChat` below, delivered
-  // over the messenger above. Constructed here because it needs both, and
-  // disposed in `dispose()` so a pending notice is not a reason the process
-  // stays up.
+  // "A chat you spawned finished a run" — armed by `broker.spawnChat` below,
+  // found again after a restart through `Chat.notifyChatId`, delivered over the
+  // messenger above. Disposed in `dispose()` so a pending notice is not a
+  // reason the process stays up.
+  const noticeGate = overrides.noticeGate;
   const chatCompletionNotices =
     overrides.chatCompletionNotices ??
     new ChatCompletionNotices({
       bus,
+      gate: noticeGate,
+      getTarget: (chatId) =>
+        store
+          .getChat(chatId)
+          .then((c) => c?.notifyChatId)
+          .catch(() => undefined),
+      // A parent parked in wait_for_chat / chat_ask on the child is handed the
+      // outcome by that call; the notice would be the same news twice.
+      isWaitingOn: (waiter, chatId) => broker.isWaitingOn(waiter, chatId),
       // Re-read after the settle window, so a child that only LOOKED finished
       // — `onTurnEnd` publishes `idle` before flushing whatever was queued
       // during the turn — is not announced as done mid-flight.
@@ -1623,11 +1640,24 @@ export function createServices(
   // its OWN shell, not one chat to another, so there is no sender to admit.
   const terminalExitNotices = new TerminalExitNotices({
     onBackgroundEnd: (fn) => terminals.onBackgroundEnd?.(fn) ?? (() => {}),
+    gate: noticeGate,
+    isMidTurn: (chatId) => isChatWorking(broker.getStatus(chatId)),
     send: async (chatId, text, parts) => {
       await ensureSession(services, chatId);
-      // `queue`: a turn in flight finishes what it is doing and hears this
-      // next — the same courtesy a peer message gets.
-      await broker.sendMessage(chatId, text, { parts, sendMode: "queue" });
+      // `steer`, NOT `queue` — it used to be `queue`, and that is what made a
+      // quarter of these wakes pointless. A command that ends while its chat is
+      // mid-turn (the dev server the agent just stopped, the install it kicked
+      // off and moved past) was held until the turn ENDED and then opened a
+      // whole new turn to report it, after the agent had already written its
+      // summary; 266 of 1013 in a week, nearly every reply "that's the one I
+      // stopped myself". Steered, the agent hears it inside the turn that is
+      // still running, the way it hears its own tool results. On an idle chat
+      // the modes are identical: it starts a turn.
+      //
+      // `keepPendingQuestions`: a send normally declines an open question card
+      // as an implicit "the human answered with a message instead". This is
+      // not the human, and must not dismiss a question still waiting on them.
+      await broker.sendMessage(chatId, text, { parts, sendMode: "steer", keepPendingQuestions: true });
     },
   });
   // The nesting walk needs BOTH parent edges, and the reviewer one is a PR
@@ -1704,13 +1734,17 @@ export function createServices(
       // out of prose is a legacy path, not a design. Omitted when the agent
       // asked to detach — see `SpawnChatRequest.detached`.
       ...(request.detached ? {} : { parentChatId }),
+      // Persisted so EVERY run reports back, not only the first and not only
+      // the ones this process happens to see. Detached spawns get it too:
+      // `detached` is about the sidebar, not about whether the caller wanted
+      // to hear back.
+      ...(request.notifyWhenComplete ? { notifyChatId: parentChatId } : {}),
     });
     await ensureSession(services, chat.id);
     // ARMED BEFORE THE BRIEF GOES OUT, and that order is load-bearing: the
-    // notice watches for the child's turn ending, and a short turn would
-    // otherwise finish into a bus nobody is subscribed to. Detached spawns get
-    // one too — `detached` is about where the row sits in the sidebar, not about
-    // whether the caller wanted to hear back.
+    // persisted `notifyChatId` above would be found by a store lookup on the
+    // child's first status, but a short turn can finish before that lookup
+    // lands, and its working edge is what the first notice is gated on.
     if (request.notifyWhenComplete) {
       chatCompletionNotices.arm({
         chatId: chat.id,
@@ -1740,10 +1774,13 @@ export function createServices(
     } catch (err) {
       // The brief never landed, so this chat was never given the work the notice
       // would be reporting on — and the tool is about to tell the caller the
-      // spawn failed. Left armed, the notice sits for its whole 24 hours and
-      // then reports an unrelated turn somebody later starts in this blank chat
-      // as the delegated work completing.
+      // spawn failed. Left armed, the next turn somebody starts in this blank
+      // chat is reported to the caller as its delegated work completing. The
+      // persisted field goes too, or a restart would re-arm it.
       chatCompletionNotices.disarm(chat.id);
+      if (request.notifyWhenComplete) {
+        await store.patchChat(chat.id, { notifyChatId: undefined }).catch(() => null);
+      }
       throw err;
     }
     return {

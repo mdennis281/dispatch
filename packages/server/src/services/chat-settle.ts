@@ -20,7 +20,59 @@
  */
 import { isChatWorking, type ChatStatus } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
-import { AT_REST, NOTICE_QUIESCE_TRIES, NOTICE_SETTLE_MS } from "./chat-completion-notice.js";
+
+/**
+ * Statuses that mean the child's turn is over and nothing is running in it.
+ *
+ * DELIBERATELY WIDER than `wait_for_chat`'s terminal set, which omits `failed`:
+ * a wait resumes the waiter either way, so the distinction costs it nothing,
+ * whereas a parent told nothing about a child whose turn failed has been handed
+ * the exact silence this service exists to remove. A turn that died on a usage
+ * limit is the notice worth the most, not the one to suppress.
+ */
+export const AT_REST: ReadonlySet<ChatStatus> = new Set<ChatStatus>([
+  "idle",
+  "done",
+  "failed",
+  "error",
+]);
+
+/**
+ * How long to wait after an at-rest status before believing it — then re-read
+ * the live status and only fire if the chat really did stay put.
+ *
+ * NOT paranoia; `at rest` is genuinely published mid-flight. `onTurnEnd`
+ * publishes `idle` and THEN calls `flushPendingSends`, which starts the next
+ * turn from whatever was queued during the last one, and `ChatMessenger` flushes
+ * its held peer messages off that same event. Firing on the raw edge tells the
+ * parent "nothing is running in it now" about a child that is already a
+ * sentence into its next turn.
+ *
+ * Generous rather than tight, because nothing here is latency-sensitive: a
+ * completion notice that arrives a second late costs nobody anything, and the
+ * flush it is waiting out goes through `sendMessage`, which is several awaits
+ * deep. A working status arriving inside the window cancels the fire outright,
+ * so the timer is the backstop for a flip this never saw an event for.
+ */
+export const NOTICE_SETTLE_MS = 1_500;
+
+/**
+ * How many settle windows in a row the notice will wait out while the chat
+ * still has work pending, before it stops re-checking and goes back to waiting
+ * for a status edge.
+ *
+ * A bound is needed because the re-check is the ONLY thing watching some of
+ * these transitions. Both queue flushers swallow a delivery error and just
+ * clear their pending flag — no status event follows — so a send that was
+ * still preparing at the first check and then failed would leave the notice
+ * armed until its 24h TTL with nothing ever looking again. Re-checking turns
+ * that into a notice one window late.
+ *
+ * ~60s of polling at 1.5s. Long enough to outlast any plausible preparation,
+ * short enough that a genuinely stuck chat is not polled for a day; past it the
+ * notice stays armed and the next `running` → at-rest edge opens a fresh budget.
+ */
+export const NOTICE_QUIESCE_TRIES = 40;
 
 /** The newest assistant row's text, read off the transcript tail — what a settled turn said. */
 export async function lastAssistantText(store: Pick<Store, "readMessages">, chatId: string): Promise<string> {

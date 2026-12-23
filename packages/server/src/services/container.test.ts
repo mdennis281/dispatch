@@ -556,6 +556,18 @@ describe("broker.spawnChat attribution", () => {
     expect(selected.saved[0]!.parentChatId).toBe(detached ? undefined : PARENT);
   });
 
+  /**
+   * Persisted so every run reports back after a restart too — and on a detached
+   * spawn, which has no `parentChatId` but still asked to hear back.
+   */
+  it.each([false, true])("records who to tell about each run (detached=%s)", async (detached) => {
+    const parent = { id: PARENT, projectId: "p1" };
+    const on = await spawn(parent, { prompt: "Do it", detached, notifyWhenComplete: true });
+    expect(on.saved[0]!.notifyChatId).toBe(PARENT);
+    const off = await spawn(parent, { prompt: "Do it", detached, notifyWhenComplete: false });
+    expect(off.saved[0]!.notifyChatId).toBeUndefined();
+  });
+
   it("stamps the opening prompt as coming from the chat that spawned it", async () => {
     const { sendMessage } = await spawn({
       id: PARENT,

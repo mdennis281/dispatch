@@ -113,6 +113,8 @@ export interface CreateChatInput {
   scheduleId?: string;
   /** The chat that spawned this one, so the sidebar can file it. See `Chat.parentChatId`. */
   parentChatId?: string;
+  /** The chat told each time this one finishes a run. See `Chat.notifyChatId`. */
+  notifyChatId?: string;
   /**
    * What the spawning chat runs as, for a `spawn_chat` child. Sits between the
    * request and the project in the posture chain — see `resolveChatPosture`.
@@ -230,6 +232,7 @@ export async function createChat(
     ...(input.reviewOf ? { reviewOf: input.reviewOf } : {}),
     ...(input.scheduleId ? { scheduleId: input.scheduleId } : {}),
     ...(input.parentChatId ? { parentChatId: input.parentChatId } : {}),
+    ...(input.notifyChatId ? { notifyChatId: input.notifyChatId } : {}),
     createdAt: now,
     updatedAt: now,
   };

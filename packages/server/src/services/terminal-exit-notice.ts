@@ -12,11 +12,17 @@
  * blocked the turn, so the human could not get a word in, and each guess was
  * either too short (another loop) or too long (idle minutes).
  *
- * So the chat is told, the same way {@link ChatCompletionNotices} tells a
- * parent its child is done: a message into the chat, QUEUED behind a turn in
- * flight and starting one on an idle chat. Authored as a `brief` (the app's
- * words, not the human's) with the command's tail as a collapsed `context`
- * part, so the transcript shows one line and the model gets the output.
+ * So the chat is told: a message into the chat, STEERED into a turn in flight
+ * and starting one on an idle chat. Authored as a `brief` (the app's words, not
+ * the human's) with the command's tail as a collapsed `context` part, so the
+ * transcript shows one line and the model gets the output.
+ *
+ * Steered, not queued, since 2026-12-22. Queued, an exit that happened
+ * mid-turn waited for the turn to END and then opened a fresh one — after the
+ * agent had written its summary — to report a server it had stopped itself or
+ * an install it had long moved past. That was 266 of 1013 wakes in a week. The
+ * delivery mode lives in the container's `send`; {@link NoticeGate} gets the
+ * `midTurn` fact so a triage step can tell the two shapes apart.
  *
  * Not announced:
  *   - `notifyOnExit: false` — the agent said it does not need to hear.
@@ -32,6 +38,7 @@
  * shells too, so there is no command left to announce.
  */
 import { composeMessageText, type MessagePart } from "@dispatch/shared";
+import { admitNotice, type NoticeGate } from "./queued-notice.js";
 import type { BackgroundEnd } from "./terminal.js";
 
 /** How long to hold a chat's first exit for others to join it. */
@@ -45,6 +52,10 @@ export interface TerminalExitNoticeOpts {
    * after making sure the chat has a session.
    */
   send(chatId: string, text: string, parts: MessagePart[]): Promise<void>;
+  /** Whether the chat has a turn in flight right now — for the gate. */
+  isMidTurn?(chatId: string): boolean;
+  /** The triage seam every app-authored notice passes through. */
+  gate?: NoticeGate;
   deps?: {
     setTimer?: (fn: () => void, ms: number) => unknown;
     clearTimer?: (h: unknown) => void;
@@ -55,11 +66,15 @@ export class TerminalExitNotices {
   private readonly pending = new Map<string, { ends: BackgroundEnd[]; timer: unknown }>();
   private readonly unsubscribe: () => void;
   private readonly sendFn: TerminalExitNoticeOpts["send"];
+  private readonly isMidTurn?: TerminalExitNoticeOpts["isMidTurn"];
+  private readonly gate?: NoticeGate;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (h: unknown) => void;
 
   constructor(opts: TerminalExitNoticeOpts) {
     this.sendFn = opts.send;
+    this.isMidTurn = opts.isMidTurn;
+    this.gate = opts.gate;
     this.setTimer =
       opts.deps?.setTimer ??
       ((fn, ms) => {
@@ -91,9 +106,12 @@ export class TerminalExitNotices {
     if (!held) return;
     this.pending.delete(chatId);
     const { text, parts } = exitNoticeMessage(held.ends);
+    const midTurn = this.isMidTurn?.(chatId) ?? false;
     // Best-effort: a chat deleted in the window, or a provider that cannot run,
     // loses a wake — the command's output is still in its terminal.
-    void this.sendFn(chatId, text, parts).catch(() => {});
+    void admitNotice(this.gate, { kind: "background-exit", chatId, ends: held.ends, midTurn, text })
+      .then((ok) => (ok ? this.sendFn(chatId, text, parts) : undefined))
+      .catch(() => {});
   }
 
   dispose(): void {
