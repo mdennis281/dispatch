@@ -3,7 +3,6 @@
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src",
-    "noUncheckedIndexedAccess": true,
     // No ambient type libraries. This package is bundled into the BROWSER as
     // well as the server (see `ambientEnv()` in env-expand.ts for the same
     // rule applied to runtime code), so nothing here may lean on `@types/node`

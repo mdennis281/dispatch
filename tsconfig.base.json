@@ -14,6 +14,12 @@
     "forceConsistentCasingInFileNames": true,
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true,
-    "noImplicitOverride": true
+    "noImplicitOverride": true,
+    // Here rather than in each package, because "each package remembers" is how
+    // it went missing: shared, cli, client and plugin-sdk each set it by hand
+    // while the server and the three provider plugins never did, and nothing
+    // noticed. A package that cannot take it yet opts OUT, visibly, with its
+    // reason beside the `false` — see packages/server/tsconfig.json.
+    "noUncheckedIndexedAccess": true
   }
 }

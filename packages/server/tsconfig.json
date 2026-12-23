@@ -3,6 +3,15 @@
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src",
+    // OFF here only, and deliberately: turning the base config's flag on for
+    // the server surfaced 304 sites on 2026-12-23 — 60 in source across 10
+    // files (media-sniff, worktree, fs-explorer, processes lead) and 244 in
+    // tests across 20 (manager-mcp.test alone has 45). That is past what was
+    // worth grinding through in one sitting, so it stays off until someone
+    // takes it on. To count what remains:
+    //   pnpm --filter @dispatch/server exec tsc --noEmit --noUncheckedIndexedAccess
+    // Delete this line once that prints nothing.
+    "noUncheckedIndexedAccess": false,
     "types": ["node"]
   },
   "include": ["src/**/*.ts"],
