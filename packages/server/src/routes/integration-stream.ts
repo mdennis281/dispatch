@@ -89,7 +89,7 @@ export function registerIntegrationStreamRoute(app: FastifyInstance): void {
     if ("unknown" in kinds) {
       return reply.code(400).send({ error: `Unknown row kind(s): ${kinds.unknown.join(", ")}. Valid: ${ROW_KINDS.join(", ")}.` });
     }
-    const chat = await store.getChat(req.params.id).catch(() => null);
+    const chat = await store.chatOrNull(req.params.id);
     if (!chat || !projectAllowed(req, chat.projectId)) return reply.code(404).send({ error: "No such chat." });
     const projectId = chat.projectId;
 

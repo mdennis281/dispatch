@@ -98,7 +98,7 @@ export class TokenBackfill {
 
   private async doRun(): Promise<TokenBackfillResult> {
     const { store, metrics, tokens } = this.deps;
-    const settings = await store.getSettings().catch(() => null);
+    const settings = await store.settingsOrNull();
     const chats = await store.listChats();
     let rows = 0;
     for (const chat of chats) {

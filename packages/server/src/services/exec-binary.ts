@@ -101,9 +101,17 @@ export function resolveBinary(file: string, env: NodeJS.ProcessEnv = process.env
     hit = walkPath(file, env).then((found) => found ?? file);
     // A failed walk must not be cached: PATH may gain the tool later (an
     // install mid-session) and the memo would pin the miss forever.
-    hit.then((found) => {
-      if (found === file) resolved.delete(file);
-    });
+    hit.then(
+      (found) => {
+        if (found === file) resolved.delete(file);
+      },
+      // The spawn that asked gets the same rejection and reports it. Forgotten
+      // here so the next spawn walks again instead of failing on this one forever.
+      (err: unknown) => {
+        resolved.delete(file);
+        execLog.warn("PATH lookup failed", { file, err });
+      },
+    );
     resolved.set(file, hit);
   }
   return hit;

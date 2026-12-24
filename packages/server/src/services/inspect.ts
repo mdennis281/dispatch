@@ -1063,7 +1063,7 @@ export class InspectService {
     const store = this.storeFor(q.instance);
     const chat = await store.getChat(q.chatId);
     if (!chat) throw new Error(`No chat with id "${q.chatId}".`);
-    const project = await store.getProject(chat.projectId).catch(() => null);
+    const project = await store.projectOrNull(chat.projectId);
 
     const view: ChatView = q.view ?? "digest";
     const limit = Math.max(1, q.limit ?? (view === "digest" ? 30 : 60));

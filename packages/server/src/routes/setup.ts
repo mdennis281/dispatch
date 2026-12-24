@@ -30,7 +30,7 @@ export function registerSetupRoutes(app: FastifyInstance): void {
   app.get("/api/setup/runtimes", async () => {
     const statuses = await probeRuntimeLogins(
       app.services.harnesses.list(),
-      await store.getSettings().catch(() => null),
+      await store.settingsOrNull(),
     );
     // A Re-check that just saw a login must clear a "not logged in" banner now,
     // not when the cached probe next expires.

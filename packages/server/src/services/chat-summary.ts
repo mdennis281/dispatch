@@ -45,7 +45,7 @@ export interface ChatSummary {
 export type SummarizeFn = (input: { chat: { harness?: HarnessKind; subscriptionId?: string }; prompt: string }) => Promise<string>;
 
 export interface ChatSummaryServiceOptions {
-  store: Pick<Store, "getChat" | "readMessages" | "getSettings">;
+  store: Pick<Store, "getChat" | "readMessages" | "settingsOrNull">;
   harnesses?: HarnessRegistry;
   /** Test seam / fake-SDK seam; overrides `harnesses`. */
   generate?: SummarizeFn;
@@ -124,7 +124,7 @@ export class ChatSummaryService {
       this.generate = async ({ chat, prompt }) => {
         const resolved = harnesses.resolve(chat.harness);
         if (!resolved.ok) throw new ProviderUnavailableError(resolved.unavailable);
-        const settings = await opts.store.getSettings().catch(() => null);
+        const settings = await opts.store.settingsOrNull();
         const account = accountOf(chatSubscription(settings, { harness: resolved.harness.kind, subscriptionId: chat.subscriptionId }));
         return resolved.harness.generateText({ prompt, purpose: "summary", maxOutput: 600, timeoutMs: 90_000, account });
       };

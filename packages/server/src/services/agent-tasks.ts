@@ -1543,7 +1543,7 @@ export async function launchAgentTask(
     params?: Record<string, unknown>;
   },
 ): Promise<LaunchAgentTaskResult | null> {
-  const project = await services.store.getProject(input.projectId).catch(() => null);
+  const project = await services.store.projectOrNull(input.projectId);
   if (!project) return null;
 
   const meta = AGENT_TASKS[input.taskId];
@@ -1591,7 +1591,7 @@ export async function launchAgentTask(
     run.harness ??
     projectHarnessOf(
       services.projectConfig?.getDefaults(project.id),
-      await services.store.getSettings().catch(() => null),
+      await services.store.settingsOrNull(),
     );
 
   const parts = buildTaskParts({
@@ -1681,7 +1681,7 @@ async function runOn(
   // provider's catalogue. This is not the half-pick completion the pair rule
   // above forbids: that rule stops a model crossing providers, and a per-provider
   // default cannot.
-  const settings = await services.store.getSettings().catch(() => null);
+  const settings = await services.store.settingsOrNull();
   const provider =
     picked.harness ??
     projectHarnessOf(services.projectConfig?.getDefaults(project.id), settings);

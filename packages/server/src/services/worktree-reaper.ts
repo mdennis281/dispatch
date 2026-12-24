@@ -700,7 +700,7 @@ export class WorktreeReaper {
     return this.enqueue(() => traced(log.child({ chatId }), "chat worktree sweep", async () => {
       const policy = await this.autoPolicy();
       if (!policy.enabled) return { outcomes: [], removed: 0, failed: 0 };
-      const chat = await this.store.getChat(chatId).catch(() => null);
+      const chat = await this.store.chatOrNull(chatId);
       const paths = chat?.worktrees ?? [];
       if (paths.length === 0) return { outcomes: [], removed: 0, failed: 0 };
       // `ignoreGrace`: the grace window stands in for "has this settled?", and
@@ -753,7 +753,7 @@ export class WorktreeReaper {
 
   private async projects(projectId?: string): Promise<Project[]> {
     if (projectId) {
-      const p = await this.store.getProject(projectId).catch(() => null);
+      const p = await this.store.projectOrNull(projectId);
       return p ? [p] : [];
     }
     return this.store.listProjects().then(realProjects).catch(() => []);

@@ -34,7 +34,7 @@ function fakeStore(over: { settings?: Partial<AppSettings>; projects?: string[] 
   const store: IssueWatcherOptions["store"] = {
     listProjects: async () => (over.projects ?? ["p1"]).map((id) => ({ id, repoPath: "/r" }) as Project),
     getProject: async (id) => ({ id, repoPath: "/r" }) as Project,
-    getSettings: async () => ({ ...(over.settings ?? {}) }) as AppSettings,
+    settingsOrNull: async () => ({ ...(over.settings ?? {}) }) as AppSettings,
     listIssueClaims: async (projectId) => [...claims.values()].filter((c) => !projectId || c.projectId === projectId),
     claimIssues: async (rows) => {
       const taken: IssueClaim[] = [];
