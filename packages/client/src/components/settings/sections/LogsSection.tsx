@@ -91,6 +91,8 @@ function LevelPanel() {
       (s) => {
         setState(s);
         setNow(Date.now());
+        // A read that failed during a restart must not leave its error over fresh state.
+        setError(null);
       },
       (e) => setError(message(e)),
     );
