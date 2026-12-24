@@ -15,7 +15,7 @@
  * remembering to add a check. This is for the narrower owner-only surfaces.
  */
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { roleAtLeast, type UserRole } from "@dispatch/shared";
+import { HttpError, roleAtLeast, type UserRole } from "@dispatch/shared";
 
 /** The caller's role, or null for an integration token (which has none). */
 export function requestRole(identity: FastifyRequest["authIdentity"]): UserRole | null {
@@ -24,9 +24,30 @@ export function requestRole(identity: FastifyRequest["authIdentity"]): UserRole 
   return identity.user.role;
 }
 
+export class RoleRefusal extends HttpError {
+  constructor(message: string) {
+    super(403, message);
+  }
+}
+
 /**
- * Refuse unless the caller holds at least `min`. Each route says in its own
- * words what was refused. Returns the sent reply when it refused, else null.
+ * Throw unless the caller holds at least `min`. Each route says in its own
+ * words what was refused.
+ */
+export function requireRole(
+  req: Pick<FastifyRequest, "authIdentity">,
+  min: UserRole,
+  refusals: { token: string; insufficient: string },
+): void {
+  const role = requestRole(req.authIdentity);
+  if (role === null) throw new RoleRefusal(refusals.token);
+  if (!roleAtLeast(role, min)) throw new RoleRefusal(refusals.insufficient);
+}
+
+/**
+ * {@link requireRole} for a route that still answers its own failures: returns
+ * the sent reply when it refused, else null. Forgetting to return it runs the
+ * handler anyway, which is why new routes use the throwing one.
  */
 export function refuseBelowRole(
   req: FastifyRequest,
@@ -34,8 +55,11 @@ export function refuseBelowRole(
   min: UserRole,
   refusals: { token: string; insufficient: string },
 ): FastifyReply | null {
-  const role = requestRole(req.authIdentity);
-  if (role === null) return reply.code(403).send({ error: refusals.token });
-  if (!roleAtLeast(role, min)) return reply.code(403).send({ error: refusals.insufficient });
-  return null;
+  try {
+    requireRole(req, min, refusals);
+    return null;
+  } catch (err) {
+    if (err instanceof RoleRefusal) return reply.code(err.status).send({ error: err.message });
+    throw err;
+  }
 }
