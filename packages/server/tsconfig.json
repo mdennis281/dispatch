@@ -3,14 +3,14 @@
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src",
-    // OFF here only, and deliberately: turning the base config's flag on for
-    // the server surfaced 304 sites on 2026-12-23 — 60 in source across 10
-    // files (media-sniff, worktree, fs-explorer, processes lead) and 244 in
-    // tests across 20 (manager-mcp.test alone has 45). That is past what was
-    // worth grinding through in one sitting, so it stays off until someone
-    // takes it on. To count what remains:
+    // OFF in this program only because it includes the TESTS: 244 sites across
+    // 20 test files on 2026-12-23 (manager-mcp.test alone has 45), and fixing
+    // assertions on fixtures was not worth the churn. Server SOURCE is held to
+    // the flag by tsconfig.src.json, which `pnpm typecheck` runs first; see the
+    // comment there for why the tests could not simply move out of this file.
+    // To count what remains in the tests:
     //   pnpm --filter @dispatch/server exec tsc --noEmit --noUncheckedIndexedAccess
-    // Delete this line once that prints nothing.
+    // Once that prints nothing, delete this line and tsconfig.src.json.
     "noUncheckedIndexedAccess": false,
     "types": ["node"]
   },

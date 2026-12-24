@@ -80,8 +80,9 @@ export async function resolveFsAsset(
   // `resolve` normalizes `..` away, so this is already traversal-free — but it
   // has NOT yet been checked against the roots, so nothing may touch the
   // filesystem with it until the lexical gate below has passed.
-  const abs = isAbsolute(wanted) ? wanted : resolvePath(roots[0], wanted);
-  const real0 = await realpath(roots[0]).catch(() => roots[0]);
+  // roots[0] exists: the `!roots.length` return above.
+  const abs = isAbsolute(wanted) ? wanted : resolvePath(roots[0]!, wanted);
+  const real0 = await realpath(roots[0]!).catch(() => roots[0]!);
   const allowed = await Promise.all(roots.map((r) => realpath(r).catch(() => r)));
 
   // GATE ONE, before any syscall on the caller's path. Two reasons it comes

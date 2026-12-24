@@ -88,7 +88,7 @@ export function skillsTargetDir(
 export function markerOwnerAlive(marker: string): boolean {
   const id = marker.trim();
   if (id === RUN_ID) return true; // ours, this run — a sibling session's dirs
-  const pid = Number.parseInt(id.split("-")[0], 10);
+  const pid = Number.parseInt(id.split("-")[0]!, 10);
   if (!Number.isInteger(pid) || pid <= 0) return true;
   if (pid === process.pid) return false; // our pid, not our run → provably stale
   try {

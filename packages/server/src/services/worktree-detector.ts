@@ -183,9 +183,9 @@ export function parseEnterWorktreeResult(
   const withBranch = /worktree at (.+?) on branch (\S+?)(?=\.(?:\s|$)|\s|$)/.exec(
     text,
   );
-  if (withBranch) return { path: withBranch[1], branch: withBranch[2] };
+  if (withBranch) return { path: withBranch[1]!, branch: withBranch[2]! };
   const bare = /worktree at (.+?)(?:[.]\s|[.]?$|\n)/.exec(text);
-  return bare ? { path: bare[1].trim() } : undefined;
+  return bare ? { path: bare[1]!.trim() } : undefined;
 }
 
 export class WorktreeDetector {
@@ -953,7 +953,7 @@ export function parseWorktreeBranches(command: string): string[] {
       .filter(Boolean)
       .map(stripQuotes);
     if (tokens.length === 0) continue;
-    const first = tokens[0];
+    const first = tokens[0]!;
 
     if (first === "git") {
       if (!tokens.includes("worktree") || !tokens.includes("add")) continue;
@@ -968,7 +968,7 @@ export function parseWorktreeBranches(command: string): string[] {
       if (wtIdx < 0) continue;
       // First non-flag token after `worktree` (skipping `run`/`add`) is the branch.
       for (let i = wtIdx + 1; i < tokens.length; i++) {
-        const b = tokens[i];
+        const b = tokens[i]!;
         if (b === "run" || b === "add") continue;
         if (b.startsWith("-")) continue;
         out.push(b);

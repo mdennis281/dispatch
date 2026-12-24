@@ -148,7 +148,7 @@ export function registerAssetRoutes(app: FastifyInstance): void {
       const dataUrl = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(body.data);
       if (dataUrl) {
         mime = mime ?? dataUrl[1] ?? undefined;
-        b64 = dataUrl[3];
+        b64 = dataUrl[3]!;
       }
 
       let buf: Buffer;
