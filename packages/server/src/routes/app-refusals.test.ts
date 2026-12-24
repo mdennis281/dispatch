@@ -104,12 +104,18 @@ describe("usage", () => {
       "POST /api/usage/reset?subscription=nope",
       "POST /api/usage/reset?subscription=second",
     ]);
+    // A plugin need not declare it async, so it can fail with no promise to reject.
+    vi.spyOn(app.services.harnesses, "find").mockReturnValue({
+      spendReset: () => { throw new Error("the provider threw at once"); },
+    } as never);
+    const threw = await ask(["POST /api/usage/reset?subscription=second"]);
     vi.spyOn(app.services.harnesses, "find").mockReturnValue({} as never);
-    expect([refused, await ask(["POST /api/usage/reset?subscription=second"])].join("\n")).toMatchInlineSnapshot(`
+    expect([refused, threw, await ask(["POST /api/usage/reset?subscription=second"])].join("\n")).toMatchInlineSnapshot(`
       "400 GET /api/usage/subscriptions?refresh=maybe | refresh must be true or false
       400 POST /api/usage/reset | subscription required
       404 POST /api/usage/reset?subscription=nope | unknown account
       502 POST /api/usage/reset?subscription=second | the provider said no
+      502 POST /api/usage/reset?subscription=second | the provider threw at once
       409 POST /api/usage/reset?subscription=second | this provider's resets can only be spent from its own client"
     `);
   });

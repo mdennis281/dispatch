@@ -142,11 +142,15 @@ export function registerUsageRoutes(app: FastifyInstance): void {
     if (!harness?.spendReset) {
       throw new HttpError(409, "this provider's resets can only be spent from its own client");
     }
-    // Everything thrown here is the provider's answer. It is a plugin, with
-    // sentences written for the person and no error types of ours to put them in.
-    const outcome = await harness.spendReset(accountOf(sub)).catch((err: unknown) => {
+    let outcome: ResetSpendResult["outcome"];
+    try {
+      outcome = await harness.spendReset(accountOf(sub));
+    } catch (err) {
+      // Everything thrown here is the provider's answer. It is a plugin, with
+      // sentences written for the person and no error types of ours to put them in.
+      // `try`, not `.catch`: a plugin may throw before it has a promise to reject.
       throw new HttpError(502, err instanceof Error ? err.message : "reset failed", { cause: err });
-    });
+    }
     return { outcome, usage: await usageRow(app, sub, true) };
   });
 }
