@@ -340,7 +340,7 @@ const FIXTURES: Record<string, Fixture> = {
       prompt:
         "mcp-map workflow house-rules instructions:global instructions:project memory-index compact",
       servers:
-        "playwright:bundled:stdio chrome-devtools:bundled:stdio weather:project:http linear:project:http store:project:stdio local:project:stdio",
+        "playwright:bundled:stdio chrome-devtools:bundled:stdio weather:plugin:http linear:project:http store:project:stdio local:project:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -353,7 +353,7 @@ const FIXTURES: Record<string, Fixture> = {
       permissionMode: "default",
       prompt:
         "mcp-map workflow project-index mode house-rules instructions:global instructions:project memory-index",
-      servers: "weather:project:http linear:project:http local:project:stdio",
+      servers: "weather:plugin:http linear:project:http local:project:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -365,7 +365,7 @@ const FIXTURES: Record<string, Fixture> = {
     outline: {
       permissionMode: "auto",
       prompt: "mcp-map workflow house-rules instructions:global",
-      servers: "weather:project:http",
+      servers: "weather:plugin:http",
       dispatch: "secrets confirm session chat github workspace config artifacts project",
       bound:
         "chatId bus broker toolPolicy browserServers terminals artifacts secrets prRegistry github runner chats authoring modes inspect projects messaging signal onSteer now",
@@ -382,7 +382,7 @@ const FIXTURES: Record<string, Fixture> = {
       permissionMode: "auto",
       prompt:
         "mcp-map handoff workflow house-rules instructions:global instructions:project memory-index persona agent",
-      servers: "weather:project:http linear:project:http local:project:stdio",
+      servers: "weather:plugin:http linear:project:http local:project:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -397,7 +397,7 @@ const FIXTURES: Record<string, Fixture> = {
       prompt:
         "mcp-map workflow mode house-rules instructions:global instructions:project memory-index",
       servers:
-        "playwright:bundled:stdio chrome-devtools:bundled:stdio weather:project:http linear:project:http local:project:stdio",
+        "playwright:bundled:stdio chrome-devtools:bundled:stdio weather:plugin:http linear:project:http local:project:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -411,7 +411,7 @@ const FIXTURES: Record<string, Fixture> = {
     outline: {
       permissionMode: "acceptEdits",
       prompt: "mcp-map workflow house-rules instructions:global instructions:project memory-index",
-      servers: "weather:project:stdio quiet:project:stdio",
+      servers: "weather:project:stdio quiet:plugin:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -438,7 +438,7 @@ const FIXTURES: Record<string, Fixture> = {
       prompt:
         "mcp-map workflow terminal-location house-rules instructions:global instructions:project memory-index mcp-location",
       servers:
-        "playwright:bundled:stdio weather:project:http linear:project:http local:project:stdio",
+        "playwright:bundled:stdio weather:plugin:http linear:project:http local:project:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -456,7 +456,7 @@ const FIXTURES: Record<string, Fixture> = {
     outline: {
       permissionMode: "auto",
       prompt: "mcp-map workflow house-rules instructions:global instructions:project memory-index",
-      servers: "weather:project:http linear:project:http local:project:stdio",
+      servers: "weather:plugin:http linear:project:http local:project:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -470,7 +470,7 @@ const FIXTURES: Record<string, Fixture> = {
     outline: {
       permissionMode: "auto",
       prompt: "mcp-map workflow house-rules instructions:global instructions:project memory-index",
-      servers: "weather:project:http linear:project:http local:project:stdio",
+      servers: "weather:plugin:http linear:project:http local:project:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -507,7 +507,7 @@ const FIXTURES: Record<string, Fixture> = {
     outline: {
       permissionMode: "auto",
       prompt: "mcp-map workflow instructions:project",
-      servers: "weather:project:http linear:project:http local:project:stdio",
+      servers: "weather:plugin:http linear:project:http local:project:stdio",
       dispatch:
         "issues secrets confirm session chat github workspace memory mcp config artifacts ssh project",
       bound:
@@ -793,6 +793,28 @@ describe("what a session is started with", () => {
       const captured = await capture(name, fixture);
       captures.push(captured);
       expect(outlineOf(captured)).toEqual(fixture.outline);
+    });
+  }
+
+  // `weather` and `quiet` come from a plugin; in the second chat the project
+  // declares its own `weather`, which shadows the plugin's.
+  const SERVER_LINES: Record<string, string[]> = {
+    "a project chat with everything wired": [
+      "- Bundled: `playwright`, `chrome-devtools` — browser/UI automation.",
+      "- Plugins: `weather` — added by installed Dispatch plugins.",
+      "- Project: `linear`, `store`, `local` — project-specific integrations.",
+    ],
+    "a plugin's mode, with a project server shadowing the plugin's and pins per provider": [
+      "- Plugins: `quiet` — added by installed Dispatch plugins.",
+      "- Project: `weather` — project-specific integrations.",
+    ],
+  };
+  for (const [name, lines] of Object.entries(SERVER_LINES)) {
+    it(`tells the agent where each MCP server came from: ${name}`, async () => {
+      const captured = await capture(name, FIXTURES[name]!);
+      const sent = (captured.session as Dict).pendingSentContext as { sections: { id: string; text: string }[] };
+      const map = sent.sections.find((s) => s.id === "mcp-map")!.text.split("\n");
+      expect(map.filter((l) => /^- (Bundled|Plugins|Project):/.test(l))).toEqual(lines);
     });
   }
 

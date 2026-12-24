@@ -44,9 +44,10 @@ export interface SentContextSection {
 /**
  * Who put an MCP server on the session. `external` is one the RUNTIME attached
  * that Dispatch never configured — a user-level `~/.claude.json` entry, a
- * plugin's. Still on the session, still paying for its schemas.
+ * runtime plugin's. Still on the session, still paying for its schemas.
+ * `plugin` is an installed DISPATCH plugin's.
  */
-export type SentContextMcpOrigin = "dispatch" | "bundled" | "project" | "external";
+export type SentContextMcpOrigin = "dispatch" | "bundled" | "plugin" | "project" | "external";
 
 /** One MCP server handed to the runtime. */
 export interface SentContextMcpServer {
