@@ -243,10 +243,12 @@ export class WorktreeDetector {
    * chat's poll or turn-end gets in between; as one task it held the chain, and
    * so all worktree detection, for the 228 s it took on 2026-12-24.
    */
-  async heal(): Promise<{ projects: number; transcriptsRead: number; transcriptsReused: number }> {
+  async heal(): Promise<{ projects: number; chats: number; transcriptsRead: number }> {
     const projects = await this.gitProjects();
+    let chats = 0;
     for (const project of projects) {
       if (this.stopped) break;
+      chats += await this.primeClaims(project);
       await this.enqueue(() => this.reconcileProject(project))
         .catch(log.swallow("worktree reconcile failed", { projectId: project.id }, { every: 10 * 60_000 }));
     }
@@ -255,11 +257,26 @@ export class WorktreeDetector {
         .then((chats) => this.claims.prune(chats.map((c) => c.id)))
         .catch(log.swallow("transcript claims prune failed"));
     }
-    return {
-      projects: projects.length,
-      transcriptsRead: this.claims.read,
-      transcriptsReused: this.claims.reused,
-    };
+    return { projects: projects.length, chats, transcriptsRead: this.claims.read };
+  }
+
+  /**
+   * Bring the saved claims of a project's transcripts up to date, OUTSIDE the
+   * chain. A pass that finds an ownerless tree needs all of them, and one can
+   * turn up at any moment (a subApp launched on a branch records its tree with no
+   * owner on purpose). Unprimed, that pass would read the whole project from
+   * inside the chain, with every project's detection queued behind it. Only the
+   * first boot after an upgrade reads everything; later ones read what changed.
+   */
+  private async primeClaims(project: Project): Promise<number> {
+    const chats = await this.store.listChats(project.id)
+      .catch(log.fallback([] as Chat[], "chat list unreadable", { projectId: project.id }));
+    for (const { id } of chats) {
+      if (this.stopped) break;
+      // A failure is `loadHistory`'s to report, if anything ever needs this one.
+      if (!this.historyLoaded.has(id)) await this.claims.load(id).catch(() => undefined);
+    }
+    return chats.length;
   }
 
   /** Unsubscribe from the bus + stop polling (teardown). */
@@ -616,9 +633,9 @@ export class WorktreeDetector {
         .listChats(project.id)
         .catch(() => [] as Chat[]);
       // Transcripts are evidence only for a tree with no recorded owner (every
-      // tier of `buildBranchOwners` below 0). With none, reading them cannot
-      // change the answer: on 2026-12-24 all 20 registered trees had an owner,
-      // and boot read 3.5 GB of transcripts to conclude nothing.
+      // tier of `buildBranchOwners` below 0), and with none they cannot change
+      // the answer. That is the usual case: all 20 registered trees had an owner
+      // on 2026-12-24.
       const ids = new Set(projectChats.map((c) => c.id));
       const unowned = [...infoByCanon.values()].some((i) => !i.chatId || !ids.has(i.chatId));
       // Go round again after a load. It can take a minute, and the rewrite below

@@ -596,7 +596,7 @@ describe("WorktreeDetector history-based heal (bug: persisted mis-attribution)",
 
 describe("WorktreeDetector heal cost", () => {
   /** One server restart: a fresh detector, healed, reporting what it had to read. */
-  async function boot(): Promise<{ transcriptsRead: number; transcriptsReused: number }> {
+  async function boot(): Promise<{ chats: number; transcriptsRead: number }> {
     const fresh = new WorktreeDetector({ store, bus, worktrees });
     try {
       await fresh.start();
@@ -606,15 +606,29 @@ describe("WorktreeDetector heal cost", () => {
     }
   }
 
-  it("opens no transcript when every live tree already has a recorded owner", async () => {
+  it("reads no transcript when an ownerless tree turns up after the heal", async () => {
+    // Launching a subApp on a branch records exactly such a tree. The pass that
+    // meets it runs inside the chain, so a whole project's transcripts read there
+    // would stall detection for every project.
     await agentAddsWorktree("feat/aaa");
     await persistWorktreeCommand("chatA", "feat/aaa", 1000);
+    await persistWorktreeCommand("chatB", "feat/late", 2000);
     await store.saveChat(mkChat({ id: "chatA" }));
-    await boot(); // derives the owner once and records it
-    // So that only the skip, not the saved claims, can explain the zeroes.
-    store.stateDb.prepare("DELETE FROM transcript_claims").run();
-    expect(await boot()).toMatchObject({ transcriptsRead: 0, transcriptsReused: 0 });
-    expect((await store.getChat("chatA"))!.worktrees).toHaveLength(1);
+    await store.saveChat(mkChat({ id: "chatB" }));
+    await boot(); // chatA's ownership is on record from here on
+    const live = new WorktreeDetector({ store, bus, worktrees });
+    try {
+      await live.start();
+      await live.heal();
+      const scan = vi.spyOn(store, "scanMessages");
+      await agentAddsWorktree("feat/late");
+      await live.refreshProject("p1");
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      live.stop();
+    }
+    // And it still got the right owner, from the saved claims.
+    expect((await store.getChat("chatB"))!.worktrees).toHaveLength(1);
   });
 
   it("with an unowned tree, re-reads only the transcripts that changed since the last boot", async () => {
@@ -623,12 +637,12 @@ describe("WorktreeDetector heal cost", () => {
     await persistWorktreeCommand("chatB", "feat/another", 1000);
     await store.saveChat(mkChat({ id: "chatA" }));
     await store.saveChat(mkChat({ id: "chatB" }));
-    expect(await boot()).toMatchObject({ transcriptsRead: 2, transcriptsReused: 0 });
-    expect(await boot()).toMatchObject({ transcriptsRead: 0, transcriptsReused: 2 });
+    expect(await boot()).toMatchObject({ chats: 2, transcriptsRead: 2 });
+    expect(await boot()).toMatchObject({ chats: 2, transcriptsRead: 0 });
 
     // chatB turns out to be the creator: its new row must be seen, and win.
     await persistWorktreeCommand("chatB", "feat/ownerless", 2000);
-    expect(await boot()).toMatchObject({ transcriptsRead: 1, transcriptsReused: 1 });
+    expect(await boot()).toMatchObject({ chats: 2, transcriptsRead: 1 });
     expect((await store.getChat("chatB"))!.worktrees).toHaveLength(1);
     expect((await store.getChat("chatA"))!.worktrees).toEqual([]);
   });
@@ -642,7 +656,7 @@ describe("WorktreeDetector heal cost", () => {
       await real(id, visit);
       await store.patchChat("chatA", { title: "renamed during the read" });
     });
-    await boot();
+    await detector.refreshProject("p1"); // no heal first, so the pass itself does the reading
     expect(scan).toHaveBeenCalled();
     const a = await store.getChat("chatA");
     expect(a!.title).toBe("renamed during the read");

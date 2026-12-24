@@ -114,9 +114,9 @@ export async function runWarmPass(d: WarmPassDeps): Promise<void> {
   }
   if (d.isDisposed()) return;
 
-  // Last, with nothing behind it: corrects persisted worktree attribution. It
-  // reads transcripts only for a project holding a tree nobody is recorded as
-  // owning, and then only the ones that changed since they were last read.
+  // Last, with nothing behind it: corrects persisted worktree attribution, and
+  // reads the transcripts that changed since they were last read (all of them on
+  // the first boot that saves what they say).
   await step("worktree heal", () => d.worktreeDetector.heal());
   if (d.isDisposed()) return;
   log.info("warm pass complete", { ms: Date.now() - started, steps: { ...steps } });
