@@ -1,28 +1,25 @@
 /**
  * A worktree's life around the service that makes and removes them: noticing
- * the ones an agent made, removing the ones that landed, and what goes with a
- * removed one (its checkpoints, its MCP ports). Retention sits here too, because
+ * the ones an agent made, removing the ones that landed, and handing a removed
+ * one's MCP ports back. Retention sits here too, because
  * most of what it deletes is what those leave behind.
  */
-import { CheckpointService } from "../checkpoint.js";
 import type { ServiceOverrides, Services } from "../container.js";
 import { RetentionService } from "../retention.js";
 import { WorktreeDetector } from "../worktree-detector.js";
 import { WorktreeReaper } from "../worktree-reaper.js";
 
-type Built = "checkpoints" | "worktreeDetector" | "worktreeReaper" | "retention";
+type Built = "worktreeDetector" | "worktreeReaper" | "retention";
 
-export type WorktreeWiringDeps = Pick<Services, "store" | "bus" | "broker" | "worktrees" | "terminals" | "runner" | "artifacts"> & {
+export type WorktreeWiringDeps = Pick<Services, "store" | "bus" | "broker" | "checkpoints" | "worktrees" | "terminals" | "runner" | "artifacts"> & {
   overrides: Pick<ServiceOverrides, Built>;
   deleteChat: (chatId: string) => Promise<void>;
 };
 
-/** Also sets the four hooks `worktrees` calls when it creates or removes one. */
+/** Also sets the three hooks `worktrees` calls when it creates or removes one. */
 export function wireWorktrees(
-  { store, bus, broker, worktrees, terminals, runner, artifacts, overrides, deleteChat }: WorktreeWiringDeps,
+  { store, bus, broker, checkpoints, worktrees, terminals, runner, artifacts, overrides, deleteChat }: WorktreeWiringDeps,
 ): Pick<Services, Built> {
-  const checkpoints =
-    overrides.checkpoints ?? new CheckpointService({ store, bus });
   // Detects worktrees the AGENT creates during a turn (`pnpm worktree` / `git
   // worktree add` via Bash) and attaches them to the owning chat — the manager
   // never creates them for the agent, so it has to discover them post-turn.
@@ -57,9 +54,6 @@ export function wireWorktrees(
         };
       },
     });
-  // Removing a worktree retires the checkpoints taken in it — the one removal
-  // path the reaper, the UI and the `worktree` tool all share.
-  worktrees.checkpoints = checkpoints;
   // What nothing else ever deletes. `deleteChat` is the route's own full path,
   // which needs the whole container, so it arrives already bound.
   const retention =
@@ -87,5 +81,5 @@ export function wireWorktrees(
   // FROM the broker rather than built here, so the worktree hook and the
   // `prewarm_mcp` tool can never disagree about which port a checkout got.
   worktrees.mcpPrewarm = broker.mcpPrewarm;
-  return { checkpoints, worktreeDetector, worktreeReaper, retention };
+  return { worktreeDetector, worktreeReaper, retention };
 }

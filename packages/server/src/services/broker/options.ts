@@ -14,6 +14,9 @@ import type {
   ProjectConfig,
   SubApp,
   BrowserMcpConfig,
+  ResolvedReviewAgent,
+  BrowserPreviewStatus,
+  PRRef,
 } from "@dispatch/shared";
 import type { ResolvedAgentContext, ProjectConfigDefaults } from "@dispatch/shared";
 import type { Store } from "../../store/index.js";
@@ -34,7 +37,10 @@ import type {
   ReadChatQuery,
   ReadChatResult,
 } from "../inspect.js";
-import type { GitHubService } from "../github.js";
+import type { GitHubService, PrPollSnapshot } from "../github.js";
+import type { ChatMessenger } from "../chat-messenger.js";
+import type { SpawnChatRequest, SpawnChatTarget, SpawnedChat } from "../mcp/spawn-chat-tool.js";
+import type { SessionPrRegistry } from "./pr-bindings.js";
 import type { RunnerService } from "../runner.js";
 import type { WorktreeService } from "../worktree.js";
 import type { PluginToolRegistry } from "../../plugins/tools.js";
@@ -245,6 +251,52 @@ export interface SessionBrokerOptions {
   /** The token ledger (Metrics → Tokens). Optional and fire-and-forget, like `metrics`. */
   tokens?: TokenLedger;
   /**
+   * This project's reviewer identity — the committed policy joined to the
+   * app-wide credential.
+   *
+   * A function rather than a field on the resolved workflow because the token is
+   * a SECRET living outside the repo: `resolveWorkflow` is pure and runs in a
+   * package with no filesystem, so the join has to happen somewhere that can
+   * read the config dir. Absent → `post_review` posts as whoever `gh` is.
+   */
+  resolveReviewer?: (
+    projectId: string | undefined,
+  ) => Promise<{ policy: ResolvedReviewAgent; token?: string } | null>;
+  /**
+   * Hand every `watch_pr` poll to the PR catalog.
+   *
+   * This is what makes ONE poll body worth having. An agent watching its own PR
+   * is already asking GitHub the exact question the background sweep asks, at a
+   * far tighter interval; before this, that answer was read once and thrown
+   * away, and the app went on believing whatever the last sweep had seen.
+   */
+  onPrSnapshot?: (chatId: string, snapshot: PrPollSnapshot) => void;
+  /**
+   * The tracked-PR catalog, for the PR tools' cards. Absent → the tools answer
+   * in prose and the transcript renders them the way it always did.
+   */
+  prRegistry?: SessionPrRegistry;
+  /**
+   * How deep a chat already sits in the sidebar's tree (see `chat-nesting.ts`).
+   *
+   * A function rather than a lookup of the broker's own: the walk follows the
+   * REVIEWER edge as well as the direct one, so it needs the PR records. Absent → every chat reads as depth 0 and the cap never bites, which is
+   * the right failure for a policy whose whole job is to be soft.
+   */
+  chatNestingDepth?: (chatId: string) => Promise<number>;
+  deps?: SessionBrokerDeps;
+}
+
+/**
+ * What a broker reaches that is built around it, handed over in one go by
+ * `SessionBroker.attach`. All of it is required, so forgetting one is a compile
+ * error. It used to be seven separate assignments, and a missing one was a tool
+ * that sessions were silently not offered.
+ *
+ * "Absent" below is a broker nothing was attached to, as in most tests.
+ */
+export interface SessionBrokerAttachments {
+  /**
    * Called when a turn ends in ERROR, with the SDK's message. The broker doesn't
    * interpret it — the ResumeScheduler decides whether it was a usage limit and
    * either moves the chat to a fallback account or schedules it to continue
@@ -254,8 +306,50 @@ export interface SessionBrokerOptions {
    * flattened into `reason`: it carries an exact reset timestamp for the
    * runtimes that report one, which no amount of parsing the prose recovers.
    */
-  onTurnError?: (chatId: string, reason: string | undefined, hit?: HarnessLimitHit) => void;
-  deps?: SessionBrokerDeps;
+  onTurnError: (chatId: string, reason: string | undefined, hit?: HarnessLimitHit) => void;
+  /**
+   * Hand a freshly-created PR to the review watcher. Absent → `create_pr` says so
+   * out loud rather than implying it's watched.
+   */
+  armPrWatch: (chatId: string, ref: PRRef) => void;
+  /**
+   * A session just asked for a review on a PR (`request_review`). Tells the
+   * watcher to poll it and spawn the reviewer now rather than on its next
+   * sweep. Absent → the sweep picks it up, as it always did.
+   */
+  onReviewRequested: (chatId: string, repo: string, number: number) => void;
+  /**
+   * Create + start a chat on the agent's behalf, once the human has approved it
+   * (see `mcp__dispatch-chat__spawn_chat`). Creating a chat goes through the
+   * `createChat` / `ensureSession` pair, which needs the whole service container —
+   * and the container is built around the broker, not before it. Absent → the
+   * tool isn't offered at all, rather than offered and broken.
+   */
+  spawnChat: (input: {
+    request: SpawnChatRequest;
+    project: SpawnChatTarget;
+    /** The chat that asked, so the new one can be traced back to it. */
+    parentChatId: string;
+  }) => Promise<SpawnedChat>;
+  /**
+   * Chat-to-chat messaging (`chat_send` / `chat_ask` / `chat_reply` /
+   * `chat_state`). Late for the same reason as `spawnChat`: WAKING a dormant
+   * target goes through `ensureSession`. Absent -> the four tools are not
+   * offered at all, rather than offered and broken.
+   */
+  messenger: ChatMessenger;
+  /**
+   * The plugin host's contributions — modes and MCP servers. The host adapts
+   * over the services the container builds AROUND this broker, so it cannot
+   * exist yet when the broker is constructed. Absent → no plugin contributes.
+   */
+  plugins: BrokerPluginContributions;
+  /**
+   * The live-preview probe (`GET /api/chats/:id/browser`), so
+   * `request_browser_takeover` can refuse at once when there is no local
+   * browser for the human to drive. Absent -> the tool is not offered at all.
+   */
+  browserPreviewStatus: (chatId: string) => Promise<BrowserPreviewStatus>;
 }
 
 /** The services a session is assembled from, as the broker was built with them. */

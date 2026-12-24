@@ -23,7 +23,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "cm-yields-"));
   store = new Store(dir);
   limits = new LimitLedger(store.stateDb, () => at(23, 59));
-  tokens = new TokenLedger(store.stateDb, () => at(23, 59));
+  tokens = new TokenLedger(store.stateDb, { now: () => at(23, 59) });
 });
 afterEach(async () => {
   store.close();

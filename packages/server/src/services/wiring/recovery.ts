@@ -4,14 +4,11 @@
  * deliberate restart, and the global pause. All three send through a session
  * they may first have to rebuild.
  */
-import { logger } from "../../log.js";
 import type { ServiceOverrides, Services } from "../container.js";
 import { FailoverService } from "../failover.js";
 import { PauseService } from "../pause.js";
 import { RestartResumeService } from "../restart-resume.js";
 import { ResumeScheduler } from "../resume-scheduler.js";
-
-const log = logger("services");
 
 export type RecoveryWiringDeps = Pick<Services, "store" | "bus" | "harnesses" | "logins" | "broker" | "chatProcesses"> & {
   overrides: Pick<ServiceOverrides, "failover" | "resume" | "restartResume">;
@@ -37,12 +34,11 @@ export async function chatsWithProcesses(
   return Object.keys(counts.byChat).filter((id) => mine.has(id));
 }
 
-/** Also hands the broker its `onTurnError`, the one place a limit is visible. */
 export function wireRecovery(
   { store, bus, harnesses, logins, broker, chatProcesses, overrides, ensureSession }: RecoveryWiringDeps,
 ): Pick<Services, "failover" | "resume" | "restartResume" | "pause"> {
   // Usage-limit auto-resume. Constructed AFTER the broker (it sends through it)
-  // and hooked back in below, since a limit is only visible on the broker's
+  // and attached to it in broker.ts, since a limit is only visible on the broker's
   // errored turn-end. `send` goes through the same lazy session path the routes
   // use — by the time a limit lifts the subprocess is long gone.
   // Falling back to another login when one runs out, which the scheduler
@@ -69,9 +65,6 @@ export function wireRecovery(
       },
       failover,
     });
-  broker.onTurnError = (chatId, reason, hit) => {
-    void resume.onTurnError(chatId, reason, hit).catch(log.swallow("auto-resume arm failed", { chatId }));
-  };
   // Auto-resume across a DELIBERATE restart — an update, `app:stop`, Settings →
   // Stop. Same lazy-session `send` as above for the same reason. `interrupt`
   // rather than `stop` backs the undo button: taking back a continuation we sent

@@ -66,10 +66,8 @@ import type {
   SendMode,
   McpServerConfig,
   ContextUsage,
-  ResolvedReviewAgent,
   WorkflowExemption,
   WorkflowExemptionScope,
-  PRRef,
   HarnessKind,
   QueueEntryKind,
 } from "@dispatch/shared";
@@ -87,7 +85,6 @@ import {
   notesWithImages,
   parseBrowserTakeoverAnswer,
   type BrowserTakeoverPayload,
-  type BrowserPreviewStatus,
   type HumanReviewPayload,
   readSshKeyRequest,
   type SecretScope,
@@ -96,13 +93,12 @@ import {
 } from "@dispatch/shared";
 import type { AppSettings, Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
-import type { ChatMessenger } from "./chat-messenger.js";
 import type { TerminalService } from "./terminal.js";
 import type { MemoryService } from "./memory.js";
 import { classifyTool } from "./metrics-classify.js";
 import { ActivityTracker, MAIN_ACTOR } from "./metrics-activity.js";
 import type { MemoryHistoryService } from "./memory-history.js";
-import type { GitHubService, PrPollSnapshot } from "./github.js";
+import type { GitHubService } from "./github.js";
 import type { RunnerService } from "./runner.js";
 import type { WorktreeService } from "./worktree.js";
 import {
@@ -119,7 +115,6 @@ import {
   type SpawnChatConsent,
   type SpawnChatRequest,
   type SpawnChatTarget,
-  type SpawnedChat,
   type ManagerMcpSecrets,
   type ManagerSecretDeleteResult,
   type ManagerSecretRequestResult,
@@ -138,7 +133,6 @@ import { cleanupMaterializedSkills } from "./skill-materializer.js";
 import { inspectCwd } from "./workflow.js";
 import type {
   HarnessEvent,
-  HarnessLimitHit,
   HarnessQuestion,
   HarnessQuestionAnswer,
   HarnessAgentSpec,
@@ -173,8 +167,8 @@ import {
 import { logger } from "../log.js";
 import type {
   BrokerProjectConfig,
-  BrokerPluginContributions,
   BrokerInspect,
+  SessionBrokerAttachments,
   SessionBrokerOptions,
   SessionServices,
 } from "./broker/options.js";
@@ -226,7 +220,6 @@ import { ToolGuards } from "./broker/tool-guards.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
-import { type SessionPrRegistry } from "./broker/pr-bindings.js";
 import {
   outboxText,
   splitAttachments,
@@ -339,99 +332,19 @@ export class SessionBroker {
   private readonly managerMcp?: ManagerMcpBridge;
   private readonly inspect?: BrokerInspect;
   private readonly createProject?: (body: Record<string, unknown>) => Promise<Project>;
-  /** Settable after construction — the scheduler is built after the broker. */
-  onTurnError?: (chatId: string, reason: string | undefined, hit?: HarnessLimitHit) => void;
-  /**
-   * Hand a freshly-created PR to the review watcher. Settable after construction
-   * for the same reason as `onTurnError`: the watcher is built after the broker.
-   * Absent → `create_pr` says so out loud rather than implying it's watched.
-   */
-  armPrWatch?: (chatId: string, ref: PRRef) => void;
-  /**
-   * A session just asked for a review on a PR (`request_review`). Tells the
-   * watcher to poll it and spawn the reviewer now rather than on its next
-   * sweep. Set after construction for the same reason as `armPrWatch`.
-   * Absent → the sweep picks it up, as it always did.
-   */
-  onReviewRequested?: (chatId: string, repo: string, number: number) => void;
-  /**
-   * This project's reviewer identity — the committed policy joined to the
-   * app-wide credential. Settable after construction for the same reason as
-   * `armPrWatch`.
-   *
-   * A function rather than a field on the resolved workflow because the token is
-   * a SECRET living outside the repo: `resolveWorkflow` is pure and runs in a
-   * package with no filesystem, so the join has to happen somewhere that can
-   * read the config dir. Absent → `post_review` posts as whoever `gh` is.
-   */
-  resolveReviewer?: (
-    projectId: string | undefined,
-  ) => Promise<{ policy: ResolvedReviewAgent; token?: string } | null>;
-  /**
-   * Hand every `watch_pr` poll to the PR catalog. Settable after construction
-   * for the same reason as `armPrWatch`: the registry is built after the broker.
-   *
-   * This is what makes ONE poll body worth having. An agent watching its own PR
-   * is already asking GitHub the exact question the background sweep asks, at a
-   * far tighter interval; before this, that answer was read once and thrown
-   * away, and the app went on believing whatever the last sweep had seen.
-   */
-  onPrSnapshot?: (chatId: string, snapshot: PrPollSnapshot) => void;
-  /**
-   * The tracked-PR catalog, for the PR tools' cards. Settable after
-   * construction for the same reason as `armPrWatch`: the registry is built
-   * after the broker. Absent → the tools answer in prose and the transcript
-   * renders them the way it always did.
-   */
-  prRegistry?: SessionPrRegistry;
-  /**
-   * Create + start a chat on the agent's behalf, once the human has approved it
-   * (see `mcp__dispatch-chat__spawn_chat`). Settable after construction for the same
-   * reason as `onTurnError`: creating a chat goes through `createChat`
-   * / `ensureSession` pair, which needs the whole service container — and the
-   * container is built around the broker, not before it. Absent → the tool isn't
-   * offered at all, rather than offered and broken.
-   */
-  spawnChat?: (input: {
-    request: SpawnChatRequest;
-    project: SpawnChatTarget;
-    /** The chat that asked, so the new one can be traced back to it. */
-    parentChatId: string;
-  }) => Promise<SpawnedChat>;
-  /**
-   * How deep a chat already sits in the sidebar's tree (see `chat-nesting.ts`).
-   *
-   * Settable after construction for the same reason as `spawnChat`, and for a
-   * more specific one: the walk follows the REVIEWER edge as well as the direct
-   * one, so it needs the PR record store the container owns and the broker does
-   * not. Absent → every chat reads as depth 0 and the cap never bites, which is
-   * the right failure for a policy whose whole job is to be soft.
-   */
-  chatNestingDepth?: (chatId: string) => Promise<number>;
-  /**
-   * Chat-to-chat messaging (`chat_send` / `chat_ask` / `chat_reply` /
-   * `chat_state`). Settable after construction for the same reason as
-   * `spawnChat`: WAKING a dormant target goes through
-   * `ensureSession`, which needs the whole service container, and the container
-   * is built around the broker rather than before it. Absent -> the four tools
-   * are not offered at all, rather than offered and broken.
-   */
-  messenger?: ChatMessenger;
-  /**
-   * The plugin host's contributions — modes and MCP servers. Settable after
-   * construction for the same reason `messenger` is: the plugin host adapts
-   * over the services the container builds AROUND this broker, so it cannot
-   * exist yet when the broker is constructed. Absent → no plugin contributes.
-   */
-  plugins?: BrokerPluginContributions;
-  /**
-   * The live-preview probe (`GET /api/chats/:id/browser`), so
-   * `request_browser_takeover` can refuse at once when there is no local
-   * browser for the human to drive. Assigned after construction because the
-   * preview service is built after the broker. Absent -> the tool is not
-   * offered at all.
-   */
-  browserPreviewStatus?: (chatId: string) => Promise<BrowserPreviewStatus>;
+  // What each of these four is for is on `SessionBrokerOptions`.
+  readonly resolveReviewer: SessionBrokerOptions["resolveReviewer"];
+  readonly onPrSnapshot: SessionBrokerOptions["onPrSnapshot"];
+  readonly prRegistry: SessionBrokerOptions["prRegistry"];
+  readonly chatNestingDepth: SessionBrokerOptions["chatNestingDepth"];
+  // Set by `attach`, and absent until then. Described on `SessionBrokerAttachments`.
+  readonly onTurnError?: SessionBrokerAttachments["onTurnError"];
+  readonly armPrWatch?: SessionBrokerAttachments["armPrWatch"];
+  readonly onReviewRequested?: SessionBrokerAttachments["onReviewRequested"];
+  readonly spawnChat?: SessionBrokerAttachments["spawnChat"];
+  readonly messenger?: SessionBrokerAttachments["messenger"];
+  readonly plugins?: SessionBrokerAttachments["plugins"];
+  readonly browserPreviewStatus?: SessionBrokerAttachments["browserPreviewStatus"];
   private readonly genId: () => string;
   private readonly now: () => number;
   private readonly stopTimeoutMs: number;
@@ -525,7 +438,10 @@ export class SessionBroker {
     this.managerMcp = opts.managerMcp;
     this.inspect = opts.inspect;
     this.createProject = opts.createProject;
-    this.onTurnError = opts.onTurnError;
+    this.resolveReviewer = opts.resolveReviewer;
+    this.onPrSnapshot = opts.onPrSnapshot;
+    this.prRegistry = opts.prRegistry;
+    this.chatNestingDepth = opts.chatNestingDepth;
     this.genId = opts.deps?.genId ?? (() => nanoid());
     this.now = opts.deps?.now ?? (() => Date.now());
     this.stopTimeoutMs = opts.deps?.stopTimeoutMs ?? STOP_TIMEOUT_MS;
@@ -581,6 +497,11 @@ export class SessionBroker {
       services: () => this.services(),
       plugins: () => this.plugins,
     });
+  }
+
+  /** Hand over what is built around the broker. Called once, before any session starts. */
+  attach(late: SessionBrokerAttachments): void {
+    Object.assign(this, late);
   }
 
   /* --------------------------------------------------------- public API */

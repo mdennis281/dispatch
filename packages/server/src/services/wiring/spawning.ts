@@ -1,14 +1,9 @@
 /**
- * Spawned chats and the word that comes back from them: `spawn_chat` itself, how
- * deep a tree may get, and the two notices that wake a chat whose child or whose
- * background command has finished.
+ * The two notices that wake a chat: a chat it spawned has finished, or a command
+ * it left running in the background has.
  */
-import { isChatWorking, type Chat } from "@dispatch/shared";
-import { readFault } from "../../store/read-fault.js";
+import { isChatWorking } from "@dispatch/shared";
 import { ChatCompletionNotices } from "../chat-completion-notice.js";
-import type { CreateChatInput } from "../chat-creation.js";
-import { chatNestingDepth } from "../chat-nesting.js";
-import { spawnChat } from "../chat-spawn.js";
 import type { ServiceOverrides, Services } from "../container.js";
 import { readRunOutcome } from "../run-outcome.js";
 import { TerminalExitNotices } from "../terminal-exit-notice.js";
@@ -17,15 +12,13 @@ export type SpawningWiringDeps = Pick<Services, "store" | "bus" | "broker" | "te
   overrides: Pick<ServiceOverrides, "chatCompletionNotices" | "noticeGate">;
   /** A turn is about to open here, so the chat has not finished. */
   hasPendingWork: (chatId: string) => boolean;
-  createChat: (input: CreateChatInput) => Promise<Chat>;
   ensureSession: (chatId: string) => Promise<unknown>;
 };
 
-/** Also gives the broker `spawnChat` and `chatNestingDepth`. */
 export function wireSpawning(
-  { store, bus, broker, terminals, chatMessenger, overrides, hasPendingWork, createChat, ensureSession }: SpawningWiringDeps,
+  { store, bus, broker, terminals, chatMessenger, overrides, hasPendingWork, ensureSession }: SpawningWiringDeps,
 ): Pick<Services, "chatCompletionNotices"> & { terminalExitNotices: TerminalExitNotices } {
-  // "A chat you spawned finished a run" — armed by `broker.spawnChat` below,
+  // "A chat you spawned finished a run" — armed by `broker.spawnChat`,
   // found again after a restart through `Chat.notifyChatId`, delivered over the
   // messenger above. Disposed in `dispose()` so a pending notice is not a
   // reason the process stays up.
@@ -82,19 +75,5 @@ export function wireSpawning(
       await broker.sendMessage(chatId, text, { parts, sendMode: "steer", keepPendingQuestions: true });
     },
   });
-  // The nesting walk needs BOTH parent edges, and the reviewer one is a PR
-  // record rather than a chat field — so it is assigned here, where the store
-  // is, for the same reason `spawnChat` below is.
-  broker.chatNestingDepth = (chatId) =>
-    chatNestingDepth(chatId, {
-      getChat: (id) => store.chatOrNull(id),
-      prAuthorChatId: (key) =>
-        store
-          .getPrRecord(key)
-          .then((row) => row?.chatId ?? null)
-          .catch(readFault("PR record", { pr: key })),
-    });
-  broker.spawnChat = (input) =>
-    spawnChat({ store, broker, chatCompletionNotices, createChat, ensureSession }, input);
   return { chatCompletionNotices, terminalExitNotices };
 }

@@ -4,8 +4,10 @@
  */
 import { findSubscription, pinnedIdOf, spawnedPurposeLabel, type Chat } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
+import { readFault } from "../store/read-fault.js";
 import type { ChatCompletionNotices } from "./chat-completion-notice.js";
 import type { CreateChatInput } from "./chat-creation.js";
+import { chatNestingDepth } from "./chat-nesting.js";
 import type { SessionBroker } from "./session-broker.js";
 import type { SpawnedChat } from "./mcp/spawn-chat-tool.js";
 import { chatSubscription } from "./subscriptions.js";
@@ -23,6 +25,19 @@ export interface SpawnChatDeps {
 
 /** The request the human approved, where it goes, and who asked. */
 export type SpawnChatInput = Parameters<NonNullable<SessionBroker["spawnChat"]>>[0];
+
+// The nesting walk needs BOTH parent edges, and the reviewer one is a PR
+// record rather than a chat field — so both are looked up in the store.
+export function nestingDepthOf(store: Pick<Store, "chatOrNull" | "getPrRecord">, chatId: string): Promise<number> {
+  return chatNestingDepth(chatId, {
+    getChat: (id) => store.chatOrNull(id),
+    prAuthorChatId: (key) =>
+      store
+        .getPrRecord(key)
+        .then((row) => row?.chatId ?? null)
+        .catch(readFault("PR record", { pr: key })),
+  });
+}
 
 // `mcp__dispatch-chat__spawn_chat`: an agent starting ANOTHER chat, after the human
 // approved it (the broker asks; this only runs once they said yes). Deliberately

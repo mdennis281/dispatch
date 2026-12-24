@@ -73,7 +73,7 @@ export async function reservedDispatchPorts(ownPort: number): Promise<ReturnType
   });
 }
 
-/** Also makes the plugins a source of guidance for `authored` and of modes and MCP servers for the broker. */
+/** Also makes the plugins a source of guidance for `authored`. */
 export function wirePlugins(
   {
     config, store, bus, broker, harnesses, logins, secrets, sshKeys, terminals, terminalBackends, authored,
@@ -170,13 +170,11 @@ export function wirePlugins(
           };
         }),
     });
-  // The `plugin` scope and the plugin mode/MCP homes. Wired after the fact
-  // because both consumers were constructed before the host existed; until
-  // this line they behave as if no plugin were installed, and `GET /api/modes`
-  // and the broker read these live so a toggle in Settings takes effect on the
-  // next session without a restart.
+  // The `plugin` scope. Wired after the fact because its consumer was
+  // constructed before the host existed; until this line it behaves as if no
+  // plugin were installed. The broker, for the plugin mode/MCP homes, is the
+  // other one (see broker.ts).
   authored.setPluginSource(plugins);
-  broker.plugins = plugins;
   const pluginInspector: PluginInspector =
     overrides.pluginInspector ??
     new PluginInspector({

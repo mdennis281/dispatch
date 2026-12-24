@@ -1,7 +1,6 @@
 /**
- * What chats used, and what each account has left. Two steps, because the
- * ledger is built early (the broker records into it from its first turn) and
- * the limit readings on top of it are not needed until later.
+ * What chats used, and what each account has left. Built before the broker,
+ * which records into the ledgers from its first turn.
  */
 import type { ServiceOverrides, Services } from "../container.js";
 import { LimitLedger } from "../limit-ledger.js";
@@ -13,9 +12,11 @@ import { TokenLedger } from "../metrics-tokens.js";
 import { MetricsService } from "../metrics.js";
 import { snapshotOfLimits } from "../usage-read.js";
 
-export function wireUsageLedger({ store, overrides }: Pick<Services, "store"> & {
-  overrides: Pick<ServiceOverrides, "metrics" | "metricsBackfill" | "tokens">;
-}): Pick<Services, "metrics" | "metricsBackfill" | "tokens"> & { tokenBackfill: TokenBackfill } {
+type Built = "metrics" | "metricsBackfill" | "tokens" | "limits" | "limitSampler" | "metricsReader";
+
+export function wireUsage({ store, bus, harnesses, overrides }: Pick<Services, "store" | "bus" | "harnesses"> & {
+  overrides: Pick<ServiceOverrides, "metrics" | "metricsBackfill" | "tokens" | "metricsWorker">;
+}): Pick<Services, Built> & { tokenBackfill: TokenBackfill } {
   // The usage ledger. Constructed before the broker because the broker RECORDS
   // into it; per-instance (it lives in `.data`, never the shared `config/`) for
   // the same reason `runners.json` is — two processes writing one SQLite file
@@ -23,17 +24,6 @@ export function wireUsageLedger({ store, overrides }: Pick<Services, "store"> & 
   const metrics = overrides.metrics ?? new MetricsService({ db: store.stateDb });
   const metricsBackfill =
     overrides.metricsBackfill ?? new MetricsBackfill({ store, metrics });
-  const tokens = overrides.tokens ?? new TokenLedger(store.stateDb);
-  const tokenBackfill = new TokenBackfill({ store, metrics, tokens });
-  return { metrics, metricsBackfill, tokens, tokenBackfill };
-}
-
-/** Also has `tokens` nudge the sampler after a turn that spent from an account. */
-export function wireUsageLimits(
-  { store, bus, harnesses, metrics, tokens, overrides }: Pick<Services, "store" | "bus" | "harnesses" | "metrics" | "tokens"> & {
-    overrides: Pick<ServiceOverrides, "metricsWorker">;
-  },
-): Pick<Services, "limits" | "limitSampler" | "metricsReader"> {
   // Limit history, and the header meter's live feed. Every provider that
   // declares `usageLimits` is read on one adaptive schedule through
   // `Harness.readLimits`, and each good read fans out to every tab as
@@ -50,9 +40,12 @@ export function wireUsageLimits(
   // A turn that just spent from an account is the best reason to look at that
   // account's windows again; the sampler's floor keeps it to one read per
   // five minutes however many turns run.
-  tokens.onRecord = (lines) => {
-    for (const id of new Set(lines.map((l) => l.subscriptionId))) limitSampler.nudge(id);
-  };
+  const tokens = overrides.tokens ?? new TokenLedger(store.stateDb, {
+    onRecord: (lines) => {
+      for (const id of new Set(lines.map((l) => l.subscriptionId))) limitSampler.nudge(id);
+    },
+  });
+  const tokenBackfill = new TokenBackfill({ store, metrics, tokens });
   const metricsReader = new MetricsReader({
     db: store.stateDb,
     metrics,
@@ -60,5 +53,5 @@ export function wireUsageLimits(
     limits,
     useWorker: overrides.metricsWorker ?? !process.env.VITEST,
   });
-  return { limits, limitSampler, metricsReader };
+  return { metrics, metricsBackfill, tokens, tokenBackfill, limits, limitSampler, metricsReader };
 }

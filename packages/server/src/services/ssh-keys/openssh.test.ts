@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { generateKeyPairSync, type KeyObject } from "node:crypto";
+import { createPrivateKey, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,6 +90,48 @@ describe("openssh keys", () => {
     expect(() => parsePrivateKey(locked)).toThrow(/passphrase/);
     expect(() => parsePrivateKey(locked, "wrong")).toThrow(/passphrase/);
     expect(parsePrivateKey(locked, "pw").key.type).toBe("ssh-ed25519");
+  });
+
+  /*
+   * CBC notices a wrong key only by its padding, and ~1 wrong passphrase in 256
+   * decrypts to bytes that end in valid padding. OpenSSL then fails to PARSE the
+   * garbage instead of saying "bad decrypt". The test above met that by chance
+   * and failed a Release run (#661), so go and find such a passphrase every time.
+   * The cap is out of reach: missing 20,000 times running is under 1 in 10^30.
+   */
+  it.each([
+    ["PKCS#8", () => generateKeyPairSync("ed25519").privateKey, "pkcs8"],
+    ["SEC1", () => generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey, "sec1"],
+  ] as const)("blames the passphrase when a wrong one decrypts %s to well-padded garbage", (_label, make, type) => {
+    const locked = make().export({ type, format: "pem", cipher: "aes-256-cbc", passphrase: "pw" }).toString();
+    const collides = (passphrase: string) => {
+      try {
+        createPrivateKey({ key: locked, passphrase });
+        return false;
+      } catch (err) {
+        return !/bad decrypt/i.test(String(err));
+      }
+    };
+    let wrong: string | undefined;
+    for (let i = 0; i < 20_000 && wrong === undefined; i++) if (collides(`wrong-${i}`)) wrong = `wrong-${i}`;
+    expect(wrong).toBeDefined();
+    expect(() => parsePrivateKey(locked, wrong)).toThrow("That passphrase does not open this key, or the file is damaged.");
+  }, 30_000);
+
+  it("does not blame the passphrase when OpenSSL won't load the key's cipher", () => {
+    // OpenSSL 3 keeps DES in its legacy provider, so node can't export such a
+    // key; relabelling an AES one is enough, as the cipher lookup fails first.
+    const locked = generateKeyPairSync("ec", { namedCurve: "P-256" })
+      .privateKey.export({ type: "sec1", format: "pem", cipher: "aes-256-cbc", passphrase: "pw" })
+      .toString()
+      .replace(/DEK-Info: .*/, "DEK-Info: DES-CBC,0011223344556677");
+    expect(() => parsePrivateKey(locked, "pw")).toThrow(/^Not a readable private key: .*digital envelope routines/);
+  });
+
+  it("does not blame the passphrase for a damaged key that was never encrypted", () => {
+    const pem = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    const damaged = pem.replace(/\n[^\n]+\n/, "\nAAAA\n");
+    expect(() => parsePrivateKey(damaged, "pw")).toThrow(/^Not a readable private key/);
   });
 
   it("refuses an encrypted OpenSSH key with the command that strips it", () => {

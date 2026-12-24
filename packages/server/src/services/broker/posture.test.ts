@@ -22,11 +22,11 @@ describe("which definition of a mode wins", () => {
 
   it("the chat's own project, then the store, then a plugin, then the built-in", async () => {
     t = await scriptedBroker({ projectConfig: inProjects({ mine: { a: mode("a", "plan") } }) });
-    // Assigned after construction, as `container.ts` does.
-    t.broker.plugins = {
+    // Set after construction, as `attach` does.
+    Object.assign(t.broker, { plugins: {
       mcpServers: () => [],
       modes: () => [mode("a", "bypassPermissions"), mode("b", "bypassPermissions"), mode("c", "acceptEdits"), mode("plan", "default")],
-    };
+    } });
     for (const id of ["a", "b"]) await t.store.saveMode(mode(id, "default"));
     const of = (id: string) => t.broker.permissionModeOf(id, "mine");
     expect([await of("a"), await of("b"), await of("c")]).toEqual(["plan", "default", "acceptEdits"]);
