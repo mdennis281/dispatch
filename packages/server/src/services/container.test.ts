@@ -477,7 +477,7 @@ describe("broker.spawnChat attribution", () => {
   const PARENT = "parent_chat";
 
   async function spawn(
-    parent: Partial<Chat> | null,
+    parent: Partial<Chat> | Error | null,
     request: SpawnChatRequest = {
       prompt: "Migrate the cloud save slots.",
       title: "save migration",
@@ -505,10 +505,13 @@ describe("broker.spawnChat attribution", () => {
           },
           // Two callers with different needs: `ensureSession` looks up the chat
           // just created, the peer stamp looks up its parent.
-          getChat: async (id: string) =>
-            id === PARENT ? parent : (saved.find((c) => c.id === id) ?? null),
+          getChat: async (id: string) => {
+            if (id !== PARENT) return saved.find((c) => c.id === id) ?? null;
+            if (parent instanceof Error) throw parent;
+            return parent;
+          },
           chatOrNull: async (id: string) =>
-            id === PARENT ? parent : (saved.find((c) => c.id === id) ?? null),
+            id !== PARENT ? (saved.find((c) => c.id === id) ?? null) : parent instanceof Error ? null : parent,
         }),
         bus: new EventBus(),
       },
@@ -594,6 +597,10 @@ describe("broker.spawnChat attribution", () => {
       // before anyone reads the row, and a transcript can't be rewritten.
       peer: { chatId: PARENT, title: "Steam cloud save", projectId: "hivebreak" },
     });
+  });
+
+  it("refuses the spawn when the parent's record is unreadable, rather than guessing its mode", async () => {
+    await expect(spawn(new Error("EBUSY"))).rejects.toThrow("EBUSY");
   });
 
   it("still stamps the sender when the parent can no longer be read", async () => {

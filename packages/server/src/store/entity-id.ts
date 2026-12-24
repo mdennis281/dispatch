@@ -1,10 +1,11 @@
 /**
- * What may become a path segment, and the error for what may not.
+ * What may become a path segment or a project id, and the errors for what may not.
  *
  * Its own module so `read-fault.ts` can tell a caller's bad id from a fault in
  * the store without importing the Store that imports it.
  */
 import { basename } from "node:path";
+import { GLOBAL_PROJECT_ID } from "@dispatch/shared";
 
 /**
  * Every id that is allowed to become a path segment.
@@ -73,4 +74,37 @@ export function assertEntityId(kind: string, id: string): string {
   // every future PR that touches these lines (which is how the original bug was
   // found), and it trains people to wave alerts through.
   return basename(id);
+}
+
+/**
+ * Raised when the reserved project id is not available on this install.
+ *
+ * Fatal on purpose. The alternative is a boot that leaves a real project's
+ * chats resolving to the synthesized global project — a silent posture change
+ * on somebody's live conversations — and a log line nobody reads.
+ *
+ * Carries the message VERBATIM rather than wrapping it in advice. It used to
+ * append "fix the underlying error and start again", which was true of the
+ * migration this replaced and is wrong of a refusal: the fix is a procedure
+ * the caller spells out, and a trailing sentence of generic consolation
+ * landed after the numbered steps telling the reader to do something else.
+ */
+export class ReservedProjectIdError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ReservedProjectIdError";
+  }
+}
+
+/**
+ * Raised when a write targets the reserved pseudo-project, which has no row on
+ * disk and must not acquire one. A 400 rather than a 403: the id is simply not
+ * a project anybody may create or remove.
+ */
+export class ReservedProjectError extends Error {
+  readonly statusCode = 400;
+  constructor() {
+    super(`"${GLOBAL_PROJECT_ID}" is reserved and cannot be created, edited or deleted`);
+    this.name = "ReservedProjectError";
+  }
 }

@@ -55,7 +55,7 @@ export const ReapBlockerSchema = z.enum([
   "too-new",
   /** Already gone from disk (git metadata is stale; `prune` handles it). */
   "missing",
-  /** A git call failed or timed out, so cleanliness is unknown. */
+  /** A git call failed or timed out, or who is working where could not be read. */
   "unreadable",
 ]);
 export type ReapBlocker = z.infer<typeof ReapBlockerSchema>;

@@ -439,3 +439,13 @@ describe("ProjectConfigArchive — export/import round-trip", () => {
     expect(await archive.importArchive("nope", Buffer.alloc(0))).toBeNull();
   });
 });
+
+describe("unreadable settings", () => {
+  it("writes no config dir, rather than one in the default place", async () => {
+    await seedProject();
+    await writeFile(join(dataDir, "config.json"), "{");
+    const archive = new ProjectConfigArchive({ store, projectConfig: new ProjectConfigService({ store, bus, watch: () => null }) });
+    await expect(archive.scaffold("hivebreak")).rejects.toThrow();
+    expect(existsSync(join(repoDir, ".dispatch"))).toBe(false);
+  });
+});

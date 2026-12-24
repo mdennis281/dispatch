@@ -277,11 +277,13 @@ export class ProjectConfigArchive {
   ): Promise<ScaffoldResult | null> {
     const project = await this.store.projectOrNull(projectId);
     if (!project) return null;
-    const settings = await this.store.settingsOrNull();
+    // Strict: unread, `projectConfigLocation` falls back to the shipped default and the files
+    // are written somewhere the owner did not choose, possibly into their repo.
+    const settings = await this.store.getSettings();
     const target = resolvePlacementDir(
       project,
       this.store.projectConfigDir(project.id),
-      settings?.projectConfigLocation,
+      settings.projectConfigLocation,
     );
     const dir = target.dir;
     // Writing into a repo means creating directories in the human's workspace, so
@@ -395,11 +397,11 @@ export class ProjectConfigArchive {
     if (!project) return null;
     const entries = unzipSync(buffer);
     if (!entries.length) throw new Error("archive is empty");
-    const settings = await this.store.settingsOrNull();
+    const settings = await this.store.getSettings(); // strict, as in `scaffold`
     const target = resolvePlacementDir(
       project,
       this.store.projectConfigDir(project.id),
-      settings?.projectConfigLocation,
+      settings.projectConfigLocation,
     );
     // Same guard as scaffold and relocate, for the same reason: an import that
     // lands on a repo placement must not resolve `.dispatch` against the

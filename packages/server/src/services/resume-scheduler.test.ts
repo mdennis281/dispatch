@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isLimitSentence, parseSessionLimit, composeMessageText, type Chat, type MessagePart } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { EventBus } from "../bus.js";
-import { ResumeScheduler, RESUME_PROMPT, FAILOVER_PROMPT } from "./resume-scheduler.js";
+import { ResumeScheduler, RESUME_PROMPT, RESUME_READ_RETRY_MS, FAILOVER_PROMPT } from "./resume-scheduler.js";
 
 /** The sentence the SDK actually ends the turn with (verbatim from a transcript). */
 const LIMIT = "You've hit your session limit · resets 4:50pm (America/Chicago)";
@@ -228,6 +228,34 @@ describe("ResumeScheduler", () => {
       level: "info",
       text: "Usage limit lifted — continuing automatically.",
     });
+  });
+
+  it("puts the resume back when the chat cannot be read, instead of dropping it", async () => {
+    const s = makeScheduler();
+    const plan = await s.onTurnError("c1", LIMIT);
+    clock = plan!.at;
+    const read = store.getChat.bind(store);
+    store.getChat = async () => {
+      throw new Error("EBUSY");
+    };
+    await tick(s);
+    expect(sent).toEqual([]);
+    expect(s.isArmed("c1")).toBe(true);
+    expect(timers[0]!.ms).toBe(RESUME_READ_RETRY_MS);
+
+    store.getChat = read;
+    clock += RESUME_READ_RETRY_MS;
+    await tick(s);
+    expect(sent.map((m) => m.chatId)).toEqual(["c1"]);
+  });
+
+  it("re-arms the readable chats at boot when another record is corrupt", async () => {
+    await makeScheduler().onTurnError("c1", LIMIT);
+    mkdirSync(join(dir, "chats", "broken"), { recursive: true });
+    writeFileSync(join(dir, "chats", "broken", "chat.json"), "{");
+    const rebooted = makeScheduler();
+    await rebooted.restore();
+    expect(rebooted.isArmed("c1")).toBe(true);
   });
 
   it("re-sleeps instead of firing early when the timer wakes ahead of time", async () => {

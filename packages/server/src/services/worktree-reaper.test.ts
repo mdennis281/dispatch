@@ -362,6 +362,22 @@ describe("WorktreeReaper.plan — what blocks a removal", () => {
     expect((await judge(p)).blockers).toEqual([]);
   });
 
+  gitIt("reaps nothing while any chat record is unreadable", async () => {
+    // One corrupt chat.json used to empty the busy list, and the running chat's
+    // merged, clean worktree went out from under it on the next sweep.
+    const p = await makeBranchWorktree("feat/unknown");
+    await push(p, "feat/unknown");
+    await mergeToMain("feat/unknown");
+    await store.saveChat(mkChat({ status: "running" }));
+    await attach("chatA", p);
+    await mkdir(join(dataDir, "chats", "broken"), { recursive: true });
+    await writeFile(join(dataDir, "chats", "broken", "chat.json"), "{");
+
+    expect((await judge(p)).blockers).toContain("unreadable");
+    expect((await reaper.sweep()).removed).toBe(0);
+    expect(existsSync(p)).toBe(true);
+  });
+
   gitIt("blocks while a live shell is sitting in it", async () => {
     const p = await makeBranchWorktree("feat/shell");
     await push(p, "feat/shell");

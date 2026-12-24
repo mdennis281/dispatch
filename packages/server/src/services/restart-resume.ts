@@ -49,6 +49,9 @@ import {
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import { readInstalledRelease } from "./release.js";
+import { logger } from "../log.js";
+
+const log = logger("restart-resume");
 
 /**
  * How long an interruption stays resumable.
@@ -282,8 +285,9 @@ export class RestartResumeService {
           written += 1;
           this.captured.set(entry.chatId, at);
         }
-      } catch {
-        /* one unwritable record must not cost the others theirs */
+      } catch (err) {
+        // One unwritable record must not cost the others theirs.
+        log.warn("restart ticket not written, chat will not resume", { chatId: entry.chatId, err });
       }
     }
     // Whatever is left in `earlier` is absent from `live`, i.e. it came to rest
@@ -320,7 +324,7 @@ export class RestartResumeService {
       // timer with no caller, so an unhandled rejection here would be fatal to
       // the process. `drain()` only attaches a handler later, if ever.
       this.inflight = this.run()
-        .catch(() => {})
+        .catch(log.swallow("resume after restart failed"))
         .finally(() => {
           this.inflight = null;
         });
@@ -386,7 +390,11 @@ export class RestartResumeService {
   private async run(): Promise<void> {
     if (this.disposed) return;
     this.ranAt = this.now();
-    const chats = await this.store.listChats().catch(() => [] as Chat[]);
+    // `listReadableChats`: `listChats` rejects over a single corrupt record, and catching
+    // that here meant one bad chat.json cost EVERY interrupted chat its resume, in silence.
+    const chats = await this.store
+      .listReadableChats()
+      .catch(log.fallback([] as Chat[], "no chats could be listed, nothing resumed"));
     const pending = chats.filter((c) => c.interruption && !c.interruption.settledAt);
     if (pending.length === 0) return;
 
@@ -403,7 +411,7 @@ export class RestartResumeService {
     // tick is how a boot turns into a swap storm on the way to that cap.
     for (const chat of pending) {
       if (this.disposed) return;
-      await this.settle(chat).catch(() => {});
+      await this.settle(chat).catch(log.swallow("resume after restart failed", { chatId: chat.id }));
     }
     this.publish();
   }
