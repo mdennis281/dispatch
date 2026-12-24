@@ -107,6 +107,17 @@ describe("requests.log", () => {
     expect(text).toContain("GET /api/chats/:id/messages");
   });
 
+  it("prints what an error was thrown in place of, and the stack of that", async () => {
+    app.get("/api/wrapped", async () => {
+      throw new HttpError(500, "The plugin failed.", { cause: Object.assign(new Error("disk held"), { code: "EBUSY" }) });
+    });
+    await app.inject({ method: "GET", url: "/api/wrapped" });
+    await app.close();
+    const text = await logText();
+    expect(text).toContain("HttpError: The plugin failed. <- EBUSY: disk held");
+    expect(text).toMatch(/at .+request-log\.test/);
+  });
+
   it("sends the same failure to the unified log, as fields, with the stack and the request id", async () => {
     resetLoggingForTest({});
     const logs = captureLogs({ level: "warn" });

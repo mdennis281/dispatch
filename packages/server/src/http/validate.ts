@@ -85,9 +85,24 @@ export function parseParams<S extends z.ZodType>(req: { params: unknown }, schem
 }
 
 function parse<S extends z.ZodType>(schema: S, input: unknown, whole: string): z.output<S> {
-  const parsed = schema.safeParse(input);
-  if (parsed.success) return parsed.data;
-  throw new ValidationError(describeIssues(parsed.error, input, whole));
+  const first = schema.safeParse(input);
+  if (first.success) return first.data;
+  // A field that does not take null reads one as absent: it is what a script
+  // gets from serialising an unset value, and what `body.x ?? fallback` always
+  // accepted. Asked of the schema by trying, because null means something to
+  // others (a settings patch clears a key with it).
+  const given = withoutRefusedNulls(first.error, input);
+  const again = given === input ? first : schema.safeParse(given);
+  if (again.success) return again.data;
+  throw new ValidationError(describeIssues(again.error, given, whole));
+}
+
+/** `input` without the top-level fields that are null and were refused for it. */
+function withoutRefusedNulls(error: z.ZodError, input: unknown): unknown {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return input;
+  const given = input as Record<string, unknown>;
+  const nulls = new Set(error.issues.map((i) => String(i.path[0] ?? "")).filter((key) => given[key] === null));
+  return nulls.size ? Object.fromEntries(Object.entries(given).filter(([key]) => !nulls.has(key))) : input;
 }
 
 /* ---------------------------------------------------------------- the words */
@@ -111,11 +126,11 @@ export function describeIssues(error: z.ZodError, input: unknown, whole = "the r
   return shown.join("; ");
 }
 
-/** Absent, null or empty where something was needed. */
+/** Absent or empty where something was needed. */
 function isMissing(issue: Issue, input: unknown): boolean {
   if (issue.code === "custom") return issue.message === "required";
   const value = valueAt(input, issue.path);
-  if (value === undefined || value === null) return true;
+  if (value === undefined) return true;
   return issue.code === "too_small" && Number(issue.minimum) === 1 && (value === "" || (Array.isArray(value) && value.length === 0));
 }
 
