@@ -21,7 +21,10 @@ export class ApiError extends Error {
   }
 }
 
-/** A non-2xx response as an {@link ApiError}, in the server's words when it sent some. */
+/**
+ * A non-2xx response as an {@link ApiError}, in the server's words when it sent
+ * some, ending in the request id when that leads anywhere ({@link splitRequestId}).
+ */
 export async function failureOf(
   res: Response,
   opts: {
@@ -40,27 +43,16 @@ export async function failureOf(
     /* non-JSON error body */
   }
   const body = (detail && typeof detail === "object" ? detail : {}) as { error?: unknown; requestId?: unknown };
-  const message = opts.message ??
+  const words = opts.message ??
     ((body.error ? String(body.error) : opts.fallback || res.statusText) || `HTTP ${res.status}`);
   const requestId = typeof body.requestId === "string"
     ? body.requestId
     : res.headers.get(REQUEST_ID_HEADER) ?? undefined;
-  remember(message, res.status, opts.method ?? "GET", requestId);
-  return new ApiError(res.status, message, detail, requestId);
+  const shown = requestId && leadsSomewhere(res.status, opts.method ?? "GET");
+  return new ApiError(res.status, shown ? `${words} (request ${requestId})` : words, detail, requestId);
 }
 
-/* ------------------------------------------------- from words back to an id */
-
-/**
- * The id behind each failure's words, for the last few failures.
- *
- * By the words because the words are what the screens keep: every toast and
- * inline error is handed a string, some eighty call sites of `e.message`. Two
- * requests that fail with the same words share the newer id, and either one's
- * line explains them.
- */
-const recent = new Map<string, string>();
-const RECENT_MAX = 50;
+/* ------------------------------------------------- the id, inside the words */
 
 /**
  * Whether an id is worth showing. Only when the log has a line for it at the
@@ -71,22 +63,20 @@ function leadsSomewhere(status: number, method: string): boolean {
   return status >= 500 || (method !== "GET" && status > 401);
 }
 
-function remember(message: string, status: number, method: string, requestId: string | undefined): void {
-  // Deleted first either way: re-adding keeps the map in age order, and these
-  // words must not keep an id that belongs to an earlier failure.
-  recent.delete(message);
-  if (!requestId || !leadsSomewhere(status, method)) return;
-  recent.set(message, requestId);
-  if (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value!);
-}
+const ID_AT_END = / \(request ([\w-]{6,64})\)$/;
 
-/** The request behind an error on screen, whether `text` is its words or ends in them ("Test failed: …"). */
-export function requestIdFor(text: string | null | undefined): string | undefined {
-  if (!text) return undefined;
-  const exact = recent.get(text);
-  if (exact) return exact;
-  for (const [message, id] of [...recent].reverse()) {
-    if (text.endsWith(`: ${message}`)) return id;
-  }
-  return undefined;
+/**
+ * An error's text as a screen should show it: the words, and the request id apart.
+ *
+ * The id travels IN the message because the message is what the screens keep:
+ * every toast and inline error is handed a string, some eighty call sites of
+ * `e.message`. Looking the id up by the words instead mixed failures up. Every
+ * unexpected 500 says the same thing, so an older error showed a newer one's id.
+ * It also means a place that prints the message plainly still shows the id.
+ */
+export function splitRequestId(message: string): { text: string; requestId?: string };
+export function splitRequestId(message: string | undefined): { text?: string; requestId?: string };
+export function splitRequestId(message: string | undefined): { text?: string; requestId?: string } {
+  const m = message ? ID_AT_END.exec(message) : null;
+  return m ? { text: message!.slice(0, m.index), requestId: m[1] } : { text: message };
 }

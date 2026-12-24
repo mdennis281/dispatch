@@ -5,7 +5,6 @@
  */
 import {
   useEffect,
-  useMemo,
   type ReactNode,
   type InputHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -16,7 +15,7 @@ import { cn } from "../../lib/cn.js";
 import { useDialogLayer } from "../../lib/layers.js";
 import { IconButton } from "../ui/IconButton.js";
 import { RequestId } from "../ui/RequestId.js";
-import { requestIdFor } from "../../lib/apiError.js";
+import { splitRequestId } from "../../lib/apiError.js";
 
 export interface ModalProps {
   open: boolean;
@@ -161,17 +160,15 @@ export function TextArea({
 
 /** A short inline error strip for a failed REST call. */
 export function InlineError({ message }: { message?: string | null }) {
-  // Kept from when these words appeared: another request failing with the same
-  // ones elsewhere must not change the id under someone copying it.
-  const requestId = useMemo(() => requestIdFor(message), [message]);
   if (!message) return null;
+  const { text, requestId } = splitRequestId(message);
   return (
     <div className="flex items-start gap-1.5 rounded-md border border-danger/30 bg-danger-ghost px-2.5 py-1.5 text-xs text-danger [&_svg]:mt-px [&_svg]:size-3.5 [&_svg]:shrink-0">
       <AlertCircle />
       {/* Wraps: beside a short message, under a long one. Side by side at phone
           width, the id left the message half the box to break its lines in. */}
       <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-2">
-        <span className="min-w-0 break-words">{message}</span>
+        <span className="min-w-0 break-words">{text}</span>
         {requestId && <RequestId id={requestId} className="-mx-2 -my-1" />}
       </div>
     </div>
