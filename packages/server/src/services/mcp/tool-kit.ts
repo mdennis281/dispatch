@@ -24,7 +24,7 @@ import type { ManagerMcpContext } from "./manager-mcp.js";
  * goose dial them over HTTP — and building them with the Claude SDK's `tool()`
  * meant Dispatch could not load its own toolbox without Claude installed (#422).
  * Args are typed the way that SDK typed them (every key present, optional ones
- * as `T | undefined`) so none of the handlers below had to change.
+ * as `T | undefined`) so none of the handlers had to change.
  */
 export interface ManagerToolDefinition<Shape extends z.ZodRawShape = z.ZodRawShape> {
   name: string;
