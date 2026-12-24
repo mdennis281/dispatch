@@ -16,21 +16,12 @@
 import { dirname, join } from "node:path";
 import { readFile } from "node:fs/promises";
 import type { ServerConfig } from "../config.js";
-// Value import (not `import type`): the InspectService needs to CONSTRUCT a
-// second Store over the installed instance's roots for `instance: "stable"`.
-import { Store } from "../store/index.js";
+import type { Store } from "../store/index.js";
 import { readFault } from "../store/read-fault.js";
-import {
-  resolveAgentContext,
-  expandSecretsOnly,
-  latestArtifactVersion,
-  resolveRetention,
-  summarizeArtifactMeta,
-  isChatWorking,
-} from "@dispatch/shared";
+import { isChatWorking } from "@dispatch/shared";
 import { launchAgentTask } from "./agent-tasks.js";
-import { SecretsService } from "./secrets.js";
-import { SshKeysService } from "./ssh-keys/service.js";
+import type { SecretsService } from "./secrets.js";
+import type { SshKeysService } from "./ssh-keys/service.js";
 import { SecretRefresher } from "./secret-refresh.js";
 import type { EventBus } from "../bus.js";
 import { createChat, ensureSession, type CreateChatInput } from "./chat-creation.js";
@@ -46,42 +37,39 @@ import type { NoticeGate } from "./queued-notice.js";
 import { BrowserPreviewService } from "./browser-preview.js";
 import { browserProcessOwner } from "./browser-owner.js";
 import { SessionBroker } from "./session-broker.js";
-import { TerminalService } from "./terminal.js";
-import { TerminalBackendRegistry, stateDbBackendMemory } from "./terminal-backends.js";
-import { McpPlacementService } from "./mcp/placement.js";
-import { MemoryService } from "./memory.js";
-import { AuthoredConfigService } from "./authored-config.js";
-import { HouseRulesService, houseRulesDirFor } from "./house-rules.js";
-import { ClaudeMemoryService } from "./claude-memory.js";
-import { SlashCommandService } from "./slash-commands.js";
-import { MemoryCommitter } from "./memory-committer.js";
-import { MemoryHistoryService } from "./memory-history.js";
-import { ProjectConfigService } from "./project-config.js";
-import { ProjectConfigArchive } from "./project-config-archive.js";
+import type { TerminalService } from "./terminal.js";
+import type { TerminalBackendRegistry } from "./terminal-backends.js";
+import type { MemoryService } from "./memory.js";
+import type { AuthoredConfigService } from "./authored-config.js";
+import type { HouseRulesService } from "./house-rules.js";
+import type { ClaudeMemoryService } from "./claude-memory.js";
+import type { SlashCommandService } from "./slash-commands.js";
+import type { MemoryCommitter } from "./memory-committer.js";
+import type { MemoryHistoryService } from "./memory-history.js";
+import type { ProjectConfigService } from "./project-config.js";
+import type { ProjectConfigArchive } from "./project-config-archive.js";
 import { createProject } from "./project-create.js";
-import { InspectService, installedRootPaths, installedRoots } from "./inspect.js";
+import { type InspectService, installedRootPaths } from "./inspect.js";
 import { dispatchPorts } from "../plugins/runner-view.js";
 import { TitleService, makeFakeTitleGenerator } from "./title.js";
-import { CheckpointService } from "./checkpoint.js";
-import { WorktreeService } from "./worktree.js";
-import { WorktreeDetector } from "./worktree-detector.js";
-import { WorktreeReaper } from "./worktree-reaper.js";
-import { RetentionService } from "./retention.js";
+import type { CheckpointService } from "./checkpoint.js";
+import type { WorktreeService } from "./worktree.js";
+import type { WorktreeDetector } from "./worktree-detector.js";
+import type { WorktreeReaper } from "./worktree-reaper.js";
+import type { RetentionService } from "./retention.js";
 import { deleteChat } from "./chat-deletion.js";
-import { GitService } from "./git.js";
-import { GrowthService } from "./growth.js";
-import { CommitMessageService, makeFakeCommitGenerator } from "./commit-message.js";
-import { RunnerService } from "./runner.js";
-import { ProcessService } from "./processes.js";
-import { ChatProcessService } from "./chat-processes.js";
-import { ProcessTracker } from "./process-tracker.js";
-import { createProcTableReader } from "./proc-table-reader.js";
-import { reapIdleShells } from "./idle-shell-reaper.js";
-import { ResourceService } from "./resources.js";
-import { GitHubService } from "./github.js";
-import { CiService } from "./ci.js";
-import { IssueService } from "./issues/service.js";
-import { ArtifactService } from "./artifacts.js";
+import type { GitService } from "./git.js";
+import type { GrowthService } from "./growth.js";
+import type { CommitMessageService } from "./commit-message.js";
+import type { RunnerService } from "./runner.js";
+import type { ProcessService } from "./processes.js";
+import type { ChatProcessService } from "./chat-processes.js";
+import type { ProcessTracker } from "./process-tracker.js";
+import type { ResourceService } from "./resources.js";
+import type { GitHubService } from "./github.js";
+import type { CiService } from "./ci.js";
+import type { IssueService } from "./issues/service.js";
+import type { ArtifactService } from "./artifacts.js";
 import { IssueWatcher } from "./issue-watcher.js";
 import { ScheduleRunner } from "./schedule-runner.js";
 import { Notifier } from "./notifier.js";
@@ -106,14 +94,19 @@ import {
 } from "./pr-review-hooks.js";
 import { spawnIssueChat, spawnReviewer, spawnScheduledRun, type LaunchTask } from "./unattended-chats.js";
 import { createLifecycle } from "./wiring/lifecycle.js";
+import { wireProcesses } from "./wiring/processes.js";
+import { wireProjectConfig } from "./wiring/project-config.js";
+import { wireTerminals } from "./wiring/terminals.js";
+import { wireUsageLedger } from "./wiring/usage.js";
+import { wireWorkspace } from "./wiring/workspace.js";
+import { wireWorktrees } from "./wiring/worktrees.js";
 import { chatNestingDepth } from "./chat-nesting.js";
 import { chatFamily, memoizedChatLister, chatTree, type ChatTreeDeps } from "./chat-tree.js";
 import { FileIndexService } from "./file-index.js";
-import { MetricsService } from "./metrics.js";
-import { MetricsBackfill } from "./metrics-backfill.js";
-import { TokenLedger } from "./metrics-tokens.js";
+import type { MetricsService } from "./metrics.js";
+import type { MetricsBackfill } from "./metrics-backfill.js";
+import type { TokenLedger } from "./metrics-tokens.js";
 import { MetricsReader } from "./metrics-reader.js";
-import { TokenBackfill } from "./metrics-tokens-backfill.js";
 import { LimitLedger } from "./limit-ledger.js";
 import { LimitSampler } from "./limit-sampler.js";
 import { FsExplorerService } from "./fs-explorer.js";
@@ -129,7 +122,6 @@ import { PluginInspector } from "../plugins/inspect/index.js";
 import { PluginUpdateWatcher, pluginUpdateHours } from "../plugins/inspect/watcher.js";
 import { PluginCatalogService } from "../plugins/inspect/catalogs.js";
 import { PluginOAuthService } from "../plugins/oauth.js";
-import { PluginCleanupQueue } from "../plugins/cleanup.js";
 import { pluginMcpServersUsingSecret } from "../plugins/contributions.js";
 import { resolveInstance } from "./instance.js";
 import { logger } from "../log.js";
@@ -398,284 +390,23 @@ export function createServices(
   });
   const managerMcp =
     overrides.managerMcp ?? new ManagerMcpBridge(`http://127.0.0.1:${config.port}`);
-  // Persistent named shells exposed to sessions as `mcp__dispatch-workspace__terminal`.
-  // The store makes them durable: the roster and each shell's transcript survive
-  // a restart, so "what did that build print?" outlives the process that ran it.
-  //
-  // Where they run is the `terminals` plugin capability's business: with no
-  // backend registered the registry is empty and every shell is local, exactly
-  // as before. The closures read `projectConfig` lazily — it is constructed a
-  // few lines below, and nothing calls them before a plugin has activated.
-  // Plugin cleanups that failed — today a backend's `onChatDeleted` — kept in
-  // state.db and retried until they succeed. Its executor names the registry
-  // below lazily; nothing runs a row before `start()` arms the timer.
-  const pluginCleanups = new PluginCleanupQueue({
-    db: store.stateDb,
-    run: (row) => terminalBackends.runChatDeleted(row.target, { chatId: row.chatId, projectId: row.projectId }),
-    log: (message, err) => logger("plugins").warn(message, err === undefined ? undefined : { err }),
+  const { pluginCleanups, terminalBackends, sshKeys, terminals, mcpPlacement } = wireTerminals({
+    config, store, bus, overrides,
+    projectConfig: () => projectConfig,
+    git: () => git,
+    plugins: () => plugins,
   });
-  const terminalBackends: TerminalBackendRegistry =
-    overrides.terminalBackends ??
-    new TerminalBackendRegistry({
-      cleanups: pluginCleanups,
-      // Each backend's fallback policy outlives its plugin: a chat pinned to a
-      // backend that refuses a local shell must still be refused one while
-      // that plugin is off.
-      memory: stateDbBackendMemory(store.stateDb),
-      bus,
-      chat: async (chatId) => {
-        const chat = await store.getChat(chatId); // strict: a fault must refuse the shell, not pick local
-        return chat
-          ? { terminalBackend: chat.terminalBackend, projectId: chat.projectId, worktreePath: chat.worktrees[0] }
-          : null;
-      },
-      projectDefault: (projectId) => projectConfig.getDefaults(projectId)?.terminalBackend,
-      // Both layers raw; `resolveTerminalLocations` decides which one speaks.
-      allowedLocations: async (projectId) => ({
-        project: projectId ? projectConfig.getDefaults(projectId)?.terminalLocations : undefined,
-        app: (await store.settingsOrNull())?.terminalLocations,
-      }),
-      repoPath: async (projectId) => (await store.projectOrNull(projectId))?.repoPath,
-      // `git` is assigned further down; only called once a backend shell opens.
-      branchOf: async (dir) => git.currentBranch(dir),
-      log: (message, err) => logger("terminals").warn(message, err === undefined ? undefined : { err }),
-      // `plugins` is assigned further down; only called once a chat opens a shell.
-      settled: () => plugins.activationSettled(),
-    });
-  // App-level SSH keys sit in the CONFIG root (shared with the other
-  // instance, like secrets); each chat's agent socket and the PowerShell shims
-  // are per-instance, under data/. Built before terminals, whose local shells
-  // get the chat's SSH_AUTH_SOCK.
-  const sshKeys =
-    overrides.sshKeys ??
-    new SshKeysService({
-      configDir: config.configDir ?? config.dataDir,
-      dataDir: config.dataDir,
-      onChange: () => bus.publish({ type: "ssh-keys-changed" }),
-    });
-  bus.on("chat-deleted", (e) => void sshKeys.chatDeleted(e.chatId));
-  const terminals =
-    overrides.terminals ??
-    new TerminalService({
-      bus,
-      store,
-      backends: terminalBackends,
-      envFor: (chatId, projectId) => sshKeys.cachedEnv(chatId, projectId),
-    });
-  // A backend whose plugin goes away takes the transport its shells ride on
-  // with it; end them now so the next command re-resolves instead of writing
-  // into a dead channel.
-  terminalBackends.onDetach((id) => terminals.detachBackend(id));
-  // A rename relabels the shells on it in place; going offline cuts short a
-  // spawn still waiting on it. Neither ends a running shell.
-  terminalBackends.onChange((id, change) => terminals.backendChanged(id, change));
-  // MCP servers placed on another machine (E7): relayed to the backend that
-  // hosts them. A backend going away ends its processes (their transport went
-  // with it), and so does deleting the chat; ending a SESSION does not, so a
-  // restart inside the grace keeps the browser and its pages.
-  const mcpPlacement = new McpPlacementService({
-    host: {
-      spawnProcess: (id, info) => terminalBackends.spawnProcess(id, info),
-      labelOf: (id) => terminalBackends.labelOf(id) ?? terminalBackends.recall(id)?.label,
-    },
-    log: (message, err) => logger("mcp-placement").warn(message, err === undefined ? undefined : { err }),
+  const { metrics, metricsBackfill, tokens, tokenBackfill } = wireUsageLedger({ store, overrides });
+  const {
+    secrets, projectConfig, memory, authored, agentContextFor, houseRules, claudeMemory, slashCommands,
+    memoryCommitter, memoryHistory, projectConfigArchive, inspect,
+  } = wireProjectConfig({ config, store, bus, overrides, trunkSync: () => trunkSync });
+  const {
+    github, ci, issues, artifacts, worktrees, git, growth, commitMessage, runner, processes,
+  } = wireWorkspace({
+    store, bus, harnesses, projectConfig, secrets, sshKeys, terminals, overrides,
+    processTracker: () => processTracker,
   });
-  terminalBackends.onDetach((id) => mcpPlacement.backendDetached(id));
-  bus.on("chat-deleted", (e) => mcpPlacement.chatDeleted(e.chatId));
-  // Self-contained project config: discovers + validates the authored config for
-  // a managed project — the repo's committed `.dispatch/` or the install-owned
-  // dir, resolved per project by `config-location.ts` — syncs it into the
-  // project store (authored overrides `.data`), and watches it for live reload.
-  // A project with no config dir anywhere falls back to the `.data` store
-  // untouched (back-compat). Constructed before `memory` so it can point a
-  // config-dir project's memory at that config's `memory/`.
-  // The usage ledger. Constructed before the broker because the broker RECORDS
-  // into it; per-instance (it lives in `.data`, never the shared `config/`) for
-  // the same reason `runners.json` is — two processes writing one SQLite file
-  // over a shared/network path is a corruption story nobody needs.
-  const metrics = overrides.metrics ?? new MetricsService({ db: store.stateDb });
-  const metricsBackfill =
-    overrides.metricsBackfill ?? new MetricsBackfill({ store, metrics });
-  const tokens = overrides.tokens ?? new TokenLedger(store.stateDb);
-  const tokenBackfill = new TokenBackfill({ store, metrics, tokens });
-  // Secrets live in the CONFIG root beside reviewer.json, so both instances
-  // resolve the same `${secret:NAME}`. Constructed before project config, which
-  // expands them into MCP server definitions at load.
-  const secrets =
-    overrides.secrets ?? new SecretsService({ configDir: config.configDir ?? config.dataDir });
-  const projectConfig =
-    overrides.projectConfig ?? new ProjectConfigService({ store, bus, secrets });
-  // Per-project durable agent memory: injected at session start + exposed to the
-  // agent as `mcp__dispatch-memory__remember|recall|forget`, and curated in the UI. Reads
-  // from the project config dir's `memory/` when it has one (source of truth),
-  // else the `.data` store (back-compat) — which for the default EXTERNAL
-  // placement is the same directory either way.
-  const memory =
-    overrides.memory ?? new MemoryService({ store, bus, projectConfig });
-  // App-level authored guidance: Dispatch's own shipped instructions + skills,
-  // and the operator's machine-wide ones under `<config>/global/`. Also the
-  // write surface behind `mcp__dispatch-config__config_write`. Both scopes are
-  // read on every session launch, so it is constructed once and shared.
-  const authored =
-    overrides.authored ?? new AuthoredConfigService({ globalRoot: store.globalConfigDir() });
-  // Project house rules sit in the same dir as the project's config — its
-  // `.dispatch/` when it has one, else the external config dir — so they travel
-  // with the instructions they sit above. See `houseRulesDirFor` for why this
-  // doesn't go through the parsed config.
-  /**
-   * What rides on every turn, resolved project-over-app. One closure, shared by
-   * the house-rules service and the broker's memory surfacing, so the two can't
-   * disagree about which project raised what.
-   *
-   * Reads the settings PER CALL rather than closing over a snapshot: these are
-   * edited while chats are running, and a cap captured at boot would keep
-   * refusing writes the human had already allowed.
-   */
-  const agentContextFor = async (projectId?: string) => {
-    const settings = await store.settingsOrNull();
-    return resolveAgentContext(
-      settings?.agentContext,
-      projectId ? projectConfig.getAgentContext(projectId) : null,
-    );
-  };
-  const houseRules =
-    overrides.houseRules ??
-    new HouseRulesService({
-      globalRoot: store.globalConfigDir(),
-      projectDir: async (projectId) =>
-        houseRulesDirFor(
-          await store.projectOrNull(projectId),
-          store.projectConfigDir(projectId),
-        ),
-      agentContext: agentContextFor,
-    });
-  const claudeMemory = overrides.claudeMemory ?? new ClaudeMemoryService();
-  // The `/` command menu. Holds the process-wide snapshot of the runtime's
-  // built-in commands, so it must be a singleton — see `slash-commands.ts`.
-  const slashCommands =
-    overrides.slashCommands ??
-    new SlashCommandService({
-      authored,
-      projectSkillsDir: (projectId) => projectConfig.getConfig(projectId)?.skillsDir,
-    });
-  // `trunkSync` is constructed further down (it needs the broker's chat wiring),
-  // but the memory committer needs to reach it. A tiny forwarder keeps the
-  // construction order readable instead of shuffling half the container around.
-  const lazyTrunkSync = {
-    syncForProject: (projectId: string, trigger: "merge") =>
-      trunkSync.syncForProject(projectId, trigger),
-  };
-  // Memory always writes to the PRIMARY checkout (it's project-scoped, not
-  // branch-scoped), so without this every `remember` would sit there as a
-  // permanently-uncommitted change no worktree can see and no PR can carry.
-  // Debounces a burst of writes into one pathspec-limited `chore(memory)` commit
-  // — but only for projects whose workflow profile asks for it.
-  // Constructed after `trunkSync` (below) is declared — see the `let` there.
-  const memoryCommitter =
-    overrides.memoryCommitter ??
-    new MemoryCommitter({ store, bus, projectConfig, trunkSync: lazyTrunkSync });
-  // Reads those commits back: when a fact was written, how often it's been
-  // rewritten, and which facts were deliberately RETIRED — the context a
-  // consolidation pass needs before it decides what to delete.
-  const memoryHistory =
-    overrides.memoryHistory ?? new MemoryHistoryService({ store, projectConfig });
-  // Export/import a project's `.dispatch/` as a portable `.dispatch` zip, and
-  // scaffold a fresh one from the `.data` record. Reads the config dir, (re)watches
-  // + reloads through `projectConfig` so an import/scaffold takes effect live.
-  const projectConfigArchive =
-    overrides.projectConfigArchive ??
-    new ProjectConfigArchive({ store, projectConfig });
-  // Read-only sweep across every chat + project, exposed to sessions as
-  // `chat_find`/`chat_read`/`project_info`. Given `makeStore` so a DEV server can
-  // open the INSTALLED instance's store and answer questions about production
-  // chats — the one thing this whole surface exists to make cheap.
-  const inspect =
-    overrides.inspect ??
-    new InspectService({
-      store,
-      projectConfig,
-      memory,
-      stableRoots: () => installedRoots(),
-      makeStore: (dataDir, configDir) => new Store(dataDir, configDir),
-    });
-  // GitHub control plane (PRs + Actions). Constructed before the broker so it can
-  // back the session MCP's `watch_pr` checks / review-thread / merge-state polls.
-  const github = overrides.github ?? new GitHubService({ bus, store });
-  const ci =
-    overrides.ci ?? new CiService({ resolveRepo: (project) => github.repoForProject(project) });
-  const issues =
-    overrides.issues ??
-    new IssueService({
-      getProject: (id) => store.projectOrNull(id),
-      getConfig: (id) => projectConfig.getIssues(id),
-    });
-  const artifacts = new ArtifactService({
-    dirFor: (chatId) => store.chatArtifactsDir(chatId),
-    blobDirFor: (chatId) => store.chatArtifactBlobsDir(chatId),
-    // Every browser preloads from this (and a pane following "latest" moves on
-    // it), so it carries the project — the preloader filters by project and
-    // must not do a chat lookup per event — and the expiry its cache honours.
-    onWrite: (chatId, meta) => {
-      void (async () => {
-        const chat = await store.chatOrNull(chatId);
-        if (!chat) return;
-        const settings = await store.settingsOrNull();
-        bus.publish({
-          type: "artifact-updated",
-          chatId,
-          projectId: chat.projectId,
-          artifactId: meta.id,
-          version: latestArtifactVersion(meta),
-          meta: summarizeArtifactMeta(meta),
-          expiresAt: meta.updatedAt + resolveRetention(settings?.retention).artifactMs,
-        });
-      })().catch(log.swallow("artifact update not broadcast", { chatId, artifactId: meta.id }));
-    },
-  });
-  // Worktrees + subApp runner are constructed BEFORE the broker so the session
-  // MCP's `run_subapp` tool can launch apps (and resolve/create worktrees).
-  const worktrees = overrides.worktrees ?? new WorktreeService({ bus, store });
-  // Working-copy git for the Source Control view. Stateless (every call is
-  // scoped to a `repoPath` the route passes), so it needs no bus/store wiring.
-  const git = overrides.git ?? new GitService();
-  const growth = overrides.growth ?? new GrowthService();
-  const commitMessage =
-    overrides.commitMessage ??
-    new CommitMessageService({
-      git,
-      harnesses,
-      settings: () => store.getSettings(),
-      generateText: process.env.DISPATCH_FAKE_SDK === "1" ? makeFakeCommitGenerator() : undefined,
-    });
-  const runner =
-    overrides.runner ??
-    new RunnerService({
-      store,
-      bus,
-      expandSecrets: (projectId, value) => expandSecretsOnly(value, secrets.resolverFor(projectId)),
-      sshEnv: (projectId, base) => sshKeys.projectEnv(projectId, base),
-    });
-  // OS-level port/pid inspector + bulk kill: reaps orphaned dev-server
-  // grandchildren the runner records lost track of (server restart, half-killed
-  // tree) and surfaces what's actually squatting a project's ports.
-  // …and, via `terminals`, attributes a listener on ANY port to the chat whose
-  // shell started it — the only way an agent's own dev server on a port nobody
-  // declared is visible at all.
-  const processes =
-    overrides.processes ??
-    new ProcessService({
-      store,
-      terminals,
-      // Pruning a kill set reads the tracker's latest sweep: anything a
-      // stale table gets wrong there is re-checked by `alive`. Declared below
-      // — the tracker needs the broker — and only called after construction.
-      procTable: async () => (await processTracker.read()).rows,
-      // The panel's listing takes a FRESH sweep: a dev server started after
-      // the last one has no edge to its shell yet and would list as an
-      // orphan. The panel scans on open and on refresh, not on a timer, and
-      // the sweep refreshes the tracker for every other reader too.
-      listingTable: async () => (await processTracker.read(true)).rows,
-    });
   // `ctx.tools`: plugins register into it, every session serves from it.
   const pluginTools = new PluginToolRegistry();
   const broker =
@@ -717,58 +448,9 @@ export function createServices(
       metrics,
       tokens,
     });
-  // ONE process table, swept in the background and shared by everything that
-  // needs to know what is running: the sidebar's per-chat count, the Resources
-  // page's CPU and memory, the Ports & processes panel's ancestry, the kill
-  // button, and the idle-shell reaper. Each used to read (or cache) the table
-  // separately and attribute it separately — see `ProcessTracker`.
-  const procTableReader = createProcTableReader();
-  // This instance's chat ids, for the tracker's `ownsChat`. Refreshed after
-  // every sweep (`listChats` is a cached readdir) — a chat created since is
-  // still attributed through its live session pid in the meantime.
-  let knownChats: ReadonlySet<string> | undefined;
-  const refreshKnownChats = (): Promise<void> =>
-    store
-      .listChats()
-      .then((chats) => {
-        knownChats = new Set(chats.map((c) => c.id));
-      })
-      .catch(log.swallow("chat list read failed", { for: "process ownership" }, { every: 10 * 60_000 }));
-  const processTracker =
-    overrides.processTracker ??
-    new ProcessTracker({
-      read: procTableReader.read,
-      sessionPids: () => broker.sessionPids(),
-      terminals,
-      ownsChat: (chatId) => knownChats?.has(chatId) ?? false,
-      // Same window as the session sweep, so "idle" means one thing. Detached
-      // inside the tracker, so a slow kill never delays the next sweep.
-      onSweep: (snap) => {
-        void refreshKnownChats();
-        const retired = reapIdleShells(snap, terminals, broker.idleTimeoutMinutes, Date.now());
-        if (retired.length) {
-          log.info("retired idle shells", { count: retired.length, terminals: retired });
-        }
-      },
-    });
-
-  // What each chat is holding in OS processes, for the count on its sidebar
-  // row — and the ONE reap path every "kill this chat's processes" goes through.
-  const chatProcesses =
-    overrides.chatProcesses ??
-    new ChatProcessService({
-      tracker: processTracker,
-      killShells: (chatId) => terminals.killChat(chatId),
-      killPids: (pids) => processes.killPids(pids),
-    });
-
-  // What each chat is COSTING, as opposed to how many processes it holds.
-  const resources =
-    overrides.resources ??
-    new ResourceService({
-      tracker: processTracker,
-      infraPids: () => [procTableReader.workerPid()],
-    });
+  const { procTableReader, refreshKnownChats, processTracker, chatProcesses, resources } = wireProcesses({
+    store, broker, terminals, processes, overrides,
+  });
   const title =
     overrides.title ??
     new TitleService({
@@ -778,72 +460,10 @@ export function createServices(
       generateText:
         process.env.DISPATCH_FAKE_SDK === "1" ? makeFakeTitleGenerator() : undefined,
     });
-  const checkpoints =
-    overrides.checkpoints ?? new CheckpointService({ store, bus });
-  // Detects worktrees the AGENT creates during a turn (`pnpm worktree` / `git
-  // worktree add` via Bash) and attaches them to the owning chat — the manager
-  // never creates them for the agent, so it has to discover them post-turn.
-  const worktreeDetector =
-    overrides.worktreeDetector ??
-    new WorktreeDetector({ store, bus, worktrees });
-  // Keep the detector's baseline in step with MANAGER-side removals: `remove()`
-  // detaches the chat record outside the detector, so evict the path from `known`
-  // or a worktree recreated at the same path would never be re-attributed.
-  worktrees.onWorktreeRemoved = (path) => worktreeDetector.forget(path);
-  // The other end of a worktree's life. The detector notices trees appearing;
-  // this removes the ones whose branch has landed and which nothing is standing
-  // in — the step of the loop that previously only ever happened when a human
-  // noticed the disk filling up. Constructed with the live shell + subApp
-  // registries so "a dev server is running out of that directory" is a gate
-  // rather than a surprise.
-  const worktreeReaper =
-    overrides.worktreeReaper ??
-    new WorktreeReaper({
-      store,
-      bus,
-      worktrees,
-      terminals,
-      runners: runner,
-      // Read per pass, not at boot: a toggle in Settings has to take effect
-      // without a restart, or it reads as broken.
-      policy: async () => {
-        const s = await store.getSettings();
-        return {
-          enabled: s.worktreeCleanup?.enabled ?? true,
-          deleteBranch: s.worktreeCleanup?.deleteBranch ?? true,
-        };
-      },
-    });
-  // Removing a worktree retires the checkpoints taken in it — the one removal
-  // path the reaper, the UI and the `worktree` tool all share.
-  worktrees.checkpoints = checkpoints;
-  // What nothing else ever deletes. `deleteChat` is the route's own full path,
-  // late-bound through `services` like `ensureSession` above.
-  const retention =
-    overrides.retention ??
-    new RetentionService({
-      store,
-      checkpoints,
-      artifacts,
-      deleteChat: (chatId) => deleteChat(services, chatId),
-      isBusy: (chatId) => {
-        const status = broker.getStatus(chatId);
-        return (
-          status === "running" ||
-          status === "waiting" ||
-          status === "awaiting-input" ||
-          status === "queued"
-        );
-      },
-    });
-  // Removing a worktree hands its MCP ports back. Assigned here rather than
-  // injected because the broker that owns the leases is constructed above this.
-  worktrees.mcpPorts = broker.mcpPorts;
-  // …and creating one warms its MCP servers, on the port that checkout just
-  // leased, so the first tool call in a fresh worktree isn't a cold boot. Taken
-  // FROM the broker rather than built here, so the worktree hook and the
-  // `prewarm_mcp` tool can never disagree about which port a checkout got.
-  worktrees.mcpPrewarm = broker.mcpPrewarm;
+  const { checkpoints, worktreeDetector, worktreeReaper, retention } = wireWorktrees({
+    store, bus, broker, worktrees, terminals, runner, artifacts, overrides,
+    deleteChat: (chatId) => deleteChat(services, chatId),
+  });
   const notifier = overrides.notifier ?? new Notifier({ bus, store });
   // Outbound webhooks. Same seam as the notifier — a bus consumer whose only
   // side effect is an HTTP POST — plus the completion notice's settle rule for
