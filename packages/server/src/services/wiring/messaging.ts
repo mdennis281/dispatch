@@ -23,7 +23,7 @@ export type MessagingWiringDeps = Pick<Services, Needed> & {
   ensureSession: (chatId: string) => Promise<Chat>;
 };
 
-/** Also gives the broker its messenger, and the manager bridge the context it serves integrations from. */
+/** Also gives the manager bridge the context it serves integrations from. */
 export function wireMessaging(
   {
     store, bus, broker, harnesses, managerMcp, inspect, memory, memoryHistory, issues, authored, eventFeed,
@@ -33,7 +33,7 @@ export function wireMessaging(
   // Chat-to-chat messaging (`chat_send`/`chat_ask`/`chat_reply`/`chat_state`),
   // and the substrate the Mission layer is meant to be built on. Constructed
   // here rather than inside the broker for the same reason `spawnChat` is
-  // assigned later: reaching a chat that has FINISHED means rebuilding its
+  // attached later: reaching a chat that has FINISHED means rebuilding its
   // session through `ensureSession`, which needs the whole container.
   // The sidebar's two parent edges, as data — chat_tree and chat_state's family.
   const chatTreeDeps: ChatTreeDeps = {
@@ -65,7 +65,6 @@ export function wireMessaging(
       getPrRecord: (key) => store.getPrRecord(key),
       family: (chat) => chatFamily(chat, chatTreeDeps),
     });
-  broker.messenger = chatMessenger;
   // The external MCP mount: a category server per integration request, built
   // from a context with no self chat. Wired here rather than in the bridge's
   // constructor because it closes over services constructed after it.

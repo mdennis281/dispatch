@@ -6,6 +6,7 @@ import type { Store } from "../store/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AuthoredConfigService } from "./authored-config.js";
+import type { SessionBrokerAttachments } from "./broker/options.js";
 import { EventBus } from "../bus.js";
 import type { SpawnChatRequest } from "./mcp/manager-mcp.js";
 import { createServices, type ServiceOverrides } from "./container.js";
@@ -529,7 +530,8 @@ describe("broker.spawnChat attribution", () => {
     const sendMessage =
       vi.fn(async (_chatId: string, _text: string, _opts?: { peer?: PeerSender }) => {});
     const saved: Chat[] = [];
-    const services = createServices(
+    let attached: SessionBrokerAttachments | undefined;
+    createServices(
       {
         config: { maxActiveSessions: 4 } as unknown as ServerConfig,
         store: stub<Store>({
@@ -559,7 +561,11 @@ describe("broker.spawnChat attribution", () => {
       {
         // `has: true` so `ensureSession` short-circuits instead of trying to
         // start a real subprocess.
-        broker: stub({ has: () => true, sendMessage }),
+        broker: stub({
+          has: () => true,
+          sendMessage,
+          attach: (late: SessionBrokerAttachments) => { attached = late; },
+        }),
         // Claude (the app default here) and Codex registered, as their plugins
         // would: a spawn onto a provider nothing registered waits for plugin
         // activation and is then refused, rather than created dead.
@@ -595,7 +601,7 @@ describe("broker.spawnChat attribution", () => {
         attention: stub(),
       },
     );
-    await services.broker.spawnChat!({
+    await attached!.spawnChat({
       request,
       project: { id: "p1", name: "Hivebreak" },
       parentChatId: PARENT,

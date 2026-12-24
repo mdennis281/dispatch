@@ -15,6 +15,8 @@ import type {
   SubApp,
   BrowserMcpConfig,
   ResolvedReviewAgent,
+  BrowserPreviewStatus,
+  PRRef,
 } from "@dispatch/shared";
 import type { ResolvedAgentContext, ProjectConfigDefaults } from "@dispatch/shared";
 import type { Store } from "../../store/index.js";
@@ -36,6 +38,8 @@ import type {
   ReadChatResult,
 } from "../inspect.js";
 import type { GitHubService, PrPollSnapshot } from "../github.js";
+import type { ChatMessenger } from "../chat-messenger.js";
+import type { SpawnChatRequest, SpawnChatTarget, SpawnedChat } from "../mcp/spawn-chat-tool.js";
 import type { SessionPrRegistry } from "./pr-bindings.js";
 import type { RunnerService } from "../runner.js";
 import type { WorktreeService } from "../worktree.js";
@@ -279,6 +283,18 @@ export interface SessionBrokerOptions {
    * the right failure for a policy whose whole job is to be soft.
    */
   chatNestingDepth?: (chatId: string) => Promise<number>;
+  deps?: SessionBrokerDeps;
+}
+
+/**
+ * What a broker reaches that is built around it, handed over in one go by
+ * `SessionBroker.attach`. All of it is required, so forgetting one is a compile
+ * error. It used to be seven separate assignments, and a missing one was a tool
+ * that sessions were silently not offered.
+ *
+ * "Absent" below is a broker nothing was attached to, as in most tests.
+ */
+export interface SessionBrokerAttachments {
   /**
    * Called when a turn ends in ERROR, with the SDK's message. The broker doesn't
    * interpret it — the ResumeScheduler decides whether it was a usage limit and
@@ -289,8 +305,50 @@ export interface SessionBrokerOptions {
    * flattened into `reason`: it carries an exact reset timestamp for the
    * runtimes that report one, which no amount of parsing the prose recovers.
    */
-  onTurnError?: (chatId: string, reason: string | undefined, hit?: HarnessLimitHit) => void;
-  deps?: SessionBrokerDeps;
+  onTurnError: (chatId: string, reason: string | undefined, hit?: HarnessLimitHit) => void;
+  /**
+   * Hand a freshly-created PR to the review watcher. Absent → `create_pr` says so
+   * out loud rather than implying it's watched.
+   */
+  armPrWatch: (chatId: string, ref: PRRef) => void;
+  /**
+   * A session just asked for a review on a PR (`request_review`). Tells the
+   * watcher to poll it and spawn the reviewer now rather than on its next
+   * sweep. Absent → the sweep picks it up, as it always did.
+   */
+  onReviewRequested: (chatId: string, repo: string, number: number) => void;
+  /**
+   * Create + start a chat on the agent's behalf, once the human has approved it
+   * (see `mcp__dispatch-chat__spawn_chat`). Creating a chat goes through the
+   * `createChat` / `ensureSession` pair, which needs the whole service container —
+   * and the container is built around the broker, not before it. Absent → the
+   * tool isn't offered at all, rather than offered and broken.
+   */
+  spawnChat: (input: {
+    request: SpawnChatRequest;
+    project: SpawnChatTarget;
+    /** The chat that asked, so the new one can be traced back to it. */
+    parentChatId: string;
+  }) => Promise<SpawnedChat>;
+  /**
+   * Chat-to-chat messaging (`chat_send` / `chat_ask` / `chat_reply` /
+   * `chat_state`). Late for the same reason as `spawnChat`: WAKING a dormant
+   * target goes through `ensureSession`. Absent -> the four tools are not
+   * offered at all, rather than offered and broken.
+   */
+  messenger: ChatMessenger;
+  /**
+   * The plugin host's contributions — modes and MCP servers. The host adapts
+   * over the services the container builds AROUND this broker, so it cannot
+   * exist yet when the broker is constructed. Absent → no plugin contributes.
+   */
+  plugins: BrokerPluginContributions;
+  /**
+   * The live-preview probe (`GET /api/chats/:id/browser`), so
+   * `request_browser_takeover` can refuse at once when there is no local
+   * browser for the human to drive. Absent -> the tool is not offered at all.
+   */
+  browserPreviewStatus: (chatId: string) => Promise<BrowserPreviewStatus>;
 }
 
 /** The services a session is assembled from, as the broker was built with them. */

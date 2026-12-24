@@ -1697,7 +1697,7 @@ describe("SessionBroker — permissions", () => {
         defaultReason: "declared",
         secrets: ["PLUG"],
       });
-      broker.plugins = {
+      Object.assign(broker, { plugins: {
         modes: () => [],
         mcpServers: () => [
           decl("shared", {}),
@@ -1706,7 +1706,7 @@ describe("SessionBroker — permissions", () => {
           // resolver fills on the merged record if the plugin selector skips it.
           { ...decl("plug-cwd", {}), config: { type: "stdio" as const, command: "x", cwd: "C:/plugins/${secret:PROJ}" } },
         ],
-      };
+      } });
       const session = (broker as unknown as { sessions: Map<string, Record<string, unknown>> }).sessions.get("c1")!;
       const build = () =>
         (broker as unknown as { buildOptions(s: unknown): Promise<{ mcpServers: Record<string, { command?: string; env?: Record<string, string> }> }> })
@@ -1780,7 +1780,7 @@ describe("SessionBroker — permissions", () => {
         getMcpServers: () => ({ box: { type: "stdio", command: "ssh-mcp" } }),
         getMcpEnabled: () => ({}),
       };
-      broker.plugins = { modes: () => [], mcpServers: () => [] };
+      Object.assign(broker, { plugins: { modes: () => [], mcpServers: () => [] } });
       const session = (broker as unknown as { sessions: Map<string, Record<string, unknown>> }).sessions.get("c1")!;
       // The clock goes fake AT the hand-over, not before: `refreshMcpServers`
       // arms its deadline synchronously right after `updateMcpServers` returns,
