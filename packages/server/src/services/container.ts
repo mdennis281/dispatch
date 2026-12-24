@@ -73,6 +73,7 @@ import { dispatchPorts } from "../plugins/runner-view.js";
 import { TitleService, makeFakeTitleGenerator } from "./title.js";
 import { CheckpointService } from "./checkpoint.js";
 import { WorktreeService } from "./worktree.js";
+import { runWarmPass } from "./warm-pass.js";
 import { WorktreeDetector } from "./worktree-detector.js";
 import { WorktreeReaper } from "./worktree-reaper.js";
 import { RetentionService } from "./retention.js";
@@ -1863,84 +1864,30 @@ export function createServices(
    * The body of `services.warm()`. Out here, not in the object literal, so
    * `warm()` can memoise it into `warming` and `dispose()` can await that.
    */
-  const warmOnce = async (): Promise<void> => {
-    const warmStarted = Date.now();
-    // Agent-created worktree detection goes first: its per-project baseline is
-    // what stops worktrees that already existed being reported as newly
-    // created, and a resumed turn is the first thing that can complete and ask.
-    // Nothing can have finished a turn in the milliseconds since `listen`, and
-    // RESUME_START_DELAY_MS holds the resumes off on top of that — but ordering
-    // it ahead of `resume.restore()` keeps that true without relying on either.
-    // Best-effort, like everything here — a git/seed failure just means no
-    // detection this boot.
-    await worktreeDetector.start().catch(log.swallow("worktree detection failed to start"));
-    if (disposed) return;
-
-    // Re-arm auto-resumes persisted before the last shutdown, so a restart
-    // never strands a chat waiting on a limit that has since lifted.
-    await resume.restore().catch(log.swallow("auto-resume restore failed"));
-    if (disposed) return;
-
-    // Adopt the persisted terminal roster (as archived — this process owns no
-    // shells yet) and start the retention sweep. `unref` so a timer can never
-    // be the reason the process won't exit.
-    try {
-      await terminals.reconcile();
-      await terminals.sweep();
-    } catch (err) {
-      log.warn("terminal roster unreadable; boot carries on without it", { err });
-    }
-    if (disposed) return;
-    terminalSweep = setInterval(() => {
-      void terminals.sweep().catch(log.swallow("terminal retention sweep failed"));
-    }, TERMINAL_SWEEP_MS);
-    terminalSweep.unref?.();
-
-    // Seed the PR catalog from every chat's `Chat.prs` BEFORE the sweep runs,
-    // so PRs opened before this catalog existed appear with nobody doing
-    // anything. No GitHub calls — the rows come from the pointers a chat
-    // already holds, and the first sweep fills in live state.
-    await prRegistry.backfill().catch((err: unknown) => {
-      log.error("PR catalog backfill failed (continuing)", { err });
-    });
-    if (disposed) return;
-    // Notices review rounds on PRs chats own — the half of the loop that
-    // doesn't require an agent to keep asking — and keeps the catalog current.
-    safeStart("prReviewWatcher", () => prReviewWatcher.start());
-    safeStart("browserPreview", () => browserPreview.start());
-    safeStart("issueWatcher", () => issueWatcher.start());
-    safeStart("scheduleRunner", () => scheduleRunner.start());
-
-    // The runner reconcile BEFORE plugin activation. A plugin's `autostart`
-    // asks the runner whether its process is already running, and after an
-    // unclean exit (a hard kill — Windows delivers no SIGTERM) the persisted
-    // row still says `running` with a dead pid until this pass rewrites it.
-    // Activation racing ahead of it would find that row, start nothing, and
-    // the reconcile would then mark the row stopped — a plugin process that
-    // never comes back after a crash. The host also checks liveness itself
-    // (`PluginProcessHost.running`), so this ordering is belt and braces for
-    // the case that matters most, not the only guard.
-    try {
-      await runner.reconcile();
-    } catch (err) {
-      log.warn("runner reconcile failed (a missing runners.json or dead pid); boot carries on", { err });
-    }
-    if (disposed) return;
-
-    // Plugins activate HERE, after listen, and not in `start()`: each
-    // `activate` is third-party code on a 30 s budget, and awaiting it before
-    // the port opened would hold the health check shut long enough for
-    // `install.mjs` to roll a good update back — the failure that split
-    // `start()` from `warm()`. Their route prefixes answer 503 until then.
-    //
-    // NOT awaited: the plugins run serially, so one hung `activate` is a
-    // minute, and nothing in boot should wait a minute for it.
-    // `plugins.dispose()` joins whatever is still in flight.
-    void plugins.activateAll().catch((err: unknown) => {
-      log.error("plugin activation failed (continuing)", { err });
-    });
-    log.info("warm pass complete", { ms: Date.now() - warmStarted });
-  };
+  const warmOnce = (): Promise<void> => runWarmPass({
+    worktreeDetector,
+    resume,
+    terminals,
+    prRegistry,
+    runner,
+    plugins,
+    isDisposed: () => disposed,
+    armTerminalSweep: () => {
+      terminalSweep = setInterval(() => {
+        void terminals.sweep().catch(log.swallow("terminal retention sweep failed"));
+      }, TERMINAL_SWEEP_MS);
+      // So a timer can never be the reason the process won't exit.
+      terminalSweep.unref?.();
+    },
+    // The PR watcher notices review rounds on PRs chats own — the half of the
+    // loop that doesn't require an agent to keep asking — and keeps the catalog current.
+    startWatchers: () => {
+      safeStart("prReviewWatcher", () => prReviewWatcher.start());
+      safeStart("browserPreview", () => browserPreview.start());
+      safeStart("issueWatcher", () => issueWatcher.start());
+      safeStart("scheduleRunner", () => scheduleRunner.start());
+    },
+  });
 
   const services: Services = {
     config,
@@ -2337,6 +2284,9 @@ export function createServices(
       // into a server that is going away.
       restartResume.dispose();
       await restartResume.capture(broker.interruptionSnapshot()).catch(() => {});
+      // Stopped before the wait, not after: a first heal reading a large store
+      // would otherwise hold this shutdown until the grace timer killed it.
+      worktreeDetector.stop();
       await warming?.catch(() => {});
       secrets.stop();
       offCheckpoint?.();
