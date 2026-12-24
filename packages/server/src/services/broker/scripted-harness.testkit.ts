@@ -7,7 +7,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Chat, ChatMessage, Project, WsServerEvent } from "@dispatch/shared";
+import type { Chat, ChatMessage, PermissionRequest, Project, WsServerEvent } from "@dispatch/shared";
 import { CODEX_PROVIDER } from "@dispatch/plugin-codex/descriptor";
 import { EventBus } from "../../bus.js";
 import { HarnessRegistry } from "../../harness/index.js";
@@ -80,6 +80,8 @@ export interface ScriptedBroker {
   /** Emit events, then end the turn, and wait for the chat to settle. */
   finish(chatId: string, ...events: HarnessEvent[]): Promise<void>;
   rows(chatId: string): Promise<ChatMessage[]>;
+  /** The oldest card waiting on a human, once there is one. */
+  card(): Promise<PermissionRequest>;
   dispose(): Promise<void>;
 }
 
@@ -158,6 +160,14 @@ export async function scriptedBroker(
       await idle;
     },
     rows: (chatId) => store.readMessages(chatId),
+    async card() {
+      for (let i = 0; i < 400; i++) {
+        const [request] = broker.pendingPermissionSnapshot();
+        if (request) return request;
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      throw new Error("no card was raised");
+    },
     async dispose() {
       await broker.dispose().catch(() => undefined);
       store.close();
