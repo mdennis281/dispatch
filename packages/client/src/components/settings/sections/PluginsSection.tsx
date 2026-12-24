@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronRight, Copy, FolderOpen, Link2, RefreshCw, RotateCw, Save, Trash2, Unlink2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, Copy, FolderOpen, Link2, RefreshCw, RotateCw, Trash2, Unlink2 } from "lucide-react";
 import type {
   PluginAutoUpdate,
   PluginCatalog,
@@ -12,7 +12,7 @@ import type {
   PluginUninstallResult,
   PluginUpdateStatus,
 } from "@dispatch/shared";
-import { Field, InlineError, TextArea, TextInput } from "../../sidebar/Modal.js";
+import { InlineError } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
 import { IconButton } from "../../ui/IconButton.js";
 import { Chip } from "../../ui/Chip.js";
@@ -21,12 +21,12 @@ import { Select } from "../../ui/Select.js";
 import { Spinner } from "../../ui/Spinner.js";
 import { StatusDot, type DotTone } from "../../ui/StatusDot.js";
 import { Switch } from "../../ui/Switch.js";
-import { sameSettingsValue } from "@dispatch/shared";
 import { api } from "../../../lib/api.js";
 import { onServerEvent } from "../../../lib/eventTap.js";
 import { useCopyId } from "../../../lib/useCopyId.js";
 import { useNotices } from "../../../stores/notices.js";
-import { coerceNumber, displayValue, fieldsFromSchema, type SettingsField } from "./pluginSettingsForm.js";
+import { useOwnerAccess } from "../../../stores/ownerAccess.js";
+import { PluginSettingsForm } from "./PluginSettingsFields.js";
 import { PluginInspectPanel } from "./PluginInspectPanel.js";
 import { PluginSourceLine, PluginUninstallDialog, PluginUpdatePanel, type CheckState } from "./PluginLifecycle.js";
 import { CatalogManager, CatalogPluginReport, catalogMemberFor, catalogStateLine } from "./PluginCatalogs.js";
@@ -50,6 +50,10 @@ import { dependentsReach } from "./pluginDependencyPlan.js";
  * settings are owned by `PUT /api/plugins/:id/*` — targeted patches a plugin
  * can observe live (`ctx.settings.onChange`). A draft would hand the plugin a
  * stale copy the next time anyone saved a theme.
+ *
+ * Only the OWNER manages plugins, and the server refuses everybody else
+ * (routes/plugins.ts). For them the page is a list to read: what is installed, whether
+ * it runs and how it is set, with no control that would answer with a 403.
  */
 type View = { kind: "list" } | { kind: "installed"; id: string } | { kind: "available"; catalogId: string; subdir: string };
 
@@ -69,6 +73,7 @@ export function PluginsSection() {
   const [reloadKey, setReloadKey] = useState(0);
   const top = useRef<HTMLDivElement>(null);
   const pushToast = useNotices((s) => s.push);
+  const canManage = useOwnerAccess();
 
   const load = useCallback(() => {
     setError(null);
@@ -76,17 +81,18 @@ export function PluginsSection() {
       .list()
       .then(setPlugins)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-    // Owner-only; anyone else simply gets no background answers to show.
+    // Both are owner-only, so nobody else asks.
+    if (!canManage) return;
     api.plugins
       .updates()
       .then(setBackground)
       .catch(() => setBackground(null));
-    // Owner-only too, and from the server's cache: no fetch happens here.
+    // From the server's cache: no fetch happens here.
     api.pluginCatalogs
       .list()
       .then(setCatalogs)
       .catch(() => setCatalogs(null));
-  }, []);
+  }, [canManage]);
   useEffect(load, [load]);
   // A plugin writes its own settings too (`ctx.settings.set`), and so does the
   // other instance; the row follows, so the form shows what is stored now.
@@ -143,7 +149,7 @@ export function PluginsSection() {
     }
   }, []);
 
-  const checkable = plugins?.filter((p) => p.origin === "url") ?? [];
+  const checkable = canManage ? (plugins?.filter((p) => p.origin === "url") ?? []) : [];
   const checkingAll = checkable.some((p) => checks[p.id] === "checking");
   const checkAll = async () => {
     // A few at a time: each check is an ls-remote, and an available one a
@@ -197,6 +203,10 @@ export function PluginsSection() {
   }
 
   const catalogList = catalogs?.catalogs ?? [];
+  // On the card as well as the list: that is where the greyed-out controls are.
+  const ownerNote = canManage ? null : (
+    <p className="text-xs text-muted">Only the owner can install, switch on or configure plugins.</p>
+  );
 
   /* ---------------------------------------------------------- detail pages */
 
@@ -207,9 +217,11 @@ export function PluginsSection() {
       return (
         <div ref={top} className="space-y-3">
           <BackBar onBack={back} />
+          {ownerNote}
           <PluginCard
             plugin={p}
             all={plugins ?? []}
+            canManage={canManage}
             onChange={replace}
             // Switching a provider off stops its required users at once, so
             // their rows are re-read rather than left saying "Active".
@@ -272,6 +284,7 @@ export function PluginsSection() {
   return (
     <div ref={top} className="space-y-5">
       <InlineError message={error} />
+      {ownerNote}
 
       <section className="space-y-1.5" data-testid="plugins-installed">
         <GroupHeading title="Installed" count={plugins?.length}>
@@ -294,10 +307,12 @@ export function PluginsSection() {
         {plugins && plugins.length === 0 ? (
           <div className="rounded-md border border-line-soft px-3 py-4 text-xs leading-relaxed text-muted">
             <p className="font-medium text-secondary">No plugins installed.</p>
-            <p className="mt-1">
-              Pick one from a catalog below, inspect one from a URL, or run{" "}
-              <code className="text-fg">dispatch plugin add &lt;path&gt;</code>, then restart.
-            </p>
+            {canManage && (
+              <p className="mt-1">
+                Pick one from a catalog below, inspect one from a URL, or run{" "}
+                <code className="text-fg">dispatch plugin add &lt;path&gt;</code>, then restart.
+              </p>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-line-soft overflow-hidden rounded-md border border-line-soft">
@@ -356,7 +371,7 @@ export function PluginsSection() {
           onRemoved={(id) => setCatalogs((s) => s && { ...s, catalogs: s.catalogs.filter((c) => c.id !== id) })}
         />
       )}
-      <PluginInspectPanel onInstalled={installed} />
+      {canManage && <PluginInspectPanel onInstalled={installed} />}
     </div>
   );
 }
@@ -563,9 +578,10 @@ function statusOf(plugin: PluginInfo): { tone: DotTone; label: string } {
     : STATUS[plugin.status];
 }
 
-function PluginCard({
+export function PluginCard({
   plugin,
   all,
+  canManage,
   onChange,
   onToggled,
   check,
@@ -575,6 +591,8 @@ function PluginCard({
   plugin: PluginInfo;
   /** Every installed plugin: who uses this one, by name. */
   all: readonly PluginInfo[];
+  /** False for anyone but the owner: show the state, offer no way to change it. */
+  canManage: boolean;
   onChange: (next: PluginInfo) => void;
   /** After a toggle reached other plugins too. */
   onToggled?: () => void;
@@ -658,13 +676,13 @@ function PluginCard({
           onChange={(v) => void toggle(v)}
           label=""
           ariaLabel={`${plugin.enabled ? "Disable" : "Enable"} ${plugin.name}`}
-          disabled={busy || !toggleable}
+          disabled={busy || !toggleable || !canManage}
         />
       </div>
 
       {plugin.error && <InlineError message={plugin.error} />}
       {plugin.pendingCleanups && (
-        <PluginCleanupNotice plugin={plugin} pending={plugin.pendingCleanups} onChange={onChange} />
+        <PluginCleanupNotice plugin={plugin} pending={plugin.pendingCleanups} canManage={canManage} onChange={onChange} />
       )}
       {plugin.needsRestart && (
         <p className="text-xs text-warn">
@@ -703,7 +721,7 @@ function PluginCard({
         <div className="min-w-0 flex-1">
           <PluginSourceLine plugin={plugin} />
         </div>
-        {plugin.origin === "url" && plugin.autoUpdate && (
+        {canManage && plugin.origin === "url" && plugin.autoUpdate && (
           <span
             className="contents"
             title="Background checks: Notify tells you about an update and installs nothing. Auto-update installs one that asks for nothing new (it loads on the next restart) and tells you about the rest. Off leaves it to Check for updates."
@@ -723,13 +741,13 @@ function PluginCard({
       {check && <PluginUpdatePanel plugin={plugin} check={check} all={all} onRecheck={onCheck} onUpdated={(row) => row && onChange(row)} />}
 
       {plugin.settingsSchema !== undefined && plugin.status !== "invalid" && (
-        <PluginSettingsForm plugin={plugin} onChange={onChange} />
+        <PluginSettingsForm plugin={plugin} onChange={onChange} readOnly={!canManage} />
       )}
 
       {plugin.oauth?.length ? (
         <div className="space-y-1 rounded-md bg-inset/40 px-2.5 py-2">
           {plugin.oauth.map((client) => (
-            <PluginOAuthRow key={client.name} plugin={plugin} client={client} onChange={onChange} />
+            <PluginOAuthRow key={client.name} plugin={plugin} client={client} canManage={canManage} onChange={onChange} />
           ))}
         </div>
       ) : null}
@@ -745,35 +763,37 @@ function PluginCard({
             <Copy />
           </IconButton>
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-          <Button variant="ghost" size="sm" leftIcon={<FolderOpen />} onClick={() => void reveal()}>
-            Open folder
-          </Button>
-          {plugin.origin === "url" && (
-            <Button
-              variant="ghost"
-              size="sm"
-              leftIcon={check === "checking" ? <Spinner size={12} /> : <RotateCw />}
-              disabled={check === "checking"}
-              onClick={onCheck}
-            >
-              Check for updates
+        {canManage && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            <Button variant="ghost" size="sm" leftIcon={<FolderOpen />} onClick={() => void reveal()}>
+              Open folder
             </Button>
-          )}
-          {/* Built-ins ship with the app: no Update (it updates with Dispatch)
-              and no Uninstall (the next start would find it again). The switch
-              above is the whole of their lifecycle. */}
-          {plugin.origin !== "builtin" && (
-            <Button
-              variant="ghost"
-              size="sm"
-              leftIcon={plugin.origin === "linked" ? <Unlink2 /> : <Trash2 />}
-              onClick={() => setUninstalling(true)}
-            >
-              {plugin.origin === "linked" ? "Unlink" : "Uninstall"}
-            </Button>
-          )}
-        </div>
+            {plugin.origin === "url" && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={check === "checking" ? <Spinner size={12} /> : <RotateCw />}
+                disabled={check === "checking"}
+                onClick={onCheck}
+              >
+                Check for updates
+              </Button>
+            )}
+            {/* Built-ins ship with the app: no Update (it updates with Dispatch)
+                and no Uninstall (the next start would find it again). The switch
+                above is the whole of their lifecycle. */}
+            {plugin.origin !== "builtin" && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={plugin.origin === "linked" ? <Unlink2 /> : <Trash2 />}
+                onClick={() => setUninstalling(true)}
+              >
+                {plugin.origin === "linked" ? "Unlink" : "Uninstall"}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
       <DisableDependentsDialog
         plugin={plugin}
@@ -809,10 +829,12 @@ function PluginCard({
 function PluginCleanupNotice({
   plugin,
   pending,
+  canManage,
   onChange,
 }: {
   plugin: PluginInfo;
   pending: PluginCleanupSummary;
+  canManage: boolean;
   onChange: (next: PluginInfo) => void;
 }) {
   const [busy, setBusy] = useState<"retry" | "forget" | null>(null);
@@ -857,26 +879,28 @@ function PluginCleanupNotice({
         {pending.count > pending.chats.length ? ` +${pending.count - pending.chats.length} more` : ""}
       </p>
       <InlineError message={error} />
-      <div className="flex flex-wrap items-center gap-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          leftIcon={busy === "retry" ? <Spinner size={12} /> : <RotateCw />}
-          disabled={busy !== null || plugin.status !== "active"}
-          onClick={() => void run("retry")}
-        >
-          Retry now
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={busy !== null}
-          onClick={() => void run("forget")}
-          title="Stop retrying. Use this once you have cleaned up by hand; nothing more is run."
-        >
-          Forget
-        </Button>
-      </div>
+      {canManage && (
+        <div className="flex flex-wrap items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={busy === "retry" ? <Spinner size={12} /> : <RotateCw />}
+            disabled={busy !== null || plugin.status !== "active"}
+            onClick={() => void run("retry")}
+          >
+            Retry now
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => void run("forget")}
+            title="Stop retrying. Use this once you have cleaned up by hand; nothing more is run."
+          >
+            Forget
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -900,10 +924,12 @@ function oauthConnectedLabel(client: PluginOAuthStatus, now = Date.now()): strin
 function PluginOAuthRow({
   plugin,
   client,
+  canManage,
   onChange,
 }: {
   plugin: PluginInfo;
   client: PluginOAuthStatus;
+  canManage: boolean;
   onChange: (next: PluginInfo) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -950,7 +976,7 @@ function PluginOAuthRow({
             <p className="mt-0.5 cm-mono text-2xs text-faint">{client.scopes.join(" ")}</p>
           ) : null}
         </div>
-        {client.connected ? (
+        {!canManage ? null : client.connected ? (
           <Button variant="ghost" size="sm" leftIcon={<Unlink2 />} disabled={busy} onClick={() => void disconnect()}>
             Disconnect
           </Button>
@@ -963,150 +989,4 @@ function PluginOAuthRow({
       <InlineError message={error} />
     </div>
   );
-}
-
-/* ------------------------------------------------------------------ form */
-
-/**
- * The generic settings form. Local edits, one Save: a plugin's `onChange`
- * fires per save, and a plugin that reconnects to a service on every
- * keystroke of its URL field is nobody's idea of a good time.
- *
- * It holds only the keys the owner TOUCHED and saves them as a PATCH. Every
- * other key is read live from `plugin.settings`, so one the plugin writes
- * while this is open (a paired machine, from its own settings section) shows
- * up and is never sent back. The form used to PUT its whole draft, which
- * erased exactly that write.
- */
-function PluginSettingsForm({ plugin, onChange }: { plugin: PluginInfo; onChange: (next: PluginInfo) => void }) {
-  const { fields, unsupported } = fieldsFromSchema(plugin.settingsSchema);
-  const [edits, setEdits] = useState<Record<string, unknown>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const valueOf = (key: string) => (key in edits ? edits[key] : plugin.settings[key]);
-  const dirty = Object.keys(edits).some((k) => !sameSettingsValue(edits[k], plugin.settings[k]));
-
-  // `undefined` is kept as an edit: it means "clear this key", sent as `null`.
-  const set = (key: string, value: unknown) => setEdits((e) => ({ ...e, [key]: value }));
-
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      // A half-typed number is still a string in the draft; it does not get saved as one.
-      const clean = Object.fromEntries(
-        Object.entries(edits).filter(([k, v]) => {
-          const f = fields.find((x) => x.key === k);
-          return !(f && (f.kind === "number" || f.kind === "integer") && typeof v === "string");
-        }),
-      );
-      onChange(await api.plugins.patchSettings(plugin.id, clean));
-      setEdits({});
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!fields.length && !unsupported.length && !plugin.settingsErrors?.length) return null;
-
-  return (
-    <div className="space-y-2 rounded-md bg-inset/40 px-2.5 py-2">
-      {fields.map((f) => (
-        <FieldControl key={f.key} field={f} value={valueOf(f.key)} onChange={(v) => set(f.key, v)} />
-      ))}
-      {unsupported.length > 0 && (
-        <p className="text-2xs text-faint">
-          Not editable here ({unsupported.join(", ")}) — set them under <code>plugins.{plugin.id}.settings</code> in
-          config.json.
-        </p>
-      )}
-      {plugin.settingsErrors?.length ? (
-        <p className="text-2xs text-warn">
-          Stored values the plugin's schema refuses — saving other keys still works: {plugin.settingsErrors.join("; ")}
-        </p>
-      ) : null}
-      <InlineError message={error} />
-      {dirty && (
-        <div className="flex justify-end gap-1.5">
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setEdits({})}>
-            Discard
-          </Button>
-          <Button variant="primary" size="sm" leftIcon={busy ? <Spinner size={12} /> : <Save />} disabled={busy} onClick={() => void save()}>
-            Save settings
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function FieldControl({
-  field,
-  value,
-  onChange,
-}: {
-  field: SettingsField;
-  value: unknown;
-  onChange: (v: unknown) => void;
-}) {
-  const shown = displayValue(field, value);
-  const hint = field.description;
-  switch (field.kind) {
-    case "boolean":
-      return (
-        <div className="flex items-start justify-between gap-3 py-0.5">
-          <div className="min-w-0">
-            <div className="text-xs font-medium text-secondary">{field.label}</div>
-            {hint && <div className="text-2xs text-muted">{hint}</div>}
-          </div>
-          <Switch checked={shown === true} onChange={(v) => onChange(v)} label="" ariaLabel={field.label} />
-        </div>
-      );
-    case "enum":
-      return (
-        <Field label={field.label} hint={hint}>
-          <Select
-            options={(field.options ?? []).map((o) => ({ value: o, label: o }))}
-            value={typeof shown === "string" ? shown : (field.options?.[0] ?? "")}
-            onChange={(v) => onChange(v)}
-          />
-        </Field>
-      );
-    case "number":
-    case "integer":
-      return (
-        // The default rides in the placeholder rather than the hint: a 12rem
-        // field cannot afford "description — blank = N" on one line.
-        <Field label={field.label} hint={hint} className="max-w-[16rem]">
-          <TextInput
-            inputMode={field.kind === "integer" ? "numeric" : "decimal"}
-            value={value === undefined || value === null ? "" : String(value)}
-            placeholder={field.default !== undefined ? String(field.default) : undefined}
-            min={field.minimum}
-            max={field.maximum}
-            onChange={(e) => onChange(coerceNumber(field.kind as "number" | "integer", e.target.value))}
-          />
-        </Field>
-      );
-    default:
-      return (
-        <Field label={field.label} hint={hint}>
-          {field.multiline ? (
-            <TextArea
-              value={typeof value === "string" ? value : ""}
-              placeholder={typeof field.default === "string" ? field.default : undefined}
-              onChange={(e) => onChange(e.target.value || undefined)}
-            />
-          ) : (
-            <TextInput
-              value={typeof value === "string" ? value : ""}
-              placeholder={typeof field.default === "string" ? field.default : undefined}
-              onChange={(e) => onChange(e.target.value || undefined)}
-            />
-          )}
-        </Field>
-      );
-  }
 }
