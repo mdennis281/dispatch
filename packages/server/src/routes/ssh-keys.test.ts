@@ -1,7 +1,7 @@
 /**
  * The plugin half of Settings → SSH keys over REST: which plugins are offered,
  * who a key can be handed to, and that a plugin grant lists and revokes like
- * any other. Owner-only gating is the shared `refuseBelowRole` (roles.test.ts).
+ * any other. Who may ask is in sensitive-refusals.test.ts.
  */
 import { afterEach, beforeEach, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -12,6 +12,7 @@ import type { PluginInfo } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { plainKeyProtector } from "../services/data-key.js";
 import { SshKeysService } from "../services/ssh-keys/service.js";
+import { registerErrorPath } from "../http/error-path.js";
 import { registerSshKeyRoutes } from "./ssh-keys.js";
 
 let root: string;
@@ -30,6 +31,7 @@ beforeEach(async () => {
   await ssh.store.start();
   const plugins = { list: () => [plugin("remote-host", ["ssh"]), plugin("off-one", ["ssh"], "disabled"), plugin("kv-only", ["kv"])] };
   app = Fastify();
+  registerErrorPath(app, { isContractPath: () => false, ownsNotFound: true });
   app.decorate("services", { store, sshKeys: ssh, plugins } as unknown as FastifyInstance["services"]);
   registerSshKeyRoutes(app);
 });

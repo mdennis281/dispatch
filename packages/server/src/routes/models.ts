@@ -15,7 +15,8 @@
  * Models are live from each runtime's own list, which works on subscription auth
  * with no API key. See packages/plugins/claude/src/models.ts.
  */
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import * as z from "zod";
 import {
   SubscriptionListSchema,
   providerFor,
@@ -23,8 +24,8 @@ import {
   subscriptionFor,
 } from "@dispatch/shared";
 import { accountOf, subscriptionStatuses } from "../services/subscriptions.js";
-import { refuseBelowRole } from "./role-gate.js";
-import { AccountLoginError } from "../services/account-login.js";
+import { optionalText, parseBody, parseQuery, queryFlag } from "../http/validate.js";
+import { requireRole } from "./role-gate.js";
 
 /**
  * Signing a machine into a paid account is the owner's call, the way installing
@@ -36,19 +37,24 @@ const SIGN_IN_REFUSALS = {
   insufficient: "Only the owner can sign accounts in.",
 };
 
-function loginFailure(reply: FastifyReply, err: unknown): FastifyReply {
-  if (err instanceof AccountLoginError) return reply.code(err.status).send({ error: err.message });
-  throw err;
-}
+/** Before the body is read, so a refusal says nothing about what was sent. */
+const ownerSignsIn = (req: FastifyRequest): void => requireRole(req, "owner", SIGN_IN_REFUSALS);
+
+const WindowsQuery = z.object({ harness: optionalText, refresh: queryFlag.optional() });
+const ModelsQuery = WindowsQuery.extend({ subscription: optionalText });
+const CODE_NEEDED = "A code is required.";
+const CodeBody = z.object({
+  code: z.string({ error: CODE_NEEDED }).refine((v) => v.trim() !== "" && v.length <= 4096, { error: CODE_NEEDED }),
+});
 
 export function registerModelRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
 
-  app.get<{ Querystring: { refresh?: string; harness?: string; subscription?: string } }>(
+  app.get(
     "/api/models",
     async (req) => {
+      const { harness: kind, subscription, refresh } = parseQuery(req, ModelsQuery);
       const settings = await store.settingsOrNull();
-      const kind = req.query.harness;
       // No runtime, no catalogue — and no provider asked for, no catalogue
       // either. Answering either with the default's list put Claude ids in a
       // picker for a chat that could never send them.
@@ -57,23 +63,23 @@ export function registerModelRoutes(app: FastifyInstance): void {
       // A named account wins, but only on ITS provider: `?harness=codex&subscription=claude2`
       // is a stale client, and answering it with Claude's catalogue would put a
       // Claude id in a Codex picker.
-      const named = findSubscription(settings, req.query.subscription);
+      const named = findSubscription(settings, subscription);
       const sub = named?.provider === kind ? named : subscriptionFor(settings, kind);
-      return harness.listModels({ refresh: req.query.refresh === "1", account: accountOf(sub) });
+      return harness.listModels({ refresh: refresh === true, account: accountOf(sub) });
     },
   );
 
   // Same provider/account resolution as the list above, so a window is read
   // from the account whose catalogue the row came from.
-  app.get<{ Querystring: { refresh?: string; harness?: string } }>(
+  app.get(
     "/api/models/context-windows",
     async (req) => {
+      const { harness: kind, refresh } = parseQuery(req, WindowsQuery);
       const settings = await store.settingsOrNull();
-      const kind = req.query.harness;
       const harness = kind ? app.services.harnesses.find(kind) : undefined;
       if (!kind || !harness) return {};
       const windows = await harness.contextWindows?.({
-        refresh: req.query.refresh === "1",
+        refresh: refresh === true,
         account: accountOf(subscriptionFor(settings, kind)),
       });
       return windows ?? {};
@@ -111,40 +117,25 @@ export function registerModelRoutes(app: FastifyInstance): void {
     return decorate(subscriptionStatuses(settings));
   });
 
-  app.post<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseBelowRole(req, reply, "owner", SIGN_IN_REFUSALS)) return reply;
-    try {
-      return await app.services.accountLogins.start(req.params.id);
-    } catch (err) {
-      return loginFailure(reply, err);
-    }
+  app.post<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req) => {
+    ownerSignsIn(req);
+    return app.services.accountLogins.start(req.params.id);
   });
 
-  app.get<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseBelowRole(req, reply, "owner", SIGN_IN_REFUSALS)) return reply;
+  app.get<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req) => {
+    ownerSignsIn(req);
     // "None ran" is an answer, not an error: the pane asks on every visit, and
     // a 404 per account was a console full of red for nothing.
     return { flow: app.services.accountLogins.get(req.params.id) ?? null };
   });
 
-  app.post<{ Params: { id: string }; Body: { code?: unknown } }>(
-    "/api/subscriptions/:id/login/code",
-    async (req, reply) => {
-      if (refuseBelowRole(req, reply, "owner", SIGN_IN_REFUSALS)) return reply;
-      const code = req.body?.code;
-      if (typeof code !== "string" || !code.trim() || code.length > 4096) {
-        return reply.code(400).send({ error: "A code is required." });
-      }
-      try {
-        return app.services.accountLogins.submitCode(req.params.id, code);
-      } catch (err) {
-        return loginFailure(reply, err);
-      }
-    },
-  );
+  app.post<{ Params: { id: string } }>("/api/subscriptions/:id/login/code", async (req) => {
+    ownerSignsIn(req);
+    return app.services.accountLogins.submitCode(req.params.id, parseBody(req, CodeBody).code);
+  });
 
-  app.delete<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req, reply) => {
-    if (refuseBelowRole(req, reply, "owner", SIGN_IN_REFUSALS)) return reply;
+  app.delete<{ Params: { id: string } }>("/api/subscriptions/:id/login", async (req) => {
+    ownerSignsIn(req);
     app.services.accountLogins.cancel(req.params.id);
     return { ok: true };
   });
@@ -159,13 +150,10 @@ export function registerModelRoutes(app: FastifyInstance): void {
    * back to their provider's default account (see `subscriptionFor`). Refusing
    * would make a deleted login directory impossible to clean up after.
    */
-  app.put("/api/subscriptions", async (req, reply) => {
-    const parsed = SubscriptionListSchema.safeParse(
-      (req.body as { subscriptions?: unknown } | null)?.subscriptions,
-    );
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+  app.put("/api/subscriptions", async (req) => {
+    const { subscriptions } = parseBody(req, z.object({ subscriptions: SubscriptionListSchema }));
     const current = await store.getSettings();
-    const saved = await store.saveSettings({ ...current, subscriptions: parsed.data });
+    const saved = await store.saveSettings({ ...current, subscriptions });
     return decorate(subscriptionStatuses(saved));
   });
 }

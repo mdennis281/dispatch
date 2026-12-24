@@ -66,15 +66,15 @@ describe("settings", () => {
       ["PUT /api/settings/send-mode"],
       ["PUT /api/settings/send-mode", { mode: "shout" }],
     ])).toMatchInlineSnapshot(`
-      "400 PUT /api/settings {"theme":"blue"} | [ { "code": "invalid_value", "values": [ "dark", "dim", "light", "system" ], "path": [ "theme" ], "message": "Invalid option: expected one of \\"dark\\"|\\"dim\\"|\\…
-      400 PUT /api/settings {"theme":"dim","maxActiveSessions":"many"} | [ { "expected": "number", "code": "invalid_type", "path": [ "maxActiveSessions" ], "message": "Invalid input: expected number, received string" } ]
-      400 PUT /api/settings {"retention":{"artifactCacheMb":10000000}} | [ { "origin": "number", "code": "too_big", "maximum": 20000, "inclusive": true, "path": [ "retention", "artifactCacheMb" ], "message": "Too big: expected number…
-      400 PUT /api/settings {"defaultModeId":5,"globalChatModeId":5,"theme":5,"harness":5} | [ { "code": "invalid_value", "values": [ "dark", "dim", "light", "system" ], "path": [ "theme" ], "message": "Invalid option: expected one of \\"dark\\"|\\"dim\\"|\\…
-      400 PUT /api/settings/auto-allow | [ { "expected": "array", "code": "invalid_type", "path": [ "tools" ], "message": "Invalid input: expected array, received undefined" } ]
-      400 PUT /api/settings/auto-allow {"tools":"Bash"} | [ { "expected": "array", "code": "invalid_type", "path": [ "tools" ], "message": "Invalid input: expected array, received string" } ]
-      400 PUT /api/settings/auto-allow {"tools":["Bash",5]} | [ { "expected": "string", "code": "invalid_type", "path": [ "tools", 1 ], "message": "Invalid input: expected string, received number" } ]
-      400 PUT /api/settings/send-mode | [ { "code": "invalid_value", "values": [ "steer", "queue", "interrupt" ], "path": [ "mode" ], "message": "Invalid option: expected one of \\"steer\\"|\\"queue\\"|\\"…
-      400 PUT /api/settings/send-mode {"mode":"shout"} | [ { "code": "invalid_value", "values": [ "steer", "queue", "interrupt" ], "path": [ "mode" ], "message": "Invalid option: expected one of \\"steer\\"|\\"queue\\"|\\"…"
+      "400 PUT /api/settings {"theme":"blue"} | theme must be dark, dim, light or system
+      400 PUT /api/settings {"theme":"dim","maxActiveSessions":"many"} | maxActiveSessions must be a number
+      400 PUT /api/settings {"retention":{"artifactCacheMb":10000000}} | retention.artifactCacheMb must be at most 20000
+      400 PUT /api/settings {"defaultModeId":5,"globalChatModeId":5,"theme":5,"harness":5} | theme must be dark, dim, light or system; defaultModeId must be text; globalChatModeId must be text; and 1 more
+      400 PUT /api/settings/auto-allow | tools required
+      400 PUT /api/settings/auto-allow {"tools":"Bash"} | tools must be a list
+      400 PUT /api/settings/auto-allow {"tools":["Bash",5]} | tools[1] must be text
+      400 PUT /api/settings/send-mode | mode required
+      400 PUT /api/settings/send-mode {"mode":"shout"} | mode must be steer, queue or interrupt"
     `);
     expect(await store.getSettings()).toEqual(before);
   });
@@ -98,15 +98,15 @@ describe("secrets", () => {
       ["DELETE /api/secrets", { name: "NEVER_SET", scope: "global" }],
     ]);
     expect(lines).toMatchInlineSnapshot(`
-      "400 PUT /api/secrets | Invalid input: expected string, received undefined
-      400 PUT /api/secrets {"name":"KEY","scope":"global"} | Invalid input: expected string, received undefined
-      400 PUT /api/secrets {"name":"KEY","scope":"global","value":""} | Too small: expected string to have >=1 characters
-      400 PUT /api/secrets {"name":"KEY","scope":"global","value":5} | Invalid input: expected string, received number
+      "400 PUT /api/secrets | name, scope and value required
+      400 PUT /api/secrets {"name":"KEY","scope":"global"} | value required
+      400 PUT /api/secrets {"name":"KEY","scope":"global","value":""} | value required
+      400 PUT /api/secrets {"name":"KEY","scope":"global","value":5} | value must be text
       400 PUT /api/secrets {"name":"9 lives","scope":"global","value":"sk-do-not-repeat-me"} | A secret name is letters, digits and underscores, starting with a letter or underscore (max 64).
-      400 PUT /api/secrets {"name":"KEY","scope":"everywhere","value":"sk-do-not-repeat-me"} | Invalid option: expected one of "project"|"global"
+      400 PUT /api/secrets {"name":"KEY","scope":"everywhere","value":"sk-do-not-repeat-me"} | scope must be project or global
       400 PUT /api/secrets {"name":"KEY","scope":"project","value":"sk-do-not-repeat-me"} | projectId is required for a project secret
-      400 PUT /api/secrets {"name":"KEY","scope":"global","value":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | Too big: expected string to have <=65536 characters
-      400 DELETE /api/secrets | Invalid input: expected string, received undefined
+      400 PUT /api/secrets {"name":"KEY","scope":"global","value":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | value must be at most 65536 characters
+      400 DELETE /api/secrets | name and scope required
       400 DELETE /api/secrets {"name":"KEY","scope":"project"} | projectId is required for a project secret
       400 DELETE /api/secrets {"name":"9 lives","scope":"global"} | A secret name is letters, digits and underscores, starting with a letter or underscore (max 64).
       200 DELETE /api/secrets {"name":"NEVER_SET","scope":"global"} | ok"
@@ -142,16 +142,16 @@ describe("ssh keys", () => {
       ["DELETE /api/ssh-keys/grants/nope"],
     ], { [key.id]: "<key>" });
     expect(lines).toMatchInlineSnapshot(`
-      "400 POST /api/ssh-keys | Invalid discriminator value. Expected 'generate' | 'import'
-      400 POST /api/ssh-keys {"mode":"borrow","name":"x"} | Invalid discriminator value. Expected 'generate' | 'import'
-      400 POST /api/ssh-keys {"mode":"generate"} | Invalid input: expected string, received undefined
+      "400 POST /api/ssh-keys | mode required
+      400 POST /api/ssh-keys {"mode":"borrow","name":"x"} | mode must be generate or import
+      400 POST /api/ssh-keys {"mode":"generate"} | name required
       400 POST /api/ssh-keys {"mode":"generate","name":""} | Give the key a name.
       400 POST /api/ssh-keys {"mode":"generate","name":"   "} | Give the key a name.
       400 POST /api/ssh-keys {"mode":"generate","name":"two\\nlines"} | One line, please.
-      400 POST /api/ssh-keys {"mode":"generate","name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | Too big: expected string to have <=64 characters
-      400 POST /api/ssh-keys {"mode":"import","name":"x"} | Invalid input: expected string, received undefined
+      400 POST /api/ssh-keys {"mode":"generate","name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | name must be at most 64 characters
+      400 POST /api/ssh-keys {"mode":"import","name":"x"} | privateKey required
       400 POST /api/ssh-keys {"mode":"import","name":"x","privateKey":"not a key"} | Not a private key. Paste the whole file, including its BEGIN … PRIVATE KEY line.
-      400 PATCH /api/ssh-keys/<key> | Invalid input: expected string, received undefined
+      400 PATCH /api/ssh-keys/<key> | name required
       400 PATCH /api/ssh-keys/<key> {"name":" "} | Give the key a name.
       404 PATCH /api/ssh-keys/nope {"name":"x"} | No such key.
       200 DELETE /api/ssh-keys/nope | ok
@@ -190,12 +190,12 @@ describe("models and accounts", () => {
     ])).toMatchInlineSnapshot(`
       "200 GET /api/models | ok
       200 GET /api/models?harness=nope&refresh=1 | ok
-      200 GET /api/models?harness=nope&refresh=yes | ok
-      200 GET /api/models/context-windows?harness=nope&refresh=yes | ok
-      400 PUT /api/subscriptions | [ { "expected": "array", "code": "invalid_type", "path": [], "message": "Invalid input: expected array, received undefined" } ]
-      400 PUT /api/subscriptions {"subscriptions":"claude"} | [ { "expected": "array", "code": "invalid_type", "path": [], "message": "Invalid input: expected array, received string" } ]
-      400 PUT /api/subscriptions {"subscriptions":[{"id":"a","provider":"claude"}]} | [ { "expected": "string", "code": "invalid_type", "path": [ 0, "name" ], "message": "Invalid input: expected string, received undefined" } ]
-      400 PUT /api/subscriptions {"subscriptions":[{"id":"a","name":"A","provider":"claude"},{"id":"a","name":"B","provider":"claude"}]} | [ { "code": "custom", "path": [], "message": "duplicate subscription id" } ]
+      400 GET /api/models?harness=nope&refresh=yes | refresh must be true or false
+      400 GET /api/models/context-windows?harness=nope&refresh=yes | refresh must be true or false
+      400 PUT /api/subscriptions | subscriptions required
+      400 PUT /api/subscriptions {"subscriptions":"claude"} | subscriptions must be a list
+      400 PUT /api/subscriptions {"subscriptions":[{"id":"a","provider":"claude"}]} | subscriptions[0].name required
+      400 PUT /api/subscriptions {"subscriptions":[{"id":"a","name":"A","provider":"claude"},{"id":"a","name":"B","provider":"claude"}]} | subscriptions: duplicate subscription id
       404 POST /api/subscriptions/nope/login | No account "nope".
       200 GET /api/subscriptions/nope/login | ok
       400 POST /api/subscriptions/nope/login/code | A code is required.
@@ -228,18 +228,18 @@ describe("push", () => {
       ["POST /api/push/unsubscribe", { endpoint }],
     ])).toMatchInlineSnapshot(`
       "404 DELETE /api/push/devices/nope | unknown device
-      400 POST /api/push/subscribe | invalid subscription
-      400 POST /api/push/subscribe {"subscription":{"endpoint":"https://push.example/device"}} | invalid subscription
-      400 POST /api/push/subscribe {"subscription":{"endpoint":"https://push.example/device","keys":{"p256dh":"a","auth":"b"}},"label":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | invalid subscription
-      400 PUT /api/push/prefs | invalid prefs
+      400 POST /api/push/subscribe | subscription required
+      400 POST /api/push/subscribe {"subscription":{"endpoint":"https://push.example/device"}} | subscription.keys required
+      400 POST /api/push/subscribe {"subscription":{"endpoint":"https://push.example/device","keys":{"p256dh":"a","auth":"b"}},"label":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | label must be at most 80 characters
+      400 PUT /api/push/prefs | endpoint and prefs required
       404 PUT /api/push/prefs {"endpoint":"https://push.example/device","prefs":{"done":"yes"}} | unknown subscription
       404 PUT /api/push/prefs {"endpoint":"https://push.example/device","prefs":{}} | unknown subscription
-      400 POST /api/push/presence {"endpoint":"https://push.example/device"} | invalid presence
-      400 POST /api/push/presence {"endpoint":"https://push.example/device","inFront":"yes"} | invalid presence
-      400 POST /api/push/test | invalid endpoint
-      400 POST /api/push/test {"endpoint":""} | invalid endpoint
+      400 POST /api/push/presence {"endpoint":"https://push.example/device"} | inFront required
+      400 POST /api/push/presence {"endpoint":"https://push.example/device","inFront":"yes"} | inFront must be true or false
+      400 POST /api/push/test | endpoint required
+      400 POST /api/push/test {"endpoint":""} | endpoint required
       404 POST /api/push/test {"endpoint":"https://push.example/device"} | unknown subscription
-      400 POST /api/push/unsubscribe | invalid endpoint
+      400 POST /api/push/unsubscribe | endpoint required
       200 POST /api/push/unsubscribe {"endpoint":"https://push.example/device"} | ok"
     `);
   });
@@ -274,8 +274,8 @@ describe("webhooks", () => {
       404 DELETE /api/webhooks/nope | No such webhook.
       404 POST /api/webhooks/nope/test | No such webhook.
       404 GET /api/webhooks/nope/deliveries | No such webhook.
-      200 GET /api/webhooks/<hook>/deliveries?limit=abc | ok
-      200 GET /api/webhooks/<hook>/deliveries?limit=-1 | ok
+      400 GET /api/webhooks/<hook>/deliveries?limit=abc | limit must be a number
+      400 GET /api/webhooks/<hook>/deliveries?limit=-1 | limit must be at least 1
       404 POST /api/webhooks/<hook>/deliveries/nope/redeliver | No such delivery."
     `);
   });
@@ -309,8 +309,8 @@ describe("who may ask", () => {
     }
     expect(lines.join("\n")).toMatchInlineSnapshot(`
       "owner: 200 GET /api/ssh-keys | ok
-      owner: 400 POST /api/ssh-keys | Invalid discriminator value. Expected 'generate' | 'import'
-      owner: 400 PATCH /api/ssh-keys/k | Invalid input: expected string, received undefined
+      owner: 400 POST /api/ssh-keys | mode required
+      owner: 400 PATCH /api/ssh-keys/k | name required
       owner: 200 DELETE /api/ssh-keys/k | ok
       owner: 400 POST /api/ssh-keys/k/grants | Name a projectId or a pluginId.
       owner: 200 DELETE /api/ssh-keys/grants/g | ok

@@ -12,58 +12,40 @@
  * The caller is read off `req.authIdentity`. A browser session may do
  * anything; an integration token (workstream B) needs `webhooks:manage`, is
  * bounded by its other scopes, and sees only subscriptions it created — all of
- * which `services/webhook-policy.ts` decides, so this file only maps errors.
+ * which `services/webhook-policy.ts` decides. The bodies are read in the
+ * service, not here: what a caller may set depends on who it is.
  */
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { WebhookError, callerFromIdentity } from "../services/webhook-policy.js";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import * as z from "zod";
+import { parseQuery, queryNumber } from "../http/validate.js";
+import { callerFromIdentity } from "../services/webhook-policy.js";
+
+const DeliveriesQuery = z.object({ limit: queryNumber({ min: 1 }) });
 
 export function registerWebhookRoutes(app: FastifyInstance): void {
   const { webhooks } = app.services;
   const caller = (req: FastifyRequest) => callerFromIdentity(req.authIdentity);
-  const run = async <T>(reply: FastifyReply, fn: () => Promise<T> | T): Promise<T | FastifyReply> => {
-    try {
-      return await fn();
-    } catch (err) {
-      if (err instanceof WebhookError) return reply.code(err.status).send({ error: err.message });
-      throw err;
-    }
-  };
 
   app.get("/api/webhooks", async (req) => webhooks.list(caller(req)));
 
-  app.post("/api/webhooks", async (req, reply) =>
-    run(reply, async () => {
-      const sub = await webhooks.create(caller(req), req.body);
-      return reply.code(201).send(sub);
-    }),
-  );
+  app.post("/api/webhooks", async (req, reply) => reply.code(201).send(await webhooks.create(caller(req), req.body)));
 
-  app.put<{ Params: { id: string } }>("/api/webhooks/:id", async (req, reply) =>
-    run(reply, () => webhooks.update(caller(req), req.params.id, req.body)),
-  );
+  app.put<{ Params: { id: string } }>("/api/webhooks/:id", async (req) =>
+    webhooks.update(caller(req), req.params.id, req.body));
 
-  app.delete<{ Params: { id: string } }>("/api/webhooks/:id", async (req, reply) =>
-    run(reply, async () => {
-      await webhooks.remove(caller(req), req.params.id);
-      return reply.code(204).send();
-    }),
-  );
+  app.delete<{ Params: { id: string } }>("/api/webhooks/:id", async (req, reply) => {
+    await webhooks.remove(caller(req), req.params.id);
+    return reply.code(204).send();
+  });
 
-  app.post<{ Params: { id: string } }>("/api/webhooks/:id/test", async (req, reply) =>
-    run(reply, () => webhooks.test(caller(req), req.params.id)),
-  );
+  app.post<{ Params: { id: string } }>("/api/webhooks/:id/test", async (req) =>
+    webhooks.test(caller(req), req.params.id));
 
-  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
-    "/api/webhooks/:id/deliveries",
-    async (req, reply) =>
-      run(reply, () => {
-        const limit = Number(req.query.limit);
-        return webhooks.deliveries(caller(req), req.params.id, Number.isFinite(limit) && limit > 0 ? limit : 100);
-      }),
-  );
+  app.get<{ Params: { id: string } }>("/api/webhooks/:id/deliveries", async (req) => {
+    const { limit } = parseQuery(req, DeliveriesQuery);
+    return webhooks.deliveries(caller(req), req.params.id, limit ?? 100);
+  });
 
-  app.post<{ Params: { id: string; d: string } }>(
-    "/api/webhooks/:id/deliveries/:d/redeliver",
-    async (req, reply) => run(reply, () => webhooks.redeliver(caller(req), req.params.id, req.params.d)),
-  );
+  app.post<{ Params: { id: string; d: string } }>("/api/webhooks/:id/deliveries/:d/redeliver", async (req) =>
+    webhooks.redeliver(caller(req), req.params.id, req.params.d));
 }
