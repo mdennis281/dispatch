@@ -274,9 +274,10 @@ export class HomeService {
       };
     });
 
-    // Busiest first, then by recency so a brand-new project with no rows yet
-    // still lands above a year-dormant one.
-    rows.sort((a, b) => b.events - a.events || b.lastActivityAt - a.lastActivityAt);
+    // Most recently active first: the row's right-hand column is its last-touched
+    // stamp, and ranking by event count instead left those stamps reading as
+    // shuffled, with a project you were just in sitting below a busier stale one.
+    rows.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.events - a.events);
 
     // Built from the UNFILTERED list: the tail names a row's origin rather
     // than offering it as a destination, so a line from the global chat should
