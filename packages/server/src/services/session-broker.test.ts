@@ -7100,6 +7100,70 @@ describe("SessionBroker — MCP placement (E7)", () => {
     const { placed } = await build({ pin: MAC, overrides: { playwright: "local" } });
     expect(placed).toEqual([]);
   });
+
+  it("keeps a relayed server on its machine when a secret it uses is rotated", async () => {
+    const repo = await mkdtemp(join(tmpdir(), "cm-placement-refresh-"));
+    const secretsDir = await mkdtemp(join(tmpdir(), "cm-placement-secrets-"));
+    tempDirs.push(repo, secretsDir);
+    await store.saveProject({
+      id: "p1", name: "P", repoPath: repo, worktreeRoot: join(repo, "..", "wt"),
+      defaultBranch: "main", subApps: [], createdAt: 1,
+    });
+    const secrets = new SecretsService({ configDir: secretsDir, protector: plainKeyProtector });
+    await secrets.set({ name: "KEY", scope: "project", projectId: "p1" }, "old");
+    const placed: Array<{ backendId: string; name: string; env?: Record<string, string> }> = [];
+    const broker = makeBroker(makeFakeQuery(() => [resultMsg()]).fn, 6, {
+      secrets,
+      projectConfig: {
+        getAgent: () => null,
+        getMode: () => null,
+        buildInstructionsInjection: () => null,
+        getMcpServers: () => ({
+          remote: { command: "tool", env: { KEY: "${secret:KEY}" }, location: MAC },
+          here: { command: "tool", env: { KEY: "${secret:KEY}" } },
+        }),
+        getSkills: () => [],
+      } as never,
+      terminalBackends: {
+        size: 1,
+        chatIdle: () => {},
+        agentNote: async () => undefined,
+        ports: () => [],
+        canHostProcesses: (id: string) => id === MAC,
+        defaultBackendOf: () => undefined,
+        labelOf: () => "CVX Mac",
+      } as never,
+      mcpPlacement: {
+        socketPath: "/relay.sock",
+        place: (backendId: string, spec: { name: string; env?: Record<string, string> }) => {
+          placed.push({ backendId, name: spec.name, env: spec.env });
+          return { token: `tok-${placed.length}` };
+        },
+      } as never,
+    });
+    await store.saveChat(chatFor("c1", "p1"));
+    broker.create(chatFor("c1", "p1"));
+    type Servers = Record<string, { command?: string; args?: string[]; env?: Record<string, string> }>;
+    const session = (broker as unknown as { sessions: Map<string, Record<string, unknown>> }).sessions.get("c1")!;
+    const started = await (
+      broker as unknown as { buildOptions(s: unknown): Promise<{ mcpServers: Servers }> }
+    ).buildOptions(session);
+    expect(started.mcpServers.remote!.args).toContain("--relay");
+    expect(placed).toEqual([{ backendId: MAC, name: "remote", env: { KEY: "old" } }]);
+
+    const updateMcpServers = vi.fn(async (_servers: Servers) => {});
+    session.harnessSession = { updateMcpServers };
+    await secrets.set({ name: "KEY", scope: "project", projectId: "p1" }, "new");
+    expect(await broker.refreshMcpServers("p1", ["remote", "here"])).toEqual({ refreshed: ["c1"], nextSession: [] });
+
+    // The runtime still gets the relay shim, and the machine gets the new value:
+    // handing over the definition itself started the server on THIS machine.
+    const swapped = updateMcpServers.mock.calls[0]![0];
+    expect(swapped.remote!.args).toContain("--relay");
+    expect(placed[1]).toEqual({ backendId: MAC, name: "remote", env: { KEY: "new" } });
+    expect(swapped.here).toMatchObject({ command: "tool", env: { KEY: "new" } });
+    expect(placed).toHaveLength(2);
+  });
 });
 
 describe("SessionBroker — plugin agent tools (E8)", () => {

@@ -28,7 +28,7 @@
  */
 import { basename, extname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { McpPortLeaseService, resolveMcpServers } from "./mcp-session.js";
+import { McpPortLeaseService } from "./mcp-session.js";
 import { placedMcpNote } from "./mcp/placement-session.js";
 import { mergeDeclaredMcpServers } from "../plugins/contributions.js";
 import { McpPrewarmService } from "./mcp-prewarm.js";
@@ -269,7 +269,7 @@ import {
   questionTimeoutMessage,
 } from "./broker/cards.js";
 import { buildManagerContext } from "./broker/manager-context.js";
-import { assembleMcpServers, pluginMcpServersFor, sentMcpServers } from "./broker/mcp-servers.js";
+import { assembleMcpServers, pluginMcpServersFor, resolveAndPlaceMcpServers, sentMcpServers } from "./broker/mcp-servers.js";
 import {
   addCompactFocus,
   addStandingBlocks,
@@ -5520,12 +5520,13 @@ export class SessionBroker {
    * live chat of a project — how a changed `${secret:…}` reaches a chat that is
    * already running, instead of waiting for its next session.
    *
-   * Only the named servers are recomputed, and through the same enablement and
-   * per-session resolution `buildOptions` applies at start, so a refreshed
-   * server lands with this chat's cwd and ports rather than the primary
-   * checkout's. A chat whose runtime can't swap servers mid-session is reported
-   * rather than restarted: interrupting someone's turn to rotate a key is not a
-   * trade to make on their behalf.
+   * Only the named servers are recomputed, and through the same enablement,
+   * per-session resolution and placement `buildOptions` applies at start, so a
+   * refreshed server lands with this chat's cwd and ports, on the machine it is
+   * set to run on, rather than in the primary checkout. A chat whose runtime
+   * can't swap servers mid-session is reported rather than restarted:
+   * interrupting someone's turn to rotate a key is not a trade to make on their
+   * behalf.
    */
   /**
    * Projects that have a live session right now. A plugin MCP server is not
@@ -5587,20 +5588,17 @@ export class SessionBroker {
       const cwd = session.worktreeCwd ?? project?.repoPath;
       swaps.push(
         (async () => {
-          const resolved = cwd
-            ? await resolveMcpServers(
-                enabled,
-                {
-                  projectId,
-                  cwd,
-                  repoRoot: project?.repoPath ?? cwd,
-                  chatId: session.chatId,
-                  branch: session.worktreeCwd ? basename(session.worktreeCwd) : undefined,
-                },
-                this.mcpPorts,
-              )
-            : enabled;
-          const swap = harness.updateMcpServers!(resolved);
+          const { servers } = await resolveAndPlaceMcpServers({
+            session,
+            project,
+            cwd,
+            ports: this.mcpPorts,
+            services: this.services(),
+            declared: enabled,
+            bundled: new Set(), // never merged above, so never refreshed
+            browserConfig: this.projectConfig?.getBrowserConfig?.(projectId),
+          });
+          const swap = harness.updateMcpServers!(servers);
           let timer: ReturnType<typeof setTimeout> | undefined;
           const outcome = await Promise.race([
             swap.then(() => "done" as const),
