@@ -2,37 +2,30 @@
  * Service container — the single wiring seam the routes/WS layer builds on.
  *
  * `createServices()` constructs (or accepts injected fakes for) every backend
- * service off one shared {config, store, bus} context, plus the cross-cutting
- * background wiring:
- *   - AttentionQueue aggregates the global needs-input inbox off the bus.
- *   - Notifier fires optional outbound webhooks on attention events.
- *   - RunnerService.reconcile() marks dead subApp runners stopped at boot.
- *   - an auto-checkpoint subscriber snapshots a chat's worktree after each
- *     assistant message (best-effort) so `rollback` has a code point to restore.
+ * service off one shared {config, store, bus} context. It only connects: each
+ * subsystem is built by a `wire*` function in wiring/, in the order below, and
+ * what `start()`, `warm()` and `dispose()` do is in wiring/lifecycle.ts. A new
+ * service goes in the wiring module it belongs to, and logic goes in a service
+ * module, where it can be tested without building any of this.
+ *
+ * A group that needs something built later takes it as a function. A wiring
+ * module may import only TYPES from this file, or the two load in a cycle.
  *
  * Tests pass fully-formed fakes via `overrides`; production gets the real
  * execa/SDK-backed services. `start()`/`dispose()` bound the background work.
  */
-import { dirname, join } from "node:path";
-import { readFile } from "node:fs/promises";
 import type { ServerConfig } from "../config.js";
 import type { Store } from "../store/index.js";
-import { readFault } from "../store/read-fault.js";
-import { isChatWorking } from "@dispatch/shared";
 import { launchAgentTask } from "./agent-tasks.js";
 import type { SecretsService } from "./secrets.js";
 import type { SshKeysService } from "./ssh-keys/service.js";
 import { SecretRefresher } from "./secret-refresh.js";
 import type { EventBus } from "../bus.js";
 import { createChat, ensureSession, type CreateChatInput } from "./chat-creation.js";
-import { spawnChat } from "./chat-spawn.js";
-import { ChatMessenger } from "./chat-messenger.js";
-import { createIntegrationContext } from "./mcp/integration-context.js";
-import { personasFor } from "./personas.js";
-import { ChannelChatService } from "./channel-chats.js";
-import { ChatSummaryService } from "./chat-summary.js";
-import { ChatCompletionNotices } from "./chat-completion-notice.js";
-import { TerminalExitNotices } from "./terminal-exit-notice.js";
+import type { ChatMessenger } from "./chat-messenger.js";
+import type { ChannelChatService } from "./channel-chats.js";
+import type { ChatSummaryService } from "./chat-summary.js";
+import type { ChatCompletionNotices } from "./chat-completion-notice.js";
 import type { NoticeGate } from "./queued-notice.js";
 import { BrowserPreviewService } from "./browser-preview.js";
 import { browserProcessOwner } from "./browser-owner.js";
@@ -49,8 +42,7 @@ import type { MemoryHistoryService } from "./memory-history.js";
 import type { ProjectConfigService } from "./project-config.js";
 import type { ProjectConfigArchive } from "./project-config-archive.js";
 import { createProject } from "./project-create.js";
-import { type InspectService, installedRootPaths } from "./inspect.js";
-import { dispatchPorts } from "../plugins/runner-view.js";
+import type { InspectService } from "./inspect.js";
 import { TitleService, makeFakeTitleGenerator } from "./title.js";
 import type { CheckpointService } from "./checkpoint.js";
 import type { WorktreeService } from "./worktree.js";
@@ -70,60 +62,57 @@ import type { GitHubService } from "./github.js";
 import type { CiService } from "./ci.js";
 import type { IssueService } from "./issues/service.js";
 import type { ArtifactService } from "./artifacts.js";
-import { IssueWatcher } from "./issue-watcher.js";
-import { ScheduleRunner } from "./schedule-runner.js";
-import { Notifier } from "./notifier.js";
-import { WebhookService } from "./webhooks.js";
-import { EventFeedService } from "./event-feed.js";
-import { ChatStreamService } from "./chat-stream.js";
-import { PushService } from "./push.js";
-import { AttentionQueue } from "./attention.js";
-import { HomeService } from "./home.js";
-import { snapshotOfLimits } from "./usage-read.js";
+import type { IssueWatcher } from "./issue-watcher.js";
+import type { ScheduleRunner } from "./schedule-runner.js";
+import type { Notifier } from "./notifier.js";
+import type { WebhookService } from "./webhooks.js";
+import type { EventFeedService } from "./event-feed.js";
+import type { ChatStreamService } from "./chat-stream.js";
+import type { PushService } from "./push.js";
+import type { AttentionQueue } from "./attention.js";
+import type { HomeService } from "./home.js";
 import { ReleaseService } from "./release.js";
-import { ResumeScheduler } from "./resume-scheduler.js";
-import { FailoverService } from "./failover.js";
-import { readRunOutcome } from "./run-outcome.js";
-import { RestartResumeService } from "./restart-resume.js";
-import { PauseService } from "./pause.js";
-import { TrunkSyncService } from "./trunk-sync.js";
-import { PrReviewWatcher } from "./pr-review-watcher.js";
-import { PrRegistry } from "./pr-registry.js";
-import {
-  armPrWatch, brokerPrCatalog, discoverOpenPrs, nudgeRequestedReview, reviewerFor, reviewPolicyFor,
-} from "./pr-review-hooks.js";
-import { spawnIssueChat, spawnReviewer, spawnScheduledRun, type LaunchTask } from "./unattended-chats.js";
+import type { ResumeScheduler } from "./resume-scheduler.js";
+import type { FailoverService } from "./failover.js";
+import type { RestartResumeService } from "./restart-resume.js";
+import type { PauseService } from "./pause.js";
+import type { TrunkSyncService } from "./trunk-sync.js";
+import type { PrReviewWatcher } from "./pr-review-watcher.js";
+import type { PrRegistry } from "./pr-registry.js";
+import type { LaunchTask } from "./unattended-chats.js";
 import { createLifecycle } from "./wiring/lifecycle.js";
+import { wireMessaging } from "./wiring/messaging.js";
+import { wireOutbound } from "./wiring/outbound.js";
+import { wirePlugins } from "./wiring/plugins.js";
 import { wireProcesses } from "./wiring/processes.js";
 import { wireProjectConfig } from "./wiring/project-config.js";
+import { attachPrReviewHooks, wirePullRequests } from "./wiring/pull-requests.js";
+import { wireRecovery } from "./wiring/recovery.js";
+import { wireSpawning } from "./wiring/spawning.js";
 import { wireTerminals } from "./wiring/terminals.js";
-import { wireUsageLedger } from "./wiring/usage.js";
+import { wireUnattended } from "./wiring/unattended.js";
+import { wireUsageLedger, wireUsageLimits } from "./wiring/usage.js";
 import { wireWorkspace } from "./wiring/workspace.js";
 import { wireWorktrees } from "./wiring/worktrees.js";
-import { chatNestingDepth } from "./chat-nesting.js";
-import { chatFamily, memoizedChatLister, chatTree, type ChatTreeDeps } from "./chat-tree.js";
 import { FileIndexService } from "./file-index.js";
 import type { MetricsService } from "./metrics.js";
 import type { MetricsBackfill } from "./metrics-backfill.js";
 import type { TokenLedger } from "./metrics-tokens.js";
-import { MetricsReader } from "./metrics-reader.js";
-import { LimitLedger } from "./limit-ledger.js";
-import { LimitSampler } from "./limit-sampler.js";
+import type { MetricsReader } from "./metrics-reader.js";
+import type { LimitLedger } from "./limit-ledger.js";
+import type { LimitSampler } from "./limit-sampler.js";
 import { FsExplorerService } from "./fs-explorer.js";
 import { HarnessRegistry } from "../harness/index.js";
 import { ProviderLogins } from "./provider-logins.js";
 import { AccountLogins } from "./account-login.js";
 import { ManagerMcpBridge } from "./mcp/manager-http.js";
-import { PluginService } from "../plugins/service.js";
-import { PluginSharedStore, pluginSharedDbPath } from "../plugins/shared-state.js";
+import type { PluginService } from "../plugins/service.js";
 import { PluginToolRegistry } from "../plugins/tools.js";
-import { findShippedPluginsRoot } from "../plugins/shipped.js";
-import { PluginInspector } from "../plugins/inspect/index.js";
-import { PluginUpdateWatcher, pluginUpdateHours } from "../plugins/inspect/watcher.js";
-import { PluginCatalogService } from "../plugins/inspect/catalogs.js";
-import { PluginOAuthService } from "../plugins/oauth.js";
+import type { PluginInspector } from "../plugins/inspect/index.js";
+import type { PluginUpdateWatcher } from "../plugins/inspect/watcher.js";
+import type { PluginCatalogService } from "../plugins/inspect/catalogs.js";
+import type { PluginOAuthService } from "../plugins/oauth.js";
 import { pluginMcpServersUsingSecret } from "../plugins/contributions.js";
-import { resolveInstance } from "./instance.js";
 import { logger } from "../log.js";
 
 const log = logger("services");
@@ -464,87 +453,15 @@ export function createServices(
     store, bus, broker, worktrees, terminals, runner, artifacts, overrides,
     deleteChat: (chatId) => deleteChat(services, chatId),
   });
-  const notifier = overrides.notifier ?? new Notifier({ bus, store });
-  // Outbound webhooks. Same seam as the notifier — a bus consumer whose only
-  // side effect is an HTTP POST — plus the completion notice's settle rule for
-  // the derived `chat-settled`, which is why it reads the broker's live status
-  // and pending work rather than trusting the raw `idle` edge.
   // The half of the settle rule that is a FACT, not elapsed time: a queued message,
   // a parked peer message or a chat between accounts is a turn about to open.
   const hasPendingWork = (chatId: string): boolean =>
     broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId) || resume.isRecovering(chatId);
-  const webhooks =
-    overrides.webhooks ??
-    new WebhookService({
-      bus,
-      store,
-      getStatus: (chatId) => broker.getStatus(chatId),
-      hasPendingWork,
-    });
-  // The integration event feed: the pull-side twin of the webhooks, for a
-  // connector that can only make tool calls. Same settle inputs, same reason.
-  const eventFeed =
-    overrides.eventFeed ??
-    new EventFeedService({
-      bus,
-      db: store.stateDb,
-      store,
-      getStatus: (chatId) => broker.getStatus(chatId),
-      hasPendingWork,
-    });
-  // The integration chat stream. Same settle inputs as the feed, for its
-  // `settled` frame; it buffers in-flight text for every chat, watched or not,
-  // because a dropped caller reconnects to a chat nobody else is watching.
-  const chatStream =
-    overrides.chatStream ??
-    new ChatStreamService({
-      bus,
-      store,
-      getStatus: (chatId) => broker.getStatus(chatId),
-      hasPendingWork,
-    });
-  // Web Push. The keypair goes in the CONFIG root (shared, and regenerating it
-  // would silently invalidate every phone's subscription); the registry goes in
-  // the per-instance DATA root, so a dev server never pushes to devices that
-  // registered against the installed app. See services/push.ts.
-  const push =
-    overrides.push ??
-    new PushService({
-      bus,
-      configDir: config.configDir ?? config.dataDir,
-      dataDir: config.dataDir,
-      onError: (err) => log.warn("web push failed", { err }),
-    });
-  const attention = overrides.attention ?? new AttentionQueue({ bus });
-  // The homepage rollup. Reads the ledger and the (already in-memory) chat
-  // records; spawns nothing. See `home.ts` for why it is cached rather than
-  // computed per request.
-  const home = overrides.home ?? new HomeService({ store, metrics, attention });
-  // Limit history, and the header meter's live feed. Every provider that
-  // declares `usageLimits` is read on one adaptive schedule through
-  // `Harness.readLimits`, and each good read fans out to every tab as
-  // `usage-update` — one read per account, however many tabs are open. There
-  // is no Claude poller here any more: it is the Claude harness's own, so an
-  // install that never uses Claude never calls Anthropic (#425).
-  const limits = new LimitLedger(store.stateDb);
-  const limitSampler = new LimitSampler({
-    ledger: limits,
-    harnesses,
-    settings: () => store.getSettings(),
-    onRead: (sub, read) => bus.publish({ type: "usage-update", usage: snapshotOfLimits(sub, read) }),
+  const { notifier, webhooks, eventFeed, chatStream, push, attention, home } = wireOutbound({
+    config, store, bus, broker, metrics, overrides, hasPendingWork,
   });
-  // A turn that just spent from an account is the best reason to look at that
-  // account's windows again; the sampler's floor keeps it to one read per
-  // five minutes however many turns run.
-  tokens.onRecord = (lines) => {
-    for (const id of new Set(lines.map((l) => l.subscriptionId))) limitSampler.nudge(id);
-  };
-  const metricsReader = new MetricsReader({
-    db: store.stateDb,
-    metrics,
-    tokens,
-    limits,
-    useWorker: overrides.metricsWorker ?? !process.env.VITEST,
+  const { limits, limitSampler, metricsReader } = wireUsageLimits({
+    store, bus, harnesses, metrics, tokens, overrides,
   });
   // "Is there a newer Dispatch than this one." Inert on a payload built from
   // source: with no release-manifest.json there is nothing to compare against.
@@ -572,428 +489,32 @@ export function createServices(
   // right for "@-mention a file in this project" and useless for "find the CSV
   // on the D: drive".
   const fsExplorer = overrides.fsExplorer ?? new FsExplorerService();
-  // Usage-limit auto-resume. Constructed AFTER the broker (it sends through it)
-  // and hooked back in below, since a limit is only visible on the broker's
-  // errored turn-end. `send` goes through the same lazy session path the routes
-  // use — by the time a limit lifts the subprocess is long gone.
-  // Falling back to another login when one runs out, which the scheduler
-  // prefers over waiting a window out. `switchTo` is the broker's own account
-  // move — the one the composer's account picker calls — so a failover and a
-  // hand switch cannot diverge in how they carry (or hand off) the session.
-  const failover =
-    overrides.failover ??
-    new FailoverService({
-      store,
-      bus,
-      harnesses,
-      switchTo: (chatId, subscriptionId) => broker.setSubscription(chatId, subscriptionId),
-      logins,
-    });
-  const resume =
-    overrides.resume ??
-    new ResumeScheduler({
-      store,
-      bus,
-      send: async (chatId, text, parts) => {
-        await ensureSession(services, chatId);
-        await broker.sendMessage(chatId, text, { parts });
-      },
-      failover,
-    });
-  broker.onTurnError = (chatId, reason, hit) => {
-    void resume.onTurnError(chatId, reason, hit).catch(log.swallow("auto-resume arm failed", { chatId }));
-  };
-  // Auto-resume across a DELIBERATE restart — an update, `app:stop`, Settings →
-  // Stop. Same lazy-session `send` as above for the same reason. `interrupt`
-  // rather than `stop` backs the undo button: taking back a continuation we sent
-  // must not also tear down a session the human may now want to steer by hand.
-  const restartResume =
-    overrides.restartResume ??
-    new RestartResumeService({
-      store,
-      bus,
-      send: async (chatId, text, opts) => {
-        await ensureSession(services, chatId);
-        await broker.sendMessage(chatId, text, opts ?? {});
-      },
-      interrupt: async (chatId) => {
-        await broker.interrupt(chatId);
-      },
-    });
-  const pause = new PauseService({
-    broker,
-    file: store.pauseFile(),
-    // Intersected with THIS instance's chats. The process scan is machine-wide
-    // and attributes by a per-chat marker, so its tally includes the chats of the
-    // other instance running beside this one — a dev build's Pause must not reach
-    // over and kill stable's shells. Seen on the first live run of this.
-    chatsWithProcesses: async () => {
-      const [counts, chats] = await Promise.all([chatProcesses.counts(), store.listChats()]);
-      const mine = new Set(chats.map((c) => c.id));
-      return Object.keys(counts.byChat).filter((id) => mine.has(id));
-    },
-    // The same reap as `POST /api/chats/processes/kill`, except that the
-    // session stop keeps what is queued behind the pause — see
-    // `stopKeepingQueued` for why a plain `stop()` would lose it. No settle
-    // loop afterwards: `release` awaits the shell kills and drops the dead
-    // pids from the tracker itself. (The loop it replaces re-scanned up to
-    // twenty times.)
-    killChat: async (chatId) => {
-      await chatProcesses.release([chatId], (id) => broker.stopKeepingQueued(id));
-    },
-    send: async (chatId, text, opts) => {
-      await ensureSession(services, chatId);
-      await broker.sendMessage(chatId, text, opts);
-    },
+  const { failover, resume, restartResume, pause } = wireRecovery({
+    store, bus, harnesses, logins, broker, chatProcesses, overrides,
+    ensureSession: openSession,
   });
-  // A merged PR means the trunk moved. Under the `review` profile the primary
-  // checkout is never worked in, so nothing else would ever advance it — and the
-  // next worktree cut from a stale base inherits the drift. Fires both for merges
-  // we perform and for ones `watch_pr` observes the auto-merge job performing.
-  const trunkSync =
-    overrides.trunkSync ?? new TrunkSyncService({ store, bus, projectConfig });
-  github.onMerged = ({ chatId }) => {
-    void trunkSync.syncForChat(chatId, "merge").catch(log.swallow("trunk sync failed", { chatId }));
-  };
-  // Review activity → the Attention Queue, and a nudge for the chat that OWNS the
-  // PR. `watch_pr` only notices while an agent keeps calling it; the run that
-  // motivated this stopped calling after one "no CI checks configured" reply and
-  // then missed two rounds of review comments entirely. This is the half that
-  // doesn't depend on anybody remembering to ask.
-  // The PR catalog: rows for every tracked PR, fed by the one poll body. It owns
-  // no timer — the sweep below and `watch_pr` both hand it what they read, which
-  // is what keeps the app's picture of a PR and the agent's the same picture.
-  const prRegistry =
-    overrides.prRegistry ??
-    new PrRegistry({
-      store,
-      bus,
-      poll: (repo, number) => github.pollPrState(repo, number),
-    });
-  // Every `watch_pr` poll lands in the catalog too. An agent watching its PR
-  // polls far more tightly than the background sweep can afford to; before this
-  // that answer was read once and discarded.
-  broker.onPrSnapshot = (chatId, snapshot) => {
-    void prRegistry.record(snapshot, { chatId }).catch(log.swallow("PR snapshot record failed", { chatId }));
-  };
-  broker.prRegistry = brokerPrCatalog(prRegistry);
-  const prReviewWatcher =
-    overrides.prReviewWatcher ??
-    new PrReviewWatcher({
-      store,
-      bus,
-      github: {
-        pollPrState: (repo, n) => github.pollPrState(repo, n),
-      },
-      registry: prRegistry,
-      discover: () => discoverOpenPrs({ store, github }),
-      // Same lazy-session path the ResumeScheduler uses — by the time a review
-      // round lands, the chat's subprocess is long gone.
-      resume: async (chatId, text, parts) => {
-        await ensureSession(services, chatId);
-        await broker.sendMessage(chatId, text, { parts });
-      },
-      // A chat that's mid-turn is already working (quite possibly inside
-      // `watch_pr`); it gets the badge and nothing more.
-      isBusy: (chatId) => {
-        const status = broker.getStatus(chatId);
-        return (
-          status === "running" || status === "waiting" || status === "awaiting-input"
-        );
-      },
-      // Dispatch's own reviewer. Resolving the policy needs the project record
-      // and spawning needs the whole task launcher, so both live here rather
-      // than widening the watcher — which stays a thing that notices, and hands
-      // off what to do about it.
-      reviewAgent: {
-        policyFor: (projectId) => reviewPolicyFor(store, projectId),
-        spawn: (input) => spawnReviewer({ store, launchTask }, input),
-      },
-    });
-  const issueWatcher =
-    overrides.issueWatcher ??
-    new IssueWatcher({
-      store,
-      bus,
-      configFor: (projectId) => projectConfig.getIssues(projectId),
-      trackerFor: (projectId) => issues.forProject(projectId),
-      chatExists: async (chatId) => !!(await store.getChat(chatId)), // strict: a reject keeps the claim
-      // Only the INSTALLED app polls. Stable and dev share config/ (both would
-      // see a project enrolled) but not data/ (neither sees the other's
-      // claims), so a dev checkout polling too would race stable for every
-      // issue. `release.supported` is "this payload came from a release", which
-      // is exactly the installed/dev line. The env var is the escape hatch for
-      // exercising the watcher from a checkout on purpose.
-      active: () => {
-        const forced = process.env.DISPATCH_ISSUE_WATCHER;
-        if (forced === "1" || forced === "true") return true;
-        if (forced === "0" || forced === "false") return false;
-        return release.supported;
-      },
-      spawn: (input) => spawnIssueChat({ launchTask }, input),
-    });
-  const scheduleRunner =
-    overrides.scheduleRunner ??
-    new ScheduleRunner({
-      store,
-      schedulesFor: (projectId) => projectConfig.getSchedules(projectId),
-      // Same line as the issue watcher, for the same reason: stable and dev
-      // load the same `.dispatch/schedules/` but keep separate run state, so a
-      // dev checkout firing too would run every schedule twice. The env var is
-      // the escape hatch for exercising the timer from a checkout on purpose.
-      active: () => {
-        const forced = process.env.DISPATCH_SCHEDULES;
-        if (forced === "1" || forced === "true") return true;
-        if (forced === "0" || forced === "false") return false;
-        return release.supported;
-      },
-      spawn: (input) => spawnScheduledRun({ broker, createChat: startChat, ensureSession: openSession }, input),
-    });
-  broker.armPrWatch = (chatId, ref) => armPrWatch({ store, prRegistry, prReviewWatcher }, chatId, ref);
-  broker.onReviewRequested = (chatId, repo, number) =>
-    nudgeRequestedReview({ store, prReviewWatcher }, chatId, repo, number);
-  broker.resolveReviewer = (projectId) => reviewerFor(store, projectId);
-  // Chat-to-chat messaging (`chat_send`/`chat_ask`/`chat_reply`/`chat_state`),
-  // and the substrate the Mission layer is meant to be built on. Constructed
-  // here rather than inside the broker for the same reason `spawnChat` is
-  // assigned here: reaching a chat that has FINISHED means rebuilding its
-  // session through the routes' `ensureSession`, which needs the whole
-  // container.
-  // The sidebar's two parent edges, as data — chat_tree and chat_state's family.
-  const chatTreeDeps: ChatTreeDeps = {
-    getChat: (chatId) => store.chatOrNull(chatId),
-    // Memoized: chat_state is polled, and every call needs the project's listing.
-    listChats: memoizedChatLister((projectId) => store.listChats(projectId)),
-    getPrRecord: (key) => store.getPrRecord(key),
-  };
-  const chatMessenger =
-    overrides.chatMessenger ??
-    new ChatMessenger({
-      bus,
-      getChat: (chatId) => store.chatOrNull(chatId),
-      ensureSession: async (chatId) => {
-        await ensureSession(services, chatId);
-      },
-      getStatus: (chatId) => broker.getStatus(chatId),
-      // The broker's OWN send path, so a peer message is an ordinary turn in
-      // every respect but its attribution — same row, same outbox, same
-      // steering semantics as anything the human types.
-      send: (chatId, text, { peer, channel }) => broker.sendMessage(chatId, text, { peer, channel }),
-      // Raw usage, not a pre-rounded percentage: the messenger derives one
-      // itself for the harnesses that report only totals.
-      getContextUsage: (chatId) => broker.getContextUsage(chatId),
-      // `awaiting-input` is the status a chat sits in while a permission card or
-      // a question is open in front of the human — the one thing a project
-      // manager most needs to know it cannot fix by waiting.
-      isBlockedOnHuman: (chatId) => broker.getStatus(chatId) === "awaiting-input",
-      getPrRecord: (key) => store.getPrRecord(key),
-      family: (chat) => chatFamily(chat, chatTreeDeps),
-    });
-  broker.messenger = chatMessenger;
-  // The external MCP mount: a category server per integration request, built
-  // from a context with no self chat. Wired here rather than in the bridge's
-  // constructor because it closes over services constructed after it.
-  // Late-bound through `services` like `broker.spawnChat`: `createChat` needs
-  // the whole container, which is assembled below.
-  const channelChats = new ChannelChatService({
-    getProject: (id) => store.projectOrNull(id),
-    createChat: (input) => createChat(services, input),
-    ensureSession: (chatId) => ensureSession(services, chatId),
-    permissionModeOf: (modeId) => broker.permissionModeOf(modeId),
-    send: (input) => chatMessenger.send(input),
-    getChat: (id) => store.chatOrNull(id),
-    interrupt: (chatId) => broker.interrupt(chatId),
-    // The sidebar reap (`POST /api/chats/processes/kill`): `broker.stop` owns
-    // only the provider's subtree — shells are separate roots, and Codex
-    // launches MCPs from its shared app-server. `release` covers all three.
-    release: async (chatId) => {
-      await chatProcesses.release([chatId], (id) => broker.stop(id));
-    },
-    archive: async (chatId, archived = true) => {
-      const saved = await store.patchChat(chatId, { archived });
-      if (saved) bus.publish({ type: "chat-update", chat: saved });
-    },
+  const { trunkSync, prRegistry, prReviewWatcher } = wirePullRequests({
+    store, bus, projectConfig, github, broker, overrides, launchTask,
+    ensureSession: openSession,
   });
-  const chatSummaries = new ChatSummaryService({ store, harnesses });
-  managerMcp.setIntegrationContext((identity) =>
-    createIntegrationContext(
-      {
-        bus,
-        store,
-        broker,
-        inspect,
-        messenger: chatMessenger,
-        memory,
-        memoryHistory,
-        issues,
-        authored,
-        channelChats,
-        summaries: chatSummaries,
-        getProject: (id) => store.projectOrNull(id),
-        listProjects: () => store.listProjects(),
-        listPersonas: (projectId) => personasFor(store, authored, projectId),
-        events: eventFeed,
-        chatTree: (chatId, depth) => chatTree(chatId, chatTreeDeps, depth),
-        attention,
-        questions: broker,
-      },
-      identity,
-    ),
-  );
-  // The plugin host. Plugins live in the CONFIG root (shared by both instances,
-  // never replaced by an upgrade); their kv rows live in this instance's state
-  // database. Everything a plugin can reach goes through the services above —
-  // the messenger for sends (never the broker), the queue for attention — so
-  // it is constructed after all of them.
-  // The OAuth client flow for plugins. Built before the plugin service because
-  // the context hands it out as `ctx.oauth`; it looks manifests up through the
-  // plugin service lazily (per request), which is why the closure below may
-  // name a `const` that is assigned a few lines further down.
-  const pluginOAuth: PluginOAuthService =
-    overrides.pluginOAuth ??
-    new PluginOAuthService({
-      store,
-      secrets,
-      resolve: (id) => plugins.oauthView(id),
-      canonicalUrl: async () => (await store.getSettings()).auth?.canonicalUrl,
-    });
-  // `ctx.instance`. Read once, on first use rather than at construction, so a
-  // test container that never activates a plugin writes no instance.json. A
-  // failure leaves `ctx.instance` absent rather than failing the activation.
-  let instance: ReturnType<typeof resolveInstance> | null | undefined;
-  const currentInstance = () => {
-    if (instance === undefined) {
-      try {
-        instance = resolveInstance({ dataDir: config.dataDir, ...(base.dev ? { dev: true } : {}) });
-      } catch (err) {
-        log.error("instance identity unavailable; plugins get no ctx.instance", { err });
-        instance = null;
-      }
-    }
-    return instance ?? undefined;
-  };
-  // `ctx.shared`: one database in the CONFIG root, shared with the other
-  // instance on this machine. Opened lazily on first use. A config with no
-  // directory at all (the container tests' bare `{ maxActiveSessions }`) has
-  // nowhere to put the file, so its plugins get no `ctx.shared`.
-  const sharedRoot = config.configDir ?? config.dataDir;
-  const pluginShared = sharedRoot ? new PluginSharedStore(pluginSharedDbPath(sharedRoot)) : undefined;
-  const plugins: PluginService =
-    overrides.plugins ??
-    new PluginService({
-      configDir: config.configDir ?? config.dataDir,
-      // Codex and goose. Resolved from this module, so a test container that
-      // builds its own `PluginService` override never loads them by accident.
-      shippedRoot: findShippedPluginsRoot(),
-      store,
-      context: {
-        bus,
-        secrets,
-        // A plugin's `ctx.secrets.set/delete` refreshes consumers exactly as a
-        // save from the Secrets pane does. A thunk: the refresher is built
-        // further down, once the runner and broker it drives exist.
-        refreshSecrets: (keys) => secretRefresher.refresh(keys),
-        instance: currentInstance,
-        // `ctx.runner.reservedPorts()`: this instance's port, and the installed
-        // one's as its launcher wrote it — it scans up from 4318 when that is
-        // taken, so the default alone can name the wrong port. Read per call:
-        // the other instance comes and goes.
-        dispatchPorts: async () => {
-          const runtime = join(dirname(installedRootPaths().dataDir), "runtime.json");
-          const stablePort = await readFile(runtime, "utf8")
-            .then((raw) => (JSON.parse(raw) as { port?: unknown }).port)
-            .catch(() => undefined);
-          return dispatchPorts({
-            ownPort: config.port,
-            ...(typeof stablePort === "number" ? { stablePort } : {}),
-          });
-        },
-        inspect,
-        memory,
-        attention,
-        messenger: chatMessenger,
-        broker,
-        approvals: broker,
-        tools: pluginTools,
-        sharedState: pluginShared,
-        pluginOAuth,
-        // Announced on the bus either way: a chat's provider-unavailable state
-        // is derived from the registered list, so an open tab re-reads it here
-        // and a chat on a plugin that was just re-enabled recovers without a
-        // reload (#426).
-        providers: {
-          register: (harness, descriptor) => {
-            harnesses.register(harness, descriptor);
-            bus.publish({ type: "providers-changed" });
-            // Learn its login in the background, before anyone sends: a probe
-            // only for a provider that is registered, so a disabled plugin's
-            // CLI is never spawned (#422).
-            void logins.refresh(harness.kind)
-              .catch(log.swallow("provider login probe failed", { harness: harness.kind }));
-          },
-          unregister: async (kind) => {
-            await harnesses.unregister(kind);
-            logins.forget(kind);
-            bus.publish({ type: "providers-changed" });
-          },
-        },
-        terminals: terminalBackends,
-        terminalRuns: terminals,
-        ssh: sshKeys,
-      },
-      // Plugin processes run through the SAME runner as sub-apps — port
-      // allocation, log ring, env quarantine, `stopAll()` at shutdown.
-      runner,
-      cleanups: pluginCleanups,
-      // What `reconcile` is told: every chat, with the backend its terminals
-      // go to by default, so a terminal plugin can tell its own chats apart.
-      liveChats: async () =>
-        (await store.listChats()).map((c) => {
-          const backend = terminalBackends.defaultBackendOf(c);
-          return {
-            id: c.id,
-            projectId: c.projectId,
-            ...(c.archived ? { archived: true } : {}),
-            ...(backend ? { terminalBackend: backend } : {}),
-          };
-        }),
-    });
-  // The `plugin` scope and the plugin mode/MCP homes. Wired after the fact
-  // because both consumers were constructed before the host existed; until
-  // this line they behave as if no plugin were installed, and `GET /api/modes`
-  // and the broker read these live so a toggle in Settings takes effect on the
-  // next session without a restart.
-  authored.setPluginSource(plugins);
-  broker.plugins = plugins;
-  const pluginInspector: PluginInspector =
-    overrides.pluginInspector ??
-    new PluginInspector({
-      configDir: config.configDir ?? config.dataDir,
-      hostInfo: (id) => plugins.get(id),
-      noteInstalled: (id) => plugins.noteInstalled(id),
-      recordSource: (id, source) => plugins.recordSource(id, source),
-      dependencyNodes: () => plugins.dependencyNodes(),
-    });
-  const pluginUpdates: PluginUpdateWatcher =
-    overrides.pluginUpdates ??
-    new PluginUpdateWatcher({
-      inspector: pluginInspector,
-      list: () => plugins.list(),
-      notice: (level, text) => bus.publish({ type: "notice", level, text }),
-      intervalHours: pluginUpdateHours(),
-    });
-  const pluginCatalogs: PluginCatalogService =
-    overrides.pluginCatalogs ??
-    new PluginCatalogService({
-      inspector: pluginInspector,
-      settings: { get: () => store.getSettings(), update: (fn) => store.updateSettings(fn) },
-      // Per-instance: a cache, and the data dir is the one that is ours alone.
-      // Memory-only when there is none (container.test boots without one).
-      ...(config.dataDir ? { cacheFile: join(config.dataDir, "plugin-catalogs.json") } : {}),
-      // Same cadence as update checks — one knob for "how often may Dispatch
-      // fetch from plugin hosts".
-      intervalHours: pluginUpdateHours(),
-    });
+  const { issueWatcher, scheduleRunner } = wireUnattended({
+    store, bus, projectConfig, issues, release, broker, overrides, launchTask,
+    createChat: startChat,
+    ensureSession: openSession,
+  });
+  attachPrReviewHooks({ store, broker, prRegistry, prReviewWatcher });
+  const { chatMessenger, channelChats, chatSummaries } = wireMessaging({
+    store, bus, broker, harnesses, managerMcp, inspect, memory, memoryHistory, issues, authored, eventFeed,
+    attention, chatProcesses, overrides,
+    createChat: startChat,
+    ensureSession: openSession,
+  });
+  const { pluginOAuth, pluginShared, plugins, pluginInspector, pluginUpdates, pluginCatalogs } = wirePlugins({
+    config, store, bus, broker, harnesses, logins, secrets, sshKeys, terminals, terminalBackends, authored,
+    inspect, memory, attention, chatMessenger, runner, overrides, pluginTools, pluginCleanups,
+    dev: base.dev,
+    secretRefresher: () => secretRefresher,
+  });
   // Bus-driven (presence + pausing during traces) and otherwise idle until a
   // viewer connects; started with the other watchers in `start()`.
   const browserPreview = new BrowserPreviewService({
@@ -1003,77 +524,11 @@ export function createServices(
   // What `request_browser_takeover` checks before it puts a card up: a card
   // for a browser nobody can open is a card the human can only dismiss.
   broker.browserPreviewStatus = (chatId) => browserPreview.status(chatId);
-  // "A chat you spawned finished a run" — armed by `broker.spawnChat` below,
-  // found again after a restart through `Chat.notifyChatId`, delivered over the
-  // messenger above. Disposed in `dispose()` so a pending notice is not a
-  // reason the process stays up.
-  const noticeGate = overrides.noticeGate;
-  const chatCompletionNotices =
-    overrides.chatCompletionNotices ??
-    new ChatCompletionNotices({
-      bus,
-      gate: noticeGate,
-      // Strict: `lookup` caches "reports to nobody" but asks again after a rejection.
-      getTarget: async (chatId) => (await store.getChat(chatId))?.notifyChatId,
-      // A parent parked in wait_for_chat / chat_ask on the child is handed the
-      // outcome by that call; the notice would be the same news twice.
-      isWaitingOn: (waiter, chatId) => broker.isWaitingOn(waiter, chatId),
-      // Re-read after the settle window, so a child that only LOOKED finished
-      // — `onTurnEnd` publishes `idle` before flushing whatever was queued
-      // during the turn — is not announced as done mid-flight.
-      getStatus: (chatId) => broker.getStatus(chatId),
-      hasPendingWork,
-      getTitle: async (chatId) => (await store.chatOrNull(chatId))?.title,
-      getOutcome: (chatId, status) => readRunOutcome(store, chatId, status),
-      send: ({ from, to, message }) =>
-        // `queue`, never `interrupt`: a parent mid-turn on something else must
-        // not have that turn derailed by news it did not ask for right now.
-        chatMessenger.send({ from, to, message, delivery: "queue" }),
-    });
-  // chat_ask returns on the reply, mid-turn, and deregisters its wait before
-  // the child is at rest — so the notice is told about answers directly.
-  chatMessenger.onAnswered?.(({ asker, answerer }) => chatCompletionNotices.noteAnswered(answerer, asker));
-  // "Your background command finished" — so a chat that started a long job
-  // with `terminal({ background: true })` can end its turn and be woken,
-  // instead of guessing a duration and sleeping on it. Straight to the broker
-  // rather than over the messenger: this is the app speaking to a chat about
-  // its OWN shell, not one chat to another, so there is no sender to admit.
-  const terminalExitNotices = new TerminalExitNotices({
-    onBackgroundEnd: (fn) => terminals.onBackgroundEnd?.(fn) ?? (() => {}),
-    gate: noticeGate,
-    isMidTurn: (chatId) => isChatWorking(broker.getStatus(chatId)),
-    send: async (chatId, text, parts) => {
-      await ensureSession(services, chatId);
-      // `steer`, NOT `queue` — it used to be `queue`, and that is what made a
-      // quarter of these wakes pointless. A command that ends while its chat is
-      // mid-turn (the dev server the agent just stopped, the install it kicked
-      // off and moved past) was held until the turn ENDED and then opened a
-      // whole new turn to report it, after the agent had already written its
-      // summary; 266 of 1013 in a week, nearly every reply "that's the one I
-      // stopped myself". Steered, the agent hears it inside the turn that is
-      // still running, the way it hears its own tool results. On an idle chat
-      // the modes are identical: it starts a turn.
-      //
-      // `keepPendingQuestions`: a send normally declines an open question card
-      // as an implicit "the human answered with a message instead". This is
-      // not the human, and must not dismiss a question still waiting on them.
-      await broker.sendMessage(chatId, text, { parts, sendMode: "steer", keepPendingQuestions: true });
-    },
+  const { chatCompletionNotices, terminalExitNotices } = wireSpawning({
+    store, bus, broker, terminals, chatMessenger, overrides, hasPendingWork,
+    createChat: startChat,
+    ensureSession: openSession,
   });
-  // The nesting walk needs BOTH parent edges, and the reviewer one is a PR
-  // record rather than a chat field — so it is assigned here, where the store
-  // is, for the same reason `spawnChat` below is.
-  broker.chatNestingDepth = (chatId) =>
-    chatNestingDepth(chatId, {
-      getChat: (id) => store.chatOrNull(id),
-      prAuthorChatId: (key) =>
-        store
-          .getPrRecord(key)
-          .then((row) => row?.chatId ?? null)
-          .catch(readFault("PR record", { pr: key })),
-    });
-  broker.spawnChat = (input) =>
-    spawnChat({ store, broker, chatCompletionNotices, createChat: startChat, ensureSession: openSession }, input);
 
   const secretRefresher: SecretRefresher = new SecretRefresher({
     projectConfig,

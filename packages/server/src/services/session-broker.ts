@@ -387,7 +387,7 @@ export class SessionBroker {
   /**
    * Create + start a chat on the agent's behalf, once the human has approved it
    * (see `mcp__dispatch-chat__spawn_chat`). Settable after construction for the same
-   * reason as `onTurnError`: creating a chat goes through the routes' `createChat`
+   * reason as `onTurnError`: creating a chat goes through `createChat`
    * / `ensureSession` pair, which needs the whole service container — and the
    * container is built around the broker, not before it. Absent → the tool isn't
    * offered at all, rather than offered and broken.
@@ -411,7 +411,7 @@ export class SessionBroker {
   /**
    * Chat-to-chat messaging (`chat_send` / `chat_ask` / `chat_reply` /
    * `chat_state`). Settable after construction for the same reason as
-   * `spawnChat`: WAKING a dormant target goes through the routes'
+   * `spawnChat`: WAKING a dormant target goes through
    * `ensureSession`, which needs the whole service container, and the container
    * is built around the broker rather than before it. Absent -> the four tools
    * are not offered at all, rather than offered and broken.

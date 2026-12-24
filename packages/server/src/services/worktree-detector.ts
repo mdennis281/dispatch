@@ -68,7 +68,7 @@
  * `git worktree list --porcelain` per active project per tick, deduped) so new
  * worktrees sync in near-real-time. Polling stops once no chat is active.
  *
- * Wiring (see container.ts): we subscribe to `chat-status` + `chat-message`.
+ * Wiring (see wiring/worktrees.ts): we subscribe to `chat-status` + `chat-message`.
  *   - `running` SEEDS the chat's project baseline at turn START — before the
  *     agent can create anything — so only worktrees that appear DURING the turn
  *     read as new, and starts the poll loop.

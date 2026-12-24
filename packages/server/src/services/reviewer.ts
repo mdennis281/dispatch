@@ -119,7 +119,7 @@ export async function resolveReviewer(
   // else: `maybeSpawnReview` arms the row only when `policy.login` is sitting in
   // it, and `claimReviewAgent` opens with `if (!state.requestedAt) return null`.
   // The local-request path that self-review uses is deliberately withheld here
-  // (see `armPrWatch` in container.ts), on the assumption that `create_pr` put
+  // (see `armPrWatch` in pr-review-hooks.ts), on the assumption that `create_pr` put
   // the account in the queue — but `create_pr` requests `pr.reviewers` verbatim
   // and never appends the login. So an account missing from that list is a
   // reviewer that can never run, on every PR of the project, and until this
