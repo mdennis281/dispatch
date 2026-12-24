@@ -24,7 +24,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { resolve, sep } from "node:path";
 import * as z from "zod";
 import {
   HttpError,
@@ -180,7 +180,13 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
     // The manifest is the config — deleting it orphans everything else. Edit it
     // (or remove the whole dir) instead.
     if (rel === "project.yaml") throw new ProjectConfigError("refusing to delete project.yaml");
-    await rm(join(sourceDir, rel), { recursive: true, force: true }).catch((err: unknown) => {
+    // `safeArchivePath` already keeps `rel` inside. Checked again on the finished
+    // path because CodeQL follows this form and not that one, and this is a
+    // recursive delete of a path the caller named.
+    const base = resolve(sourceDir);
+    const target = resolve(base, rel);
+    if (!target.startsWith(base + sep)) throw new ValidationError("invalid path");
+    await rm(target, { recursive: true, force: true }).catch((err: unknown) => {
       throw fileFault("delete", rel, err);
     });
     return projectConfig.reload(req.params.id);
