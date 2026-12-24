@@ -73,16 +73,16 @@ describe("reading the app", () => {
       "GET /plugins/nope/index.js",
     ])).toMatchInlineSnapshot(`
       "200 GET /api/attention?chatId=nope | ok
-      400 DELETE /api/attention?chatId= | [ { "origin": "string", "code": "too_small", "minimum": 1, "inclusive": true, "path": [ "chatId" ], "message": "Too small: expected string to have >=1 character…
+      400 DELETE /api/attention?chatId= | chatId required
       400 DELETE /api/attention?kinds= | kinds must name at least one attention kind, got ""
       400 DELETE /api/attention?kinds=,, | kinds must name at least one attention kind, got ",,"
       400 DELETE /api/attention?kinds=mystery | kinds must name at least one attention kind, got "mystery"
-      400 GET /api/home?window=year | unknown window
-      400 GET /api/home?window= | unknown window
-      200 GET /api/home?force=maybe | ok
-      200 GET /api/resources?fresh=maybe | ok
+      400 GET /api/home?window=year | window must be 24h, 7d or 30d
+      400 GET /api/home?window= | window must be 24h, 7d or 30d
+      400 GET /api/home?force=maybe | force must be true or false
+      400 GET /api/resources?fresh=maybe | fresh must be true or false
       404 GET /api/chats/nope/commands | chat not found
-      404 GET /api/chats/..%2Fx/commands | chat not found
+      400 GET /api/chats/..%2Fx/commands | invalid chat id
       404 GET /api/chats/nope/browser | chat not found
       400 GET /api/chats/..%2Fx/browser | invalid chat id
       404 GET /plugins/nope/index.js | no plugin "nope" serves a client"
@@ -106,8 +106,8 @@ describe("usage", () => {
     ]);
     vi.spyOn(app.services.harnesses, "find").mockReturnValue({} as never);
     expect([refused, await ask(["POST /api/usage/reset?subscription=second"])].join("\n")).toMatchInlineSnapshot(`
-      "200 GET /api/usage/subscriptions?refresh=maybe | ok
-      404 POST /api/usage/reset | unknown account
+      "400 GET /api/usage/subscriptions?refresh=maybe | refresh must be true or false
+      400 POST /api/usage/reset | subscription required
       404 POST /api/usage/reset?subscription=nope | unknown account
       502 POST /api/usage/reset?subscription=second | the provider said no
       409 POST /api/usage/reset?subscription=second | this provider's resets can only be spent from its own client"
@@ -143,19 +143,19 @@ describe("updates, stop and restart", () => {
     app.shuttingDown = () => true;
     said.push(await ask([["POST /api/restart", { resumeAgents: "no" }], "POST /api/restart"]));
     expect(said.join("\n")).toMatchInlineSnapshot(`
-      "400 PUT /api/update/channel | channel must be "stable" or "unstable"
-      400 PUT /api/update/channel {"channel":"nightly"} | channel must be "stable" or "unstable"
+      "400 PUT /api/update/channel | channel required
+      400 PUT /api/update/channel {"channel":"nightly"} | channel must be stable or unstable
       415 PUT /api/update/channel "stable" | Unsupported Media Type
-      409 POST /api/update/install | this Dispatch was not installed from a release, so it cannot update itself — rebuild it from source instead + {"ok":false}
-      409 POST /api/update/install | there is no newer release to install + {"ok":false}
-      409 POST /api/update/install {"tag":"v1"} | only the head of the stable channel can be installed + {"ok":false}
-      409 POST /api/update/install {"tag":5} | only the head of the stable channel can be installed + {"ok":false}
-      409 POST /api/update/install {"tag":null} | only the head of the stable channel can be installed + {"ok":false}
-      409 POST /api/update/install | an update is already running + {"ok":false}
-      503 POST /api/shutdown | this server was not started with shutdown wiring — stop it from the terminal (pnpm app:stop, or Ctrl-C) + {"ok":false}
-      503 POST /api/restart | this server wasn't started by the Dispatch launcher, so nothing would start it again. Under pnpm dev, restart the dev process yourself + {"ok":false}
-      400 POST /api/restart {"resumeAgents":"no"} | resumeAgents must be a boolean + {"ok":false}
-      409 POST /api/restart | Dispatch is already shutting down + {"ok":false}"
+      409 POST /api/update/install | this Dispatch was not installed from a release, so it cannot update itself — rebuild it from source instead
+      409 POST /api/update/install | there is no newer release to install
+      409 POST /api/update/install {"tag":"v1"} | only the head of the stable channel can be installed
+      409 POST /api/update/install {"tag":5} | only the head of the stable channel can be installed
+      409 POST /api/update/install {"tag":null} | only the head of the stable channel can be installed
+      409 POST /api/update/install | an update is already running
+      503 POST /api/shutdown | this server was not started with shutdown wiring — stop it from the terminal (pnpm app:stop, or Ctrl-C)
+      503 POST /api/restart | this server wasn't started by the Dispatch launcher, so nothing would start it again. Under pnpm dev, restart the dev process yourself
+      400 POST /api/restart {"resumeAgents":"no"} | resumeAgents must be true or false
+      409 POST /api/restart | Dispatch is already shutting down"
     `);
   });
 });
@@ -173,12 +173,12 @@ describe("the reviewer account", () => {
     ]);
     vi.spyOn(app.services.github, "whoami").mockRejectedValue(bug());
     expect([refused, await ask([["PUT /api/reviewer", { token: "x" }]])].join("\n")).toMatchInlineSnapshot(`
-      "400 PUT /api/reviewer | [ { "expected": "string", "code": "invalid_type", "path": [ "token" ], "message": "Invalid input: expected string, received undefined" } ]
-      400 PUT /api/reviewer {"token":""} | [ { "origin": "string", "code": "too_small", "minimum": 1, "inclusive": true, "path": [ "token" ], "message": "Too small: expected string to have >=1 characters…
-      400 PUT /api/reviewer {"token":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "token" ], "message": "Invalid input: expected string, received number" } ]
-      400 PUT /api/reviewer {"token":"x","projectId":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "projectId" ], "message": "Invalid input: expected string, received number" } ]
+      "400 PUT /api/reviewer | token required
+      400 PUT /api/reviewer {"token":""} | token required
+      400 PUT /api/reviewer {"token":5} | token must be text
+      400 PUT /api/reviewer {"token":"x","projectId":5} | projectId must be text
       400 PUT /api/reviewer {"token":"x"} | GitHub rejected this token: Bad credentials. A classic token needs the \`repo\` scope; a fine-grained one must not be expired and must list this repository under … + {"verify":{"ok":false,"checks":[{"id":"token","state":"fail","detail":"GitHub rejected this token: Bad credentials. A classic token needs the \`repo\` scope; a fine-grained one must not be expired and must list this repository under its resource access — which it can only do for repositories the reviewer account itself owns."}]}}
-      400 POST /api/reviewer/verify {"token":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "token" ], "message": "Invalid input: expected string, received number" } ]
+      400 POST /api/reviewer/verify {"token":5} | token must be text
       500 PUT /api/reviewer {"token":"x"} | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
@@ -193,9 +193,9 @@ describe("traces", () => {
       "GET /api/debug/trace/state.db",
       "GET /api/debug/trace/2026-01-01T00-00-00-000Z.json",
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/debug/trace | expected { meta, entries: [] }
-      400 POST /api/debug/trace {"entries":"none"} | expected { meta, entries: [] }
-      400 POST /api/debug/trace [1] | expected { meta, entries: [] }
+      "400 POST /api/debug/trace | entries required
+      400 POST /api/debug/trace {"entries":"none"} | entries must be a list
+      400 POST /api/debug/trace [1] | the request body must be an object
       400 GET /api/debug/trace/state.db | not a trace name
       404 GET /api/debug/trace/2026-01-01T00-00-00-000Z.json | no such trace"
     `);

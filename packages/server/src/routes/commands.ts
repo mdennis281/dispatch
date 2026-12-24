@@ -15,6 +15,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { chatRoot } from "@dispatch/shared";
+import { chatOr404 } from "../http/lookups.js";
 
 export function registerCommandRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
@@ -22,9 +23,8 @@ export function registerCommandRoutes(app: FastifyInstance): void {
 
   app.get<{ Params: { chatId: string } }>(
     "/api/chats/:chatId/commands",
-    async (req, reply) => {
-      const chat = await store.chatOrNull(req.params.chatId);
-      if (!chat) return reply.code(404).send({ error: "chat not found" });
+    async (req) => {
+      const chat = await chatOr404(store, req.params.chatId);
       const project = chat.projectId
         ? await store.projectOrNull(chat.projectId)
         : null;

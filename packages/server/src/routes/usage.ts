@@ -10,7 +10,9 @@
  * these routes cover initial load + manual refresh.
  */
 import type { FastifyInstance } from "fastify";
+import * as z from "zod";
 import {
+  HttpError,
   isKnownProvider,
   findSubscription,
   accountLabel,
@@ -22,6 +24,7 @@ import {
   type UsageOverview,
   type UsageSnapshot,
 } from "@dispatch/shared";
+import { optionalText, parseQuery, queryFlag, requiredText } from "../http/validate.js";
 import { accountOf, subscriptionStatuses } from "../services/subscriptions.js";
 import { readAccountUsage } from "../services/usage-read.js";
 
@@ -30,13 +33,13 @@ import { readAccountUsage } from "../services/usage-read.js";
 // and took its label helper with it.
 export { windowLabel } from "../services/usage-read.js";
 
-interface UsageQuery {
-  harness?: string;
-  subscription?: string;
-}
+const UsageQuery = z.object({ harness: optionalText, subscription: optionalText });
+type UsageQuery = z.infer<typeof UsageQuery>;
+const OverviewQuery = z.object({ refresh: queryFlag.default(false) });
+const ResetQuery = z.object({ subscription: requiredText });
 
 /** The account a usage request is about. */
-async function accountFor(app: FastifyInstance, query: UsageQuery) {
+async function accountFor(app: FastifyInstance, query: Partial<UsageQuery>) {
   const settings = await app.cm.store.settingsOrNull();
   const named = findSubscription(settings, query.subscription);
   if (named) return named;
@@ -49,7 +52,7 @@ async function accountFor(app: FastifyInstance, query: UsageQuery) {
 
 async function snapshotFor(
   app: FastifyInstance,
-  query: UsageQuery,
+  query: Partial<UsageQuery>,
   refresh: boolean,
 ): Promise<UsageSnapshot> {
   const sub = await accountFor(app, query);
@@ -118,17 +121,11 @@ async function overview(app: FastifyInstance, refresh: boolean): Promise<UsageOv
 }
 
 export function registerUsageRoutes(app: FastifyInstance): void {
-  app.get<{ Querystring: { refresh?: string } }>("/api/usage/subscriptions", async (req) =>
-    overview(app, req.query.refresh === "1"),
-  );
+  app.get("/api/usage/subscriptions", async (req) => overview(app, parseQuery(req, OverviewQuery).refresh));
 
-  app.get<{ Querystring: UsageQuery }>("/api/usage", async (req) =>
-    snapshotFor(app, req.query, false),
-  );
+  app.get("/api/usage", async (req) => snapshotFor(app, parseQuery(req, UsageQuery), false));
 
-  app.post<{ Querystring: UsageQuery }>("/api/usage/refresh", async (req) =>
-    snapshotFor(app, req.query, true),
-  );
+  app.post("/api/usage/refresh", async (req) => snapshotFor(app, parseQuery(req, UsageQuery), true));
 
   /**
    * Spend one early reset on a named account. The account must be named: a
@@ -137,20 +134,19 @@ export function registerUsageRoutes(app: FastifyInstance): void {
    * `nothingToReset` below the cap) — the card's disabled button is a courtesy,
    * not the guard. The row is re-read fresh so the card shows the refill.
    */
-  app.post<{ Querystring: { subscription?: string } }>("/api/usage/reset", async (req, reply) => {
-    const settings = await app.cm.store.settingsOrNull();
-    const sub = findSubscription(settings, req.query.subscription);
-    if (!req.query.subscription || !sub) return reply.code(404).send({ error: "unknown account" });
+  app.post("/api/usage/reset", async (req): Promise<ResetSpendResult> => {
+    const { subscription } = parseQuery(req, ResetQuery);
+    const sub = findSubscription(await app.cm.store.settingsOrNull(), subscription);
+    if (!sub) throw new HttpError(404, "unknown account");
     const harness = app.services.harnesses.find(sub.provider);
     if (!harness?.spendReset) {
-      return reply.code(409).send({ error: "this provider's resets can only be spent from its own client" });
+      throw new HttpError(409, "this provider's resets can only be spent from its own client");
     }
-    try {
-      const outcome = await harness.spendReset(accountOf(sub));
-      const result: ResetSpendResult = { outcome, usage: await usageRow(app, sub, true) };
-      return result;
-    } catch (err) {
-      return reply.code(502).send({ error: err instanceof Error ? err.message : "reset failed" });
-    }
+    // Everything thrown here is the provider's answer. It is a plugin, with
+    // sentences written for the person and no error types of ours to put them in.
+    const outcome = await harness.spendReset(accountOf(sub)).catch((err: unknown) => {
+      throw new HttpError(502, err instanceof Error ? err.message : "reset failed", { cause: err });
+    });
+    return { outcome, usage: await usageRow(app, sub, true) };
   });
 }
