@@ -39,7 +39,7 @@
  * chat does — before #424 they got only the mode policy and the workflow guard.
  */
 import type { HarnessToolGuard } from "@dispatch/shared";
-import { looksLikeWorktreeCreate } from "./worktree-detector.js";
+import { looksLikeWorktreeCreate } from "./worktree-commands.js";
 import { deniedToolRefusal, isToolAllowed } from "@dispatch/shared";
 
 /** The two harness shell tools that take `run_in_background`. */
