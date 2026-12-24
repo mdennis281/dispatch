@@ -567,12 +567,6 @@ export interface ManagerMcpWorktrees {
   remove(args: { path: string; force?: boolean }): Promise<void>;
 }
 
-/**
- * The narrow project-memory surface the manager MCP needs — already bound to the
- * session's project by the broker, so the agent just names the fact. Omitted when
- * the session has no project (then the `remember` / `recall` / `forget` tools
- * aren't offered).
- */
 export type ManagerSecretRequestResult =
   | { status: "saved"; name: string; scope: SecretScope; replaced: boolean; refresh: SecretRefreshReport }
   | { status: "skipped"; message?: string }
@@ -622,6 +616,12 @@ function refreshText(r: SecretRefreshReport, name: string): string {
   return lines.join("\n");
 }
 
+/**
+ * The narrow project-memory surface the manager MCP needs — already bound to the
+ * session's project by the broker, so the agent just names the fact. Omitted when
+ * the session has no project (then the `remember` / `recall` / `forget` tools
+ * aren't offered).
+ */
 export interface ManagerMcpMemory {
   remember(input: {
     name: string;
@@ -775,17 +775,6 @@ export interface SubmitReviewOutcome {
 }
 
 /**
- * The narrow GitHub surface the manager MCP needs to watch a PR — already bound
- * to this session's default repo (its worktree cwd, else the project root) by
- * the broker. `repo` is an optional `owner/name` override.
- *
- * `pollPrState` null = no snapshot could be produced (unknown PR, unresolvable
- * repo, gh/GraphQL failure) and ENDS the watch as an error — the same contract
- * the merge-state read has always had, now covering the whole poll because the
- * whole poll is one call. Omitted from the ctx → the `watch_pr` tool isn't
- * offered.
- */
-/**
  * A Copilot premium-request budget, as the empty-queue explainer reads it.
  *
  * Structural rather than imported from `github.js`, like every other GitHub
@@ -800,6 +789,17 @@ export interface CopilotQuotaFacts {
   exhausted: boolean;
 }
 
+/**
+ * The narrow GitHub surface the manager MCP needs to watch a PR — already bound
+ * to this session's default repo (its worktree cwd, else the project root) by
+ * the broker. `repo` is an optional `owner/name` override.
+ *
+ * `pollPrState` null = no snapshot could be produced (unknown PR, unresolvable
+ * repo, gh/GraphQL failure) and ENDS the watch as an error — the same contract
+ * the merge-state read has always had, now covering the whole poll because the
+ * whole poll is one call. Omitted from the ctx → the `watch_pr` tool isn't
+ * offered.
+ */
 export interface ManagerMcpGitHub {
   pollPrState(prNumber: number, repo?: string): Promise<PrWatchSnapshot | null>;
   /** Put reviewers back on the hook. Omitted → the `request_review` tool isn't offered. */
@@ -1187,13 +1187,6 @@ export interface PrLandingPolicy {
 }
 
 /**
- * The PR-landing surface, bound by the broker ONLY when the project's workflow
- * has `autoMerge: "on-green"`. Omitted from the ctx → the `approve_pr` tool isn't
- * offered at all, which is the enforcement: a session on a project that hasn't
- * opted in has no way to merge anything (a raw `gh pr merge` is separately denied
- * by the trunk guard).
- */
-/**
  * The PR catalog, as the manager tools need it.
  *
  * Deliberately narrow and deliberately best-effort: a tool's job is to open,
@@ -1274,6 +1267,13 @@ export interface ManagerMcpPrRegistry {
   ): Promise<void>;
 }
 
+/**
+ * The PR-landing surface, bound by the broker ONLY when the project's workflow
+ * has `autoMerge: "on-green"`. Omitted from the ctx → the `approve_pr` tool isn't
+ * offered at all, which is the enforcement: a session on a project that hasn't
+ * opted in has no way to merge anything (a raw `gh pr merge` is separately denied
+ * by the trunk guard).
+ */
 export interface ManagerMcpPrApproval {
   /** Fresh readiness snapshot; null = the PR/repo couldn't be resolved. */
   readiness(prNumber: number, repo?: string): Promise<PrReadiness | null>;
@@ -1348,28 +1348,6 @@ export interface PrLandingBlocker {
   detail: string;
 }
 
-/**
- * Decide whether a PR may be landed, and say exactly why not.
- *
- * Pure and exhaustive on purpose: it returns EVERY blocker rather than the first,
- * so an agent that calls `approve_pr` too early gets one complete to-do list
- * instead of discovering the next obstacle per round-trip. The rules are the same
- * ones a careful human applies before clicking merge — plus {@link MERGE_HOLD_LABEL},
- * which is how a human parks one specific PR without switching the feature off.
- *
- * An unreadable thread list BLOCKS. Everywhere else in this file a failed read
- * degrades to "nothing new"; here it would mean merging over review comments we
- * simply couldn't see, so it's the one place that fails closed.
- *
- * Two of the rules exist because of a specific observed failure: on a repo with
- * ZERO checks reporting, "CI is green" was trivially true, so `autoMerge:
- * on-green` was a promise about nothing and this function would have waved a
- * PR through that no machine and no human had looked at. `requireChecks`
- * distinguishes "checks passed" from "no checks reported"; `requireReview`
- * distinguishes "review is clean" from "nobody has looked yet". Both are
- * overridable per call, because a repo that legitimately has no CI has to be
- * able to say so out loud rather than by the absence of evidence.
- */
 /**
  * The card the human reads before an override lands a PR their project's own bar
  * says isn't ready.
@@ -1693,6 +1671,28 @@ function clip(text: string, max: number): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+/**
+ * Decide whether a PR may be landed, and say exactly why not.
+ *
+ * Pure and exhaustive on purpose: it returns EVERY blocker rather than the first,
+ * so an agent that calls `approve_pr` too early gets one complete to-do list
+ * instead of discovering the next obstacle per round-trip. The rules are the same
+ * ones a careful human applies before clicking merge — plus {@link MERGE_HOLD_LABEL},
+ * which is how a human parks one specific PR without switching the feature off.
+ *
+ * An unreadable thread list BLOCKS. Everywhere else in this file a failed read
+ * degrades to "nothing new"; here it would mean merging over review comments we
+ * simply couldn't see, so it's the one place that fails closed.
+ *
+ * Two of the rules exist because of a specific observed failure: on a repo with
+ * ZERO checks reporting, "CI is green" was trivially true, so `autoMerge:
+ * on-green` was a promise about nothing and this function would have waved a
+ * PR through that no machine and no human had looked at. `requireChecks`
+ * distinguishes "checks passed" from "no checks reported"; `requireReview`
+ * distinguishes "review is clean" from "nobody has looked yet". Both are
+ * overridable per call, because a repo that legitimately has no CI has to be
+ * able to say so out loud rather than by the absence of evidence.
+ */
 export function prLandingBlockers(
   pr: PrReadiness,
   policy: PrLandingPolicy = {},
