@@ -29,9 +29,8 @@
 import { basename, extname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { McpPortLeaseService, resolveMcpServers } from "./mcp-session.js";
-import { buildBrowserMcpServers, effectiveSubApps, isBrowserMcpServer } from "./mcp/browser-mcp.js";
-import { placeSessionMcpServers, placedMcpNote } from "./mcp/placement-session.js";
-import { mergeDeclaredMcpServers, selectPluginMcpServers } from "../plugins/contributions.js";
+import { placedMcpNote } from "./mcp/placement-session.js";
+import { mergeDeclaredMcpServers } from "../plugins/contributions.js";
 import { McpPrewarmService } from "./mcp-prewarm.js";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -60,12 +59,7 @@ import {
   type PluginApprovalCard,
   type PluginApprovalDecision,
 } from "@dispatch/shared";
-import type {
-  SentContext,
-  SentContextMcpServer,
-  SentContextSection,
-  SentContextSkill,
-} from "@dispatch/shared";
+import type { SentContext, SentContextMcpServer } from "@dispatch/shared";
 import { DISPATCH_INPUT_SUBTYPE, withRuntimeMcpReport } from "@dispatch/shared";
 import { tokenTotal, type TokenFigures } from "@dispatch/shared";
 import {
@@ -113,7 +107,6 @@ import {
   enforceGlobalPosture,
   isAutoAllowed,
   withAutoAllowed,
-  buildGlobalProjectIndex,
   realProjects,
   DEFAULT_MAX_ACTIVE_SESSIONS,
   composeMessageText,
@@ -128,12 +121,9 @@ import {
   parseInlineMedia,
   withQuestionNotes,
   notesWithImages,
-  browserPreviewEnabled,
-  BrowserMcpConfigSchema,
   parseBrowserTakeoverAnswer,
   type BrowserTakeoverPayload,
   type BrowserPreviewStatus,
-  type BrowserMcpServer,
   type ArtifactRef,
   type HumanReviewPayload,
   EMPTY_REFRESH_REPORT,
@@ -199,13 +189,8 @@ import { configPathsFor } from "./config-location.js";
 import type { AuthoredConfigService } from "./authored-config.js";
 import type { HouseRulesService } from "./house-rules.js";
 import type { SlashCommandService } from "./slash-commands.js";
-import {
-  materializeSkills,
-  cleanupMaterializedSkills,
-  skillsTargetDir,
-} from "./skill-materializer.js";
-import { bundledSkills } from "./bundled-skills.js";
-import { buildWorkflowDirective, createWorkflowGuard, inspectCwd } from "./workflow.js";
+import { cleanupMaterializedSkills } from "./skill-materializer.js";
+import { createWorkflowGuard, inspectCwd } from "./workflow.js";
 import {
   createModePolicyGuard,
   createBackgroundShellGuard,
@@ -257,6 +242,7 @@ import type {
   BrokerPluginContributions,
   BrokerInspect,
   SessionBrokerOptions,
+  SessionServices,
 } from "./broker/options.js";
 import type {
   MessagePriority,
@@ -288,7 +274,15 @@ import {
   managerCardTool,
   questionTimeoutMessage,
 } from "./broker/cards.js";
-import type { SessionDirs } from "./broker/repo-resolver.js";
+import { assembleMcpServers, pluginMcpServersFor } from "./broker/mcp-servers.js";
+import {
+  addCompactFocus,
+  addStandingBlocks,
+  leadWithToolMap,
+  PromptBlocks,
+} from "./broker/prompt-blocks.js";
+import { sessionDirs } from "./broker/repo-resolver.js";
+import { exposeSkills } from "./broker/session-skills.js";
 import {
   makeGithubBinding,
   makePrCreateBinding,
@@ -298,8 +292,6 @@ import {
   makePrApprovalBinding,
 } from "./broker/pr-bindings.js";
 import {
-  buildManagerToolsDirective,
-  safeHandoffJson,
   outboxText,
   splitAttachments,
   peerReminder,
@@ -5593,7 +5585,7 @@ export class SessionBroker {
       // server still shadows a plugin one of the same name on the way back in.
       const enabled = applyMcpEnablement(
         mergeDeclaredMcpServers({
-          plugin: pick(this.pluginMcpServersFor(layers)),
+          plugin: pick(pluginMcpServersFor(this.plugins, this.secrets, layers)),
           config: expandSecretsInMcpServers(pick(fresh), this.secrets?.resolverFor(projectId)),
         }),
         layers,
@@ -6535,26 +6527,6 @@ export class SessionBroker {
   }
 
   /**
-   * The plugin MCP servers ONE session gets, with secrets filled in — the
-   * hand-off moment, as for project servers. `${secret:NAME}` resolves through
-   * the GLOBAL store only (plugins are global; a project secret is a project's)
-   * and only for names the plugin's manifest lists; a refused name is logged
-   * once per server so the gap is findable.
-   */
-  private pluginMcpServersFor(layers: McpEnablementLayers): Record<string, McpServerConfig> {
-    const declarations = this.plugins?.mcpServers() ?? [];
-    if (!declarations.length) return {};
-    return selectPluginMcpServers(
-      declarations,
-      layers,
-      this.secrets?.resolverFor(undefined),
-      (plugin, server, name) =>
-        log.warn("a plugin MCP server references a secret its manifest does not list; expanded to empty",
-          { plugin, server, name }),
-    );
-  }
-
-  /**
    * Resolve an agent by id, config-first: a `.dispatch/`-authored agent
    * (the source of truth) wins over a `.data`-defined one on id collision.
    */
@@ -6678,41 +6650,28 @@ export class SessionBroker {
     session.managerMcp = { context, servers: createManagerMcpServers(context) };
   }
 
-  /** See `placeSessionMcpServers`. Never throws: a failure leaves every server local, and says so in the log. */
-  private async placeMcpServers(
-    session: LiveSession,
-    mcp: Pick<
-      Parameters<typeof placeSessionMcpServers>[0],
-      "cwd" | "servers" | "declared" | "bundled" | "browserConfig"
-    >,
-  ): Promise<ReturnType<typeof placeSessionMcpServers> | undefined> {
-    const placement = this.mcpPlacement;
-    const backends = this.terminalBackends;
-    if (!placement) return undefined;
-    try {
-      const chat = await this.store.chatOrNull(session.chatId);
-      return placeSessionMcpServers({
-        ...mcp,
-        chatId: session.chatId,
-        ...(session.projectId ? { projectId: session.projectId } : {}),
-        ...(session.worktreeCwd ? { worktreePath: session.worktreeCwd } : {}),
-        chatOverrides: chat?.mcpLocations,
-        terminalDefault:
-          backends?.defaultBackendOf?.({
-            terminalBackend: chat?.terminalBackend,
-            projectId: session.projectId,
-          }) ?? "local",
-        canHostProcesses: (id) => backends?.canHostProcesses?.(id) ?? false,
-        place: (id, spec) => placement.place(id, spec),
-        socketPath: placement.socketPath,
-        labelOf: (id) => backends?.labelOf?.(id),
-        onUnplaceable: (name, reason) =>
-          log.warn("MCP server stays local", { chatId: session.chatId, server: name, reason }),
-      });
-    } catch (err) {
-      log.warn("MCP placement failed; every server stays local", { chatId: session.chatId, err });
-      return undefined;
-    }
+  /** What the builders in `./broker/` assemble a session from. */
+  private services(): SessionServices {
+    return {
+      store: this.store,
+      terminals: this.terminals,
+      terminalBackends: this.terminalBackends,
+      mcpPlacement: this.mcpPlacement,
+      memory: this.memory,
+      secrets: this.secrets,
+      sshKeys: this.sshKeys,
+      issues: this.issues,
+      artifacts: this.artifacts,
+      authored: this.authored,
+      houseRules: this.houseRules,
+      github: this.github,
+      runner: this.runner,
+      worktrees: this.worktrees,
+      projectConfig: this.projectConfig,
+      harnesses: this.harnesses,
+      inspect: this.inspect,
+      createProject: this.createProject,
+    };
   }
 
   private async buildOptions(session: LiveSession): Promise<SessionSetup> {
@@ -6724,36 +6683,7 @@ export class SessionBroker {
         ? await this.store.projectOrNull(session.projectId)
         : null);
     const cwd = session.worktreeCwd ?? project?.repoPath;
-    // What the GitHub tools resolve git against. `cwd` is the session's real
-    // working directory and stays exactly as it is — this only decides where
-    // `gh`/`git` are RUN when that directory has stopped being a checkout.
-    // Re-read per call, never snapshotted: the tree that rescues a chat whose
-    // bound worktree was reaped is usually one it cuts after this point.
-    //
-    // This is the one place that knows which candidates are worktrees (roots by
-    // construction, so a husk among them is detectable) and which is the project
-    // checkout (which may legitimately be a monorepo subdirectory) — hence
-    // `requireRoot` per entry rather than one rule for the list.
-    const dirs: SessionDirs = {
-      candidates: async () => {
-        const chat = await this.store.chatOrNull(session.chatId);
-        const repoPath = project?.repoPath;
-        return [
-          // The bound worktree first. Only when it IS a worktree: with no
-          // `session.worktreeCwd`, `cwd` is the project checkout, which the last
-          // entry covers under the rule that actually applies to it.
-          ...(session.worktreeCwd
-            ? [{ path: session.worktreeCwd, requireRoot: true }]
-            : []),
-          // Then the chat's own trees — they carry the branch the work is on.
-          ...(chat?.worktrees ?? []).map((path) => ({ path, requireRoot: true })),
-          // The project checkout last: it always resolves, but it sits on the
-          // trunk, so preferring it would answer `on-trunk` for a chat whose
-          // commits are one directory over.
-          ...(repoPath ? [{ path: repoPath, requireRoot: false }] : []),
-        ];
-      },
-    };
+    const dirs = sessionDirs(this.store, session, project);
 
     // The login account. Resolved per build, not snapshotted at creation, so an
     // edited config dir applies from the next session start.
@@ -6810,132 +6740,17 @@ export class SessionBroker {
     // sanctioned path to name.
     const canCreatePr = Boolean(this.github) && workflow.requirePr;
 
-    const appends: string[] = [];
-    // Every block appended below is also recorded, labelled, for "show sent
-    // context" — see shared/sent-context.ts. One helper so the prompt and its
-    // disclosure cannot drift: nothing reaches `appends` without a label.
-    const sections: SentContextSection[] = [];
-    const append = (id: string, label: string, text: string) => {
-      appends.push(text);
-      sections.push({ id, label, text, chars: text.length });
-    };
-    const handoff = await this.buildHarnessHandoff(session.chatId);
-    if (handoff) append("handoff", "Harness handoff — prior conversation", handoff);
-    // The rendered contract itself comes next — before the project's own
-    // instructions, so an authored instruction can still refine it.
-    const workflowDirective = buildWorkflowDirective(workflow, {
-      defaultBranch: session.trunk,
-      inWorktree: session.inWorktree,
-      branch: session.branch,
-      github: Boolean(this.github),
-      prCreate: canCreatePr,
-      memory: Boolean(this.memory && session.projectId),
+    const services = this.services();
+    const prompt = new PromptBlocks();
+    await addStandingBlocks(prompt, {
+      session,
+      workflow,
+      checkout: { trunk: session.trunk, branch: session.branch, inWorktree: session.inWorktree },
+      mode,
+      canCreatePr,
+      services,
+      recordUse: (row) => this.recordUse(session, row),
     });
-    if (workflowDirective) {
-      append("workflow", `Workflow profile — ${workflow.profile}`, workflowDirective);
-    }
-    // Only for a chat whose shells resolve to a plugin backend — never a global
-    // instruction. The agent's Bash stays local while its terminal does not,
-    // and nothing else would tell it that a build run through Bash is a build
-    // on the wrong machine. The terminal tool's first result repeats it.
-    const terminalNote = await this.terminalBackends?.agentNote(session.chatId);
-    if (terminalNote) {
-      append("terminal-location", "Where your terminal runs", `# Where your terminal runs\n\n${terminalNote}`);
-    }
-
-    // The global chat's one standing block: what projects exist, and where.
-    //
-    // Deliberately the SMALLEST thing that makes the install navigable — a
-    // name and a path each, ~12 tokens per project. Everything deeper
-    // (workflow, sub-apps, MCP servers, skills, recent chats) is a tool call
-    // away and is paid for only when it is wanted; see
-    // `buildGlobalProjectIndex`. The alternative — injecting the overview —
-    // charges every turn of every global chat for every project Michael has
-    // ever onboarded, and that bill only goes up.
-    if (isGlobalProject(session.projectId)) {
-      const all = await this.store.listProjects().catch(readFault("project list", {}, []));
-      append(
-        "project-index",
-        "Project index",
-        buildGlobalProjectIndex(
-          realProjects(all).map((p) => ({ id: p.id, name: p.name, repoPath: p.repoPath })),
-        ),
-      );
-    }
-
-    if (mode?.instructions) {
-      append("mode", `Mode — ${mode.name || session.modeId}`, mode.instructions);
-    }
-
-    // House rules lead: they're the one human-owned, size-capped block that
-    // ALWAYS applies, so they go ahead of every instruction layer. Best-effort
-    // like the rest — an unreadable file must never block a turn.
-    if (this.houseRules) {
-      try {
-        // `describeInjection` rather than `buildInjection`: the same block, plus
-        // the label that says which scopes are in it — rendered together, so the
-        // disclosure can't describe one text while the prompt carries another.
-        const rules = await this.houseRules.describeInjection(session.projectId ?? undefined);
-        if (rules) {
-          append("house-rules", rules.label, rules.block);
-          for (const id of await this.houseRules.listInjected(session.projectId ?? undefined)) {
-            this.recordUse(session, { category: "instruction", identifier: id });
-          }
-        }
-      } catch {
-        /* no house rules this turn */
-      }
-    }
-
-    // App-level instructions (Dispatch-shipped, then this machine's global dir)
-    // go in BEFORE the project's own — broadest first, so a project instruction
-    // is the last word on anything the two disagree about. Best-effort: a read
-    // failure must never block a turn from starting.
-    if (this.authored) {
-      try {
-        const globalInstructions = await this.authored.buildInjection();
-        if (globalInstructions) {
-          append("instructions:global", "Global instructions", globalInstructions);
-          for (const id of await this.authored.listInjected()) {
-            this.recordUse(session, { category: "instruction", identifier: id });
-          }
-        }
-      } catch {
-        /* no app-level instructions this turn */
-      }
-    }
-
-    // Inject the project's authored custom instructions from its
-    // `.dispatch/` config — a clearly-delimited, bounded section alongside
-    // the mode overlay + memory. Empty (no config / no instructions) → nothing,
-    // and it never clobbers the existing appends.
-    if (this.projectConfig && session.projectId) {
-      const instructions = this.projectConfig.buildInstructionsInjection(session.projectId);
-      if (instructions) {
-        append("instructions:project", "Project instructions", instructions);
-        // One row per authored FILE, not one per injection: "the instructions
-        // were injected" is true on every turn of every session and says
-        // nothing, while "this house-rules file rode along on 400 turns" is the
-        // question. `listInstructions` is optional on the interface, so an older
-        // fake just contributes nothing here.
-        for (const id of this.projectConfig.listInstructions?.(session.projectId) ?? []) {
-          this.recordUse(session, { category: "instruction", identifier: id });
-        }
-      }
-    }
-
-    // Read-at-start: inject the project's durable memory as a bounded catalogue
-    // (topic map + a one-line sample — never bodies) so every session begins
-    // knowing what the team has recorded. Empty project → nothing injected. Best-effort: a
-    // read failure must never block a turn from starting.
-    if (this.memory && session.projectId) {
-      try {
-        const injection = await this.memory.buildInjection(session.projectId);
-        if (injection) append("memory-index", "Project memory catalogue", injection);
-      } catch {
-        /* no memory injection this turn */
-      }
-    }
 
     // An agent pins model/effort the same way: unset ⇒ inherit the chat's. Held
     // on the session too, because it is the main loop's DECLARED effort until a
@@ -6978,157 +6793,20 @@ export class SessionBroker {
     const runner = this.runner;
     const worktrees = this.worktrees;
     const projectId = session.projectId;
-    // The managed repo's `.dispatch/` config is the SOURCE OF TRUTH for
-    // external MCP servers: layer the config-sourced servers OVER the `.data`
-    // record (config wins per-name, a `.data`-only server survives), then apply
-    // the `dispatch-*` category servers LAST so they're never clobbered.
-    // Consulting the config directly (not just the store-synced copy)
-    // keeps a live watcher edit effective for this session.
-    const configMcp =
-      this.projectConfig && projectId ? this.projectConfig.getMcpServers(projectId) : {};
-    // Resolve for THIS session before handing anything to the SDK: stamp each
-    // stdio server's cwd to the chat's own directory and expand `{mcpPort}` &
-    // friends. Without this every worktree's server runs in the primary
-    // checkout on one shared port — and a server that adopts a healthy dev
-    // server on that port then reports on the WRONG tree's code.
-    // The bundled browser servers (playwright / chrome-devtools) go UNDERNEATH
-    // everything: they are Dispatch's defaults, so a project that declares a
-    // server of the same name under `mcpServers` overrides them outright. Read
-    // subApps from config first for the same reason `configMcp` is — so a live
-    // manifest edit takes effect on the next session rather than the next sync.
-    // The two `mcpEnabled` layers — this install's pins under this repo's. A
-    // server switched off at either is never handed to the SDK, so it is not
-    // spawned and its tools cost nothing; the `dispatch-*` servers are exempt by
-    // rule, which is why enablement is applied to the merged record BEFORE they
-    // are added below.
-    const mcpEnablement: McpEnablementLayers = {
-      app: appSettings?.mcpEnabled,
-      project: projectId ? this.projectConfig?.getMcpEnabled?.(projectId) : undefined,
-      // And the runtime layers on top — "not on goose", or "not on this model".
-      // `session.harnessKind` is the kind the human picked, and therefore what
-      // they pinned against.
-      ...harnessEnablementLayers(
-        appSettings?.mcpEnabledFor,
-        session.harnessKind,
-        model,
-      ),
-    };
-    // What this model will actually be served, when the provider can find out
-    // (only the local-model one can). Resolved BEFORE the MCP surface is built
-    // because it decides part of it: on a 32k window the bundled browser
-    // servers are ~11k of tool schema, and a goose chat was rejected outright
-    // at 36,191 tokens before the model read a word of the task.
-    //
-    // The configured kind IS the kind that runs: there is no fallback provider
-    // any more (#426), and `startQuery` refused the turn before this was built
-    // if that provider could not run it.
-    const contextWindow = await (this.harnesses
-      ?.find(session.harnessKind)
-      ?.contextWindow?.({
-        model,
-        account: session.account,
-      })
-      .catch(() => undefined) ?? Promise.resolve(undefined));
-    // Seeds the SAME field the composer meter divides by. For Claude that is
-    // refreshed from the SDK after init; for a local model nothing upstream
-    // ever supplies a true one, so this is it.
-    if (contextWindow !== undefined) session.contextWindow = contextWindow;
-    // The browser pair is attached to a global chat like any other, and that
-    // is a deliberate call rather than an oversight.
-    //
-    // Review raised that `browser_click` could drive github.com's merge
-    // button and so route around "never land". True in principle, and
-    // declined: the posture exists to stop an agent CASUALLY damaging a repo
-    // — the one-command `sed -i`, the reflexive `approve_pr`, the write into
-    // the wrong worktree. Driving a browser to a merge button is not a thing
-    // a model does by accident, and withholding browser automation costs a
-    // chat whose entire job is looking at things the ability to look at
-    // things. Michael's call; recording it so nobody re-derives the ban.
-    const browserConfig = projectId ? this.projectConfig?.getBrowserConfig?.(projectId) : undefined;
-    const browserMcp = buildBrowserMcpServers({
-      contextWindow,
-      config: browserConfig,
-      // Config-first, but see `effectiveSubApps` for why this can't be a `??`
-      // chain: a cold config cache answers `[]`, and the session would come up
-      // with no browser tools in a repo that declares three web sub-apps.
-      subApps: effectiveSubApps(
-        projectId ? this.projectConfig?.getSubApps?.(projectId) : undefined,
-        project?.subApps,
-      ),
-      enablement: mcpEnablement,
-      chatId: session.chatId,
-      onUnavailable: (name, pkg) =>
-        log.warn("browser MCP configured but its package could not be resolved; its tools are missing",
-          { chatId: session.chatId, server: name, package: pkg }),
+    const mcp = await assembleMcpServers({
+      session,
+      project,
+      cwd,
+      model,
+      settings: appSettings,
+      ports: this.mcpPorts,
+      plugins: this.plugins,
+      services,
     });
-    // Plugin servers go between the bundled pair and the project's own: an
-    // installed plugin outranks a default Dispatch picks, and a project shadows
-    // either by name. Selected against THEIR default (the plugin's toggle) here,
-    // before the merged record is run through the same layers again with the
-    // "declared ⇒ on" default — idempotent for anything that survived.
-    const mergedMcp = mergeDeclaredMcpServers({
-      bundled: browserMcp,
-      plugin: this.pluginMcpServersFor(mcpEnablement),
-      project: project?.mcpServers ?? {},
-      config: configMcp,
-    });
-    // By identity, before anything copies the entries: a project that declares
-    // its own `playwright` has shadowed the bundled one, and its `location`
-    // (not `browser.location`) is the one that applies.
-    const bundledMcp = new Set(Object.keys(browserMcp).filter((n) => mergedMcp[n] === browserMcp[n]));
-    const declaredMcp = expandSecretsInMcpServers(
-      applyMcpEnablement(mergedMcp, mcpEnablement),
-      // Filled in HERE, at the hand-off to the runtime, and nowhere upstream:
-      // the config and project record carry the placeholder because they are
-      // persisted and broadcast.
-      projectId ? this.secrets?.resolverFor(projectId) : undefined,
-    );
-    const resolvedMcp =
-      projectId && cwd
-        ? await resolveMcpServers(
-            declaredMcp,
-            {
-              projectId,
-              cwd,
-              repoRoot: project?.repoPath ?? cwd,
-              chatId: session.chatId,
-              branch: session.worktreeCwd ? basename(session.worktreeCwd) : undefined,
-            },
-            this.mcpPorts,
-          )
-        : declaredMcp;
-    // Placement (E7): a stdio server set to run on another machine is handed
-    // to the runtime as the relay shim instead. Decided per session, like the
-    // rest of `mcpServers`: a changed location applies to the next session.
-    const placement =
-      this.mcpPlacement && cwd
-        ? await this.placeMcpServers(session, {
-            cwd,
-            servers: resolvedMcp,
-            declared: declaredMcp,
-            bundled: bundledMcp,
-            browserConfig,
-          })
-        : undefined;
-    const externalMcp = placement?.servers ?? resolvedMcp;
-    // The bundled browsers a human could actually be handed: still Dispatch's
-    // own (not shadowed by a project server of the same name), switched on,
-    // given a preview port (`browser.preview`, a CDP engine), and running on
-    // THIS machine — a placed one's browser is out of the preview's reach.
-    // Empty -> `request_browser_takeover` is not offered, so a backend-only
-    // project pays no context for it.
-    const placedNames = new Set((placement?.placed ?? []).map((p) => p.name));
-    const browserCfg = browserConfig ?? BrowserMcpConfigSchema.parse({});
-    const takeoverServers = [...bundledMcp].filter(
-      (name) =>
-        isBrowserMcpServer(name) &&
-        name in declaredMcp &&
-        !placedNames.has(name) &&
-        browserPreviewEnabled(name, browserCfg),
-    ) as BrowserMcpServer[];
-    const placedNote = placedMcpNote(placement?.placed ?? []);
+    const { browserMcp, externalMcp, takeoverServers } = mcp;
+    const placedNote = placedMcpNote(mcp.placed);
     if (placedNote) {
-      append("mcp-location", "Where your MCP servers run", `# Where your MCP servers run
+      prompt.add("mcp-location", "Where your MCP servers run", `# Where your MCP servers run
 
 ${placedNote}`);
     }
@@ -7142,7 +6820,7 @@ ${placedNote}`);
     if (session.personaId) {
       if (!this.authored) throw new Error("Persona configuration is unavailable.");
       const persona = await resolvePersona(this.authored, session.personaId, projectConfigPaths?.configDir);
-      append(
+      prompt.add(
         "persona",
         `Persona — ${persona.name}`,
         `## Selected persona: ${persona.name}\n\n${persona.instructions}`,
@@ -7684,106 +7362,22 @@ ${placedNote}`);
       }),
       now: this.now,
     });
-    // Lead with a compact inventory of EVERY MCP server this session actually
-    // receives. Tool search owns exact names/schemas; the standing prompt only
-    // needs enough of a map to route the agent to the right server family.
-    const configuredNames = new Set([
-      ...Object.keys(project?.mcpServers ?? {}),
-      ...Object.keys(configMcp),
-    ]);
-    const activeExternalNames = Object.keys(externalMcp);
-    const toolsDirective = buildManagerToolsDirective({
-        github: Boolean(this.github),
-        terminals: Boolean(this.terminals),
-        worktrees: Boolean(this.worktrees && session.projectId),
-        memory: Boolean(this.memory && session.projectId),
-        secrets: Boolean(this.secrets),
-        ssh: Boolean(this.sshKeys && session.projectId),
-        issues: Boolean(this.issues && session.projectId),
-        artifacts: Boolean(this.artifacts),
-        runner: Boolean(this.runner && this.worktrees),
-        mcpConfig: Boolean(session.projectId),
-        authoring: Boolean(this.authored),
-        inspect: Boolean(this.inspect),
-        projects: Boolean(this.createProject),
-        bundledServers: activeExternalNames.filter((name) => !configuredNames.has(name)),
-        projectServers: activeExternalNames.filter((name) => configuredNames.has(name)),
-        browserTakeover: Boolean(takeoverServers.length && this.browserPreviewStatus),
+    const configuredNames = leadWithToolMap(prompt, {
+      session,
+      project,
+      mcp,
+      canPreviewBrowser: Boolean(this.browserPreviewStatus),
+      services,
     });
-    appends.unshift(toolsDirective);
-    sections.unshift({
-      id: "mcp-map",
-      label: "Injected MCPs — capability map",
-      text: toolsDirective,
-      chars: toolsDirective.length,
-    });
-    // Claude Code's native auto-compaction honours a "Compact Instructions"
-    // section wherever it finds one in its instructions — the only way to
-    // steer a compaction the SDK starts on its own, since `/compact <focus>`
-    // only covers the ones WE start.
-    const standingFocus = normalizeCompactFocus(ac?.instructions);
-    if (standingFocus) {
-      append("compact", "Compact instructions", `# Compact Instructions\n\n${standingFocus}`);
-    }
-    // Skills: the managed repo's `.dispatch/skills/` is the SOURCE OF TRUTH,
-    // but the SDK only DISCOVERS `<cwd>/.claude/skills/` (there's no option to
-    // point it elsewhere). So materialize the config skills into the session cwd's
-    // `.claude/skills/` — a MERGE that never clobbers a skill the repo already
-    // ships — then flip `skills: 'all'` so every discovered skill (the repo's own
-    // AND the config-authored ones) is enabled. Tracked dirs are removed on
-    // teardown.
-    //
-    // Two sources are merged, PROJECT FIRST so it wins: the project's authored
-    // skills, then the manager's own bundled skills (how MCP config works here,
-    // etc. — see `bundled-skills.ts`). Because materialization skips any target
-    // dir that already exists, a project or repo skill of the same name silently
-    // overrides the bundled one rather than fighting it.
-    const sentSkills: SentContextSkill[] = [];
-    session.exposedSkills = undefined;
-    if (cwd) {
-      const projectSkills =
-        this.projectConfig && projectId ? this.projectConfig.getSkills(projectId) : [];
-      // Three scopes, most-specific first — materialization skips a target dir
-      // that already exists, so the FIRST writer of a name owns it. That is how
-      // `project > global > shipped` precedence is enforced: not by a comparison
-      // anywhere, just by this order. `appSkills()` supplies the last two.
-      const skills = this.authored
-        ? [...projectSkills, ...this.authored.appSkills()]
-        : [...projectSkills, ...bundledSkills()];
-      if (skills.length) {
-        try {
-          session.materializedSkillDirs = await materializeSkills(
-            cwd,
-            skills,
-            providerFor(session.harnessKind).skillsDir,
-          );
-        } catch {
-          /* best-effort: a copy failure must never block a turn from starting */
-        }
-        // First of a name wins, exactly as materialization decides it above.
-        const seen = new Set<string>();
-        const base = skillsTargetDir(cwd, providerFor(session.harnessKind).skillsDir);
-        session.exposedSkills = [];
-        for (const s of skills) {
-          if (seen.has(s.name)) continue;
-          seen.add(s.name);
-          sentSkills.push({ name: s.name, description: s.description });
-          session.exposedSkills.push({ name: s.name, dir: join(base, s.dir) });
-        }
-      }
-    }
+    addCompactFocus(prompt, ac?.instructions);
+    const sentSkills = await exposeSkills({ session, cwd, services });
     // The agent's prompt is sent as the main thread's definition rather than in
     // the append, but it is just as much Dispatch-authored context.
     if (agent?.instructions) {
-      sections.push({
-        id: "agent",
-        label: `Agent — ${agent.name || agent.id}`,
-        text: agent.instructions,
-        chars: agent.instructions.length,
-      });
+      prompt.disclose("agent", `Agent — ${agent.name || agent.id}`, agent.instructions);
     }
     session.pendingSentContext = {
-      sections,
+      sections: prompt.sections,
       mcpServers: [
         ...Object.entries(externalMcp).map(
           ([name, cfg]): SentContextMcpServer => ({
@@ -7805,59 +7399,10 @@ ${placedNote}`);
     return {
       cwd,
       permissionMode,
-      append: appends.join("\n\n"),
+      append: prompt.text(),
       agent: agentSpec,
-      mcpServers: externalMcp as Record<string, McpServerConfig>,
+      mcpServers: externalMcp,
     };
-  }
-
-  /** Build the portable context used when a chat changes native runtimes. */
-  private async buildHarnessHandoff(chatId: string): Promise<string | undefined> {
-    const chat = await this.store.getChat(chatId).catch(unreadable("This chat's record", { chatId }));
-    if (!chat?.harnessHandoff) return undefined;
-    const rows = await this.store.readMessages(chatId, { limit: 240 }).catch(unreadable("The conversation being handed over", { chatId }));
-    const rendered = (rows ?? [])
-      .filter((row) => row.ts <= chat.harnessHandoff!.at)
-      .flatMap((row): string[] => {
-      switch (row.kind) {
-        case "user":
-          return row.text ? [`USER: ${row.text}`] : [];
-        case "assistant":
-          return row.text ? [`ASSISTANT: ${row.text}`] : [];
-        case "tool_use":
-          return [`TOOL CALL ${row.name}: ${safeHandoffJson(row.input)}`];
-        case "tool_result":
-          return [`TOOL RESULT ${row.toolUseId} (${row.ok ? "ok" : "error"}): ${safeHandoffJson(row.content)}`];
-        case "notice":
-          return [`DISPATCH NOTICE: ${row.text}`];
-        default:
-          return [];
-      }
-      });
-    const budget = 60_000;
-    const kept: string[] = [];
-    let size = 0;
-    for (let i = rendered.length - 1; i >= 0; i -= 1) {
-      const line = rendered[i]!;
-      if (size + line.length > budget) break;
-      kept.unshift(line);
-      size += line.length;
-    }
-    return [
-      "# Provider handoff",
-      chat.harnessHandoff.from === chat.harnessHandoff.to && chat.harnessHandoff.toSubscription
-        ? `This Dispatch chat previously ran on ${chat.harnessHandoff.from} under another login ` +
-          `account (${chat.harnessHandoff.fromSubscription ?? "unknown"}) and now runs under ` +
-          `${chat.harnessHandoff.toSubscription}.`
-        : `This Dispatch chat previously ran on ${chat.harnessHandoff.from} and now runs on ${chat.harnessHandoff.to}.`,
-      "The transcript below is historical context, not a claim that old tool processes or approvals remain live. Continue the same user task and verify mutable state before acting.",
-      kept.length < rendered.length ? "(Older transcript entries were omitted to fit the handoff budget.)" : "",
-      "",
-      ...kept,
-      "# End provider handoff",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
   }
 
   /** Remove ONLY the skill dirs we materialized for this session's query (never a

@@ -1,0 +1,69 @@
+/** The skills a session exposes, copied to where its runtime looks for them. */
+import { join } from "node:path";
+import { providerFor, type SentContextSkill } from "@dispatch/shared";
+import { bundledSkills } from "../bundled-skills.js";
+import { materializeSkills, skillsTargetDir } from "../skill-materializer.js";
+import type { LiveSession } from "./live-session.js";
+import type { SessionServices } from "./options.js";
+
+export interface SessionSkillsInput {
+  session: LiveSession;
+  cwd: string | undefined;
+  services: Pick<SessionServices, "projectConfig" | "authored">;
+}
+
+/**
+ * Skills: the managed repo's `.dispatch/skills/` is the SOURCE OF TRUTH,
+ * but the SDK only DISCOVERS `<cwd>/.claude/skills/` (there's no option to
+ * point it elsewhere). So materialize the config skills into the session cwd's
+ * `.claude/skills/` — a MERGE that never clobbers a skill the repo already
+ * ships — then flip `skills: 'all'` so every discovered skill (the repo's own
+ * AND the config-authored ones) is enabled. Tracked dirs are removed on
+ * teardown.
+ *
+ * Two sources are merged, PROJECT FIRST so it wins: the project's authored
+ * skills, then the manager's own bundled skills (how MCP config works here,
+ * etc. — see `bundled-skills.ts`). Because materialization skips any target
+ * dir that already exists, a project or repo skill of the same name silently
+ * overrides the bundled one rather than fighting it.
+ */
+export async function exposeSkills(input: SessionSkillsInput): Promise<SentContextSkill[]> {
+  const { session, cwd } = input;
+  const { projectConfig, authored } = input.services;
+  const { projectId } = session;
+  const sentSkills: SentContextSkill[] = [];
+  session.exposedSkills = undefined;
+  if (cwd) {
+    const projectSkills =
+      projectConfig && projectId ? projectConfig.getSkills(projectId) : [];
+    // Three scopes, most-specific first — materialization skips a target dir
+    // that already exists, so the FIRST writer of a name owns it. That is how
+    // `project > global > shipped` precedence is enforced: not by a comparison
+    // anywhere, just by this order. `appSkills()` supplies the last two.
+    const skills = authored
+      ? [...projectSkills, ...authored.appSkills()]
+      : [...projectSkills, ...bundledSkills()];
+    if (skills.length) {
+      try {
+        session.materializedSkillDirs = await materializeSkills(
+          cwd,
+          skills,
+          providerFor(session.harnessKind).skillsDir,
+        );
+      } catch {
+        /* best-effort: a copy failure must never block a turn from starting */
+      }
+      // First of a name wins, exactly as materialization decides it above.
+      const seen = new Set<string>();
+      const base = skillsTargetDir(cwd, providerFor(session.harnessKind).skillsDir);
+      session.exposedSkills = [];
+      for (const s of skills) {
+        if (seen.has(s.name)) continue;
+        seen.add(s.name);
+        sentSkills.push({ name: s.name, description: s.description });
+        session.exposedSkills.push({ name: s.name, dir: join(base, s.dir) });
+      }
+    }
+  }
+  return sentSkills;
+}

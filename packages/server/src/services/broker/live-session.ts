@@ -21,7 +21,7 @@ import type {
   HarnessKind,
   QueueEntryKind,
 } from "@dispatch/shared";
-import type { TokenFigures } from "@dispatch/shared";
+import type { MetricEvent, TokenFigures } from "@dispatch/shared";
 import type { MemoryService } from "../memory.js";
 import type { ActivityTracker } from "../metrics-activity.js";
 import type { AgentCwdTracker } from "../agent-cwd.js";
@@ -586,3 +586,10 @@ export interface LiveSession {
    */
   activity: ActivityTracker;
 }
+
+/** Count one use of something in the usage ledger, against the session it was bound for. */
+export type RecordUse = (row: {
+  category: MetricEvent["category"];
+  identifier: string;
+  detail?: string;
+}) => void;
