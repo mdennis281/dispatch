@@ -1,0 +1,3 @@
+# Compared byte for byte. With core.autocrlf on, a fresh Windows checkout would turn
+# these into CRLF and fail every scenario.
+recordings/*.txt text eol=lf

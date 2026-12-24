@@ -1,0 +1,218 @@
+## open the attach menu
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    composer: Attach
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+    - menu:
+      - button "Attach files… upload"
+        - text: Attach files… upload
+      - button "Insert file path… as text"
+        - text: Insert file path… as text
+
+## close it
+  screen:
+    - - menu:
+    -   - button "Attach files… upload"
+    -     - text: Attach files… upload
+    -   - button "Insert file path… as text"
+    -     - text: Insert file path… as text
+
+## pick two files
+  POST /api/chats/chat_alpha/assets {"data":"data:image/png;base64,(134 chars)","mimeType":"image/png","filename":"shot.png"} -> 200
+  POST /api/chats/chat_alpha/assets {"data":"data:application/pdf;base64,(36 chars)","mimeType":"application/pdf","filename":"report.pdf"} -> 200
+  focus:
+    nothing
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_1","path":"assets/1-shot.png","mimeType":"image/png","alt":"shot.png","width":24,"height":16},{"id":"asset_2","path":"assets/2-report.pdf","mimeType":"application/pdf","alt":"report.pdf"}]}
+  screen:
+    + - button "Edit image"
+    +   - img "shot.png"
+    + - text: shot.png 24×16
+    + - button "remove attachment"
+    + - text: report.pdf PDF
+    + - button "remove attachment"
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## paste an image
+  POST /api/chats/chat_alpha/assets {"data":"data:image/png;base64,(46 chars)","mimeType":"image/png","filename":"pasted.png"} -> 200
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_1","path":"assets/1-shot.png","mimeType":"image/png","alt":"shot.png","width":24,"height":16},{"id":"asset_2","path":"assets/2-report.pdf","mimeType":"application/pdf","alt":"report.pdf"},{"id":"asset_3","path":"assets/3-pasted.png","mimeType":"image/png","alt":"pasted.png","width":24,"height":16}]}
+  screen:
+    + - button "Edit image"
+    +   - img "pasted.png"
+    + - text: pasted.png 24×16
+    + - button "remove attachment"
+
+## drop a file on the text
+  POST /api/chats/chat_alpha/assets {"data":"data:text/markdown;base64,(38 chars)","mimeType":"text/markdown","filename":"dropped.md"} -> 200
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_1","path":"assets/1-shot.png","mimeType":"image/png","alt":"shot.png","width":24,"height":16},{"id":"asset_2","path":"assets/2-report.pdf","mimeType":"application/pdf","alt":"report.pdf"},{"id":"asset_3","path":"assets/3-pasted.png","mimeType":"image/png","alt":"pasted.png","width":24,"height":16},{"id":"asset_4","path":"assets/4-dropped.md","mimeType":"text/markdown","alt":"dropped.md"}]}
+  screen:
+    + - text: dropped.md MD
+    + - button "remove attachment"
+
+## drop a file on the toolbar
+  POST /api/chats/chat_alpha/assets {"data":"data:application/octet-stream;base64,(45 chars)","filename":"Makefile"} -> 200
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_1","path":"assets/1-shot.png","mimeType":"image/png","alt":"shot.png","width":24,"height":16},{"id":"asset_2","path":"assets/2-report.pdf","mimeType":"application/pdf","alt":"report.pdf"},{"id":"asset_3","path":"assets/3-pasted.png","mimeType":"image/png","alt":"pasted.png","width":24,"height":16},{"id":"asset_4","path":"assets/4-dropped.md","mimeType":"text/markdown","alt":"dropped.md"},{"id":"asset_5","path":"assets/5-Makefile","mimeType":"application/octet-stream","alt":"Makefile"}]}
+  screen:
+    + - text: Makefile file
+    + - button "remove attachment"
+
+## remove the second
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_1","path":"assets/1-shot.png","mimeType":"image/png","alt":"shot.png","width":24,"height":16},{"id":"asset_3","path":"assets/3-pasted.png","mimeType":"image/png","alt":"pasted.png","width":24,"height":16},{"id":"asset_4","path":"assets/4-dropped.md","mimeType":"text/markdown","alt":"dropped.md"},{"id":"asset_5","path":"assets/5-Makefile","mimeType":"application/octet-stream","alt":"Makefile"}]}
+  screen:
+    - - text: report.pdf PDF
+    - - button "remove attachment"
+
+## send the attachments with no text
+  ws {"type":"send-message","chatId":"chat_alpha","images":[{"id":"asset_1","path":"assets/1-shot.png","mimeType":"image/png","alt":"shot.png","width":24,"height":16},{"id":"asset_3","path":"assets/3-pasted.png","mimeType":"image/png","alt":"pasted.png","width":24,"height":16},{"id":"asset_4","path":"assets/4-dropped.md","mimeType":"text/markdown","alt":"dropped.md"},{"id":"asset_5","path":"assets/5-Makefile","mimeType":"application/octet-stream","alt":"Makefile"}],"effort":"high","sendMode":"steer","clientId":"send-1"}
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - - button "Edit image"
+    -   - img "shot.png"
+    - - text: shot.png 24×16
+    - - button "remove attachment"
+    - - button "Edit image"
+    -   - img "pasted.png"
+    - - text: pasted.png 24×16
+    - - button "remove attachment"
+    - - text: dropped.md MD
+    - - button "remove attachment"
+    - - text: Makefile file
+    - - button "remove attachment"
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## open an image to annotate
+  POST /api/chats/chat_alpha/assets {"data":"data:image/png;base64,(46 chars)","mimeType":"image/png","filename":"draw-on-me.png"} -> 200
+  focus:
+    composer: Edit image
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_6","path":"assets/6-draw-on-me.png","mimeType":"image/png","alt":"draw-on-me.png","width":24,"height":16}]}
+  screen:
+    + - button "Edit image"
+    +   - img "draw-on-me.png"
+    + - text: draw-on-me.png 24×16
+    + - button "remove attachment"
+    - - button "Send" [disabled]
+    + - button "Send"
+    + - dialog "Edit image":
+    +   - banner:
+    +     - heading "Edit image" [level=2]
+    +     - paragraph: Scroll or pinch to zoom · two fingers to pan · V to select
+    +     - button "Cancel"
+    +     - button "Apply" [disabled]
+    +       - text: Apply
+    +   - button "Zoom out"
+    +   - button "100%"
+    +   - button "Zoom in"
+    +   - button "Fit to window"
+    +   - button "Select"
+    +   - button "Pen" [pressed]
+    +   - button "Highlighter"
+    +   - button "Arrow"
+    +   - button "Rectangle"
+    +   - button "Ellipse"
+    +   - button "Text"
+    +   - button "Redact"
+    +   - button "Crop & rotate"
+    +   - button "Undo" [disabled]
+    +   - button "Redo" [disabled]
+    +   - button "Delete selected" [disabled]
+    +   - 'button "Colour #ff3b30" [pressed]'
+    +   - 'button "Colour #ff9500"'
+    +   - 'button "Colour #ffd60a"'
+    +   - 'button "Colour #34c759"'
+    +   - 'button "Colour #0a84ff"'
+    +   - 'button "Colour #bf5af2"'
+    +   - 'button "Colour #ffffff"'
+    +   - 'button "Colour #000000"'
+    +   - button "Stroke width 2"
+    +   - button "Stroke width 4" [pressed]
+    +   - button "Stroke width 8"
+    +   - button "Stroke width 16"
+
+## draw and apply: the marked copy takes its place
+  POST /api/chats/chat_alpha/assets {"data":"data:image/png;base64,(874 chars)","alt":"draw-on-me.png","width":24,"height":16} -> 200
+  focus:
+    nothing
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_7","path":"assets/7-image.png","mimeType":"image/png","alt":"image.png","width":24,"height":16}]}
+  screen:
+    -   - img "draw-on-me.png"
+    - - text: draw-on-me.png 24×16
+    +   - img "image.png"
+    + - text: image.png 24×16
+    - - dialog "Edit image":
+    -   - banner:
+    -     - heading "Edit image" [level=2]
+    -     - paragraph: Scroll or pinch to zoom · two fingers to pan · V to select
+    -     - button "Cancel"
+    -     - button "Apply" [disabled]
+    -       - text: Apply
+    -   - button "Zoom out"
+    -   - button "100%"
+    -   - button "Zoom in"
+    -   - button "Fit to window"
+    -   - button "Select"
+    -   - button "Pen" [pressed]
+    -   - button "Highlighter"
+    -   - button "Arrow"
+    -   - button "Rectangle"
+    -   - button "Ellipse"
+    -   - button "Text"
+    -   - button "Redact"
+    -   - button "Crop & rotate"
+    -   - button "Undo" [disabled]
+    -   - button "Redo" [disabled]
+    -   - button "Delete selected" [disabled]
+    -   - 'button "Colour #ff3b30" [pressed]'
+    -   - 'button "Colour #ff9500"'
+    -   - 'button "Colour #ffd60a"'
+    -   - 'button "Colour #34c759"'
+    -   - 'button "Colour #0a84ff"'
+    -   - 'button "Colour #bf5af2"'
+    -   - 'button "Colour #ffffff"'
+    -   - 'button "Colour #000000"'
+    -   - button "Stroke width 2"
+    -   - button "Stroke width 4" [pressed]
+    -   - button "Stroke width 8"
+    -   - button "Stroke width 16"
+
+## open it again and cancel
+  (nothing)
+
+## remove it
+  drafts:
+    (none)
+  screen:
+    - - button "Edit image"
+    -   - img "image.png"
+    - - text: image.png 24×16
+    - - button "remove attachment"
+    - - button "Send"
+    + - button "Send" [disabled]

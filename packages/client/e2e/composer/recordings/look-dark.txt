@@ -1,0 +1,27 @@
+## done
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    chat_alpha {"html":"<p>A first line that says something.</p><p>And a second one, longer, so that at a phone's width it has to wrap at least once.</p>","images":[{"id":"asset_1","path":"assets/1-a-picture.png","mimeType":"image/png","alt":"a-picture.png","width":24,"height":16},{"id":"asset_2","path":"assets/2-some-notes.md","mimeType":"text/markdown","alt":"some-notes.md"}]}
+  screen:
+    - status:
+      - text: claude is not available — its provider plugin is disabled or not installed. Switch provider to keep going, or bring this one back.
+      - button "Switch to Codex"
+        - text: Switch to Codex
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Auto · built-in"
+      - text: Auto
+    - button "effort Medium"
+      - text: effort Medium
+    - button "Model"
+      - text: Default
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send

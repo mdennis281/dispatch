@@ -1,0 +1,50 @@
+## a file somewhere over the window
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - text: Drop to attach the file is uploaded and sent with your message
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## a path somewhere over the window
+  screen:
+    - - text: Drop to attach the file is uploaded and sent with your message
+    + - text: Drop to insert the file path The agent reads the file itself — nothing is uploaded
+
+## the drag ends
+  screen:
+    - - text: Drop to insert the file path The agent reads the file itself — nothing is uploaded
+
+## a file over the box itself: armed
+  screen:
+    + - text: Drop to attach the file is uploaded and sent with your message
+
+## and dropped
+  POST /api/chats/chat_alpha/assets {"data":"data:image/png;base64,(46 chars)","mimeType":"image/png","filename":"x.png"} -> 200
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_1","path":"assets/1-x.png","mimeType":"image/png","alt":"x.png","width":24,"height":16}]}
+  screen:
+    - - text: Drop to attach the file is uploaded and sent with your message
+    + - button "Edit image"
+    +   - img "x.png"
+    + - text: x.png 24×16
+    + - button "remove attachment"
+    - - button "Send" [disabled]
+    + - button "Send"

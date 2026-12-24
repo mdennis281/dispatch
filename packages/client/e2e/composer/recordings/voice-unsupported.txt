@@ -1,0 +1,46 @@
+## the mic says why
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictation unavailable" [disabled]
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## so does the menu
+  focus:
+    composer: Composer options
+  screen:
+    + - menu:
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate unavailable" [disabled]
+    +     - text: Dictate unavailable
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown

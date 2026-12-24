@@ -1,0 +1,112 @@
+## opened: the caret is already in the box
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## send with nothing typed
+  (nothing)
+
+## type a line
+  editor:
+    <p>first line</p>
+  drafts:
+    chat_alpha {"html":"<p>first line</p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: first line
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## Enter starts a new paragraph
+  editor:
+    <p>first line</p><p>second</p>
+  drafts:
+    chat_alpha {"html":"<p>first line</p><p>second</p>","images":[]}
+  screen:
+    + - paragraph: second
+
+## Shift+Enter breaks the line
+  editor:
+    <p>first line</p><p>second<br>third</p>
+  drafts:
+    chat_alpha {"html":"<p>first line</p><p>second<br>third</p>","images":[]}
+  screen:
+    - - paragraph: second
+    + - paragraph: second third
+
+## markdown stays literal
+  editor:
+    <p>first line</p><p>second<br>third</p><p>1. one **bold** # not a heading</p>
+  drafts:
+    chat_alpha {"html":"<p>first line</p><p>second<br>third</p><p>1. one **bold** # not a heading</p>","images":[]}
+  screen:
+    + - paragraph: "1. one **bold** # not a heading"
+
+## Ctrl+Enter sends
+  ws {"type":"send-message","chatId":"chat_alpha","text":"first line\nsecond\nthird\n1. one **bold** # not a heading","effort":"high","sendMode":"steer","clientId":"send-1"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - paragraph: first line
+    - - paragraph: second third
+    - - paragraph: "1. one **bold** # not a heading"
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## spaces alone do not send
+  editor:
+    <p>   </p>
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## type and click Send in one breath
+  ws {"type":"send-message","chatId":"chat_alpha","text":"by button","effort":"high","sendMode":"steer","clientId":"send-2"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    composer: Send
+  screen:
+    - - paragraph
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## Ctrl+Shift+Enter just sends when idle
+  ws {"type":"send-message","chatId":"chat_alpha","text":"idle interrupt chord","effort":"high","sendMode":"steer","clientId":"send-3"}
+  focus:
+    the box
+
+## Enter as the Send key, bound while the editor is open
+  editor:
+    <p data-placeholder="Message agent — ↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: Message agent — ↵ to send
+
+## Enter now sends
+  ws {"type":"send-message","chatId":"chat_alpha","text":"plain enter","effort":"high","sendMode":"steer","clientId":"send-4"}

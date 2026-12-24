@@ -1,0 +1,39 @@
+## done
+  editor:
+    <p data-placeholder="Message agent" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    dialog: Composer options
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent
+    - status
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+    - button "effort · High"
+    - button "Model"
+    - button "Composer options"
+    - button "Send" [disabled]
+    - dialog "Composer options":
+      - button "Back"
+        - text: Back
+      - text: Model Provider
+      - button "claude Personal"
+        - text: claude
+        - text: Personal
+      - button "codex 1.2.3"
+        - text: codex 1.2.3
+      - button "goose not installed" [disabled]
+        - text: goose not installed
+      - text: Model · Claude Code
+      - button "Use default · Provider default provider"
+        - text: Use default · Provider default provider
+      - button "Default recommended"
+        - text: Default recommended
+      - button "Opus deepest"
+        - text: Opus deepest
+      - button "Sonnet balanced"
+        - text: Sonnet
+        - text: balanced
+      - button "Haiku fast"
+        - text: Haiku fast

@@ -1,0 +1,250 @@
+## a turn starts, a long mode is picked, a persona is set
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Careful reviewer"
+      - text: Careful reviewer
+    - button "effort · High": High
+    - button "Model"
+      - text: Sonnet
+    - 'button "Persona: Product owner"':
+      - text: Product owner
+    - button "Composer options"
+    - button "Context window": —
+    - button "Stop"
+      - text: Stop
+    - button "Steer" [disabled]
+      - text: Steer
+    - button "Other send types"
+
+## down to 1280
+  screen:
+    - - button "effort · High": High
+    + - button "effort · High"
+    - - 'button "Persona: Product owner"':
+    -   - text: Product owner
+    + - button "Persona — Product owner"
+    - - button "Context window": —
+    + - button "Context window"
+
+## down to 1180
+  screen:
+    - - button "effort · High"
+    + - button "effort High"
+    +   - text: effort High
+    - - button "Persona — Product owner"
+    + - 'button "Persona: Product owner"':
+    +   - text: Product owner
+    - - button "Context window"
+    + - button "Context window": —
+
+## down to 1100
+  screen:
+    - - button "effort High"
+    -   - text: effort High
+    + - button "effort · High": High
+
+## down to 1024
+  (nothing)
+
+## down to 900
+  screen:
+    - - button "effort · High": High
+    + - button "effort · High"
+    - - 'button "Persona: Product owner"':
+    -   - text: Product owner
+    + - button "Persona — Product owner"
+    - - button "Context window": —
+    + - button "Context window"
+
+## down to 767
+  screen:
+    - - button "effort · High"
+    + - button "effort · High": High
+    - - button "Persona — Product owner"
+    + - 'button "Persona: Product owner"':
+    +   - text: Product owner
+    - - button "Context window"
+    - - button "Stop"
+    -   - text: Stop
+    + - button "Context window": —
+    + - button "Stop the current turn"
+    -   - text: Steer
+    + - dialog "Composer options":
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Careful reviewer"
+    +     - text: Mode & posture Careful reviewer
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona Product owner"
+    +     - text: Persona Product owner
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## down to 700
+  screen:
+    - - 'button "Persona: Product owner"':
+    -   - text: Product owner
+    + - button "Persona — Product owner"
+
+## down to 620
+  screen:
+    - - button "effort · High": High
+    + - button "effort · High"
+    - - button "Context window": —
+    + - button "Context window"
+
+## down to 560
+  screen:
+    -   - text: Sonnet
+
+## down to 500
+  screen:
+    -   - text: Careful reviewer
+
+## down to 460
+  screen:
+    - - button "Persona — Product owner"
+
+## down to 430
+  (nothing)
+
+## down to 390
+  screen:
+    - - button "Context window"
+
+## down to 360
+  screen:
+    - - button "Attach"
+
+## down to 330
+  screen:
+    - - button "effort · High"
+
+## up to 360
+  screen:
+    + - button "effort · High"
+
+## up to 390
+  screen:
+    + - button "Attach"
+
+## up to 430
+  screen:
+    + - button "Context window"
+
+## up to 460
+  (nothing)
+
+## up to 500
+  screen:
+    + - button "Persona — Product owner"
+
+## up to 560
+  screen:
+    +   - text: Careful reviewer
+
+## up to 620
+  screen:
+    +   - text: Sonnet
+
+## up to 700
+  screen:
+    - - button "effort · High"
+    + - button "effort · High": High
+    - - button "Context window"
+    + - button "Context window": —
+
+## up to 767
+  screen:
+    - - button "Persona — Product owner"
+    + - 'button "Persona: Product owner"':
+    +   - text: Product owner
+
+## up to 900
+  screen:
+    - - button "effort · High": High
+    + - button "effort · High"
+    - - 'button "Persona: Product owner"':
+    -   - text: Product owner
+    + - button "Persona — Product owner"
+    - - button "Context window": —
+    - - button "Stop the current turn"
+    + - button "Context window"
+    + - button "Stop"
+    +   - text: Stop
+    +   - text: Steer
+    - - dialog "Composer options":
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Careful reviewer"
+    -     - text: Mode & posture Careful reviewer
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona Product owner"
+    -     - text: Persona Product owner
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+
+## up to 1024
+  screen:
+    - - button "effort · High"
+    + - button "effort · High": High
+    - - button "Persona — Product owner"
+    + - 'button "Persona: Product owner"':
+    +   - text: Product owner
+    - - button "Context window"
+    + - button "Context window": —
+
+## up to 1100
+  (nothing)
+
+## up to 1180
+  screen:
+    - - button "effort · High": High
+    + - button "effort High"
+    +   - text: effort High
+
+## up to 1280
+  screen:
+    - - button "effort High"
+    -   - text: effort High
+    + - button "effort · High"
+    - - 'button "Persona: Product owner"':
+    -   - text: Product owner
+    + - button "Persona — Product owner"
+    - - button "Context window": —
+    + - button "Context window"
+
+## up to 1440
+  screen:
+    - - button "effort · High"
+    + - button "effort · High": High
+    - - button "Persona — Product owner"
+    + - 'button "Persona: Product owner"':
+    +   - text: Product owner
+    - - button "Context window"
+    + - button "Context window": —

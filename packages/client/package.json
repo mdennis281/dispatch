@@ -13,7 +13,9 @@
     "test": "vitest run",
     "shot": "node scripts/shot.mjs",
     "e2e": "playwright test",
-    "e2e:smoke": "playwright test verify-smoke"
+    "e2e:smoke": "playwright test verify-smoke",
+    "e2e:composer": "playwright test -c playwright.composer.config.ts --project=behaviour",
+    "e2e:composer-cost": "playwright test -c playwright.composer.config.ts --project=cost"
   },
   "dependencies": {
     "@dispatch/shared": "workspace:*",

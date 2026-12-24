@@ -1,0 +1,170 @@
+## down to 1280
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## down to 1180
+  (nothing)
+
+## down to 1100
+  (nothing)
+
+## down to 1024
+  (nothing)
+
+## down to 900
+  (nothing)
+
+## down to 767
+  screen:
+    -   - text: Send
+    + - dialog "Composer options":
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## down to 700
+  (nothing)
+
+## down to 620
+  (nothing)
+
+## down to 560
+  screen:
+    - - button "effort High"
+    -   - text: effort High
+    + - button "effort · High": High
+
+## down to 500
+  screen:
+    - - button "effort · High": High
+    + - button "effort · High"
+    - - button "Context window": —
+    + - button "Context window"
+
+## down to 460
+  screen:
+    -   - text: Sonnet
+
+## down to 430
+  (nothing)
+
+## down to 390
+  screen:
+    -   - text: Edit
+
+## down to 360
+  screen:
+    - - button "Persona — off"
+
+## down to 330
+  screen:
+    - - button "Context window"
+
+## up to 360
+  screen:
+    + - button "Context window"
+
+## up to 390
+  screen:
+    + - button "Persona — off"
+
+## up to 430
+  screen:
+    +   - text: Edit
+
+## up to 460
+  (nothing)
+
+## up to 500
+  screen:
+    +   - text: Sonnet
+
+## up to 560
+  screen:
+    - - button "effort · High"
+    + - button "effort · High": High
+    - - button "Context window"
+    + - button "Context window": —
+
+## up to 620
+  screen:
+    - - button "effort · High": High
+    + - button "effort High"
+    +   - text: effort High
+
+## up to 700
+  (nothing)
+
+## up to 767
+  (nothing)
+
+## up to 900
+  screen:
+    - - dialog "Composer options":
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - text: Send
+
+## up to 1024
+  (nothing)
+
+## up to 1100
+  (nothing)
+
+## up to 1180
+  (nothing)
+
+## up to 1280
+  (nothing)
+
+## up to 1440
+  (nothing)
