@@ -124,6 +124,10 @@ export function Drawer({
     const el = panelRef.current;
     if (!el) return;
     el.toggleAttribute("inert", !shown);
+    // Taken off again by hand: when the window widens, React can reuse this very element
+    // as the wrapper of the inline column, and it does not know about an attribute it
+    // did not set. The whole column was dead to clicks and Tab.
+    return () => el.removeAttribute("inert");
     // `enabled` as well: narrowing the window with the drawer shut leaves `shown` false
     // throughout, but the panel is a new element, and it needs the attribute too.
   }, [shown, enabled]);

@@ -32,3 +32,14 @@
   GET /api/models?harness=claude -> 200
   GET /api/projects/proj/personas -> 200
   GET /api/models?harness=claude -> 200
+
+## down to a phone and wide again: into the side panel
+  focus:
+    elsewhere: Ship
+
+## opened as a phone, then widened: the same
+  GET /api/subscriptions -> 200
+  GET /api/projects/proj/personas -> 200
+  GET /api/models?harness=claude -> 200
+  GET /api/projects/proj/personas -> 200
+  GET /api/models?harness=claude -> 200

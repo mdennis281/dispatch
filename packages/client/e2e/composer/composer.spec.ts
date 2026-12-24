@@ -612,6 +612,23 @@ scenario("narrowed", "Tab past Send, before and after the window narrows", {}, a
     await rig.reload();
     await pastSend();
   });
+  // Back to a column. Coming from a phone, React turns the drawer's own element into it.
+  await rig.step("down to a phone and wide again: into the side panel", async () => {
+    await rig.resize(600);
+    await rig.settle();
+    await rig.resize(1440);
+    await rig.settle();
+    await pastSend();
+  });
+  await rig.step("opened as a phone, then widened: the same", async () => {
+    await rig.resize(600);
+    await rig.reload();
+    await rig.openChat(ALPHA); // a phone starts on the list, with no chat open
+    await rig.settle();
+    await rig.resize(1440);
+    await rig.settle();
+    await pastSend();
+  });
 });
 
 /* ---------------------------------------------------- standing down for a question */
