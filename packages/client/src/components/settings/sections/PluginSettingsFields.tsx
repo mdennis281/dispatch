@@ -63,7 +63,9 @@ export function PluginSettingsForm({
     }
   };
 
-  if (!fields.length && !unsupported.length && !plugin.settingsErrors?.length) return null;
+  // Where to edit the rest by hand is of use only to somebody who may.
+  const byHand = readOnly ? [] : unsupported;
+  if (!fields.length && !byHand.length && !plugin.settingsErrors?.length) return null;
 
   return (
     <fieldset
@@ -74,15 +76,16 @@ export function PluginSettingsForm({
       {fields.map((f) => (
         <FieldControl key={f.key} field={f} value={valueOf(f.key)} onChange={(v) => set(f.key, v)} />
       ))}
-      {unsupported.length > 0 && !readOnly && (
+      {byHand.length > 0 && (
         <p className="text-2xs text-faint">
-          Not editable here ({unsupported.join(", ")}) — set them under <code>plugins.{plugin.id}.settings</code> in
+          Not editable here ({byHand.join(", ")}) — set them under <code>plugins.{plugin.id}.settings</code> in
           config.json.
         </p>
       )}
       {plugin.settingsErrors?.length ? (
         <p className="text-2xs text-warn">
-          Stored values the plugin's schema refuses — saving other keys still works: {plugin.settingsErrors.join("; ")}
+          Stored values the plugin's schema refuses{readOnly ? "" : " — saving other keys still works"}:{" "}
+          {plugin.settingsErrors.join("; ")}
         </p>
       ) : null}
       <InlineError message={error} />

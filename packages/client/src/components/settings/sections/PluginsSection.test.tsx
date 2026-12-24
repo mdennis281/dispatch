@@ -29,9 +29,9 @@ const plugin = {
   pendingCleanups: { count: 1, chats: ["c1"], attempts: 3, oldestAt: 1, nextAt: 2 },
 } as unknown as PluginInfo;
 
-const card = (canManage: boolean) =>
+const card = (canManage: boolean, over: Partial<PluginInfo> = {}) =>
   renderToStaticMarkup(
-    <PluginCard plugin={plugin} all={[plugin]} canManage={canManage} onChange={() => {}} onCheck={() => {}} onRemoved={() => {}} />,
+    <PluginCard plugin={{ ...plugin, ...over }} all={[plugin]} canManage={canManage} onChange={() => {}} onCheck={() => {}} onRemoved={() => {}} />,
   );
 
 /** Every control only the owner's requests are answered for. */
@@ -53,6 +53,17 @@ describe("PluginCard", () => {
     for (const state of ["Remote host", "v1.2.0", "Active", "Region", "eu", "Not connected", "1 chat cleanup"]) {
       expect(html).toContain(state);
     }
+  });
+
+  it("says how to edit a setting the form cannot, and that saving works, only to somebody who may", () => {
+    const listOnly = { settingsSchema: { type: "object", properties: { hosts: { type: "array" } } } } as Partial<PluginInfo>;
+    expect(card(true, listOnly)).toContain("Not editable here (hosts)");
+    // Not an empty box either.
+    expect(card(false, listOnly)).not.toContain("plugin-settings-form");
+    const refused = { settingsErrors: ["region: must be a string"] };
+    expect(card(true, refused)).toContain("saving other keys still works");
+    expect(card(false, refused)).toContain("region: must be a string");
+    expect(card(false, refused)).not.toContain("saving other keys");
   });
 });
 
