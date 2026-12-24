@@ -179,9 +179,9 @@ export function createModeTools(ctx: ManagerMcpContext) {
         .array(z.string())
         .optional()
         .describe(
-          "Tools this mode refuses, by exact name or a whole MCP server " +
+          "Tools this mode refuses, by exact name, a whole MCP server " +
             "(`mcp__proxmox`, which also covers tools it adds later and keeps the server " +
-            "out of the chat). Applied over `allowedTools`, so a name here wins. Remember that a shell (`Bash`, `PowerShell`, " +
+            "out of the chat) or a `*` pattern (`mcp__*__delete_*`). Applied over `allowedTools`, so a name here wins. Remember that a shell (`Bash`, `PowerShell`, " +
             "`mcp__dispatch-workspace__terminal`) can do almost anything the other " +
             "entries deny — denying `Edit` while allowing `Bash` stops nothing.",
         ),

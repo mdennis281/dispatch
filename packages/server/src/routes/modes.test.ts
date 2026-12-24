@@ -128,12 +128,21 @@ describe("PUT /api/modes/:id", () => {
     }
   });
 
-  it("refuses to add a pattern that would block nothing, but keeps one already there", async () => {
-    await store.saveMode({ id: "strict", name: "Strict", permissionMode: "default", scope: "global", disallowedTools: ["mcp__old__del*"] });
-    expect((await put("strict", { disallowedTools: ["mcp__github__delete_*"] })).statusCode).toBe(400);
-    expect((await put("strict", { disallowedTools: ["mcp__old__del*", "mcp__github"] })).statusCode).toBe(200);
-    expect((await put("strict", { disallowedTools: ["mcp__old__del*", "Bash"] })).statusCode).toBe(200);
-    expect((await put("strict", { autoAllowTools: ["mcp__github"] })).statusCode).toBe(200);
+  it("refuses to add an only-these pattern that would allow nothing, but keeps one already there", async () => {
+    await store.saveMode({ id: "strict", name: "Strict", permissionMode: "default", scope: "global", allowedTools: ["mcp__old__get*"] });
+    expect((await put("strict", { allowedTools: ["mcp__github__get_*"] })).statusCode).toBe(400);
+    expect((await put("strict", { allowedTools: ["mcp__old__get*", "mcp__github"] })).statusCode).toBe(200);
+    // A block may be a pattern, and copying a mode that has one must not mean dropping it.
+    const disallowedTools = ["mcp__github__delete_*", "mcp__*", "Bash(rm:*)"];
+    expect((await put("strict", { disallowedTools })).statusCode).toBe(200);
+    expect((await store.getMode("strict"))?.disallowedTools).toEqual(disallowedTools);
+  });
+
+  it("says it is the name when a project mode's name can't be a file's", async () => {
+    const create = (over: object) => app.inject({ method: "POST", url: "/api/modes", payload: { name: "审查", permissionMode: "default", ...over } });
+    const refused = await create({ scope: "project", projectId: "p1" });
+    expect([refused.statusCode, refused.json().error]).toEqual([400, expect.stringContaining("审查")]);
+    expect((await create({})).statusCode).toBeLessThan(300);
   });
 
   // The page shows the loaded mode. A `git pull` that blocks one more tool while

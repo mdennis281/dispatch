@@ -6,8 +6,9 @@
  * switched ends up as asked, and nothing else moves.
  */
 import {
-  BUILTIN_GROUP, BUILTIN_TOOLS, describeToolEntry, HELPER_GROUP, HELPER_TOOLS, isToolAllowed, MANAGER_CATEGORIES, managerServerName,
-  managerToolQualifiedName, managerToolsInCategory, toolServerLabel, wholeServerEntry, type McpCatalog, type ModeConfig,
+  BUILTIN_GROUP, BUILTIN_TOOLS, describeToolEntry, HELPER_GROUP, HELPER_TOOLS, isBlockPattern, isToolAllowed, isToolDenied, MANAGER_CATEGORIES,
+  managerServerName, managerToolQualifiedName, managerToolsInCategory, onlyListEntryFault, partialRuleTool, toolServerLabel, wholeServerEntry,
+  type McpCatalog, type ModeConfig,
 } from "@dispatch/shared";
 
 export type Access = Pick<ModeConfig, "allowedTools" | "disallowedTools">;
@@ -44,11 +45,13 @@ export function accessGroups(catalogs: readonly McpCatalog[], servers: readonly 
   }
   const loose = new Set<string>();
   for (const entry of known) {
-    const server = wholeServerEntry(entry) ?? serverOf(entry);
-    if (server) add(server, wholeServerEntry(entry) ? undefined : entry);
-    else if (!entry.includes("*")) loose.add(entry);
+    const server = wholeServerEntry(entry);
+    if (server) add(server);
+    else if (entry.includes("*") || partialRuleTool(entry)) continue;
+    else if (serverOf(entry)) add(serverOf(entry)!, entry);
+    else loose.add(entry);
   }
-  const named = (names: Iterable<string>) => [...names].filter((n) => !n.includes("*")).map((name) => ({ name, label: describeToolEntry(name).label }));
+  const named = (names: Iterable<string>) => [...names].map((name) => ({ name, label: describeToolEntry(name).label }));
   const builtin = new Set([...BUILTIN_TOOLS, ...HELPER_TOOLS].map((t) => t.name));
   return [
     { title: BUILTIN_GROUP, server: null, kind: "builtin", tools: named([...BUILTIN_TOOLS.map((t) => t.name), ...[...loose].filter((t) => !builtin.has(t))]) },
@@ -69,6 +72,36 @@ const without = (list: readonly string[] | undefined, drop: (e: string) => boole
 const patch = (allowed: string[] | undefined, blocked: string[]): Access => ({
   allowedTools: allowed, disallowedTools: blocked.length ? blocked : undefined,
 });
+
+/** A tool no server has: on only if whatever the server adds tomorrow would be. */
+const futureTool = (server: string) => `mcp__${server}__\0`;
+
+/** The pattern that keeps a tool or a whole server off. No switch can answer it: turning on one tool can't edit `mcp__*`. */
+export const patternOver = (a: Access, what: { tool: string } | { server: string }): string | undefined =>
+  a.disallowedTools?.find((e) => isBlockPattern(e) && isToolDenied("tool" in what ? what.tool : futureTool(what.server), [e]));
+
+export interface Rule {
+  entry: string;
+  list: "allowedTools" | "disallowedTools";
+  does: string;
+}
+
+/**
+ * The entries no switch stands for, from a file written by hand. Left out of the
+ * page they'd be a block nobody could see, and each says what it really does.
+ */
+export function rulesWithoutSwitch(a: Access): Rule[] {
+  const blocks = (a.disallowedTools ?? []).flatMap((entry): Rule[] => {
+    const tool = partialRuleTool(entry);
+    if (tool) return [{ entry, list: "disallowedTools", does: `Turns off some uses of “${describeToolEntry(tool).label}”, on Claude only.` }];
+    return isBlockPattern(entry) ? [{ entry, list: "disallowedTools", does: "Turns off every tool that matches it." }] : [];
+  });
+  const dead = (a.allowedTools ?? []).filter((e) => onlyListEntryFault(e));
+  return [...blocks, ...dead.map((entry): Rule => ({ entry, list: "allowedTools", does: "Allows nothing. Turn on single tools or a whole server instead." }))];
+}
+
+export const dropRule = (a: Access, rule: Rule): Access =>
+  rule.list === "allowedTools" ? { ...a, allowedTools: without(a.allowedTools, (e) => e === rule.entry) } : patch(a.allowedTools, without(a.disallowedTools, (e) => e === rule.entry));
 
 /**
  * Off by name, with everything else allowed: one of its tools can't be switched
@@ -107,8 +140,7 @@ export function setServer(a: Access, server: string, on: boolean): Access {
 export function groupState(a: Access, g: AccessGroup): { on: boolean; text: string } {
   const total = g.tools.length;
   const count = g.tools.filter((t) => isToolAllowed(t.name, a)).length;
-  // A made-up tool: is one the server adds tomorrow on?
-  const open = g.server ? isToolAllowed(`mcp__${g.server}__\u0000`, a) : false;
+  const open = g.server ? isToolAllowed(futureTool(g.server), a) : false;
   if (count === 0 && !open) return { on: false, text: "off" };
   if (count === total) return { on: true, text: open || !g.server ? "on" : `${count} on` };
   return { on: true, text: `${count} of ${total} on` };

@@ -7,20 +7,27 @@
  * saved after it would silently put the prompt back. Each change is applied to
  * the list as the server has it now (`changeAppTools`).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
-import { appAutoAllowTools, SHELL_TOOLS } from "@dispatch/shared";
+import { appAutoAllowTools, autoAllowEntryMatches, SHELL_TOOLS } from "@dispatch/shared";
 import { usePermissionsData } from "../../../stores/permissions.js";
 import { InlineError } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
+import { settingAnchor } from "../schema/SettingRow.js";
 import { NotLoaded } from "./NotLoaded.js";
 import { applyToolChange, ToolList } from "./ToolList.js";
 
 export function NeverAskList() {
-  const { appTools, changeAppTools: change, error: loadError } = usePermissionsData();
+  const { appTools, changeAppTools: change, error: loadError, focus, taken } = usePermissionsData();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
+  const here = focus?.kind === "never-ask" && appTools !== null;
+  useEffect(() => {
+    if (!here) return;
+    document.getElementById(settingAnchor("permissions.autoAllowTools"))?.scrollIntoView({ behavior: "smooth" });
+    taken();
+  }, [here, taken]);
   if (appTools === null) return <NotLoaded error={loadError} />;
 
   const run = async (next: Parameters<typeof change>[0]) => {
@@ -35,7 +42,9 @@ export function NeverAskList() {
     }
   };
   const tools = appAutoAllowTools(appTools);
-  const shells = SHELL_TOOLS.filter((t) => tools.includes(t));
+  // As the broker matches them: "Every tool under Terminals" lets a command run
+  // just as `Bash` does, and the picker offers it.
+  const shells = SHELL_TOOLS.filter((t) => tools.some((e) => autoAllowEntryMatches(e, t)));
 
   return (
     <div className="space-y-2">
@@ -43,7 +52,7 @@ export function NeverAskList() {
       {shells.length > 0 && (
         <p className="text-xs leading-relaxed text-warn">
           {shells.length === 1 ? "A tool here can" : "Some tools here can"} run any command, so agents won&apos;t ask before running one in
-          any chat. Only a mode that blocks {shells.length === 1 ? "it" : "them"} stops that.
+          any chat. Only a mode with {shells.length === 1 ? "it" : "them"} turned off stops that.
         </p>
       )}
       <InlineError message={error} />

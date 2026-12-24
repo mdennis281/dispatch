@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { isToolAllowed, type McpCatalog } from "@dispatch/shared";
-import { accessGroups, groupState, isServerLocked, searchGap, setServer, setTool, type Access } from "./accessModel.js";
+import { accessGroups, dropRule, groupState, isServerLocked, patternOver, rulesWithoutSwitch, searchGap, setServer, setTool, type Access } from "./accessModel.js";
 
 const catalog = { servers: [
   { name: "proxmox", kind: "external", tools: [{ name: "guests" }, { name: "delete" }] },
   { name: "dispatch-chat", kind: "custom", tools: [{ name: "chat_find" }] },
 ] } as unknown as McpCatalog;
-const groups = accessGroups([catalog], ["docs"], ["mcp__elsewhere__x", "mcp__gone", "Bash", "OddTool", "Ba*"]);
+const groups = accessGroups([catalog], ["docs"], ["mcp__elsewhere__x", "mcp__gone", "Bash", "OddTool", "Ba*", "Bash(rm:*)", "mcp__hidden__x*"]);
 const TOOLS = [...groups.flatMap((g) => g.tools.map((t) => t.name)), "mcp__proxmox__added_later", "mcp__proxmox2__x"];
 const inUse = (a: Access) => TOOLS.filter((t) => isToolAllowed(t, a));
 
@@ -14,6 +14,7 @@ const STARTS: Access[] = [
   {}, { disallowedTools: ["Bash", "mcp__proxmox__delete"] }, { disallowedTools: ["mcp__proxmox", "mcp__proxmox__delete", "Edit"] },
   { allowedTools: [] }, { allowedTools: ["Read", "mcp__proxmox__guests"] },
   { allowedTools: ["Read", "mcp__proxmox"], disallowedTools: ["mcp__proxmox__delete"] },
+  { disallowedTools: ["mcp__proxmox__del*", "Bash(rm:*)", "Wr*"] }, { allowedTools: ["Read", "mcp__docs"], disallowedTools: ["mcp__*"] },
   { allowedTools: ["Read"], disallowedTools: ["mcp__proxmox"] }, { allowedTools: ["mcp__proxmox", "mcp__proxmox__delete"], disallowedTools: ["mcp__proxmox__*"] },
 ];
 
@@ -24,14 +25,16 @@ describe("switching", () => {
         const next = setTool(start, tool, on);
         const server = /^mcp__(.+?)__/.exec(tool)?.[1];
         // The page doesn't offer the switch then.
-        const want = on && !(server && isServerLocked(start, server)) ? [...inUse(start), tool] : on ? inUse(start) : inUse(start).filter((t) => t !== tool);
+        const want = on && !patternOver(start, { tool }) && !(server && isServerLocked(start, server)) ? [...inUse(start), tool] : on ? inUse(start) : inUse(start).filter((t) => t !== tool);
         expect([start, tool, on, new Set(inUse(next))]).toEqual([start, tool, on, new Set(want)]);
       }
       for (const on of [true, false]) {
         const next = setServer(start, "proxmox", on);
         const others = (a: Access) => inUse(a).filter((t) => !t.startsWith("mcp__proxmox__"));
         expect(others(next)).toEqual(others(start));
-        expect(isToolAllowed("mcp__proxmox__added_later", next)).toBe(on);
+        expect(isToolAllowed("mcp__proxmox__added_later", next)).toBe(on && !patternOver(start, { server: "proxmox" }));
+        // Whatever is switched, what no switch stands for is still there.
+        expect(rulesWithoutSwitch(next)).toEqual(rulesWithoutSwitch(start));
       }
     }
   });
@@ -63,6 +66,16 @@ it("says how much of a server is on", () => {
   expect(text({ allowedTools: ["mcp__proxmox__guests", "mcp__proxmox__delete"] })).toBe("2 on");
   const docs = groups.find((g) => g.title === "docs")!;
   expect([groupState({}, docs).text, groupState({ allowedTools: [] }, docs).text]).toEqual(["on", "off"]);
+});
+
+it("shows every entry no switch stands for, and what it really does", () => {
+  const a: Access = { allowedTools: ["Read", "mcp__docs__get*"], disallowedTools: ["Bash", "Bash(rm:*)", "mcp__proxmox", "mcp__*__del*"] };
+  const rules = rulesWithoutSwitch(a);
+  expect(rules.map((r) => [r.entry, r.does.split(" ")[0]])).toEqual([["Bash(rm:*)", "Turns"], ["mcp__*__del*", "Turns"], ["mcp__docs__get*", "Allows"]]);
+  expect(rules[0]!.does).toContain("some uses");
+  expect(rules.reduce(dropRule, a)).toEqual({ allowedTools: ["Read"], disallowedTools: ["Bash", "mcp__proxmox"] });
+  expect(patternOver(a, { tool: "mcp__docs__delete" })).toBe("mcp__*__del*");
+  expect([patternOver(a, { server: "docs" }), patternOver({ disallowedTools: ["mcp__*"] }, { server: "docs" })]).toEqual([undefined, "mcp__*"]);
 });
 
 it("notices an allowed server whose tools Claude couldn't load", () => {

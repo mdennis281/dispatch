@@ -2,13 +2,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Bot, CircleCheck, MessageSquareWarning } from "lucide-react";
 import {
-  DEFAULT_MODE_ID, describeToolEntry, explainToolCall, listProviders, modeInEffect, PERMISSION_LEVELS,
+  DEFAULT_MODE_ID, describeToolEntry, explainToolCall, listProviders, modeInEffect, partialRuleTool, PERMISSION_LEVELS,
 } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
 import { openPermissions, usePermissionsData } from "../../../stores/permissions.js";
 import { Button } from "../../ui/Button.js";
 import { Select } from "../../ui/Select.js";
-import { settingAnchor } from "../schema/SettingRow.js";
 import { describeAnswer, listedModes, modeKey, modeTitle } from "./modesModel.js";
 import { NotLoaded } from "./NotLoaded.js";
 import { ToolPicker } from "./ToolPicker.js";
@@ -55,6 +54,8 @@ export function CheckTool() {
   const answer = entry && explainToolCall(tool, entry.mode, appTools);
   const via = answer?.outcome === "listed" && answer.by !== "only-list" && answer.entry !== tool ? describeToolEntry(answer.entry).label : undefined;
   const result = entry && answer && describeAnswer(answer, modeTitle(entry), via);
+  // Claude checks these against the call itself, so the answer above is for the rest.
+  const partial = answer?.outcome === "blocked" ? [] : (entry?.mode.disallowedTools ?? []).filter((e) => partialRuleTool(e) === tool);
   const naming = describeToolEntry(tool);
   const elsewhere = entry && answer && answer.outcome !== "blocked" && answer.outcome !== "own-card" && answer.outcome !== "decision"
     ? listProviders().flatMap((p) => {
@@ -100,6 +101,11 @@ export function CheckTool() {
             {result.headline}
           </div>
           <p className="text-xs leading-relaxed text-secondary">{result.why}</p>
+          {partial.length > 0 && (
+            <p className="text-xs leading-relaxed text-warn">
+              Except on Claude, where a rule in {modeTitle(entry)} turns off some uses of it: <span className="break-all cm-mono !text-2xs">{partial.join(", ")}</span>
+            </p>
+          )}
           {elsewhere.map((p) => (
             <p key={p.label} className="text-xs leading-relaxed text-muted">
               On {p.label}: {p.does}
@@ -113,7 +119,7 @@ export function CheckTool() {
               onClick={() =>
                 result.fix === "mode"
                   ? openPermissions({ kind: "mode", modeId: entry.mode.id, projectId: entry.mode.projectId })
-                  : document.getElementById(settingAnchor("permissions.autoAllowTools"))?.scrollIntoView({ behavior: "smooth" })
+                  : openPermissions({ kind: "never-ask" })
               }
             >
               {result.fix === "mode" ? `Open ${modeTitle(entry)}` : "Go to that list"}

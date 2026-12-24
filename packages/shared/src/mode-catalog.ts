@@ -8,7 +8,7 @@
 import * as z from "zod";
 import { PermissionModeSchema } from "./common.js";
 import type { ModeConfig } from "./domain.js";
-import { isProtectedMode, wholeServerEntry } from "./global-chat.js";
+import { isBlockPattern, isProtectedMode, partialRuleTool } from "./global-chat.js";
 
 /** `machine` is Dispatch's own store: every project on this install. */
 export type ModeHome = "project" | "machine" | "plugin" | "builtin";
@@ -55,16 +55,16 @@ export const ModeEditSchema = ModePatchSchema.extend({ was: z.record(z.string(),
 export type ModeEdit = z.infer<typeof ModeEditSchema>;
 
 /**
- * Why an entry can't go on a blocked or "only these" list, or null when it can.
+ * Why an entry can't go on an "only these" list, or null when it can.
  *
- * Those two take an exact name or a whole MCP server (see `wholeServerEntry`),
- * unlike the never-ask lists. A `mcp__github__delete_*` typed there would sit in
- * the list looking like a block and stop nothing.
+ * That list takes an exact name or a whole MCP server (see `wholeServerEntry`),
+ * unlike the other lists. A `mcp__github__get_*` there would look like it lets
+ * those tools through, and every one of them would be refused.
  */
-export function toolGateEntryFault(entry: string): string | null {
+export function onlyListEntryFault(entry: string): string | null {
   const name = entry.trim();
-  return name.includes("*") && wholeServerEntry(name) === null
-    ? `"${name}" would match nothing here. Name one tool, or a whole server like mcp__github.`
+  return isBlockPattern(name) || partialRuleTool(name) !== null
+    ? `"${name}" would allow nothing here. Name one tool, or a whole server like mcp__github.`
     : null;
 }
 

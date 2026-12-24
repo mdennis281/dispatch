@@ -1,7 +1,7 @@
 /** What a mode can use, as switches: built-in tools, whole MCP servers or single tools of one, Dispatch's own. */
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, Plus } from "lucide-react";
-import { isToolAllowed, toolGateEntryFault, wholeServerEntry, type ModeConfig } from "@dispatch/shared";
+import { ChevronRight, Plus, X } from "lucide-react";
+import { isToolAllowed, onlyListEntryFault, wholeServerEntry, type ModeConfig } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
 import { useConfig } from "../../../stores/config.js";
 import { useMcp } from "../../../stores/mcp.js";
@@ -9,9 +9,13 @@ import { usePermissions } from "../../../stores/permissions.js";
 import { useProjects, useRealProjects } from "../../../stores/projects.js";
 import { TextInput } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
+import { IconButton } from "../../ui/IconButton.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { Switch } from "../../ui/Switch.js";
-import { accessGroups, groupState, isServerLocked, ONLY_START, setServer, setTool, type Access, type AccessGroup } from "./accessModel.js";
+import {
+  accessGroups, dropRule, groupState, isServerLocked, ONLY_START, patternOver, rulesWithoutSwitch, setServer, setTool,
+  type Access, type AccessGroup,
+} from "./accessModel.js";
 
 const listed = (a: Access) => [...(a.allowedTools ?? []), ...(a.disallowedTools ?? [])];
 
@@ -68,7 +72,7 @@ export function ToolAccess({ mode, projectId, onChange }: {
   const elsewhere = projectId ? [] : [...(appTools ?? []), ...(modes ?? []).flatMap((e) => listed(e.mode))];
   const groups = accessGroups(servers.catalogs, servers.names, [...listed(mode), ...seen, ...elsewhere]);
   const hasMcp = groups.some((g) => g.kind === "mcp");
-  const inert = listed(mode).filter((e) => toolGateEntryFault(e));
+  const rules = rulesWithoutSwitch(mode);
 
   const change = onChange && ((next: Access) => {
     setSeen((s) => [...new Set([...s, ...listed(mode)])]);
@@ -128,11 +132,25 @@ export function ToolAccess({ mode, projectId, onChange }: {
           );
         })}
       </div>
-      {/* Only from a file written by hand. It has no switch, and reads there like a rule that works. */}
-      {inert.length > 0 && (
-        <p className="text-xs leading-snug text-warn">
-          This mode also lists {new Intl.ListFormat("en").format(inert)}, which matches nothing. Turn off single tools or a whole server instead.
-        </p>
+      {rules.length > 0 && (
+        <div className="overflow-hidden rounded-md border border-line-soft">
+          <h4 className="border-b border-line-soft bg-panel-2/50 px-2.5 py-1 text-2xs font-medium text-faint">Rules without a switch</h4>
+          <ul className="divide-y divide-line-soft">
+            {rules.map((r) => (
+              <li key={`${r.list}:${r.entry}`} className="flex items-center gap-2 px-2.5 py-1.5">
+                <span className="min-w-0 flex-1">
+                  <span className="block break-all cm-mono !text-xs text-primary">{r.entry}</span>
+                  <span className="block text-2xs text-muted">{r.does}</span>
+                </span>
+                {change && (
+                  <IconButton type="button" tip={`Remove “${r.entry}”`} onClick={() => change(dropRule(mode, r))}>
+                    <X />
+                  </IconButton>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {change && (
         <ByName
@@ -157,6 +175,7 @@ function Group({ group: g, access, open, busy, onToggle, onChange }: {
 }) {
   const state = groupState(access, g);
   const locked = !!g.server && isServerLocked(access, g.server);
+  const over = g.server ? patternOver(access, { server: g.server }) : undefined;
   return (
     <>
       <div className="flex items-center gap-2 pr-2.5">
@@ -166,7 +185,7 @@ function Group({ group: g, access, open, busy, onToggle, onChange }: {
           <span className="ml-auto shrink-0 text-2xs text-muted">{state.text}</span>
         </RowButton>
         {g.server && (
-          <Switch label="" ariaLabel={`Can use ${g.title}`} checked={state.on} disabled={!onChange} onChange={(on) => onChange?.(setServer(access, g.server!, on))} />
+          <Switch label="" ariaLabel={`Can use ${g.title}`} checked={state.on} disabled={!onChange || !!over} onChange={(on) => onChange?.(setServer(access, g.server!, on))} />
         )}
       </div>
       {open && (
@@ -175,17 +194,19 @@ function Group({ group: g, access, open, busy, onToggle, onChange }: {
           {g.tools.length === 0 && (
             <li className="px-2.5 py-1.5 pl-7 text-2xs text-muted">{busy ? "Looking up its tools…" : "Its tools aren't known here. The switch covers all of them."}</li>
           )}
-          {g.tools.map((t) => (
+          {over && <li className="px-2.5 py-1.5 pl-7 text-2xs text-muted">Kept off by the rule {over}, below.</li>}
+          {g.tools.map((t) => ({ ...t, by: patternOver(access, { tool: t.name }) })).map((t) => (
             <li key={t.name} className="flex items-center gap-2 py-1.5 pl-7 pr-2.5">
               <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-2">
                 <span className="block shrink-0 text-xs text-primary">{t.label}</span>
                 {t.label !== t.name && <span className="block min-w-0 truncate cm-mono !text-2xs text-faint">{t.name}</span>}
+                {t.by && !over && <span className="block shrink-0 text-2xs text-muted">off by {t.by}</span>}
               </span>
               <Switch
                 label=""
                 ariaLabel={`Can use: ${t.label}`}
                 checked={isToolAllowed(t.name, access)}
-                disabled={!onChange || locked}
+                disabled={!onChange || locked || !!t.by}
                 onChange={(on) => onChange?.(setTool(access, t.name, on))}
               />
             </li>
@@ -207,7 +228,9 @@ function ByName({ only, onAdd }: { only: boolean; onAdd: (entry: string) => void
     );
   }
   const entry = text.trim();
-  const fault = entry ? (/\s/.test(entry) ? "A name has no spaces in it." : toolGateEntryFault(entry)) : null;
+  // `Bash(git push:*)` is one that can.
+  const spaced = /\s/.test(entry) && !entry.includes("(");
+  const fault = !entry ? null : spaced ? "A name has no spaces in it." : only ? onlyListEntryFault(entry) : null;
   const add = () => {
     if (!entry || fault) return;
     onAdd(entry);

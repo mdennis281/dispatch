@@ -20,7 +20,7 @@ const TOOLS = [
 ];
 const LISTS: (string[] | undefined)[] = [
   undefined, [], ["Read", "Bash", "mcp__proxmox__pve_guests", "mcp__dispatch-confirm__ask_user"],
-  ["*"], ["mcp__proxmox", "Edit", "mcp__dispatch-chat__*", "ExitPlanMode"],
+  ["*"], ["mcp__proxmox", "Edit", "mcp__dispatch-chat__*", "ExitPlanMode"], ["mcp__*__pve_*", "Ba*", "Read(secrets/**)"],
 ];
 
 it("says what the broker does, for every level, list and tool", async () => {
@@ -55,7 +55,7 @@ it("says what the broker does, for every level, list and tool", async () => {
           }
         }
       }
-  expect(checked).toBe(6 * 5 ** 4 * TOOLS.length);
+  expect(checked).toBe(6 * LISTS.length ** 4 * TOOLS.length);
 }, 60_000);
 
 it("picks the mode the broker picks, wherever an id is defined", async () => {

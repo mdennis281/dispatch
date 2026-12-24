@@ -1,7 +1,7 @@
 /** Reading and editing one mode, without the React. */
 import {
-  DEFAULT_MODE_ID, GLOBAL_MODE_ID, isEditableHome, isServerAllowed, isToolAllowed, modeInEffect, permissionLevelLabel, toolGateEntryFault, toolServerLabel,
-  wholeServerEntry, type ModeCatalogEntry, type ModeConfig, type ModeEdit, type ModePatch, type PermissionMode, type ToolAnswer,
+  DEFAULT_MODE_ID, GLOBAL_MODE_ID, isBlockPattern, isEditableHome, isServerAllowed, isToolAllowed, modeInEffect, onlyListEntryFault, partialRuleTool,
+  permissionLevelLabel, toolServerLabel, wholeServerEntry, type ModeCatalogEntry, type ModeConfig, type ModeEdit, type ModePatch, type PermissionMode, type ToolAnswer,
 } from "@dispatch/shared";
 import { modeLabel, OFFERED_BUILTIN_IDS } from "../../chat/ModeControl.js";
 import { setTool, type Access } from "./accessModel.js";
@@ -40,19 +40,20 @@ export function modeSections(all: ModeCatalogEntry[]): { title: string; entries:
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "proxmox, github and 3 tools", as long as it stays a phrase. */
+/** "proxmox, github, and 3 tools", as long as it stays a phrase. */
 function named(entries: readonly string[]): string {
   const servers = [...new Set(entries.flatMap((e) => wholeServerEntry(e) ?? []))].map(toolServerLabel);
-  const tools = entries.filter((e) => wholeServerEntry(e) === null).length;
+  // A pattern, or `Bash(rm:*)`: how many tools it comes to can't be said.
+  const rules = entries.filter((e) => isBlockPattern(e) || partialRuleTool(e) !== null).length;
+  const tools = entries.filter((e) => wholeServerEntry(e) === null).length - rules;
   return new Intl.ListFormat("en").format([
     ...(servers.length > 3 ? [`${servers.length} servers`] : servers),
     ...(tools ? [count(tools, "tool")] : []),
+    ...(rules ? [`what ${rules === 1 ? "1 rule turns" : `${rules} rules turn`} off`] : []),
   ]);
 }
-/** Entries that block something. `mcp__x__del*` in a hand-written file is one that doesn't. */
-const blocks = (m: ModeConfig) => (m.disallowedTools ?? []).filter((e) => !toolGateEntryFault(e));
 
-const restricts = (m: ModeConfig) => blocks(m).length > 0 || !!m.allowedTools;
+const restricts = (m: ModeConfig) => !!m.disallowedTools?.length || !!m.allowedTools;
 
 /**
  * What it can use at all. Said even when that is everything: with only the
@@ -63,11 +64,11 @@ export function canUse(m: ModeConfig): string {
   if (m.allowedTools) {
     const left = m.allowedTools.filter((e) => {
       const server = wholeServerEntry(e);
-      return !toolGateEntryFault(e) && (server ? isServerAllowed(server, m) : isToolAllowed(e, m));
+      return !onlyListEntryFault(e) && (server ? isServerAllowed(server, m) : isToolAllowed(e, m));
     });
     return left.length ? `Can use only ${named(left)}` : "Can't use any tool";
   }
-  return restricts(m) ? `Can use everything except ${named(blocks(m))}` : "Can use every tool";
+  return restricts(m) ? `Can use everything except ${named(m.disallowedTools ?? [])}` : "Can use every tool";
 }
 
 /** The row's second line: what it can use, when it asks, and its own never-ask list if it has one. */

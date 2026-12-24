@@ -14,7 +14,7 @@ import { nanoid } from "nanoid";
 import {
   BUILTIN_MODE_CONFIGS,
   BUILTIN_MODE_PERMISSION,
-  toolGateEntryFault,
+  onlyListEntryFault,
   HttpError,
   isProtectedMode,
   realProjects,
@@ -133,6 +133,8 @@ export class ModeCatalog {
       const { editor, project, configPaths } = await this.projectEditor(mode.projectId);
       const { projectId } = mode;
       const id = modeIdFor(mode.name);
+      // The name is also the file's, and only these survive in one.
+      if (!id) throw new ModeError(400, `A project mode's name needs a letter from a to z, or a number. Rename "${mode.name}", or make it for every project.`);
       this.refuseProtected(id);
       return this.mutex.run(`${projectId}:${id}`, async () => {
         const [taken] = await projectModeFiles(configPaths, id);
@@ -170,12 +172,9 @@ export class ModeCatalog {
   }
 
   /** Only what this edit ADDS: a pattern already in a hand-written file must not make the mode uneditable. */
-  private refuseNewPatterns(next: Pick<ModePatch, "allowedTools" | "disallowedTools">, before: Pick<Partial<ModeConfig>, "allowedTools" | "disallowedTools">): void {
-    for (const key of ["allowedTools", "disallowedTools"] as const) {
-      const had = before[key] ?? [];
-      const fault = next[key]?.filter((t) => !had.includes(t)).map(toolGateEntryFault).find(Boolean);
-      if (fault) throw new ModeError(400, fault);
-    }
+  private refuseNewPatterns(next: Pick<ModePatch, "allowedTools">, before: Pick<Partial<ModeConfig>, "allowedTools">): void {
+    const fault = next.allowedTools?.filter((t) => !before.allowedTools?.includes(t)).map(onlyListEntryFault).find(Boolean);
+    if (fault) throw new ModeError(400, fault);
   }
 
   /** Say where the mode really is, instead of making a second one under its id. */

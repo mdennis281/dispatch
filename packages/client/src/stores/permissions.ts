@@ -22,6 +22,7 @@ export type PermissionsFocus =
   /** `projectId` is the chat's: two projects can each have their own mode of one id. */
   | { kind: "check"; modeId: string; projectId?: string; tool?: string }
   | { kind: "new"; projectId?: string }
+  | { kind: "never-ask" }
   | { kind: "mode"; modeId: string; projectId?: string };
 
 interface PermissionsStore {

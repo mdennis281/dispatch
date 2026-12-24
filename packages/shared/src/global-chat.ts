@@ -346,11 +346,8 @@ export function buildGlobalProjectIndex(projects: readonly GlobalIndexEntry[]): 
  * The whole MCP server a tool-list entry names (`mcp__proxmox`, or
  * `mcp__proxmox__*`), or null when it names one tool.
  *
- * The one thing these lists take besides an exact name. "This mode can't touch
- * that server" has to hold for the tools the server adds next month, and no
- * list of names can say that. Any other `*` is still just a name that matches
- * nothing: a pattern language here would be a second place to get a security
- * rule subtly wrong.
+ * "This mode can't touch that server" has to hold for the tools the server adds
+ * next month, and no list of names can say that.
  */
 export function wholeServerEntry(entry: string): string | null {
   const name = entry.trim().replace(/__\*$/, "");
@@ -365,9 +362,24 @@ const covers = (list: readonly string[], tool: string): boolean =>
     return server !== null && tool.startsWith(`mcp__${server}__`);
   });
 
-/** Is `tool` denied by this list, by name or with its whole MCP server? */
+/**
+ * A blocked-list entry with a `*` that isn't one whole server: `mcp__*`,
+ * `mcp__github__delete_*`. Only a BLOCK may be a pattern. Claude is handed the
+ * same list and honours these there, so reading one as a name that matches
+ * nothing told people a working block was dead, and left Codex and goose without
+ * it. An "only these" pattern would widen what a mode allows by a guess.
+ */
+export const isBlockPattern = (entry: string): boolean => entry.includes("*") && !entry.includes("(") && wholeServerEntry(entry) === null;
+
+/** `Bash(git push:*)`: a rule about some uses of a tool, which only Claude can check. The tool's name, or null. */
+export const partialRuleTool = (entry: string): string | null => /^([^()]+)\(.*\)$/.exec(entry.trim())?.[1] ?? null;
+
+const matchesPattern = (pattern: string, tool: string): boolean =>
+  new RegExp(`^${pattern.trim().split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "s").test(tool);
+
+/** Is `tool` denied by this list: by name, with its whole MCP server, or by a pattern? */
 export function isToolDenied(tool: string, disallowed: readonly string[] | undefined): boolean {
-  return !!disallowed && covers(disallowed, tool);
+  return !!disallowed && (covers(disallowed, tool) || disallowed.some((e) => isBlockPattern(e) && matchesPattern(e, tool)));
 }
 
 /**
@@ -430,7 +442,8 @@ export function isServerAllowed(
   server: string,
   policy: { allowedTools?: readonly string[]; disallowedTools?: readonly string[] },
 ): boolean {
-  if (policy.disallowedTools?.some((e) => wholeServerEntry(e) === server)) return false;
+  // A tool no server has: blocked only by something that blocks whatever it adds.
+  if (isToolDenied(`mcp__${server}__\0`, policy.disallowedTools)) return false;
   return policy.allowedTools?.some((e) => wholeServerEntry(e) === server || e.startsWith(`mcp__${server}__`)) ?? true;
 }
 

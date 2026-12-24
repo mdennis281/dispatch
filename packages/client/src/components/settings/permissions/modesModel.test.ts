@@ -91,9 +91,10 @@ it("sums a mode up without hiding a restriction", () => {
   expect(can(["mcp__proxmox", "Read"])).toBe("Can use only proxmox and 1 tool");
   // Listed as allowed, and blocked all the same.
   expect(can(["mcp__proxmox", "mcp__proxmox__guests", "Read"], ["mcp__proxmox", "Read"])).toBe("Can't use any tool");
-  // It matches nothing, so claiming it blocks something would be the dangerous lie.
-  expect(can(undefined, ["mcp__proxmox__del*"])).toBe("Can use every tool");
-  expect(unrestrictedNote([entry("machine", mode("m", { disallowedTools: ["mcp__proxmox__del*"] }))])).toContain("m can use every tool");
+  expect(can(undefined, ["Bash", "mcp__proxmox__del*"])).toBe("Can use everything except 1 tool and what 1 rule turns off");
+  // It allows nothing, whatever it looks like.
+  expect(can(["mcp__proxmox__get*"])).toBe("Can't use any tool");
+  expect(unrestrictedNote([entry("machine", mode("m"))])).toContain("m can use every tool");
   expect(unrestrictedNote([entry("machine", mode("m", { allowedTools: [] }))])).toBeNull();
 });
 
