@@ -377,6 +377,49 @@ describe("Stop while the chat's process is still starting", () => {
     expect(t.broker.getStatus("c1")).toBe("idle");
   });
 
+  /** A chat that has talked before, whose process is gone: what a restart or the idle sweep leaves. */
+  async function heldResuming(send: () => unknown): Promise<Hold> {
+    const held = new Hold();
+    t = await scriptedBroker();
+    settings[2]!(held);
+    t.broker.resume(await t.store.saveChat({
+      id: "c1", projectId: "p1", title: "Untitled", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+      sessionId: "old", costBaselineUsd: 3, worktrees: [], prs: [], createdAt: 1,
+    } as unknown as Chat));
+    await send();
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("running");
+    return held;
+  }
+  async function nextSpec() {
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(sent).toEqual(["two"]);
+    return t.specs[0]!;
+  }
+
+  it("leaves the conversation to be resumed by the next message", async () => {
+    const held = await heldResuming(() => t.broker.sendMessage("c1", "one"));
+    await t.broker.interrupt("c1");
+    held.release();
+    expect((await nextSpec()).resumeSessionId).toBe("old");
+  });
+
+  it("does not undo a cleared context, which the transcript has already announced", async () => {
+    const held = await heldResuming(async () => {
+      await t.broker.fork("c1", "uuid-1");
+      t.broker.clearContext("c1");
+    });
+    await t.broker.interrupt("c1");
+    expect(t.broker.getSession("c1")!.sessionId).toBeUndefined();
+    held.release();
+    await settle();
+    expect((await t.rows("c1")).map((r) => ("text" in r ? r.text : r.kind))).toEqual(["Cleared the model's context (transcript kept).", "result"]);
+    const spec = await nextSpec();
+    expect([spec.resumeSessionId, spec.fork]).toEqual([undefined, false]);
+    const saved = (await t.store.getChat("c1"))!;
+    expect([saved.sessionId, saved.costBaselineUsd]).toEqual([undefined, undefined]);
+  });
+
   it("takes back the credentials the start had already been given", async () => {
     const revoked: string[] = [];
     const held = await heldAt(waits[2]!, {

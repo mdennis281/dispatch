@@ -872,8 +872,8 @@ export class SessionBroker {
     if (!session?.turnOpen) return false;
     if (!session.harnessSession) {
       return session.started && stopStart(session, {
-        bus: this.bus, cards: this.cards, slots: this.slots, genId: this.genId, now: this.now,
-        emit: (row) => this.emit(session, row),
+        bus: this.bus, cards: this.cards, slots: this.slots, usage: this.usage, genId: this.genId, now: this.now,
+        emit: (row) => this.emit(session, row), patchChat: (patch) => this.patchChat(chatId, patch),
         onTurnEnd: () => this.onTurnEnd(session, { stopped: true }),
         parkForPause: () => this.parkForPause(session),
       });

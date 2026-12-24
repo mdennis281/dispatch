@@ -1,17 +1,20 @@
 /** Stopping a turn whose process is still being started. */
-import type { ChatMessage } from "@dispatch/shared";
+import type { Chat, ChatMessage } from "@dispatch/shared";
 import type { EventBus } from "../../bus.js";
 import type { LiveSession } from "./live-session.js";
 import type { OpenCards } from "./open-cards.js";
 import type { SlotRules } from "./slot-rules.js";
+import type { UsageLedger } from "./usage-ledger.js";
 
 export interface StopStartDeps {
   bus: Pick<EventBus, "publish">;
   cards: Pick<OpenCards, "drainPendingPermissions">;
   slots: Pick<SlotRules, "holdsForPause">;
+  usage: Pick<UsageLedger, "resetBaseline">;
   genId: () => string;
   now: () => number;
   emit: (message: ChatMessage) => Promise<void>;
+  patchChat: (patch: Partial<Chat>) => Promise<void>;
   onTurnEnd: () => void;
   parkForPause: () => void;
 }
@@ -38,6 +41,7 @@ export function stopStart(session: LiveSession, deps: StopStartDeps): true {
   session.managerGrant?.revoke();
   session.managerGrant = undefined;
   const held = deps.slots.holdsForPause(session, 0);
+  const cleared = !held && session.outbox.some((item) => item.command?.kind === "clear");
   if (!held) session.outbox = [];
   deps.cards.drainPendingPermissions(session, "Interrupted.");
   deps.bus.publish({ type: "notice", chatId: session.chatId, level: "info", text: "Interrupted." });
@@ -54,7 +58,22 @@ export function stopStart(session: LiveSession, deps: StopStartDeps): true {
     isError: false,
   });
   session.turn += 1;
+  if (cleared) forgetConversation(session, deps);
   deps.onTurnEnd();
   if (held) deps.parkForPause();
   return true;
+}
+
+/**
+ * A `/clear` dropped with the rest had already been announced in the transcript,
+ * and the next message would have resumed everything it said was gone. With no
+ * runtime to give it to, resuming nothing comes to the same.
+ */
+function forgetConversation(session: LiveSession, deps: StopStartDeps): void {
+  session.sessionId = undefined;
+  session.resumeSessionId = undefined;
+  session.forkAtUuid = undefined;
+  session.fork = false;
+  deps.usage.resetBaseline(session);
+  void deps.patchChat({ sessionId: undefined, costBaselineUsd: undefined, tokenBaseline: undefined });
 }
