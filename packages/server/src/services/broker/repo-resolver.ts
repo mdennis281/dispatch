@@ -2,7 +2,10 @@
  * Which directory, and which GitHub repo, a session acts on right now. Asked
  * per call, because both answers can change under a running chat.
  */
+import type { Project } from "@dispatch/shared";
+import type { Store } from "../../store/index.js";
 import type { GitHubService } from "../github.js";
+import type { LiveSession } from "./live-session.js";
 
 /**
  * One directory a session may act in, and how strictly it may be judged.
@@ -147,5 +150,44 @@ export function makeRepoResolver(
     // that one would throw away a resolve that is about to succeed.
     if (repo === null && repoP === inflight) repoP = undefined;
     return repo;
+  };
+}
+
+/**
+ * What the GitHub tools resolve git against. `cwd` is the session's real
+ * working directory and stays exactly as it is — this only decides where
+ * `gh`/`git` are RUN when that directory has stopped being a checkout.
+ * Re-read per call, never snapshotted: the tree that rescues a chat whose
+ * bound worktree was reaped is usually one it cuts after this point.
+ *
+ * This is the one place that knows which candidates are worktrees (roots by
+ * construction, so a husk among them is detectable) and which is the project
+ * checkout (which may legitimately be a monorepo subdirectory) — hence
+ * `requireRoot` per entry rather than one rule for the list.
+ */
+export function sessionDirs(
+  store: Pick<Store, "chatOrNull">,
+  session: LiveSession,
+  project: Project | null,
+): SessionDirs {
+  return {
+    candidates: async () => {
+      const chat = await store.chatOrNull(session.chatId);
+      const repoPath = project?.repoPath;
+      return [
+        // The bound worktree first. Only when it IS a worktree: with no
+        // `session.worktreeCwd`, `cwd` is the project checkout, which the last
+        // entry covers under the rule that actually applies to it.
+        ...(session.worktreeCwd
+          ? [{ path: session.worktreeCwd, requireRoot: true }]
+          : []),
+        // Then the chat's own trees — they carry the branch the work is on.
+        ...(chat?.worktrees ?? []).map((path) => ({ path, requireRoot: true })),
+        // The project checkout last: it always resolves, but it sits on the
+        // trunk, so preferring it would answer `on-trunk` for a chat whose
+        // commits are one directory over.
+        ...(repoPath ? [{ path: repoPath, requireRoot: false }] : []),
+      ];
+    },
   };
 }

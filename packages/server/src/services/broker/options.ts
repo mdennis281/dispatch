@@ -256,3 +256,26 @@ export interface SessionBrokerOptions {
   onTurnError?: (chatId: string, reason: string | undefined, hit?: HarnessLimitHit) => void;
   deps?: SessionBrokerDeps;
 }
+
+/** The services a session is assembled from, as the broker was built with them. */
+export type SessionServices = Pick<
+  SessionBrokerOptions,
+  | "store"
+  | "terminals"
+  | "terminalBackends"
+  | "mcpPlacement"
+  | "memory"
+  | "secrets"
+  | "sshKeys"
+  | "issues"
+  | "artifacts"
+  | "authored"
+  | "houseRules"
+  | "github"
+  | "runner"
+  | "worktrees"
+  | "projectConfig"
+  | "harnesses"
+  | "inspect"
+  | "createProject"
+>;
