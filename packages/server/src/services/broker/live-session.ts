@@ -442,7 +442,7 @@ export interface LiveSession {
   /**
    * What this chat's open blocking calls are parked ON, by count (a subagent
    * can hold a second wait). Declared by `watch_pr`, `wait_for_chat` and
-   * `chat_ask`; read by {@link SessionBroker.tierOf} so the chat they wait on
+   * `chat_ask`; read by {@link SlotRules.tierOf} so the chat they wait on
    * is admitted ahead of unrelated work — admitting it frees two chats, not one.
    */
   waitingOn: { chats: Map<string, number>; prs: Map<number, number> };
