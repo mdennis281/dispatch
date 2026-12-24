@@ -25,6 +25,8 @@
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { HttpError } from "@dispatch/shared";
+import { parseBody } from "../http/validate.js";
 
 /**
  * Breathing room after the response is on the wire, before teardown starts.
@@ -40,12 +42,10 @@ export function registerShutdownRoutes(app: FastifyInstance): void {
     if (!closer) {
       // Built but never wired for shutdown (tests, embedded use). Say so plainly
       // rather than 200-ing on a stop that is never going to happen.
-      reply.code(503);
-      return {
-        ok: false,
-        error:
-          "this server was not started with shutdown wiring — stop it from the terminal (pnpm app:stop, or Ctrl-C)",
-      };
+      throw new HttpError(
+        503,
+        "this server was not started with shutdown wiring — stop it from the terminal (pnpm app:stop, or Ctrl-C)",
+      );
     }
 
     reply.raw.once("finish", () => {
@@ -75,28 +75,16 @@ export function registerShutdownRoutes(app: FastifyInstance): void {
    */
   app.post("/api/restart", async (req, reply) => {
     const restart = app.requestRestart;
-    if (!restart) {
-      reply.code(503);
-      return { ok: false, error: RESTART_UNSUPPORTED };
-    }
-    const parsed = RestartBody.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      reply.code(400);
-      return { ok: false, error: "resumeAgents must be a boolean" };
-    }
+    if (!restart) throw new HttpError(503, RESTART_UNSUPPORTED);
+    const { resumeAgents } = parseBody(req, RestartBody);
     // Refused rather than accepted-and-ignored: `close` drops a second request,
     // so an `ok` here would leave the asking tab on "Restarting…" while the
     // server simply stops. (A Stop landing inside SETTLE_MS still wins, but
     // then its `server-shutdown` has no `restarting`, and the tab gets the
     // ordinary stopped screen.)
-    if (app.shuttingDown?.()) {
-      reply.code(409);
-      return { ok: false, error: "Dispatch is already shutting down" };
-    }
+    if (app.shuttingDown?.()) throw new HttpError(409, "Dispatch is already shutting down");
     // The resume choice travels INTO `close`, which applies it only if this
     // call is the one that starts the teardown.
-    const resumeAgents = parsed.data.resumeAgents !== false;
-
     reply.raw.once("finish", () => {
       setTimeout(() => void restart("restart requested", resumeAgents), SETTLE_MS).unref?.();
     });
@@ -104,7 +92,7 @@ export function registerShutdownRoutes(app: FastifyInstance): void {
   });
 }
 
-const RestartBody = z.object({ resumeAgents: z.boolean().optional() });
+const RestartBody = z.object({ resumeAgents: z.boolean().default(true) });
 
 const RESTART_UNSUPPORTED =
   "this server wasn't started by the Dispatch launcher, so nothing would start it again. " +

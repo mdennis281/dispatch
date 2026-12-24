@@ -17,6 +17,10 @@
  * avoid: a resource monitor must not be a meaningful consumer of resources.
  */
 import type { FastifyInstance } from "fastify";
+import * as z from "zod";
+import { parseQuery, queryFlag } from "../http/validate.js";
+
+const SnapshotQuery = z.object({ fresh: queryFlag.default(false) });
 
 export function registerResourceRoutes(app: FastifyInstance): void {
   const { resources } = app.services;
@@ -31,10 +35,7 @@ export function registerResourceRoutes(app: FastifyInstance): void {
   // cache. The Reload button on the Resources page sends it — without it a
   // click inside the 10 s TTL returns a byte-identical answer, which reads as
   // a broken button. The automatic poll deliberately does NOT send it.
-  app.get<{ Querystring: { fresh?: string } }>(
-    "/api/resources",
-    async (req) => resources.snapshot(req.query.fresh === "1"),
-  );
+  app.get("/api/resources", async (req) => resources.snapshot(parseQuery(req, SnapshotQuery).fresh));
 
   // Every process one chat holds. Separate from the snapshot because it is
   // per-row detail nobody needs until they open a row, and returning it for
