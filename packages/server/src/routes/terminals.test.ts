@@ -199,6 +199,19 @@ describe("POST /api/terminals/run", () => {
     expect(shells).toHaveLength(1);
   });
 
+  it("400s on a field of the wrong kind, naming it, where it used to be a 500", async () => {
+    const chatId = await makeChat();
+    const run = (payload: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: "/api/terminals/run", payload: { chatId, name: "shell", command: "ls", ...payload } });
+    const numeric = await run({ name: 7 });
+    expect(numeric.statusCode).toBe(400);
+    expect(numeric.json().error).toBe("name must be text");
+    const flag = await run({ background: "yes" });
+    expect(flag.statusCode).toBe(400);
+    expect(flag.json().error).toBe("background must be true or false");
+    expect(shells).toHaveLength(0);
+  });
+
   it("400s on an empty command rather than opening a shell for nothing", async () => {
     const chatId = await makeChat();
     const res = await app.inject({
@@ -225,6 +238,18 @@ describe("DELETE /api/terminals/:id", () => {
 
     const list = await app.inject({ method: "GET", url: `/api/terminals?chatId=${chatId}` });
     expect(list.json()).toEqual([]);
+  });
+
+  it("refuses a purge flag it cannot read, and leaves the shell alone", async () => {
+    const chatId = await makeChat();
+    await app.inject({ method: "POST", url: "/api/terminals", payload: { chatId, name: "shell" } });
+    const res = await app.inject({
+      method: "DELETE",
+      url: `/api/terminals/${encodeURIComponent(`${chatId}::shell`)}?purge=yes`,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("purge must be true or false");
+    expect(shells[0]!.killed).toBe(false);
   });
 
   it("404s for an unknown terminal", async () => {

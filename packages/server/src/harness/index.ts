@@ -19,6 +19,7 @@
  * plugin for a minute permanently moved every one of its chats (#426).
  */
 import {
+  HttpError,
   providerAvailability,
   registerProvider,
   unregisterProvider,
@@ -45,11 +46,11 @@ export type HarnessResolution =
  * `{ error, code: "provider-unavailable", provider, reason }`, and the WS
  * dispatcher publishes it as an `error` event carrying the same `code`.
  */
-export class ProviderUnavailableError extends Error {
+export class ProviderUnavailableError extends HttpError {
   readonly code = "provider-unavailable" as const;
   constructor(readonly unavailable: ProviderUnavailable) {
-    super(unavailable.message);
-    this.name = "ProviderUnavailableError";
+    const { message, provider, reason } = unavailable;
+    super(409, message, { detail: { code: "provider-unavailable", ...(provider ? { provider } : {}), reason } });
   }
 }
 

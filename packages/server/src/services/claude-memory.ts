@@ -8,6 +8,7 @@
  * edits and deletes those files in place. It never writes new ones: Claude Code
  * owns the format, and a Dispatch-invented file would be one it didn't expect.
  */
+import { HttpError } from "@dispatch/shared";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { readdir, readFile, writeFile, rm, stat } from "node:fs/promises";
@@ -23,12 +24,9 @@ export const CLAUDE_MEMORY_INDEX = "MEMORY.md";
  */
 const FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 
-export class ClaudeMemoryError extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 404 = 400,
-  ) {
-    super(message);
+export class ClaudeMemoryError extends HttpError {
+  constructor(message: string, status: 400 | 404 = 400) {
+    super(status, message);
   }
 }
 

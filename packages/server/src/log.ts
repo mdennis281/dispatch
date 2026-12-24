@@ -53,6 +53,7 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import {
+  HttpError,
   DEFAULT_LOG_LEVEL,
   LOG_LEVEL_OVERRIDE_FILE,
   LOG_OVERRIDE_DEFAULT_MS,
@@ -543,8 +544,10 @@ export function logLevelState(): LogLevelState {
   };
 }
 
-export class InvalidLevelSpecError extends Error {
-  readonly statusCode = 400;
+export class InvalidLevelSpecError extends HttpError {
+  constructor(message: string) {
+    super(400, message);
+  }
 }
 
 /**

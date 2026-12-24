@@ -5,7 +5,7 @@
  * the store without importing the Store that imports it.
  */
 import { basename } from "node:path";
-import { GLOBAL_PROJECT_ID } from "@dispatch/shared";
+import { HttpError, GLOBAL_PROJECT_ID } from "@dispatch/shared";
 
 /**
  * Every id that is allowed to become a path segment.
@@ -38,11 +38,9 @@ export function isEntityId(id: unknown): id is string {
  * so echoing it back to a client cannot confirm what does or doesn't exist on
  * disk.
  */
-export class InvalidEntityIdError extends Error {
-  readonly statusCode = 400;
+export class InvalidEntityIdError extends HttpError {
   constructor(readonly kind: string) {
-    super(`invalid ${kind} id`);
-    this.name = "InvalidEntityIdError";
+    super(400, `invalid ${kind} id`);
   }
 }
 
@@ -101,10 +99,8 @@ export class ReservedProjectIdError extends Error {
  * disk and must not acquire one. A 400 rather than a 403: the id is simply not
  * a project anybody may create or remove.
  */
-export class ReservedProjectError extends Error {
-  readonly statusCode = 400;
+export class ReservedProjectError extends HttpError {
   constructor() {
-    super(`"${GLOBAL_PROJECT_ID}" is reserved and cannot be created, edited or deleted`);
-    this.name = "ReservedProjectError";
+    super(400, `"${GLOBAL_PROJECT_ID}" is reserved and cannot be created, edited or deleted`);
   }
 }

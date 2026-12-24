@@ -39,6 +39,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 
 import type { Chat, ChatPrStatus, ImageRef, PrRecord, Project, TextMatcher } from "@dispatch/shared";
 import {
+  HttpError,
   ChatMessageSchema,
   ChatStatusSchema,
   chatPrStatuses,
@@ -270,10 +271,9 @@ function encodeCursor(c: FindCursor): string {
  * read as "no chats", and a connector told nothing matched has no way to know
  * it asked a question with no answer.
  */
-export class FindFilterError extends Error {
+export class FindFilterError extends HttpError {
   constructor(message: string) {
-    super(message);
-    this.name = "FindFilterError";
+    super(400, message);
   }
 }
 
@@ -297,10 +297,9 @@ export function assertFindFilters(q: Pick<FindChatsQuery, "status" | "kinds" | "
 }
 
 /** A cursor the caller got wrong — a 400 on REST, not a server fault. */
-export class FindCursorError extends Error {
+export class FindCursorError extends HttpError {
   constructor(message: string) {
-    super(message);
-    this.name = "FindCursorError";
+    super(400, message);
   }
 }
 

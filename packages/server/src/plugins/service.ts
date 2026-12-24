@@ -38,6 +38,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { basename, resolve, sep } from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
+  HttpError,
   PLUGIN_API_VERSION,
   PLUGIN_RECONCILE_BUDGET_MS,
   PLUGIN_SHUTDOWN_BUDGET_MS,
@@ -262,12 +263,12 @@ function describe(err: unknown): string {
 }
 
 /** A settings write refused by the plugin's schema — every reason, for the 400 and for `ctx.settings.set`'s throw. */
-export class PluginSettingsInvalid extends Error {
+export class PluginSettingsInvalid extends HttpError {
   constructor(
     readonly pluginId: string,
     readonly errors: string[],
   ) {
-    super(`settings for "${pluginId}" do not match its schema — ${errors.join("; ")}`);
+    super(400, `settings for "${pluginId}" do not match its schema — ${errors.join("; ")}`, { detail: { errors } });
   }
 }
 
@@ -1867,19 +1868,14 @@ export class PluginService implements PluginContributionSource {
 }
 
 /** A lifecycle request the host refuses (built-in, still activating) or could not carry out; `status` is the HTTP answer. */
-export class PluginLifecycleError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-    this.name = "PluginLifecycleError";
+export class PluginLifecycleError extends HttpError {
+  constructor(message: string, status: number) {
+    super(status, message);
   }
 }
 
-export class PluginNotFound extends Error {
+export class PluginNotFound extends HttpError {
   constructor(id: string) {
-    super(`no plugin "${id}"`);
-    this.name = "PluginNotFound";
+    super(404, `no plugin "${id}"`);
   }
 }

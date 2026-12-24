@@ -82,7 +82,7 @@ describe("chat assets", () => {
 
     const gone = await app.inject({ method: "GET", url: `/api/chats/${chatId}/assets/shot.png` });
     expect(gone.statusCode).toBe(410);
-    expect(gone.json()).toEqual({ error: "expired", expiredAt: 1234 });
+    expect(gone.json()).toMatchObject({ error: "expired", expiredAt: 1234 });
 
     const never = await app.inject({ method: "GET", url: `/api/chats/${chatId}/assets/nope.png` });
     expect(never.statusCode).toBe(404);
@@ -360,7 +360,7 @@ describe("worktree file read (Monaco)", () => {
         url: `/api/worktrees/image?worktreePath=${encodeURIComponent(wt)}&relPath=pointer.png`,
       });
       expect(textShaped.statusCode).toBe(415);
-      expect(textShaped.json()).toEqual({ error: "not-media" });
+      expect(textShaped.json()).toMatchObject({ error: "not-media" });
 
       await writeFile(
         join(wt, "source.svg"),
@@ -371,7 +371,7 @@ describe("worktree file read (Monaco)", () => {
         url: `/api/worktrees/image?worktreePath=${encodeURIComponent(wt)}&relPath=source.svg`,
       });
       expect(svgSource.statusCode).toBe(415);
-      expect(svgSource.json()).toEqual({ error: "not-image" });
+      expect(svgSource.json()).toMatchObject({ error: "not-image" });
 
       const unregistered = await mkdtemp(join(tmpdir(), "cm-unregistered-image-"));
       try {
@@ -381,7 +381,7 @@ describe("worktree file read (Monaco)", () => {
           url: `/api/worktrees/image?worktreePath=${encodeURIComponent(unregistered)}&relPath=private.png`,
         });
         expect(denied.statusCode).toBe(403);
-        expect(denied.json()).toEqual({ error: "unknown-worktree" });
+        expect(denied.json()).toMatchObject({ error: "unknown-worktree" });
       } finally {
         await rm(unregistered, { recursive: true, force: true });
       }

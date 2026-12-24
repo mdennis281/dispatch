@@ -34,6 +34,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { safeEqual } from "./safe-equal.js";
 import {
+  HttpError,
   OFFERABLE_INTEGRATION_SCOPES,
   OAUTH_ACCESS_TOKEN_SECONDS,
   isOfferableIntegrationScope,
@@ -64,14 +65,13 @@ const log = logger("oauth");
  * `description` are the `error` / `error_description` body the connector
  * reads. Thrown from every entry point so the route layer has one catch.
  */
-export class OAuthError extends Error {
+export class OAuthError extends HttpError {
   constructor(
-    public status: number,
+    status: number,
     public code: string,
     description: string,
   ) {
-    super(description);
-    this.name = "OAuthError";
+    super(status, description);
   }
 
   body(): { error: string; error_description: string } {

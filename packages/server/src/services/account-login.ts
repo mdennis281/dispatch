@@ -10,6 +10,7 @@
  * In memory on purpose. A restart kills the CLI with the server, so a
  * persisted "running" would be a flow nothing is driving.
  */
+import { HttpError } from "@dispatch/shared";
 import type {
   AccountLoginFlow,
   HarnessLoginFlow,
@@ -27,14 +28,7 @@ const log = logger("logins");
 /** How long a finished flow's outcome stays readable, so a poll sees it. */
 const KEEP_FINISHED_MS = 5 * 60_000;
 
-export class AccountLoginError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export class AccountLoginError extends HttpError {}
 
 interface Running {
   view: AccountLoginFlow;

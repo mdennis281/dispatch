@@ -21,6 +21,7 @@ import { stat } from "node:fs/promises";
 import { safeEqual } from "./safe-equal.js";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
+  HttpError,
   INTEGRATION_RATE_LIMIT_PER_MINUTE,
   type IntegrationScope,
   type IntegrationTokenCreateRequest,
@@ -341,13 +342,13 @@ export class IntegrationTokenService {
 export type AnyIdentity = IntegrationIdentity | { kind: "user"; [k: string]: unknown };
 
 /** Thrown by {@link requireScope}; routes answer it as the status it names. */
-export class ScopeFailure extends Error {
+export class ScopeFailure extends HttpError {
   constructor(
-    public status: number,
+    status: number,
     message: string,
     public scope?: IntegrationScope,
   ) {
-    super(message);
+    super(status, message, scope ? { detail: { scope } } : {});
   }
 }
 

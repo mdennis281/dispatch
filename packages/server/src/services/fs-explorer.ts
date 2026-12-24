@@ -51,6 +51,7 @@ import { constants as FS, existsSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, dirname, basename, extname } from "node:path";
 import {
+  HttpError,
   fsNormalize,
   fsParent,
   fsIsRoot,
@@ -420,10 +421,9 @@ const realExec: ExecFn = async (file, args, opts) => {
  * rather than 404 (it isn't there). Those are different problems with different
  * fixes, and collapsing them makes a client bug look like a missing file.
  */
-export class FsPathError extends Error {
+export class FsPathError extends HttpError {
   constructor(message: string) {
-    super(message);
-    this.name = "FsPathError";
+    super(400, message);
   }
 }
 
