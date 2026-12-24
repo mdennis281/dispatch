@@ -12,6 +12,8 @@ import { existsSync } from "node:fs";
 import { stringify as stringifyYaml } from "yaml";
 import { loadManifest, saveManifest, type ProjectPaths } from "@dispatch/cli/core";
 import { DEFAULT_SCHEDULES_DIR, SCHEDULE_ID_RE, type ScheduleInput } from "@dispatch/shared";
+import { faultOn } from "./git-errors.js";
+import { manifestFault } from "./project-config-errors.js";
 
 /**
  * The file for schedule `id` inside `dir`, or a throw.
@@ -49,14 +51,14 @@ export function renderScheduleFile(s: ScheduleInput): string {
 
 /** Write a schedule's file, creating the config dir (and its manifest) if the project has none. */
 export async function writeScheduleFile(paths: ProjectPaths, s: ScheduleInput): Promise<string> {
-  const loaded = await loadManifest(paths);
+  const loaded = await loadManifest(paths).catch((err: unknown) => { throw manifestFault("read", err); });
   const dir = join(loaded.paths.configDir, DEFAULT_SCHEDULES_DIR);
-  await mkdir(dir, { recursive: true });
   const path = scheduleFilePath(dir, s.id);
-  await writeFile(path, renderScheduleFile(s), "utf8");
+  await mkdir(dir, { recursive: true }).then(() => writeFile(path, renderScheduleFile(s), "utf8"))
+    .catch(faultOn("save", `${s.id}.md`));
   // Same as a persona or skill: no manifest entry is needed, but a project with
   // no `.dispatch/` yet needs the manifest to exist or nothing anchors the dir.
-  if (!loaded.existed) await saveManifest(loaded);
+  if (!loaded.existed) await saveManifest(loaded).catch((err: unknown) => { throw manifestFault("save", err); });
   return path;
 }
 
@@ -64,6 +66,6 @@ export async function writeScheduleFile(paths: ProjectPaths, s: ScheduleInput): 
 export async function deleteScheduleFile(paths: ProjectPaths, id: string): Promise<boolean> {
   const path = scheduleFilePath(join(paths.configDir, DEFAULT_SCHEDULES_DIR), id);
   if (!existsSync(path)) return false;
-  await rm(path);
+  await rm(path).catch(faultOn("delete", `${id}.md`));
   return true;
 }
