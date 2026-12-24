@@ -28,7 +28,7 @@
     "packages/server/src/services/project-config.ts": 1459,
     "packages/server/src/services/session-broker.ts": 10142,
     "packages/server/src/services/terminal-backends.ts": 1018,
-    "packages/server/src/services/terminal.ts": 2881,
+    "packages/server/src/services/terminal.ts": 2877,
     "packages/server/src/services/worktree.ts": 1735,
     "packages/server/src/store/db.ts": 1198,
     "packages/server/src/store/index.ts": 2680,
