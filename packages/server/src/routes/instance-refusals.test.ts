@@ -92,29 +92,29 @@ describe("metrics", () => {
       "GET /api/metrics/growth?projectId=nope",
       "GET /api/metrics/growth?projectId=..%2Fx",
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/metrics/series {"from":"yesterday"} | [ { "expected": "number", "code": "invalid_type", "path": [ "from" ], "message": "Invalid input: expected number, received string" } ]
-      400 POST /api/metrics/series {"filter":{"planet":["mars"]}} | [ { "code": "unrecognized_keys", "keys": [ "planet" ], "path": [ "filter" ], "message": "Unrecognized key: \\"planet\\"" } ]
-      400 POST /api/metrics/series {"filter":{"model":"opus"}} | [ { "expected": "array", "code": "invalid_type", "path": [ "filter", "model" ], "message": "Invalid input: expected array, received string" } ]
-      400 POST /api/metrics/series {"limit":51} | [ { "origin": "number", "code": "too_big", "maximum": 50, "inclusive": true, "path": [ "limit" ], "message": "Too big: expected number to be <=50" } ]
-      400 POST /api/metrics/series {"bucket":"fortnight"} | [ { "code": "invalid_value", "values": [ "auto", "hour", "day", "week", "month" ], "path": [ "bucket" ], "message": "Invalid option: expected one of \\"auto\\"|\\"…
-      400 POST /api/metrics/series {"from":null} | [ { "expected": "number", "code": "invalid_type", "path": [ "from" ], "message": "Invalid input: expected number, received null" } ]
-      400 POST /api/metrics/series [1] | [ { "expected": "object", "code": "invalid_type", "path": [], "message": "Invalid input: expected object, received array" } ]
-      400 POST /api/metrics/totals | [ { "code": "invalid_value", "values": [ "category", "identifier", "projectId", "chatId", "agent", "subagent", "model", "harness", "detail", "source" ], "path":…
-      400 POST /api/metrics/totals {"groupBy":"planet"} | [ { "code": "invalid_value", "values": [ "category", "identifier", "projectId", "chatId", "agent", "subagent", "model", "harness", "detail", "source" ], "path":…
-      400 POST /api/metrics/facets {"to":1.5} | [ { "expected": "int", "format": "safeint", "code": "invalid_type", "path": [ "to" ], "message": "Invalid input: expected int, received number" } ]
-      400 POST /api/metrics/recent {"limit":501} | [ { "origin": "number", "code": "too_big", "maximum": 500, "inclusive": true, "path": [ "limit" ], "message": "Too big: expected number to be <=500" } ]
-      400 POST /api/metrics/recent {"limit":0} | [ { "origin": "number", "code": "too_small", "minimum": 1, "inclusive": true, "path": [ "limit" ], "message": "Too small: expected number to be >=1" } ]
-      400 POST /api/metrics/limits {"period":"1y"} | [ { "code": "invalid_value", "values": [ "1h", "3h", "6h", "1d" ], "path": [ "period" ], "message": "Invalid option: expected one of \\"1h\\"|\\"3h\\"|\\"6h\\"|\\"1d\\"…
-      400 POST /api/metrics/limits {"subscriptionIds":"a"} | [ { "expected": "array", "code": "invalid_type", "path": [ "subscriptionIds" ], "message": "Invalid input: expected array, received string" } ]
-      400 POST /api/metrics/tokens {"measure":"weight"} | [ { "code": "invalid_value", "values": [ "total", "input", "output", "cacheRead", "cacheWrite", "cost" ], "path": [ "measure" ], "message": "Invalid option: exp…
-      400 POST /api/metrics/spans/series {"groupBy":"category"} | [ { "code": "invalid_value", "values": [ "state", "class", "identifier", "projectId", "chatId", "runId", "agent", "subagent", "model", "harness", "detail", "sou…
-      400 POST /api/metrics/spans/totals | [ { "code": "invalid_value", "values": [ "state", "class", "identifier", "projectId", "chatId", "runId", "agent", "subagent", "model", "harness", "detail", "sou…
-      400 POST /api/metrics/spans/summary {"from":"x"} | [ { "expected": "number", "code": "invalid_type", "path": [ "from" ], "message": "Invalid input: expected number, received string" } ]
-      400 POST /api/metrics/spans/facets {"filter":{"planet":[]}} | [ { "code": "unrecognized_keys", "keys": [ "planet" ], "path": [ "filter" ], "message": "Unrecognized key: \\"planet\\"" } ]
-      400 POST /api/metrics/spans/recent {"limit":"many"} | [ { "expected": "number", "code": "invalid_type", "path": [ "limit" ], "message": "Invalid input: expected number, received string" } ]
-      400 POST /api/metrics/prune | [ { "expected": "number", "code": "invalid_type", "path": [ "before" ], "message": "Invalid input: expected number, received undefined" } ]
-      400 POST /api/metrics/prune {"before":null} | [ { "expected": "number", "code": "invalid_type", "path": [ "before" ], "message": "Invalid input: expected number, received null" } ]
-      400 POST /api/metrics/prune {"before":"2020"} | [ { "expected": "number", "code": "invalid_type", "path": [ "before" ], "message": "Invalid input: expected number, received string" } ]
+      "400 POST /api/metrics/series {"from":"yesterday"} | from must be a number
+      400 POST /api/metrics/series {"filter":{"planet":["mars"]}} | filter has unknown field planet
+      400 POST /api/metrics/series {"filter":{"model":"opus"}} | filter.model must be a list
+      400 POST /api/metrics/series {"limit":51} | limit must be at most 50
+      400 POST /api/metrics/series {"bucket":"fortnight"} | bucket must be auto, hour, day, week or month
+      200 POST /api/metrics/series {"from":null} | ok
+      400 POST /api/metrics/series [1] | the request body must be an object
+      400 POST /api/metrics/totals | groupBy required
+      400 POST /api/metrics/totals {"groupBy":"planet"} | groupBy must be category, identifier, projectId, chatId, agent, subagent, model, harness, detail or source
+      400 POST /api/metrics/facets {"to":1.5} | to must be a whole number
+      400 POST /api/metrics/recent {"limit":501} | limit must be at most 500
+      400 POST /api/metrics/recent {"limit":0} | limit must be at least 1
+      400 POST /api/metrics/limits {"period":"1y"} | period must be 1h, 3h, 6h or 1d
+      400 POST /api/metrics/limits {"subscriptionIds":"a"} | subscriptionIds must be a list
+      400 POST /api/metrics/tokens {"measure":"weight"} | measure must be total, input, output, cacheRead, cacheWrite or cost
+      400 POST /api/metrics/spans/series {"groupBy":"category"} | groupBy must be state, class, identifier, projectId, chatId, runId, agent, subagent, model, harness, detail or source
+      400 POST /api/metrics/spans/totals | groupBy required
+      400 POST /api/metrics/spans/summary {"from":"x"} | from must be a number
+      400 POST /api/metrics/spans/facets {"filter":{"planet":[]}} | filter has unknown field planet
+      400 POST /api/metrics/spans/recent {"limit":"many"} | limit must be a number
+      400 POST /api/metrics/prune | before required
+      400 POST /api/metrics/prune {"before":null} | before required
+      400 POST /api/metrics/prune {"before":"2020"} | before must be a number
       400 GET /api/metrics/growth | projectId required
       400 GET /api/metrics/growth?projectId= | projectId required
       404 GET /api/metrics/growth?projectId=nope | project not found
@@ -163,21 +163,21 @@ describe("the server log", () => {
       200 GET /api/logs?level=WARN | ok
       400 GET /api/logs?since=whenever | since must be a duration (1h, 30m) or a date
       400 GET /api/logs?until=whenever | until must be a duration (1h, 30m) or a date
-      400 GET /api/logs?level=loud&since=whenever | level must be debug, info, warn or error
-      200 GET /api/logs?limit=abc | ok
-      200 GET /api/logs?limit=-1 | ok
+      400 GET /api/logs?level=loud&since=whenever | level must be debug, info, warn or error; since must be a duration (1h, 30m) or a date
+      400 GET /api/logs?limit=abc | limit must be a number
+      400 GET /api/logs?limit=-1 | limit must be at least 1
       200 GET /api/logs?limit=5000 | ok
       200 GET /api/logs?limit= | ok
-      500 GET /api/logs?level=warn&level=error | Something went wrong inside Dispatch. The server log has the details.
+      400 GET /api/logs?level=warn&level=error | level must be text
       200 GET /api/logs?after=garbage | ok
       200 PUT /api/logs/level | ok
-      400 PUT /api/logs/level {"spec":5} | expected { spec, forMs? }
+      400 PUT /api/logs/level {"spec":5} | spec must be text
       400 PUT /api/logs/level {"spec":"loud"} | Invalid level: "loud" is not a level (debug, info, warn, error)
-      400 PUT /api/logs/level {"spec":"debug","forMs":0} | expected { spec, forMs? }
-      400 PUT /api/logs/level {"spec":"debug","forMs":"1h"} | expected { spec, forMs? }
-      400 PUT /api/logs/level {"spec":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | expected { spec, forMs? }
+      400 PUT /api/logs/level {"spec":"debug","forMs":0} | forMs must be more than 0
+      400 PUT /api/logs/level {"spec":"debug","forMs":"1h"} | forMs must be a number
+      400 PUT /api/logs/level {"spec":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | spec must be at most 500 characters
       200 PUT /api/logs/level {"spec":null} | ok
-      400 PUT /api/logs/level [1] | expected { spec, forMs? }"
+      400 PUT /api/logs/level [1] | the request body must be an object"
     `);
   });
 });
@@ -206,22 +206,22 @@ describe("plugin catalogs", () => {
       `GET /api/plugin-catalogs/${builtin}/plugin?subdir=${long}`,
       ["POST /api/plugin-catalogs/nope/refresh"],
     ], { [builtin]: "<builtin>", [long]: "<long>" })).toMatchInlineSnapshot(`
-      "400 POST /api/plugin-catalogs | url is required
-      400 POST /api/plugin-catalogs {"url":""} | url is required
-      400 POST /api/plugin-catalogs {"url":5} | url is required
+      "400 POST /api/plugin-catalogs | url required
+      400 POST /api/plugin-catalogs {"url":""} | url required
+      400 POST /api/plugin-catalogs {"url":5} | url must be text
       400 POST /api/plugin-catalogs {"url":"not a url"} | not a URL: not a url
-      400 POST /api/plugin-catalogs {"url":"https://github.com/a/b","label":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"} | url is required
-      400 POST /api/plugin-catalogs {"url":"https://github.com/a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb… | url is required
-      400 PUT /api/plugin-catalogs/nope/enabled | enabled must be a boolean
-      400 PUT /api/plugin-catalogs/nope/enabled {"enabled":"yes"} | enabled must be a boolean
-      400 PUT /api/plugin-catalogs/nope/enabled {"enabled":null} | enabled must be a boolean
+      400 POST /api/plugin-catalogs {"url":"https://github.com/a/b","label":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"} | label must be at most 80 characters
+      400 POST /api/plugin-catalogs {"url":"https://github.com/a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb… | url must be at most 2048 characters
+      400 PUT /api/plugin-catalogs/nope/enabled | enabled required
+      400 PUT /api/plugin-catalogs/nope/enabled {"enabled":"yes"} | enabled must be true or false
+      400 PUT /api/plugin-catalogs/nope/enabled {"enabled":null} | enabled required
       404 PUT /api/plugin-catalogs/nope/enabled {"enabled":true} | no plugin catalog "nope"
       404 DELETE /api/plugin-catalogs/nope | no plugin catalog "nope"
       409 DELETE /api/plugin-catalogs/<builtin> | the built-in catalog cannot be removed — switch it off instead
       404 GET /api/plugin-catalogs/nope/plugin | no plugin catalog "nope"
       404 GET /api/plugin-catalogs/<builtin>/plugin?subdir=nope | "Dispatch plugins" lists no plugin at nope
-      400 GET /api/plugin-catalogs/<builtin>/plugin?subdir=a&subdir=b | subdir must be a string
-      400 GET /api/plugin-catalogs/<builtin>/plugin?subdir=<long> | subdir must be a string
+      400 GET /api/plugin-catalogs/<builtin>/plugin?subdir=a&subdir=b | subdir must be text
+      400 GET /api/plugin-catalogs/<builtin>/plugin?subdir=<long> | subdir must be at most 1024 characters
       404 POST /api/plugin-catalogs/nope/refresh | no plugin catalog "nope""
     `);
   });
@@ -253,16 +253,16 @@ describe("mcp servers", () => {
       ["PUT /api/projects/__global__/mcp/chrome-devtools/enabled", { scope: "project", enabled: false }],
     ])).toMatchInlineSnapshot(`
       "404 GET /api/projects/nope/mcp | project not found
-      404 GET /api/projects/..%2Fx/mcp | project not found
+      400 GET /api/projects/..%2Fx/mcp | invalid project id
       404 PUT /api/projects/nope/mcp/x/enabled {"scope":"app","enabled":true} | project not found
-      404 PUT /api/projects/nope/mcp/x/enabled {} | project not found
-      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled | scope must be "app", "project", "harness" or "model"
-      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"chat","enabled":true} | scope must be "app", "project", "harness" or "model"
-      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"harness","enabled":true} | scope "harness" requires a harness
-      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"model","enabled":true} | scope "model" requires a harness
-      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"model","harness":"claude","enabled":true} | scope "model" requires a model
-      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"harness","harness":"","enabled":true} | scope "harness" requires a harness
-      200 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"harness","harness":5,"enabled":true} | ok
+      400 PUT /api/projects/nope/mcp/x/enabled {} | scope required
+      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled | scope required
+      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"chat","enabled":true} | scope must be app, project, harness or model
+      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"harness","enabled":true} | harness required
+      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"model","enabled":true} | harness and model required
+      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"model","harness":"claude","enabled":true} | model required
+      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"harness","harness":"","enabled":true} | harness required
+      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"harness","harness":5,"enabled":true} | harness must be text
       400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"app","enabled":"yes"} | enabled must be true, false or null
       200 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"app","enabled":null} | ok
       200 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"app"} | ok
@@ -289,8 +289,8 @@ describe("mcp servers", () => {
     expect(said.join("\n")).toMatchInlineSnapshot(`
       "400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"project","enabled":false} | <dir>/p1/.dispatch/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: mcpEnab…
       400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"project","enabled":false} | <dir>/p1/.dispatch/project.yaml is not a valid project manifest: name: Invalid input: expected string, received undefined mcpEnabled: Invalid input: expected re…
-      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"project","enabled":false} | EISDIR: illegal operation on a directory, read
-      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"app","enabled":false} | Cannot read properties of undefined (reading 'secret')"
+      400 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"project","enabled":false} | project.yaml is a folder
+      500 PUT /api/projects/p1/mcp/chrome-devtools/enabled {"scope":"app","enabled":false} | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
 });
@@ -331,9 +331,9 @@ describe("who may ask", () => {
       owner: 200 GET /api/logs/level | ok
       owner: 200 PUT /api/logs/level | ok
       owner: 200 GET /api/plugin-catalogs | ok
-      owner: 400 POST /api/plugin-catalogs | url is required
+      owner: 400 POST /api/plugin-catalogs | url required
       owner: 404 POST /api/plugin-catalogs/nope/refresh | no plugin catalog "nope"
-      owner: 400 PUT /api/plugin-catalogs/nope/enabled | enabled must be a boolean
+      owner: 400 PUT /api/plugin-catalogs/nope/enabled | enabled required
       owner: 404 DELETE /api/plugin-catalogs/nope | no plugin catalog "nope"
       owner: 404 GET /api/plugin-catalogs/nope/plugin | no plugin catalog "nope"
       member: 403 GET /api/logs?level=loud | Only the owner can read the server log.

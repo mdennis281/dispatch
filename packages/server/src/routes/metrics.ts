@@ -77,6 +77,8 @@ import {
 } from "@dispatch/shared";
 import type { MetricsReadMethod, MetricsReadMethods } from "../services/metrics-read-api.js";
 import { MetricsReadAborted } from "../services/metrics-reader.js";
+import { projectOr404 } from "../http/lookups.js";
+import { parseBody, parseQuery, requiredText } from "../http/validate.js";
 import { streamNdjson } from "./ndjson.js";
 
 /** The window + filter every read shares. */
@@ -98,6 +100,8 @@ const RecentSchema = ScopeSchema.extend({
  * would delete a different set depending on how long the request sat in a queue.
  */
 const PruneSchema = z.object({ before: z.number().int() });
+
+const GrowthQuery = z.object({ projectId: requiredText });
 
 /** The window + filter every runtime read shares. */
 const SpanScopeSchema = z.object({
@@ -193,14 +197,13 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
     return value === GONE ? reply : value;
   }
 
-  app.post<{ Body: unknown }>("/api/metrics/limits", async (req, reply) => {
-    const parsed = LimitQuerySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+  app.post("/api/metrics/limits", async (req, reply) => {
+    const query = parseBody(req, LimitQuerySchema);
     const settings = await store.settingsOrNull();
     // The held-back readings live in THIS thread's ledger, not the table the
     // worker reads, and the lines would stop short of now without them.
     const part = await read(req, reply, "limits", {
-      query: parsed.data,
+      query,
       settings,
       held: limits.heldReadings(),
     });
@@ -210,7 +213,7 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
       windows,
       yields,
       yieldsTruncatedBefore,
-      period: parsed.data.period,
+      period: query.period,
       events,
       // In-memory sampler state: it lives on this thread, not in the database.
       accounts: limitSampler.status(),
@@ -220,67 +223,48 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
     return report;
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/tokens", async (req, reply) => {
-    const parsed = TokenQuerySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+  app.post("/api/metrics/tokens", async (req, reply) => {
+    const query = parseBody(req, TokenQuerySchema);
     // The settings travel with the query: the labeller built from them is a
     // function, and a function can't cross to the worker.
     const settings = await store.settingsOrNull();
-    return answer(req, reply, "tokens", { query: parsed.data, settings });
+    return answer(req, reply, "tokens", { query, settings });
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/series", async (req, reply) => {
-    const parsed = MetricQuerySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "series", parsed.data);
+  app.post("/api/metrics/series", async (req, reply) => {
+    return answer(req, reply, "series", parseBody(req, MetricQuerySchema));
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/totals", async (req, reply) => {
-    const parsed = TotalsSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "totals", parsed.data);
+  app.post("/api/metrics/totals", async (req, reply) => {
+    return answer(req, reply, "totals", parseBody(req, TotalsSchema));
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/facets", async (req, reply) => {
-    const parsed = ScopeSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "facets", parsed.data);
+  app.post("/api/metrics/facets", async (req, reply) => {
+    return answer(req, reply, "facets", parseBody(req, ScopeSchema));
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/recent", async (req, reply) => {
-    const parsed = RecentSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "recent", parsed.data);
+  app.post("/api/metrics/recent", async (req, reply) => {
+    return answer(req, reply, "recent", parseBody(req, RecentSchema));
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/spans/series", async (req, reply) => {
-    const parsed = MetricSpanQuerySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "spanSeries", parsed.data);
+  app.post("/api/metrics/spans/series", async (req, reply) => {
+    return answer(req, reply, "spanSeries", parseBody(req, MetricSpanQuerySchema));
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/spans/totals", async (req, reply) => {
-    const parsed = SpanTotalsSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "spanTotals", parsed.data);
+  app.post("/api/metrics/spans/totals", async (req, reply) => {
+    return answer(req, reply, "spanTotals", parseBody(req, SpanTotalsSchema));
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/spans/summary", async (req, reply) => {
-    const parsed = SpanScopeSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "spanSummary", parsed.data);
+  app.post("/api/metrics/spans/summary", async (req, reply) => {
+    return answer(req, reply, "spanSummary", parseBody(req, SpanScopeSchema));
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/spans/facets", async (req, reply) => {
-    const parsed = SpanScopeSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "spanFacets", parsed.data);
+  app.post("/api/metrics/spans/facets", async (req, reply) => {
+    return answer(req, reply, "spanFacets", parseBody(req, SpanScopeSchema));
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/spans/recent", async (req, reply) => {
-    const parsed = SpanRecentSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return answer(req, reply, "recentSpans", parsed.data);
+  app.post("/api/metrics/spans/recent", async (req, reply) => {
+    return answer(req, reply, "recentSpans", parseBody(req, SpanRecentSchema));
   });
 
   // GET, unlike every read above: it takes no query at all. The whole ledger,
@@ -296,31 +280,21 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
     return { ...metrics.bufferStats(), ...counts };
   });
 
-  app.post<{ Body: unknown }>("/api/metrics/prune", async (req, reply) => {
-    const parsed = PruneSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return { deleted: metrics.prune(parsed.data.before) };
-  });
+  app.post("/api/metrics/prune", async (req) => ({ deleted: metrics.prune(parseBody(req, PruneSchema).before) }));
 
-  app.get<{ Querystring: { projectId?: string } }>(
-    "/api/metrics/growth",
-    async (req, reply) => {
-      // The two refusals are ordinary JSON replies — only a walk that actually
-      // starts becomes a stream, so a 400/404 stays a 400/404 to the client.
-      const projectId = req.query.projectId;
-      if (!projectId) return reply.code(400).send({ error: "projectId required" });
-      const project = await store.getProject(projectId);
-      if (!project) return reply.code(404).send({ error: "project not found" });
+  app.get("/api/metrics/growth", async (req, reply) => {
+    // The two refusals are ordinary JSON replies — only a walk that actually
+    // starts becomes a stream, so a 400/404 stays a 400/404 to the client.
+    const project = await projectOr404(store, parseQuery(req, GrowthQuery).projectId);
 
-      await streamNdjson<GrowthFrame>(reply, async (send, signal) => {
-        const report = await growth.walk({
-          projectId,
-          repoPath: project.repoPath,
-          signal,
-          onProgress: (progress) => send({ type: "progress", progress }),
-        });
-        send({ type: "result", report });
+    await streamNdjson<GrowthFrame>(reply, async (send, signal) => {
+      const report = await growth.walk({
+        projectId: project.id,
+        repoPath: project.repoPath,
+        signal,
+        onProgress: (progress) => send({ type: "progress", progress }),
       });
-    },
-  );
+      send({ type: "result", report });
+    });
+  });
 }
