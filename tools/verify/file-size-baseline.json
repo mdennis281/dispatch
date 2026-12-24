@@ -2,7 +2,7 @@
   "_comment": "Recorded line counts for tools/verify/file-size-ratchet.mjs; read its header before editing. Lowering a number is always fine (--update does it). Raising one, or adding a file, needs --allow-growth and a reason in the PR description.",
   "threshold": 1000,
   "files": {
-    "packages/client/src/components/chat/Composer.tsx": 2445,
+    "packages/client/src/components/chat/Composer.tsx": 2145,
     "packages/client/src/components/chat/ImageAnnotator.tsx": 1284,
     "packages/client/src/components/config/ReviewerSection.tsx": 1105,
     "packages/client/src/components/layout/Sidebar.tsx": 1873,
