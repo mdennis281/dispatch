@@ -20,6 +20,7 @@
  */
 import { isChatWorking, type ChatStatus } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
+import { readFault } from "../store/read-fault.js";
 
 /**
  * Statuses that mean the child's turn is over and nothing is running in it.
@@ -76,7 +77,7 @@ export const NOTICE_QUIESCE_TRIES = 40;
 
 /** The newest assistant row's text, read off the transcript tail — what a settled turn said. */
 export async function lastAssistantText(store: Pick<Store, "readMessages">, chatId: string): Promise<string> {
-  const rows = await store.readMessages(chatId, { limit: 50 }).catch(() => []);
+  const rows = await store.readMessages(chatId, { limit: 50 }).catch(readFault("transcript", { chatId }, []));
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i]!;
     // Only the main thread's own prose: a subagent's row is not the answer

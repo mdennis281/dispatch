@@ -27,6 +27,7 @@ import type { Chat, ChatMessage } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import { ProviderUnavailableError, type HarnessRegistry } from "../harness/index.js";
+import { readFault } from "../store/read-fault.js";
 
 /** The default title a chat is born with — the gate for auto-generation. */
 export const DEFAULT_CHAT_TITLE = "New chat";
@@ -209,7 +210,7 @@ export class TitleService {
   async maybeGenerateInitialTitle(chatId: string): Promise<void> {
     const chat = await this.store.chatOrNull(chatId);
     if (!chat || chat.title.trim() !== DEFAULT_CHAT_TITLE) return;
-    const messages = await this.store.readMessages(chatId).catch(() => []);
+    const messages = await this.store.readMessages(chatId).catch(readFault("transcript", { chatId }, []));
     const seed = firstUserText(messages);
     if (!seed) return;
     await this.generate(chatId, titlePrompt(seed), { requireDefaultTitle: true });
@@ -222,7 +223,7 @@ export class TitleService {
   async regenerate(chatId: string): Promise<void> {
     const chat = await this.store.chatOrNull(chatId);
     if (!chat) return;
-    const messages = await this.store.readMessages(chatId, { limit: 12 }).catch(() => []);
+    const messages = await this.store.readMessages(chatId, { limit: 12 }).catch(readFault("transcript", { chatId }, []));
     // Recent user turns only — a regenerate means "the current title is stale,
     // reflect what I'm doing now", so we weight the latest user requests.
     const seed = recentUserText(messages) || firstUserText(messages);

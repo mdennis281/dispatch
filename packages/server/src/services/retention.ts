@@ -61,6 +61,7 @@ import type { CheckpointService } from "./checkpoint.js";
 import type { ArtifactService } from "./artifacts.js";
 import { formatBytes, mediaTypeFromName } from "./media-types.js";
 import { alreadyLogged, logger, traced } from "../log.js";
+import { readFault } from "../store/read-fault.js";
 
 const log = logger("retention");
 
@@ -308,7 +309,7 @@ export class RetentionService {
     for (const chat of chats) {
       const key = reviewTargetKey(chat);
       if (!key) continue;
-      const pr = await this.store.getPrRecord(key).catch(() => null);
+      const pr = await this.store.getPrRecord(key).catch(readFault("PR record", { chatId: chat.id, pr: key }));
       if (!pr || (pr.state !== "merged" && pr.state !== "closed")) continue;
       const settledAt = settledAtMs(pr);
       if (settledAt === null || settledAt > cutoff) continue;

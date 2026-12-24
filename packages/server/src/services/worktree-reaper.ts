@@ -71,6 +71,7 @@ import {
 import { pathKey, samePath } from "./path-key.js";
 import type { WorktreeService } from "./worktree.js";
 import { alreadyLogged, logger, traced } from "../log.js";
+import { readFault } from "../store/read-fault.js";
 
 const log = logger("worktree-reaper");
 
@@ -758,7 +759,7 @@ export class WorktreeReaper {
       const p = await this.store.projectOrNull(projectId);
       return p ? [p] : [];
     }
-    return this.store.listProjects().then(realProjects).catch(() => []);
+    return this.store.listProjects().then(realProjects).catch(readFault("project list", {}, []));
   }
 
   /** Every project's worktrees, tagged with the project they came from. */

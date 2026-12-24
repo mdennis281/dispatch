@@ -20,6 +20,9 @@ import {
 } from "@dispatch/shared";
 import { configPathsFor } from "../services/config-location.js";
 import { deleteScheduleFile, writeScheduleFile } from "../services/schedule-files.js";
+import { logger } from "../log.js";
+
+const log = logger("schedules");
 
 export function registerScheduleRoutes(app: FastifyInstance): void {
   const list = async (projectId: string): Promise<SchedulesResponse> => {
@@ -81,7 +84,7 @@ export function registerScheduleRoutes(app: FastifyInstance): void {
     }
     // Past runs are left alone: they are ordinary chats now, and deleting a
     // schedule is not asking to lose what it found.
-    await app.cm.store.deleteScheduleState(req.params.id, sid).catch(() => {});
+    await app.cm.store.deleteScheduleState(req.params.id, sid).catch(log.swallow("schedule state not deleted with its schedule", { projectId: req.params.id, scheduleId: sid }));
     await app.services.projectConfig.reload(req.params.id);
     return list(req.params.id);
   });

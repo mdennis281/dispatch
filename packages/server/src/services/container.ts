@@ -19,6 +19,7 @@ import type { ServerConfig } from "../config.js";
 // Value import (not `import type`): the InspectService needs to CONSTRUCT a
 // second Store over the installed instance's roots for `instance: "stable"`.
 import { Store } from "../store/index.js";
+import { readFault } from "../store/read-fault.js";
 import {
   findSubscription,
   pinnedIdOf,
@@ -109,7 +110,7 @@ import { RestartResumeService } from "./restart-resume.js";
 import { PauseService } from "./pause.js";
 import { TrunkSyncService } from "./trunk-sync.js";
 import { PrReviewWatcher } from "./pr-review-watcher.js";
-import { PrRegistry } from "./pr-registry.js";
+import { catalogFault, PrRegistry } from "./pr-registry.js";
 import { chatNestingDepth } from "./chat-nesting.js";
 import { chatFamily, memoizedChatLister, chatTree, type ChatTreeDeps } from "./chat-tree.js";
 import { FileIndexService } from "./file-index.js";
@@ -659,7 +660,7 @@ export function createServices(
           meta: summarizeArtifactMeta(meta),
           expiresAt: meta.updatedAt + resolveRetention(settings?.retention).artifactMs,
         });
-      })().catch(() => {});
+      })().catch(log.swallow("artifact update not broadcast", { chatId, artifactId: meta.id }));
     },
   });
   // Worktrees + subApp runner are constructed BEFORE the broker so the session
@@ -763,7 +764,7 @@ export function createServices(
       .then((chats) => {
         knownChats = new Set(chats.map((c) => c.id));
       })
-      .catch(() => {});
+      .catch(log.swallow("chat list read failed", { for: "process ownership" }, { every: 10 * 60_000 }));
   const processTracker =
     overrides.processTracker ??
     new ProcessTracker({
@@ -1129,7 +1130,7 @@ export function createServices(
       // repo we can't resolve (no remote, no auth) simply contributes nothing.
       discover: async () => {
         const out: Array<{ projectId: string; ref: PRRef }> = [];
-        for (const project of realProjects(await store.listProjects().catch(() => []))) {
+        for (const project of realProjects(await store.listProjects().catch(readFault("project list", {}, [])))) {
           const repo = await github.repoForProject(project).catch(() => null);
           if (!repo) continue;
           const prs = await github.projectOpenPrs(repo).catch(() => []);
@@ -1214,7 +1215,7 @@ export function createServices(
               blocking: true,
               houseRules: policy.instructions,
             },
-          }).catch(() => null);
+          }).catch(log.fallback(null, "reviewer chat could not be launched; its round is spent", { projectId, repo, number }, { level: "error" }));
           return out ? { chatId: out.chat.id } : null;
         },
       },
@@ -1255,7 +1256,7 @@ export function createServices(
             claimLabel: policy.claimLabel,
             houseRules: policy.instructions,
           },
-        }).catch(() => null);
+        }).catch(log.fallback(null, "issue chat could not be launched", { projectId, issues: batch.map((i) => i.number) }, { level: "error" }));
         return out ? { chatId: out.chat.id } : null;
       },
     });
@@ -1307,7 +1308,7 @@ export function createServices(
     // different things: arming reads GitHub to SUPPRESS pre-existing activity,
     // this records the row so the PR is in the catalog the instant it is opened
     // — even if that read fails, and even before the first sweep.
-    const tracked = prRegistry.track(ref, { chatId }).catch(() => {});
+    const tracked = prRegistry.track(ref, { chatId }).catch(catalogFault("track", { chatId, repo: ref.repo, number: ref.number }));
     // Ask Dispatch's own reviewer, where the project configured one with no
     // GitHub account to queue. This is `create_pr`'s half of the same request
     // `request_review` makes on later rounds — without it, the first round is
@@ -1326,14 +1327,13 @@ export function createServices(
         // Track first: the request refuses on a PR the catalog has no row for,
         // and the two used to race.
         await tracked;
-        await prRegistry.requestReviewAgent(ref.repo, ref.number, chatId).catch(() => {});
+        await prRegistry.requestReviewAgent(ref.repo, ref.number, chatId).catch(catalogFault("reviewer request", { chatId, repo: ref.repo, number: ref.number }));
       }
       // Either way a round is now asked for. Spawn it now rather than on the
       // next 90s sweep (see `nudgeReview`).
-      await prReviewWatcher
-        .nudgeReview(ref.repo, ref.number, { chatId, projectId: chat.projectId })
-        .catch(() => {});
-    })();
+      await prReviewWatcher.nudgeReview(ref.repo, ref.number, { chatId, projectId: chat.projectId })
+        .catch(log.swallow("reviewer nudge failed", { chatId, repo: ref.repo, number: ref.number }));
+    })().catch(log.swallow("reviewer request failed", { chatId }));
   };
   // `request_review`'s later rounds: the same nudge as above, so the round
   // after a fix push does not sit waiting for the sweep either.
@@ -1342,7 +1342,7 @@ export function createServices(
       const chat = await store.chatOrNull(chatId);
       if (!chat?.projectId) return;
       await prReviewWatcher.nudgeReview(repo, number, { chatId, projectId: chat.projectId });
-    })().catch(() => {});
+    })().catch(log.swallow("reviewer nudge failed", { chatId, repo, number }));
   };
   // `mcp__dispatch-chat__spawn_chat`: an agent starting ANOTHER chat, after the human
   // approved it (the broker asks; this only runs once they said yes). Deliberately
@@ -1695,7 +1695,7 @@ export function createServices(
         store
           .getPrRecord(key)
           .then((row) => row?.chatId ?? null)
-          .catch(() => null),
+          .catch(readFault("PR record", { pr: key })),
     });
   broker.spawnChat = async ({ request, project, parentChatId }) => {
     // A spawned chat is an extension of the chat that asked for it, so the
@@ -1804,7 +1804,7 @@ export function createServices(
       // persisted field goes too, or a restart would re-arm it.
       chatCompletionNotices.disarm(chat.id);
       if (request.notifyWhenComplete) {
-        await store.patchChat(chat.id, { notifyChatId: undefined }).catch(() => null);
+        await store.patchChat(chat.id, { notifyChatId: undefined }).catch(log.swallow("a failed spawn may still report to its parent", { chatId: chat.id }));
       }
       throw err;
     }
@@ -2085,7 +2085,7 @@ export function createServices(
       await sshKeys.start().catch((err) => {
         log.warn("SSH keys failed to start", { err });
       });
-      await projectConfig.start().catch(() => {});
+      await projectConfig.start().catch(log.swallow("project config failed to start", undefined, { level: "error" }));
 
       // The usage ledger's flush timer. Rows buffer whether or not it is armed,
       // so nothing is lost before this — it only decides how promptly the buffer
@@ -2177,7 +2177,7 @@ export function createServices(
       // its first check is deferred so an unreachable GitHub delays no boot.
       // Hydrate the channel FIRST — a check that ran before the subscription
       // loaded would ask the stable endpoint on behalf of an unstable install.
-      await release.hydrate().catch(() => {});
+      await release.hydrate().catch(log.swallow("release channel could not be loaded"));
       safeStart("release", () => release.start());
       // Same shape as release polling: deferred first pass, unref'd interval.
       safeStart("pluginUpdates", () => pluginUpdates.start());
@@ -2328,7 +2328,7 @@ export function createServices(
       // boot timer first: a shutdown seconds after boot must not fire a resume
       // into a server that is going away.
       restartResume.dispose();
-      await restartResume.capture(broker.interruptionSnapshot()).catch(() => {});
+      await restartResume.capture(broker.interruptionSnapshot()).catch(log.swallow("restart tickets not written"));
       await warming?.catch(() => {});
       secrets.stop();
       offCheckpoint?.();
@@ -2404,7 +2404,7 @@ export function createServices(
       // A sign-in CLI left running would hold its account's credentials file
       // open with nobody to finish it.
       accountLogins.dispose();
-      await runner.stopAll().catch(() => {});
+      await runner.stopAll().catch(log.swallow("sub-apps not all stopped"));
       // ORDER IS LOAD-BEARING: this must read the broker's live sessions BEFORE
       // `dispose()` tears them down. Teardown overwrites every status with
       // `done` and empties every outbox, so one line later there is nothing left
@@ -2415,8 +2415,8 @@ export function createServices(
       // nothing. (The boot timer was disarmed at the top, with the provisional
       // capture.)
       await restartResume.drain().catch(() => {});
-      await restartResume.capture(broker.interruptionSnapshot()).catch(() => {});
-      await broker.dispose().catch(() => {});
+      await restartResume.capture(broker.interruptionSnapshot()).catch(log.swallow("restart tickets not written"));
+      await broker.dispose().catch(log.swallow("sessions not all closed"));
       // After the broker: its sessions' shells were the agents' only clients.
       await sshKeys.dispose().catch(() => {});
       await harnesses.dispose().catch(() => {});
@@ -2445,7 +2445,7 @@ export function createServices(
       // gets cut off and leaves a dev server holding its port. This stays for
       // the teardowns that don't come through there (a test's `dispose()`, an
       // embedded server), and `reap()` is idempotent.
-      await terminals.reap().catch(() => {});
+      await terminals.reap().catch(log.swallow("shells not all reaped"));
       log.info("services disposed", { ms: Date.now() - disposing });
     },
   };

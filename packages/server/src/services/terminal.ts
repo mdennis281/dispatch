@@ -2005,7 +2005,7 @@ export class TerminalService {
     for (const rec of records) {
       const live = this.terminals.get(rec.id);
       if (!live && rec.lastActivityAt < cutoff) {
-        await this.store.deleteTerminalRecord(rec.id).catch(() => null);
+        await this.store.deleteTerminalRecord(rec.id).catch(flushLog.fallback(null, "expired terminal not deleted", { chatId: rec.chatId, terminalId: rec.id }));
         this.archived.delete(rec.id);
         this.bus.publish({
           type: "terminal-closed",
@@ -2017,7 +2017,7 @@ export class TerminalService {
       }
       const { lines, bytes } = await this.store
         .pruneTerminalLog(rec.logId, cutoff)
-        .catch(() => ({ lines: rec.lines, bytes: rec.bytes }));
+        .catch(flushLog.fallback({ lines: rec.lines, bytes: rec.bytes }, "terminal transcript not pruned", { chatId: rec.chatId, terminalId: rec.id }));
       if (lines === rec.lines) continue;
       pruned += rec.lines - lines;
       if (live) {
@@ -2027,7 +2027,7 @@ export class TerminalService {
       } else {
         const next = { ...rec, lines, bytes };
         this.archived.set(rec.id, next);
-        await this.store.saveTerminalRecord(next).catch(() => null);
+        await this.store.saveTerminalRecord(next).catch(flushLog.fallback(null, "terminal record not saved", { chatId: rec.chatId, terminalId: rec.id }));
       }
     }
     return { pruned, dropped };
@@ -2198,7 +2198,7 @@ export class TerminalService {
   async purge(terminalId: string): Promise<void> {
     this.kill(terminalId);
     this.archived.delete(terminalId);
-    await this.store?.deleteTerminalRecord(terminalId).catch(() => null);
+    await this.store?.deleteTerminalRecord(terminalId).catch(flushLog.fallback(null, "terminal record not deleted", { terminalId }));
   }
 
   /**
@@ -2261,7 +2261,7 @@ export class TerminalService {
     // BEFORE the kills: a killed shell's stdout never arrives, so anything not
     // yet buffered is gone either way — but everything already buffered has to
     // get out while there is still a process to write it.
-    await this.flush().catch(() => {});
+    await this.flush().catch(flushLog.swallow("terminal output flush failed"));
     const ids = [...this.terminals.keys()];
     for (const id of ids) this.kill(id);
     // Wait for the tree walks to COMPLETE. `taskkill /T` is a spawned process,
@@ -2273,7 +2273,7 @@ export class TerminalService {
     }
     // The kills queued their own archive writes. Wait for those too, or the
     // process can exit between "row archived in memory" and "row on disk".
-    await this.flush().catch(() => {});
+    await this.flush().catch(flushLog.swallow("terminal output flush failed"));
     return ids.length;
   }
 

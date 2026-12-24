@@ -97,6 +97,7 @@ import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import type { WorktreeService } from "./worktree.js";
 import { logger, traced } from "../log.js";
+import { readFault } from "../store/read-fault.js";
 
 const log = logger("worktree-detector");
 
@@ -637,7 +638,7 @@ export class WorktreeDetector {
 
     const projectChats = await this.store
       .listChats(project.id)
-      .catch(() => [] as Chat[]);
+      .catch(readFault("chat list", { projectId: project.id }, [] as Chat[]));
     // Rebuild each chat's create-history once (empty in memory after a restart).
     for (const c of projectChats) await this.ensureHistoryLoaded(project, c.id);
 
@@ -714,7 +715,7 @@ export class WorktreeDetector {
           // with their age chips reset to "now". Reconciling a chat's worktree
           // set is not the chat being active; `...chat` keeps the real value.
         })
-        .catch(() => null);
+        .catch(log.fallback(null, "worktrees not saved to their chat", { chatId: chat.id }, { every: 10 * 60_000 }));
       if (!updated) continue;
       this.bus.publish({ type: "chat-update", chat: updated });
 

@@ -28,6 +28,7 @@ import { leanRows } from "../services/transcript-lean.js";
 import { searchChatsByAge } from "../services/chat-search.js";
 import { chatTotalsByProject, listCappedChats } from "../services/chat-load-cap.js";
 import { deleteChat } from "../services/chat-deletion.js";
+import { readFault } from "../store/read-fault.js";
 
 /** Cap on one hydrate request (a card needs 2 — its tool_use + tool_result). */
 const MAX_HYDRATE_IDS = 50;
@@ -241,7 +242,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
   // hundreds of rows above the loaded window, and scrolling there is not a way
   // to answer "what is this chat carrying right now".
   app.get<{ Params: { id: string } }>("/api/chats/:id/sent-context", async (req) => {
-    const lines = await store.readMessageLines(req.params.id).catch(() => [] as string[]);
+    const lines = await store.readMessageLines(req.params.id).catch(readFault("transcript", { chatId: req.params.id }, [] as string[]));
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i]!;
       // Substring gate first — parsing every row of a long transcript to find

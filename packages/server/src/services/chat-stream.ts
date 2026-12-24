@@ -31,6 +31,7 @@ import {
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { AT_REST, ChatSettleWatcher } from "./chat-settle.js";
+import { readFault } from "../store/read-fault.js";
 
 /* ---------------------------------------------------------------- limits */
 
@@ -384,7 +385,7 @@ export class ChatStreamConnection {
     }
 
     // One more than the cap, so "the whole transcript fits" is decidable.
-    const tail = await this.svc.store.readMessages(chatId, { limit: INTEGRATION_STREAM_REPLAY_MAX + 1 }).catch(() => []);
+    const tail = await this.svc.store.readMessages(chatId, { limit: INTEGRATION_STREAM_REPLAY_MAX + 1 }).catch(readFault("transcript", { chatId }, []));
     if (this.ended) return;
     const head = tail.at(-1)?.id ?? null;
     const wholeTranscript = tail.length <= INTEGRATION_STREAM_REPLAY_MAX;

@@ -39,6 +39,24 @@ import {
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import type { PrPollSnapshot } from "./github.js";
+import { READ_FAULT_EVERY_MS, readFault } from "../store/read-fault.js";
+import { logger, type LogFields } from "../log.js";
+
+const log = logger("pr-catalog");
+
+/**
+ * A `.catch` handler for a catalog call whose caller carries on without it: records which call
+ * failed on which PR, then answers `value`. A row that is never written is a PR missing from the
+ * list, and a lost `record` is a review that looks as if it never happened; both used to leave
+ * nothing to look for. Throttled like the store's reads, because the sweep retries every 90s.
+ */
+export function catalogFault<T = null>(
+  op: string,
+  pr: LogFields & { repo?: string; number?: number } = {},
+  value: T = null as T,
+): (err: unknown) => T {
+  return log.fallback(value, `PR catalog ${op} failed`, pr, { every: READ_FAULT_EVERY_MS });
+}
 
 /**
  * The floor cadence, and the one a PR sits at whenever anything is expected to
@@ -751,14 +769,14 @@ export class PrRegistry {
    * GitHub calls, one store read per chat.
    */
   async backfill(): Promise<number> {
-    const chats = await this.store.listChats().catch(() => []);
+    const chats = await this.store.listChats().catch(readFault("chat list", {}, []));
     let n = 0;
     for (const chat of chats) {
       for (const ref of chat.prs ?? []) {
         const rec = await this.track(ref, {
           chatId: chat.id,
           projectId: chat.projectId || undefined,
-        }).catch(() => null);
+        }).catch(catalogFault("track", { chatId: chat.id, repo: ref.repo, number: ref.number }));
         if (rec) n++;
       }
     }

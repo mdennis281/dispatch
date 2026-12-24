@@ -40,6 +40,7 @@ import type { Services } from "../services/container.js";
 import type { PermissionActor } from "../services/session-broker.js";
 import { ProviderUnavailableError } from "../harness/index.js";
 import { logger } from "../log.js";
+import { catalogFault } from "../services/pr-registry.js";
 
 /* ----------------------------------------------------------------- helpers */
 
@@ -177,7 +178,7 @@ export async function createChat(
   // has an error as its first row. See services/failover.ts.
   const wantedAccount = posture.subscription.effective;
   const redirect = wantedAccount
-    ? await services.failover?.redirectNewChat(wantedAccount).catch(() => null)
+    ? await services.failover?.redirectNewChat(wantedAccount).catch(logger("failover").fallback(null, "account check for a new chat failed", { account: wantedAccount.id }))
     : null;
   if (redirect) {
     posture = resolve({
@@ -352,7 +353,7 @@ export async function runGhAction(
   const recatalog = async (prNumber: number): Promise<void> => {
     await services.prRegistry
       .refresh(prRecordKey(repo, prNumber))
-      .catch(() => null);
+      .catch(catalogFault("refresh", { repo, number: prNumber }));
   };
 
   switch (action.op) {
@@ -380,7 +381,7 @@ export async function runGhAction(
             },
             { chatId: action.chatId, projectId: project.id },
           )
-          .catch(() => null);
+          .catch(catalogFault("track", { repo, number: shipped.number, chatId: action.chatId }));
         await recatalog(shipped.number);
       }
       return;
@@ -436,7 +437,7 @@ export async function runGhAction(
       await services.prRegistry
         .findByThread(action.threadId)
         .then((row) => (row ? services.prRegistry.refresh(row.key) : null))
-        .catch(() => null);
+        .catch(catalogFault("refresh by thread", { threadId: action.threadId }));
       return;
     case "review":
       await github.requestReview(repo, needPr(), COPILOT_LOGIN, ctx);
