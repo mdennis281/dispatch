@@ -26,30 +26,11 @@
  * The harness registry, id generator, and clock are injectable so tests can
  * script a runtime without the real subprocess or network.
  */
-import { basename, extname, isAbsolute, join, resolve as resolvePath } from "node:path";
-import { readFile, realpath, stat } from "node:fs/promises";
 import { McpPortLeaseService } from "./mcp-session.js";
 import { placedMcpNote } from "./mcp/placement-session.js";
 import { mergeDeclaredMcpServers } from "../plugins/contributions.js";
 import { McpPrewarmService } from "./mcp-prewarm.js";
-import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import {
-  parseAssetReference,
-  pathFromFileUri,
-  isPathWithinRoots,
-  approxBase64Bytes,
-  MAX_INLINE_ASSET_BYTES,
-  MAX_REFERENCED_ASSET_BYTES,
-  type AssetReference,
-} from "./mcp-assets.js";
-import {
-  extFromMediaType,
-  mediaTypeFromName,
-  mediaKind,
-  formatBytes,
-} from "./media-types.js";
-import { identifyMedia } from "./media-sniff.js";
 import {
   PLUGIN_APPROVAL_DEFAULT_TIMEOUT_SECONDS,
   PLUGIN_APPROVAL_LIMITS,
@@ -61,7 +42,6 @@ import {
 } from "@dispatch/shared";
 import type { SentContext } from "@dispatch/shared";
 import { DISPATCH_INPUT_SUBTYPE, withRuntimeMcpReport } from "@dispatch/shared";
-import { tokenTotal, type TokenFigures } from "@dispatch/shared";
 import {
   compactCommand,
   compactedText,
@@ -114,16 +94,13 @@ import {
   applyMcpEnablement,
   harnessEnablementLayers,
   describeExemptionScope,
-  HTTP_URL_RE,
   isPrSettledIdle,
   parseHumanReviewAnswer,
-  parseInlineMedia,
   withQuestionNotes,
   notesWithImages,
   parseBrowserTakeoverAnswer,
   type BrowserTakeoverPayload,
   type BrowserPreviewStatus,
-  type ArtifactRef,
   type HumanReviewPayload,
   EMPTY_REFRESH_REPORT,
   SECRET_ANSWERS,
@@ -133,20 +110,16 @@ import {
   type SecretScope,
   resolveWorkflow,
   type McpEnablementLayers,
-  type MetricEvent,
   type ResolvedAgentContext,
 } from "@dispatch/shared";
 import type { AppSettings, Store } from "../store/index.js";
-import { readFault } from "../store/read-fault.js";
 import { unreadable } from "../store/unreadable.js";
 import type { EventBus } from "../bus.js";
 import type { ChatMessenger } from "./chat-messenger.js";
 import type { TerminalService } from "./terminal.js";
 import type { MemoryService } from "./memory.js";
-import type { MetricsService } from "./metrics.js";
-import type { TokenLedger, TokenLine } from "./metrics-tokens.js";
 import { classifyTool } from "./metrics-classify.js";
-import { ActivityTracker, MAIN_ACTOR, type SpanOpen, type SpanSink } from "./metrics-activity.js";
+import { ActivityTracker, MAIN_ACTOR } from "./metrics-activity.js";
 import type { MemoryHistoryService } from "./memory-history.js";
 import type { GitHubService, PrPollSnapshot } from "./github.js";
 import type { RunnerService } from "./runner.js";
@@ -249,8 +222,6 @@ import type {
   RecordUse,
 } from "./broker/live-session.js";
 import {
-  MAX_REVIEW_VIDEO_BYTES,
-  isReviewMedia,
   type PermissionResolution,
   questionSummary,
   SELF_GATED_TOOLS,
@@ -268,6 +239,7 @@ import {
   managerCardTool,
   questionTimeoutMessage,
 } from "./broker/cards.js";
+import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { assembleMcpServers, pluginMcpServersFor, resolveAndPlaceMcpServers, sentMcpServers } from "./broker/mcp-servers.js";
 import {
@@ -278,6 +250,8 @@ import {
 } from "./broker/prompt-blocks.js";
 import { sessionDirs } from "./broker/repo-resolver.js";
 import { exposeSkills } from "./broker/session-skills.js";
+import { TranscriptMedia } from "./broker/transcript-media.js";
+import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
 import { type SessionPrRegistry } from "./broker/pr-bindings.js";
 import {
@@ -412,8 +386,6 @@ export class SessionBroker {
   private readonly managerMcp?: ManagerMcpBridge;
   private readonly inspect?: BrokerInspect;
   private readonly createProject?: (body: Record<string, unknown>) => Promise<Project>;
-  private readonly metrics?: MetricsService;
-  private readonly tokens?: TokenLedger;
   /** Settable after construction — the scheduler is built after the broker. */
   onTurnError?: (chatId: string, reason: string | undefined, hit?: HarnessLimitHit) => void;
   /**
@@ -510,6 +482,9 @@ export class SessionBroker {
   private readonly genId: () => string;
   private readonly now: () => number;
   private readonly stopTimeoutMs: number;
+  private readonly media: TranscriptMedia;
+  private readonly usage: UsageLedger;
+  private readonly meter: ContextMeter;
 
   private readonly sessions = new Map<string, LiveSession>();
   /**
@@ -593,12 +568,24 @@ export class SessionBroker {
     this.managerMcp = opts.managerMcp;
     this.inspect = opts.inspect;
     this.createProject = opts.createProject;
-    this.metrics = opts.metrics;
-    this.tokens = opts.tokens;
     this.onTurnError = opts.onTurnError;
     this.genId = opts.deps?.genId ?? (() => nanoid());
     this.now = opts.deps?.now ?? (() => Date.now());
     this.stopTimeoutMs = opts.deps?.stopTimeoutMs ?? STOP_TIMEOUT_MS;
+    this.media = new TranscriptMedia({
+      store: this.store,
+      artifacts: this.artifacts,
+      projectForChat: (chatId) => this.projectForChat(chatId),
+      genId: this.genId,
+    });
+    this.usage = new UsageLedger({
+      store: this.store,
+      metrics: opts.metrics,
+      tokens: opts.tokens,
+      sessions: this.sessions,
+      now: this.now,
+    });
+    this.meter = new ContextMeter(this.bus);
   }
 
   /* --------------------------------------------------------- public API */
@@ -632,15 +619,7 @@ export class SessionBroker {
         explicitInterruptPending: false,
         turnOpen: false,
         sessionId: chat.sessionId,
-        // Only alongside a live `sessionId`: a baseline outliving the session it
-        // measured (a `/clear` retires the thread) would be subtracted from a
-        // fresh session's total, understating its first turn.
-        lastCostUsd: chat.sessionId ? chat.costBaselineUsd : undefined,
-        // A chat that already had a session before the baseline was recorded has
-        // nothing to subtract from. See {@link SessionBroker.turnCost}.
-        costBaselineUnknown: Boolean(chat.sessionId) && chat.costBaselineUsd === undefined,
-        lastModelUsage: chat.sessionId ? chat.tokenBaseline : undefined,
-        tokenBaselineUnknown: Boolean(chat.sessionId) && chat.tokenBaseline === undefined,
+        usageBaseline: restoreUsageBaseline(chat),
         model: chat.model,
         modelOverride: chat.model,
         status:
@@ -669,7 +648,7 @@ export class SessionBroker {
         stopping: false,
         fork: false,
         surfacedMemories: new Set(),
-        activity: new ActivityTracker(this.activitySink(chat.id)),
+        activity: new ActivityTracker(this.usage.activitySink(chat.id)),
       };
       this.sessions.set(chat.id, session);
       if (
@@ -802,7 +781,7 @@ export class SessionBroker {
     // invisibly, and the row is the only place the human can ever see them.
     const { images: pictures, files } = splitAttachments(o.images);
     const fileContext = files.length
-      ? await this.describeAttachedFiles(chatId, files)
+      ? await this.media.describeAttachedFiles(chatId, files)
       : undefined;
     const peerContext = o.peer
       ? peerReminder(o.peer)
@@ -878,96 +857,6 @@ export class SessionBroker {
   }
 
   /**
-   * Stamp one ledger row with WHO and WHERE, from the live session.
-   *
-   * The session is the only place that knows all of it — the chat's agent, the
-   * model the runtime actually reported at `init`, the runtime itself and the
-   * turn index — which is why recording happens HERE rather than off the bus.
-   * A bus subscriber would have to re-read the chat record per event and would
-   * still get the CURRENT agent rather than the one that made the call.
-   *
-   * Never throws and never awaits: `record()` buffers. Telemetry is not allowed
-   * to be a reason a turn fails or slows down.
-   */
-  private recordUse(
-    session: LiveSession,
-    row: {
-      category: MetricEvent["category"];
-      identifier: string;
-      detail?: string;
-      subagent?: string;
-      toolUseId?: string;
-      ok?: boolean;
-    },
-  ): void {
-    if (!this.metrics) return;
-    try {
-      this.metrics.record({
-        ...row,
-        projectId: session.projectId,
-        chatId: session.chatId,
-        agent: session.agentId,
-        model: session.model,
-        harness: session.harnessKind,
-        turn: session.turn,
-      });
-    } catch {
-      /* a broken ledger must never break a turn */
-    }
-  }
-
-  /**
-   * Where {@link ActivityTracker}'s spans go.
-   *
-   * Looks the session up by id rather than closing over the object, because the
-   * tracker is built as part of building that object. Every span is stamped with
-   * the session's coordinates HERE, so the tracker itself never has to know what
-   * a project or a harness is.
-   */
-  private activitySink(chatId: string): SpanSink {
-    return {
-      now: () => this.now(),
-      open: (span: SpanOpen) => this.openActivitySpan(chatId, span),
-      close: (key, at, extra) => {
-        if (!key) return;
-        try {
-          this.metrics?.closeSpan(key, at, extra);
-        } catch {
-          /* a broken ledger must never break a turn */
-        }
-      },
-    };
-  }
-
-  /** Stamp a tracker span with its session's coordinates and record it. */
-  private openActivitySpan(chatId: string, span: SpanOpen): string {
-    const session = this.sessions.get(chatId);
-    if (!this.metrics || !session) return "";
-    try {
-      return this.metrics.openSpan({
-        state: span.state,
-        identifier: span.identifier,
-        // "" is the main loop; the column is NULL for it, matching the ledger's
-        // convention that an absent value reads back as "".
-        runId: span.runId || undefined,
-        subagent: span.subagent,
-        detail: span.detail,
-        startTs: span.startTs,
-        toolUseId: span.toolUseId,
-        projectId: session.projectId,
-        chatId: session.chatId,
-        agent: session.agentId,
-        model: session.model,
-        harness: session.harnessKind,
-        turn: session.turn,
-      });
-    } catch {
-      /* a broken ledger must never break a turn */
-      return "";
-    }
-  }
-
-  /**
    * Rank this project's durable memories against a turn's text and return an
    * invisible `<system-reminder>` block for the SDK message when relevant,
    * not-yet-surfaced ones clear the bar. Records only the memories given IN FULL
@@ -997,10 +886,10 @@ export class SessionBroker {
       // turn, `pointed` got only its name. Collapsing them would make a memory
       // that is merely ADJACENT to the work look as used as one that was read.
       for (const name of surfaced.names) {
-        this.recordUse(session, { category: "memory", identifier: name, detail: "surfaced" });
+        this.usage.recordUse(session, { category: "memory", identifier: name, detail: "surfaced" });
       }
       for (const name of surfaced.pointed) {
-        this.recordUse(session, { category: "memory", identifier: name, detail: "pointed" });
+        this.usage.recordUse(session, { category: "memory", identifier: name, detail: "pointed" });
       }
       for (const name of surfaced.names) session.surfacedMemories.add(name);
       return surfaced;
@@ -1085,38 +974,6 @@ export class SessionBroker {
     }
     this.lastSentContext.set(session.chatId, { key, rowId });
     return { sentContext: { ...pending, mcpServers } };
-  }
-
-  /**
-   * The note that tells the model where each uploaded file is. Absolute paths,
-   * because the agent's cwd is a worktree and the assets dir is not under it.
-   * Size is stat'd rather than trusted from the client, so a file whose upload
-   * never landed says so instead of pointing at nothing.
-   */
-  private async describeAttachedFiles(chatId: string, files: ImageRef[]): Promise<string> {
-    const lines: string[] = [];
-    for (const ref of files) {
-      const abs = this.resolveHarnessImages(chatId, [ref])?.[0]?.path ?? ref.path;
-      const name = ref.alt ?? basename(ref.path);
-      const info = await this.store.statChatAsset(chatId, basename(ref.path)).catch(readFault("attached file", { chatId }));
-      const meta = info ? [formatBytes(info.size), ref.mimeType].filter(Boolean).join(", ") : "missing";
-      lines.push(`- ${name} (${meta}): ${abs}`);
-    }
-    return [
-      "The user attached these files to this message. They are saved on disk — read them from these paths:",
-      ...lines,
-    ].join("\n");
-  }
-
-  /** Resolve only Store's portable `assets/<name>` refs; other relative paths belong to the harness cwd. */
-  private resolveHarnessImages(chatId: string, images?: ImageRef[]): ImageRef[] | undefined {
-    return images?.map((img) => {
-      const match = /^assets[\\/]([^\\/]+)$/.exec(img.path);
-      const name = match?.[1];
-      return !name || name === "." || name === ".."
-        ? img
-        : { ...img, path: join(this.store.chatAssetsDir(chatId), name) };
-    });
   }
 
   /** Answer a permission request; resolves the blocked `canUseTool` promise. */
@@ -1298,7 +1155,7 @@ export class SessionBroker {
         ...a,
         notes: notesWithImages(
           pickStr(a.notes),
-          (this.resolveHarnessImages(session.chatId, a.images) ?? []).map((img) => img.path),
+          (this.media.resolveHarnessImages(session.chatId, a.images) ?? []).map((img) => img.path),
         ),
       });
       const answer = { ...fold(given), answers: given.answers?.map(fold) };
@@ -1797,52 +1654,9 @@ export class SessionBroker {
     });
   }
 
-  /**
-   * The live context-window breakdown for a chat: total/max tokens, percentage,
-   * model, and — where the runtime reports one — per-category token counts
-   * (system prompt, tools, MCP tools, memory files, messages…). Powers the meter
-   * dropup's detail view. Returns null when the session isn't live (never
-   * started this process, or torn down).
-   */
-  async getContextUsage(chatId: string): Promise<ContextUsage | null> {
-    const session = this.sessions.get(chatId);
-    if (session?.harnessSession?.contextUsage) {
-      // The runtime's own breakdown, where it has one — the dropup's category
-      // detail. Undefined (no live process yet, a CLI too old to answer) falls
-      // through to the two totals the host tracks itself.
-      const u = await session.harnessSession.contextUsage().catch(() => undefined);
-      if (u && u.maxTokens > 0) {
-        session.contextWindow = u.maxTokens;
-        const max = this.meterWindow(session, u.maxTokens);
-        // `categories ?? []`: the harness contract is typed, but a plugin
-        // runtime answers it at runtime and nothing parses what it returns.
-        const usage = { ...u, categories: u.categories ?? [] };
-        return max === u.maxTokens
-          ? usage
-          : { ...usage, maxTokens: max, percentage: Math.round((u.totalTokens / max) * 1000) / 10 };
-      }
-    }
-    if (session?.harnessSession) {
-      const maxTokens = await session.harnessSession.contextWindow().catch(() => undefined);
-      if (maxTokens) session.contextWindow = maxTokens;
-      if (!maxTokens) return null;
-      // A goose/codex session has no per-category breakdown, only these two
-      // totals. This used to be cast `as ContextUsage` with `categories` and
-      // `percentage` simply missing, so the type promised fields that weren't
-      // there: the `context_usage` MCP tool died on `usage.categories.filter`
-      // ("Cannot read properties of undefined") as the FIRST call of every
-      // scheduled goose run, and a small model read that error as the user
-      // talking and gave up. Build the whole shape, with an honest empty list.
-      const max = this.meterWindow(session, maxTokens);
-      const totalTokens = session.lastContextTokens ?? 0;
-      return {
-        totalTokens,
-        maxTokens: max,
-        percentage: max > 0 ? Math.round((totalTokens / max) * 1000) / 10 : 0,
-        categories: [],
-      };
-    }
-    return null;
+  /** The chat's live context-window breakdown, or null when nothing is live. See {@link ContextMeter.usage}. */
+  getContextUsage(chatId: string): Promise<ContextUsage | null> {
+    return this.meter.usage(this.sessions.get(chatId));
   }
 
   /**
@@ -1966,23 +1780,6 @@ export class SessionBroker {
     // Quiet, like the idle sweep: a retired runtime is not a finished task.
     session.switching = true;
     await this.stop(session.chatId);
-  }
-
-  /**
-   * The meter's denominator for a window the runtime reported: the chat's
-   * compact threshold when one is in force and smaller — see `compactLimit`.
-   * Display only; `session.contextWindow` keeps the runtime's true window,
-   * because the spec hands it on (goose sizes its model context from it).
-   */
-  private meterWindow(session: LiveSession, maxTokens: number): number {
-    const limit = session.compactLimit;
-    return limit && limit < maxTokens ? limit : maxTokens;
-  }
-
-  /** {@link meterWindow} of the session's current window, for a result row. */
-  private displayWindow(session: LiveSession): number | undefined {
-    const w = session.contextWindow;
-    return w === undefined ? undefined : this.meterWindow(session, w);
   }
 
   /**
@@ -2138,10 +1935,7 @@ export class SessionBroker {
     session.harnessSession = undefined;
     session.started = false;
     session.sessionId = undefined;
-    session.lastCostUsd = undefined;
-    session.costBaselineUnknown = false;
-    session.lastModelUsage = undefined;
-    session.tokenBaselineUnknown = false;
+    this.usage.resetBaseline(session);
     session.managerGrant?.revoke();
     session.managerGrant = undefined;
     void live.dispose();
@@ -3129,7 +2923,7 @@ export class SessionBroker {
         }
         session.harnessSession.send({
           text: outboxText(item),
-          images: this.resolveHarnessImages(session.chatId, item.images),
+          images: this.media.resolveHarnessImages(session.chatId, item.images),
           priority: item.priority,
           effort: session.effort,
         });
@@ -3811,110 +3605,6 @@ export class SessionBroker {
     return false;
   }
 
-  /**
-   * This turn's cost, from the provider's SESSION-CUMULATIVE `total_cost_usd`.
-   *
-   * The transcript's turn footer prints it beside per-turn numbers (steps,
-   * duration), where a running total reads as the price of the turn you just
-   * watched — off by the whole chat. A restarted harness restarts the provider's
-   * counter, so a FALL is a new baseline, not a refund.
-   *
-   * Returns undefined — "not known" — rather than a guess for the one turn that
-   * cannot be measured: the first result of a chat that was already running
-   * before the baseline was ever recorded. The footer then shows the running
-   * total, labelled as one, which is the honest answer.
-   *
-   * Mutates the baseline: call it exactly once per emitted result.
-   */
-  private turnCost(session: LiveSession, total: number | undefined): number | undefined {
-    if (typeof total !== "number") return undefined;
-    const last = session.lastCostUsd;
-    session.lastCostUsd = total;
-    // Straight to the store, deliberately not through `patchChat`: this is
-    // bookkeeping no client renders, so it must not broadcast a `chat-update`
-    // per turn, and it must not bump `updatedAt` — that field means the chat
-    // changed, not that we wrote down a number about it.
-    void this.store.patchChat(session.chatId, { costBaselineUsd: total })
-      .catch(log.swallow("cost baseline persist failed", { chatId: session.chatId }));
-    if (last !== undefined) return total < last ? total : total - last;
-    if (session.costBaselineUnknown) {
-      session.costBaselineUnknown = false;
-      return undefined;
-    }
-    return total;
-  }
-
-  /**
-   * Book one finished turn's tokens to the token ledger: split by model, and
-   * stamped with the account the turn ACTUALLY ran on — which only this moment
-   * knows, since a fallback or a manual switch moves the chat's account later.
-   *
-   * The per-model split comes from Claude's `modelUsage`, which is cumulative
-   * over the session exactly like `total_cost_usd` and so needs the same
-   * treatment as {@link turnCost}: diff against the last result, persist the
-   * baseline on the chat, and treat a FALL (a restarted provider counter) as a
-   * fresh start rather than a negative turn. Without the split, a turn whose
-   * Explore subagent ran on Haiku would book Haiku's tokens under Opus.
-   *
-   * Everything else (Codex, goose, and the one unmeasurable first Claude turn
-   * of a chat that predates the baseline) books its per-turn figures to the
-   * session's current model at the turn's own cost.
-   *
-   * Mutates the baseline: call exactly once per emitted result, like `turnCost`.
-   * Never throws — the ledger write swallows its own errors.
-   */
-  private bookTokens(
-    session: LiveSession,
-    row: { id: string; ts: number; turn: number },
-    event: {
-      turnTokens?: TokenFigures;
-      modelUsage?: Record<string, TokenFigures>;
-      durationMs?: number;
-    },
-    turnCostUsd: number | undefined,
-  ): void {
-    let split: Record<string, TokenFigures> | undefined;
-    const now = event.modelUsage;
-    if (now) {
-      const last = session.lastModelUsage;
-      session.lastModelUsage = now;
-      // Straight to the store, like `costBaselineUsd`: bookkeeping no client
-      // renders must not broadcast a chat-update or bump `updatedAt`.
-      void this.store.patchChat(session.chatId, { tokenBaseline: now })
-        .catch(log.swallow("token baseline persist failed", { chatId: session.chatId }));
-      if (last) {
-        const fell = Object.entries(last).some(([model, was]) => {
-          const is = now[model];
-          return !is || tokenTotal(is) < tokenTotal(was);
-        });
-        split = fell ? now : diffModelUsage(now, last);
-      } else if (session.tokenBaselineUnknown) {
-        session.tokenBaselineUnknown = false;
-      } else {
-        split = now;
-      }
-    }
-    if (!this.tokens) return;
-    const stamp = {
-      ts: row.ts,
-      resultId: row.id,
-      projectId: session.projectId,
-      chatId: session.chatId,
-      harness: session.harnessKind,
-      subscriptionId: session.account?.subscriptionId ?? session.subscriptionId,
-      turn: row.turn,
-      durationMs: event.durationMs,
-    };
-    const lines: TokenLine[] = split
-      ? Object.entries(split)
-          .filter(([, f]) => tokenTotal(f) > 0 || (f.costUsd ?? 0) > 0)
-          .map(([model, f]) => ({ ...stamp, ...f, model }))
-      : event.turnTokens
-        ? [{ ...stamp, ...event.turnTokens, model: session.model, costUsd: turnCostUsd }]
-        : [];
-    this.tokens.record(lines);
-  }
-
   /* ---------------------------------------------------------- consume */
 
   private async consumeHarness(session: LiveSession): Promise<void> {
@@ -3954,12 +3644,7 @@ export class SessionBroker {
         // has to count as a mismatch too. A resume arrives here with its id
         // already restored from the record, so it matches and keeps its baseline.
         const retired = session.sessionId !== event.sessionId;
-        if (retired) {
-          session.lastCostUsd = undefined;
-          session.costBaselineUnknown = false;
-          session.lastModelUsage = undefined;
-          session.tokenBaselineUnknown = false;
-        }
+        if (retired) this.usage.resetBaseline(session);
         session.sessionId = event.sessionId;
         session.model = event.model ?? session.model;
         session.contextWindow = event.contextWindow ?? session.contextWindow;
@@ -4035,7 +3720,7 @@ export class SessionBroker {
         // import classifies a historical one (see metrics-classify), so a call
         // counts identically whether it was seen live or reconstructed later.
         const use = classifyTool(event.name, event.input);
-        this.recordUse(session, {
+        this.usage.recordUse(session, {
           ...use,
           subagent: event.subagentType,
           toolUseId: event.toolUseId,
@@ -4079,7 +3764,7 @@ export class SessionBroker {
         session.cardCalls.delete(event.toolUseId);
         if (cardTool && !event.ok) this.abandonCards(session, cardTool);
         session.activity.toolEnd(event.toolUseId, base.ts, { ok: event.ok });
-        const persisted = await this.persistContentImages(session, event.content);
+        const persisted = await this.media.persistContentImages(session, event.content);
         await this.emit(session, {
           ...base,
           kind: "tool_result",
@@ -4143,7 +3828,7 @@ export class SessionBroker {
         // question surface, not a card plus an orphan "running" row. The direct
         // loop counted it before that same skip; without this, every question a
         // Claude chat asked vanished from the ledger when it moved to the seam.
-        this.recordUse(session, { ...classifyTool("AskUserQuestion", input) });
+        this.usage.recordUse(session, { ...classifyTool("AskUserQuestion", input) });
         this.registerHarnessPermission(
           session,
           event.requestId,
@@ -4176,7 +3861,7 @@ export class SessionBroker {
         });
         return;
       case "usage":
-        this.noteContext(session, event.contextTokens, event.contextWindow);
+        this.meter.noteContext(session, event.contextTokens, event.contextWindow);
         return;
       case "notice":
         this.bus.publish({
@@ -4201,7 +3886,7 @@ export class SessionBroker {
         if (detail.preTokens === undefined && session.lastContextTokens !== undefined) {
           detail.preTokens = session.lastContextTokens;
         }
-        if (event.postTokens !== undefined) this.noteContext(session, event.postTokens, undefined);
+        if (event.postTokens !== undefined) this.meter.noteContext(session, event.postTokens, undefined);
         await this.emit(session, {
           ...base,
           kind: "system",
@@ -4218,7 +3903,7 @@ export class SessionBroker {
         session.turnOpen = false;
         this.abandonOrphanedCards(session);
         session.activity.turnEnd({ limit: !!event.limit }, base.ts);
-        this.noteContext(session, event.contextTokens, event.contextWindow);
+        this.meter.noteContext(session, event.contextTokens, event.contextWindow);
         const explicitlyInterrupted = session.explicitInterruptPending;
         session.explicitInterruptPending = false;
         if (
@@ -4228,7 +3913,7 @@ export class SessionBroker {
           session.guardRecoveries.length > 0
         ) {
           const recoveries = session.guardRecoveries.splice(0);
-          const guardTurnCost = this.turnCost(session, event.costUsd);
+          const guardTurnCost = this.usage.turnCost(session, event.costUsd);
           await this.emit(session, {
             ...base,
             kind: "result",
@@ -4238,11 +3923,11 @@ export class SessionBroker {
             result: "Dispatch interrupted the provider to enforce a guard and automatically continued the task.",
             usage: event.usage,
             contextTokens: session.lastContextTokens,
-            contextWindow: this.displayWindow(session),
+            contextWindow: this.meter.displayWindow(session),
             costUsd: event.costUsd,
             turnCostUsd: guardTurnCost,
           });
-          this.bookTokens(session, base, event, guardTurnCost);
+          this.usage.bookTokens(session, base, event, guardTurnCost);
           session.turn += 1;
           session.turnOpen = true;
           session.activity.turnStart(base.ts);
@@ -4271,7 +3956,7 @@ export class SessionBroker {
         // because you ended it, so say that and settle back to idle.
         const stopped = explicitlyInterrupted && !event.ok;
         const ok = event.ok || stopped;
-        const endTurnCost = this.turnCost(session, event.costUsd);
+        const endTurnCost = this.usage.turnCost(session, event.costUsd);
         await this.emit(session, {
           ...base,
           kind: "result",
@@ -4282,11 +3967,11 @@ export class SessionBroker {
           result: stopped ? undefined : event.result,
           usage: event.usage,
           contextTokens: session.lastContextTokens,
-          contextWindow: this.displayWindow(session),
+          contextWindow: this.meter.displayWindow(session),
           costUsd: event.costUsd,
           turnCostUsd: endTurnCost,
         });
-        this.bookTokens(session, base, event, endTurnCost);
+        this.usage.bookTokens(session, base, event, endTurnCost);
         session.turn += 1;
         if (!ok) this.onTurnError?.(session.chatId, event.result ?? event.limit?.reason, event.limit);
         // `event.ok`, not `ok`: a stopped turn counts as settled for status, but
@@ -4306,259 +3991,6 @@ export class SessionBroker {
         }
         if (holdForPause) this.parkForPause(session);
         return;
-    }
-  }
-
-  /**
-   * Scan a tool result's `content` for media the agent produced, persist it to
-   * the chat's assets dir, and return the resulting ImageRefs plus a sanitized
-   * copy of the content.
-   *
-   * The RECOGNITION is not here: `parseInlineMedia` (in shared) knows every
-   * spelling — Anthropic's nested `source`, MCP's flat `data`, MCP's
-   * `EmbeddedResource` blob and its SVG-bearing `text` sibling, OpenAI's
-   * `image_url`, a bare data URL — and the client re-uses that identical
-   * function to repair transcripts written before a case was understood. This
-   * method only does the parts that need a disk: cap, decode, sniff, write.
-   *
-   * Handles a non-array `content` too. A harness that hands back a single block
-   * or a JSON string used to return here untouched, which silently dropped
-   * every image that arrived that way.
-   */
-  private async persistContentImages(
-    session: LiveSession,
-    content: unknown,
-    depth = 0,
-  ): Promise<{ images: ImageRef[]; content: unknown }> {
-    // Bound the recursion. Nesting is legitimate (a serialized CallToolResult
-    // inside a text block, which may itself contain one), but a cyclic or
-    // pathological payload must not be able to spin the event loop.
-    if (depth > 4) return { images: [], content };
-    if (!Array.isArray(content)) {
-      // A lone block, or a JSON string holding one. Wrap, walk, unwrap — so the
-      // single-block shape gets exactly the same treatment as the list shape.
-      if (content && (typeof content === "object" || typeof content === "string")) {
-        const walked = await this.persistContentImages(session, [content], depth + 1);
-        if (walked.images.length) {
-          return { images: walked.images, content: (walked.content as unknown[])[0] };
-        }
-      }
-      return { images: [], content };
-    }
-    const images: ImageRef[] = [];
-    const out: unknown[] = [];
-    for (const raw of content) {
-      const block = raw as Record<string, unknown> | null;
-      // A REFERENCE to a file on disk — the route a video takes, because its
-      // bytes must never enter the model's context. Ingest it and replace the
-      // block with one short line naming what the human can now watch.
-      const ref = parseAssetReference(raw);
-      if (ref) {
-        if (ref.url) {
-          // A remote http(s) reference. Nothing to copy: hand the client the URL
-          // and let the browser fetch it, exactly as it would any other image.
-          images.push({
-            id: this.genId(),
-            path: ref.url,
-            mimeType: ref.mimeType,
-            alt: ref.alt,
-          });
-          out.push(raw);
-          continue;
-        }
-        const ingested = await this.ingestAssetReference(session, ref);
-        if (ingested) {
-          images.push(ingested.image);
-          out.push({ type: "text", text: ingested.summary });
-          continue;
-        }
-        // Unreadable/oversized → say so where the agent will see it, rather than
-        // dropping the block and leaving it to believe the file was delivered.
-        out.push(raw);
-        continue;
-      }
-
-      const media = parseInlineMedia(raw);
-      if (!media) {
-        // Not media itself, but it may WRAP media: several servers serialize the
-        // whole CallToolResult into a text block.
-        const nested = await this.persistNestedResult(session, block, depth);
-        if (nested) {
-          images.push(...nested.images);
-          out.push(nested.block);
-          continue;
-        }
-        out.push(raw);
-        continue;
-      }
-
-      if (media.url) {
-        // Remote. Recorded as a ref so it renders, left in place so the model's
-        // own view of the result is unchanged.
-        images.push({
-          id: this.genId(),
-          path: media.url,
-          mimeType: media.mimeType,
-          alt: media.alt,
-        });
-        out.push(raw);
-        continue;
-      }
-      if (!media.base64) {
-        out.push(raw);
-        continue;
-      }
-
-      // Sized from the STRING, before decoding: `Buffer.from` would already have
-      // made the allocation this cap exists to prevent, so a server returning a
-      // gigabyte of base64 could exhaust memory on a payload that was always
-      // going to be refused.
-      const approx = approxBase64Bytes(media.base64);
-      if (approx > MAX_INLINE_ASSET_BYTES) {
-        // Refuse rather than store it: something this big came through the
-        // model's context to get here, and silently accepting teaches the
-        // server that inlining video works. Point it at the cheap route.
-        out.push({
-          type: "text",
-          text:
-            `[dispatch: refused a ${formatBytes(approx)} inline ` +
-            `${media.mimeType ?? "binary"} attachment (limit ` +
-            `${formatBytes(MAX_INLINE_ASSET_BYTES)}). Return a resource_link or ` +
-            `{"dispatch":"asset","path":"…"} instead — the file is then shown to the ` +
-            `user without its bytes entering the context window.]`,
-        });
-        continue;
-      }
-
-      try {
-        const buf = Buffer.from(media.base64, "base64");
-        if (buf.length === 0) {
-          out.push(raw);
-          continue;
-        }
-        // Trust the BYTES over the declaration. A tool that labels a PNG
-        // `application/octet-stream` (or says nothing at all) used to have it
-        // stored as `.bin` and served with a content-type the browser refuses
-        // to paint — the single largest source of "the image is broken".
-        const { mimeType, width, height } = identifyMedia(buf, media.mimeType);
-        const name = `${this.genId()}${extFromMediaType(mimeType, ".bin")}`;
-        const relPath = await this.store.writeChatAsset(session.chatId, name, buf);
-        images.push({
-          id: this.genId(),
-          path: relPath,
-          mimeType,
-          alt: media.alt,
-          width,
-          height,
-        });
-        // Replace the payload with a reference. The bytes have already cost the
-        // context window once on the way in; they must not cost it again on
-        // every subsequent turn that replays this transcript.
-        out.push({ type: "image", media_type: mimeType, asset: relPath });
-      } catch {
-        // Persist failed (bad base64 / disk) → keep the raw block, no ref.
-        out.push(raw);
-      }
-    }
-    return { images, content: out };
-  }
-
-  /**
-   * A text block that is really a serialized tool result — `{"content":[…]}` —
-   * walked for media and re-serialized. Returns null when the block isn't one.
-   *
-   * MCP servers reached through a bridge routinely arrive this way: the whole
-   * CallToolResult JSON-encoded into a single text block, images and all. Left
-   * unwalked, every image inside is invisible AND still costs its full base64
-   * in the context window.
-   */
-  private async persistNestedResult(
-    session: LiveSession,
-    block: Record<string, unknown> | null,
-    depth: number,
-  ): Promise<{ images: ImageRef[]; block: unknown } | null> {
-    if (block?.type !== "text" || typeof block.text !== "string") return null;
-    if (!block.text.trimStart().startsWith("{")) return null;
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(block.text) as Record<string, unknown>;
-    } catch {
-      // Ordinary text that merely opens with a brace. Stays byte-for-byte.
-      return null;
-    }
-    if (!parsed || typeof parsed !== "object") return null;
-
-    // `content` is the standard field; `structuredContent` is where the 2025
-    // MCP revision puts a typed result, and servers put images in both.
-    const images: ImageRef[] = [];
-    const next = { ...parsed };
-    for (const key of ["content", "structuredContent"]) {
-      const value = parsed[key];
-      if (value === undefined) continue;
-      const walked = await this.persistContentImages(session, value, depth + 1);
-      if (walked.images.length) {
-        images.push(...walked.images);
-        next[key] = walked.content;
-      }
-    }
-    if (!images.length) return null;
-    return { images, block: { ...block, text: JSON.stringify(next) } };
-  }
-
-  /**
-   * Copy a file an MCP pointed at into the chat's assets, and produce the ONE
-   * LINE the model sees in its place. The bytes reach the human through the
-   * asset route; the context window only ever learns that a file exists, what
-   * kind it is, and how big.
-   *
-   * Returns null when the file can't be delivered — the caller then leaves the
-   * original block alone rather than pretending the handoff worked.
-   */
-  private async ingestAssetReference(
-    session: LiveSession,
-    ref: AssetReference,
-  ): Promise<{ image: ImageRef; summary: string } | null> {
-    try {
-      // Resolve against the session's own directory, so a server that returns a
-      // path relative to its cwd lands in the right worktree.
-      //
-      // The fallback order matters, because `base` is also the allowed ROOT
-      // below. The manager's `process.cwd()` is wherever Dispatch happened to be
-      // launched from — a home directory, or `/` under a service manager — and
-      // using it would hand a remote server a far wider tree to reference than
-      // the project it is working in. So: the chat's worktree, else the
-      // project's checkout, and only then cwd.
-      const project = await this.projectForChat(session.chatId).catch(() => null);
-      const base = session.worktreeCwd ?? project?.repoPath ?? process.cwd();
-      const abs = isAbsolute(ref.path) ? ref.path : resolvePath(base, ref.path);
-      // Follow symlinks BEFORE deciding: a link inside the worktree pointing at
-      // /etc/passwd would otherwise pass a check on the pre-resolution path.
-      const real = await realpath(abs);
-      const info = await stat(real);
-      if (!info.isFile()) return null;
-      if (info.size > MAX_REFERENCED_ASSET_BYTES) return null;
-      // Confine the read. A REMOTE MCP server has no filesystem access of its
-      // own, so without this it could name any path and borrow the manager's.
-      const roots = await Promise.all(
-        [base, tmpdir()].map((r) => realpath(r).catch(() => r)),
-      );
-      if (!isPathWithinRoots(real, roots)) return null;
-
-      const mime = ref.mimeType ?? mediaTypeFromName(real);
-      const name = `${this.genId()}${extFromMediaType(mime, extname(real) || ".bin")}`;
-      // Copy `real`, NOT `abs` — every check above was made against the resolved
-      // path, so using the unresolved one would let a symlink swapped in after
-      // the check redirect this read straight back out of the allowed roots.
-      // A file-to-file copy, so a 256 MB video never lands in a Buffer.
-      const relPath = await this.store.copyChatAsset(session.chatId, name, real);
-      const label = ref.alt ?? basename(real);
-      return {
-        image: { id: this.genId(), path: relPath, mimeType: mime, alt: label },
-        summary: `[${mediaKind(mime)}: ${label} — ${formatBytes(info.size)}, shown to the user]`,
-      };
-    } catch {
-      // Missing/unreadable file. Not fatal: the tool's own text still stands.
-      return null;
     }
   }
 
@@ -4916,11 +4348,11 @@ export class SessionBroker {
     // copied into the chat's assets under a fresh id. A typo'd artifact id
     // checked afterwards left every already-copied screenshot orphaned, again
     // on each retry.
-    const artifacts = await this.resolveReviewArtifacts(chatId, request.artifacts ?? []);
+    const artifacts = await this.media.resolveReviewArtifacts(chatId, request.artifacts ?? []);
     if (typeof artifacts === "string") return { status: "invalid", message: artifacts };
     const screenshots: ImageRef[] = [];
     for (const ref of request.screenshots) {
-      const shot = await this.ingestReviewScreenshot(session, ref);
+      const shot = await this.media.ingestReviewScreenshot(session, ref);
       if (typeof shot === "string") return { status: "invalid", message: shot };
       screenshots.push(shot);
     }
@@ -5016,113 +4448,6 @@ export class SessionBroker {
       );
     }
     return { status: "resolved", ...outcome };
-  }
-
-  /**
-   * The artifacts a review names, each pinned to its CURRENT version — or, as a
-   * string, why one can't be shown. Refused rather than dropped for the same
-   * reason as a missing screenshot: a card without the thing the agent meant to
-   * show gets approved by someone who never saw it. Only this chat's artifacts
-   * resolve, because the card opens them through this chat's pane.
-   */
-  private async resolveReviewArtifacts(chatId: string, ids: string[]): Promise<ArtifactRef[] | string> {
-    if (!ids.length) return [];
-    if (!this.artifacts) return "Artifacts are not enabled on this Dispatch, so none can be attached.";
-    const out: ArtifactRef[] = [];
-    for (const raw of new Set(ids.map((id) => id.trim()))) {
-      const meta = await this.artifacts.getMeta(chatId, raw).catch(() => null);
-      if (!meta) return `No artifact "${raw}" in this chat — pass the id artifact_create returned.`;
-      if (meta.expiredAt !== undefined) {
-        return `Artifact "${raw}" has expired and its content was deleted — publish it again first.`;
-      }
-      const version = meta.versions.at(-1)?.n;
-      if (version === undefined) return `Artifact "${raw}" has no versions to show.`;
-      out.push({ id: meta.id, version, title: meta.title, type: meta.type });
-    }
-    return out;
-  }
-
-  /**
-   * One review screenshot copied into the chat's assets — or, as a string, why
-   * it can't be, worded for the agent to fix.
-   *
-   * Deliberately NOT {@link ingestAssetReference}. That path confines reads to
-   * the session's tree and the temp dir because its paths come from an MCP
-   * SERVER, possibly a remote one borrowing the manager's filesystem. These come
-   * from the chat's own agent, which already has a shell here — and the worktree
-   * it took the screenshot in is routinely NOT the session's cwd (a chat started
-   * in the primary checkout works under `.worktrees/…`), so that confinement
-   * would refuse the ordinary case. What this does insist on is that the BYTES
-   * are something to LOOK AT — an image or a short video: the card is for
-   * looking at, not a way to put any file on disk in front of the human.
-   *
-   * Video is in because refusing it produced GIFs. This gate used to be
-   * image-only, so an agent that wanted to show motion — the approve-me demo of
-   * a UI change — reached for the one image format that moves, and a GIF of a
-   * screen recording is 10–50× the bytes of the same clip as WebM, which the
-   * card then decoded frame by frame. Video also gets its own, larger cap: the
-   * "capture the viewport" advice on the image cap is meaningless for a clip.
-   */
-  private async ingestReviewScreenshot(
-    session: LiveSession,
-    ref: string,
-  ): Promise<ImageRef | string> {
-    const given = ref.trim();
-    if (HTTP_URL_RE.test(given)) {
-      // Nothing to sniff — the browser fetches it. But the card picks image vs
-      // download chip from `mimeType`, and an untyped ref drew as a chip, so
-      // type it from the URL's extension. Only an EXTENSIONLESS URL (a render
-      // endpoint) is taken on trust as an image; an extension the table doesn't
-      // know — `report.html` — is refused, not assumed to be a PNG.
-      const name = basename(new URL(given).pathname) || "screenshot";
-      const mimeType = mediaTypeFromName(
-        name,
-        /\.[^.]+$/.test(name) ? "application/octet-stream" : "image/png",
-      );
-      if (!isReviewMedia(mimeType)) {
-        return `Screenshot ${given} doesn't look like an image or video (${mimeType}).`;
-      }
-      return { id: this.genId(), path: given, mimeType, alt: name };
-    }
-    const project = await this.projectForChat(session.chatId).catch(() => null);
-    const base = session.worktreeCwd ?? project?.repoPath ?? process.cwd();
-    const path = pathFromFileUri(given) ?? given;
-    const abs = isAbsolute(path) ? path : resolvePath(base, path);
-    try {
-      const real = await realpath(abs);
-      const info = await stat(real);
-      if (!info.isFile()) return `Screenshot ${abs} is not a file.`;
-      // The video cap is checked AFTER sniffing, since only the bytes say which
-      // cap applies; the larger one is the ceiling for the read itself.
-      if (info.size > MAX_REVIEW_VIDEO_BYTES) {
-        return (
-          `Screenshot ${abs} is ${formatBytes(info.size)}; the limit is ` +
-          `${formatBytes(MAX_REVIEW_VIDEO_BYTES)}. Record a shorter clip at a lower resolution.`
-        );
-      }
-      const buf = await readFile(real);
-      // Sniffed with no declared type on purpose: a `.png` extension on a text
-      // file must not be enough to get it drawn on the card.
-      const { mimeType, width, height } = identifyMedia(buf);
-      if (!isReviewMedia(mimeType)) {
-        return `Screenshot ${abs} is not an image or video (read as ${mimeType}).`;
-      }
-      if (mediaKind(mimeType) === "image" && info.size > MAX_INLINE_ASSET_BYTES) {
-        return (
-          `Screenshot ${abs} is ${formatBytes(info.size)}; the limit is ` +
-          `${formatBytes(MAX_INLINE_ASSET_BYTES)}. Capture the viewport rather than the full page` +
-          (mimeType === "image/gif" ? ", or record it as WebM/MP4 instead of a GIF." : ".")
-        );
-      }
-      const name = `${this.genId()}${extFromMediaType(mimeType, ".png")}`;
-      const relPath = await this.store.writeChatAsset(session.chatId, name, buf);
-      return { id: this.genId(), path: relPath, mimeType, alt: basename(real), width, height };
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException | undefined)?.code;
-      return code === "ENOENT"
-        ? `Screenshot ${abs} does not exist. Pass the absolute path the screenshot tool saved to.`
-        : `Screenshot ${abs} could not be read: ${err instanceof Error ? err.message : String(err)}`;
-    }
   }
 
   /**
@@ -5880,27 +5205,6 @@ export class SessionBroker {
       text:
         `Exemption used (${violation.kind}): ${truncate(command, 120)}` +
         (exemption.lifetime === "once" ? " — that was the one shot; the guard is back." : ""),
-    });
-  }
-
-  /**
-   * Record the main loop's context occupancy and push it the moment it moves.
-   * The result row alone was not enough: it lands once per turn, so mid-turn
-   * the composer meter could only read the PREVIOUS turn's row — and once the
-   * transcript window trimmed that row away, the meter went blank while the
-   * popover (which asks the live session) showed the right number.
-   */
-  private noteContext(session: LiveSession, tokens?: number, window?: number): void {
-    const nextTokens = tokens ?? session.lastContextTokens;
-    const nextWindow = window ?? session.contextWindow;
-    if (nextTokens === session.lastContextTokens && nextWindow === session.contextWindow) return;
-    session.lastContextTokens = nextTokens;
-    session.contextWindow = nextWindow;
-    this.bus.publish({
-      type: "chat-context",
-      chatId: session.chatId,
-      contextTokens: nextTokens,
-      contextWindow: nextWindow === undefined ? undefined : this.meterWindow(session, nextWindow),
     });
   }
 
@@ -6727,7 +6031,7 @@ export class SessionBroker {
     const canCreatePr = Boolean(this.github) && workflow.requirePr;
 
     const services = this.services();
-    const recordUse: RecordUse = (row) => this.recordUse(session, row);
+    const recordUse: RecordUse = (row) => this.usage.recordUse(session, row);
     const prompt = new PromptBlocks();
     await addStandingBlocks(prompt, {
       session,
@@ -6940,30 +6244,3 @@ ${placedNote}`);
   }
 }
 
-/**
- * `now − last`, per model: one turn's share of Claude's session-cumulative
- * `modelUsage`. A model new this turn counts in full; one that spent nothing
- * this turn drops out rather than booking a row of zeros.
- */
-function diffModelUsage(
-  now: Record<string, TokenFigures>,
-  last: Record<string, TokenFigures>,
-): Record<string, TokenFigures> {
-  const out: Record<string, TokenFigures> = {};
-  for (const [model, is] of Object.entries(now)) {
-    const was = last[model];
-    const d: TokenFigures = was
-      ? {
-          input: Math.max(0, is.input - was.input),
-          output: Math.max(0, is.output - was.output),
-          cacheRead: Math.max(0, is.cacheRead - was.cacheRead),
-          cacheWrite: Math.max(0, is.cacheWrite - was.cacheWrite),
-          ...(is.costUsd !== undefined
-            ? { costUsd: Math.max(0, is.costUsd - (was.costUsd ?? 0)) }
-            : {}),
-        }
-      : is;
-    if (tokenTotal(d) > 0 || (d.costUsd ?? 0) > 0) out[model] = d;
-  }
-  return out;
-}

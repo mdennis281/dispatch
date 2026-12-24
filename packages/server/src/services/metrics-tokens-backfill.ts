@@ -8,7 +8,7 @@
  *   - THE MODEL. A result row has none. The closest main-loop assistant row
  *     before it does, which is right for the main loop — but a historical
  *     turn's subagent spend on another model is booked under the main one.
- *     Live rows split by model (see `SessionBroker.bookTokens`); history can't.
+ *     Live rows split by model (see `UsageLedger.bookTokens`); history can't.
  *   - THE ACCOUNT. Only the chat's CURRENT account survives on its record. An
  *     imported turn is booked to that account (its pin, else the provider's
  *     current default), which is wrong for exactly the chats that were moved
