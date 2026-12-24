@@ -64,8 +64,6 @@ import type {
   MessagePart,
   ImageRef,
   SendMode,
-  AgentConfig,
-  ModeConfig,
   McpServerConfig,
   ContextUsage,
   ResolvedReviewAgent,
@@ -74,16 +72,11 @@ import type {
   PRRef,
   HarnessKind,
   QueueEntryKind,
-  QueueTier,
 } from "@dispatch/shared";
 import {
-  BUILTIN_MODE_CONFIGS,
   GLOBAL_MODE_ID,
   isGlobalProject,
   isProtectedMode,
-  enforceGlobalPosture,
-  isAutoAllowed,
-  withAutoAllowed,
   DEFAULT_MAX_ACTIVE_SESSIONS,
   composeMessageText,
   parseMcpToolName,
@@ -102,7 +95,6 @@ import {
   type ResolvedAgentContext,
 } from "@dispatch/shared";
 import type { AppSettings, Store } from "../store/index.js";
-import { unreadable } from "../store/unreadable.js";
 import type { EventBus } from "../bus.js";
 import type { ChatMessenger } from "./chat-messenger.js";
 import type { TerminalService } from "./terminal.js";
@@ -175,9 +167,7 @@ import {
   PROVIDER_UNAVAILABLE,
   type ProviderUnavailable,
   isReservedServerName,
-  resolveChatPosture,
   resolveLayered,
-  type ChatPosture,
   ISSUE_HANDLE_KIND,
 } from "@dispatch/shared";
 import { logger } from "../log.js";
@@ -227,9 +217,11 @@ import {
   leadWithToolMap,
   PromptBlocks,
 } from "./broker/prompt-blocks.js";
+import { PostureLookup } from "./broker/posture.js";
 import { sessionDirs } from "./broker/repo-resolver.js";
 import { SecretCards } from "./broker/secret-cards.js";
 import { exposeSkills } from "./broker/session-skills.js";
+import { SlotRules } from "./broker/slot-rules.js";
 import { ToolGuards } from "./broker/tool-guards.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
@@ -292,12 +284,6 @@ const STOP_TIMEOUT_MS = 5_000;
 /** The tracker id of the span a chat holds while it waits to RESUME. */
 const RESUME_SLOT_ID = "slot:resume";
 
-/** The PR number in a `owner/repo#N` catalog key. */
-function prNumberOfKey(key: string): number | undefined {
-  const m = /#(\d+)$/.exec(key);
-  return m ? Number(m[1]) : undefined;
-}
-
 /* =============================================================== SessionBroker */
 
 export class SessionBroker {
@@ -311,7 +297,7 @@ export class SessionBroker {
    *  setting you have to restart the server to apply is a restart, not a
    *  setting. */
   private cap: number;
-  /** `AppSettings.reviewersSkipCap` — see {@link uncapped}. */
+  /** `AppSettings.reviewersSkipCap` — see {@link SlotRules.uncapped}. */
   private reviewersSkipCap = false;
   /** True while `pump` is draining — see the guard there. */
   private pumping = false;
@@ -455,6 +441,8 @@ export class SessionBroker {
   private readonly guards: ToolGuards;
   private readonly secretCards: SecretCards;
   private readonly mcpRefresh: McpRefresh;
+  private readonly posture: PostureLookup;
+  private readonly slots: SlotRules;
 
   private readonly sessions = new Map<string, LiveSession>();
   /**
@@ -465,7 +453,7 @@ export class SessionBroker {
   private readonly lastSentContext = new Map<string, { key: string; rowId: string }>();
   /**
    * Chats parked for a slot — cold starts AND resumes (see {@link QueueEntry}).
-   * Not a FIFO: {@link drainQueue} picks by {@link tierOf}, oldest first within
+   * Not a FIFO: {@link drainQueue} picks by {@link SlotRules.tierOf}, oldest first within
    * a tier. Push order is kept only as the tie-break.
    */
   private queue: QueueEntry[] = [];
@@ -478,7 +466,7 @@ export class SessionBroker {
   private pauseState: PauseState | undefined;
   /**
    * Per-project pauses, keyed by project id. The same gate as `pauseState`,
-   * applied only to that project's chats — see {@link pauseFor}.
+   * applied only to that project's chats — see {@link SlotRules.pauseFor}.
    */
   private projectPauses = new Map<string, PauseState>();
   /** Per-chat pauses, keyed by chat id — the narrowest scope of the same gate. */
@@ -571,6 +559,20 @@ export class SessionBroker {
       sessions: this.sessions,
       raiseCard: (session, toolName, input, o) => this.handlePermission(session, toolName, input, o),
       requestApproval: (chatId, o) => this.requestApproval(chatId, o),
+    });
+    this.posture = new PostureLookup({
+      store: this.store,
+      projectConfig: this.projectConfig,
+      plugins: () => this.plugins,
+    });
+    this.slots = new SlotRules({
+      sessions: this.sessions,
+      queue: () => this.queue,
+      cap: () => this.cap,
+      reviewersSkipCap: () => this.reviewersSkipCap,
+      pauseState: () => this.pauseState,
+      projectPauses: () => this.projectPauses,
+      chatPauses: () => this.chatPauses,
     });
     this.mcpRefresh = new McpRefresh({
       store: this.store,
@@ -693,7 +695,7 @@ export class SessionBroker {
     // has moved on from — so the request is stashed and every line below is
     // re-run at flush. See `LiveSession.pendingSends`.
     const sendMode: SendMode = (typeof opts === "string" ? undefined : opts.sendMode) ?? "steer";
-    if (sendMode !== "steer" && this.isTurnLive(session)) {
+    if (sendMode !== "steer" && this.slots.isTurnLive(session)) {
       session.pendingSends.push({
         text,
         // The mode is dropped: the flush re-enters this method once the turn has
@@ -717,7 +719,7 @@ export class SessionBroker {
     // message nobody answered, sit in the outbox, and fail at turn start — and
     // the composer would already have cleared the draft. A send that steers a
     // LIVE turn is let through: the provider is evidently running it.
-    if (!this.isTurnLive(session)) await this.assertProviderAvailable(session);
+    if (!this.slots.isTurnLive(session)) await this.assertProviderAvailable(session);
     // A fast Send after selecting a persona must wait for the idle runtime to retire.
     if (session.personaChange) await session.personaChange.catch(() => {});
     // A model switch or Settings edit moved this chat's compact threshold.
@@ -727,7 +729,7 @@ export class SessionBroker {
     // of a session that was still `create()`'s placeholder — so the transcript
     // said `medium` while the session started at the app's `high`. Cheap: it
     // returns at once when every field is pinned.
-    await this.refreshInheritedPosture(session);
+    await this.posture.refreshInheritedPosture(session);
     const o: SendOptions = typeof opts === "string" ? { priority: opts } : opts;
     if (o.effort) this.applyEffort(session, o.effort);
 
@@ -755,7 +757,7 @@ export class SessionBroker {
       );
     }
 
-    const steering = this.isTurnLive(session);
+    const steering = this.slots.isTurnLive(session);
     const id = this.genId();
 
     // Auto-surface the durable memories most relevant to THIS turn: a
@@ -1018,7 +1020,7 @@ export class SessionBroker {
       };
       void admitted.then(answer, answer);
       if (resolution.decision === "allow" && resolution.remember) {
-        void this.rememberAutoAllow(pending.toolName);
+        void this.posture.rememberAutoAllow(pending.toolName);
       }
 
       this.recordResolvedPermission(
@@ -1297,8 +1299,8 @@ export class SessionBroker {
     const session = this.mustGet(chatId);
     // Both reads come before any change, so a mode that cannot be read throws with the chat as it was.
     const unpinned = { ...session, pins: { ...session.pins, modeId: undefined } };
-    const target = modeId ?? (await this.resolvePosture(unpinned)).modeId.effective;
-    const resolved = await this.resolveMode(target);
+    const target = modeId ?? (await this.posture.resolvePosture(unpinned)).modeId.effective;
+    const resolved = await this.posture.resolveMode(target);
     if (modeId === null) delete session.pins.modeId;
     else session.pins.modeId = modeId;
     session.modeId = target;
@@ -1308,7 +1310,7 @@ export class SessionBroker {
     // switched OUT of one stayed restricted — in both directions the guard
     // was enforcing a mode the chat was no longer in.
     const policyBefore = toolPolicyKey(session);
-    this.stampModeGate(session, resolved);
+    this.posture.stampModeGate(session, resolved);
     // The guard is now right, but the RUNTIME's tool catalogue is not: those
     // lists are fixed when the session is created, and `setPermissionMode`
     // does not revisit them. So a chat switched out of a restrictive mode
@@ -1374,7 +1376,7 @@ export class SessionBroker {
     let next: Effort;
     if (effort === null) {
       delete session.pins.effort;
-      next = (await this.resolvePosture(session)).effort.effective;
+      next = (await this.posture.resolvePosture(session)).effort.effective;
     } else {
       session.pins.effort = effort;
       next = effort;
@@ -1437,7 +1439,7 @@ export class SessionBroker {
     let next: string | undefined;
     if (pin === undefined) {
       delete session.pins.model;
-      next = (await this.resolvePosture(session)).model.effective;
+      next = (await this.posture.resolvePosture(session)).model.effective;
     } else {
       session.pins.model = pin;
       next = pin;
@@ -1783,7 +1785,7 @@ export class SessionBroker {
    */
   private async compactIfPastThreshold(session: LiveSession, ok: boolean): Promise<void> {
     // A compaction is a turn like any other; a pause holds it too.
-    if (!ok || this.pauseFor(session)) return;
+    if (!ok || this.slots.pauseFor(session)) return;
     const settings = await this.store.settingsOrNull();
     const limit = this.compactThreshold(session, settings);
     if (!limit || (session.lastContextTokens ?? 0) < limit) return;
@@ -2172,14 +2174,14 @@ export class SessionBroker {
   interruptionSnapshot(): InterruptionSnapshot[] {
     const out: InterruptionSnapshot[] = [];
     for (const session of this.sessions.values()) {
-      if (!this.isTurnLive(session) && session.status !== "queued") continue;
+      if (!this.slots.isTurnLive(session) && session.status !== "queued") continue;
       // Parked by the pause with nothing of the human's held. The persisted
       // pause briefs it on resume; a restart ticket too would hand it a second
       // "carry on" in the same turn.
       if (
         session.status === "queued" &&
         session.outbox.length === 0 &&
-        this.interruptedByPause(session)
+        this.slots.interruptedByPause(session)
       ) {
         continue;
       }
@@ -2289,32 +2291,6 @@ export class SessionBroker {
     this.publishScheduler();
   }
 
-  /**
-   * The pause holding this chat, if any: the global one, else its project's.
-   * Every gate asks this rather than reading `pauseState`, so a project pause
-   * closes exactly the doors the global one does — for that project only.
-   */
-  private pauseFor(
-    session: Pick<LiveSession, "projectId" | "chatId"> | undefined,
-  ): PauseState | undefined {
-    if (this.pauseState) return this.pauseState;
-    if (!session) return undefined;
-    return this.projectPauses.get(session.projectId) ?? this.chatPauses.get(session.chatId);
-  }
-
-  /**
-   * Was this chat cut off by a pause still in force? Checks EVERY scope, not
-   * just {@link pauseFor}'s answer: a chat a project pause interrupted is still
-   * owed its project brief while a global pause sits on top of it.
-   */
-  private interruptedByPause(session: LiveSession): boolean {
-    return [
-      this.pauseState,
-      this.projectPauses.get(session.projectId),
-      this.chatPauses.get(session.chatId),
-    ].some((p) => p?.interrupted.includes(session.chatId) ?? false);
-  }
-
   /** Per-chat pauses in force, keyed by chat id. */
   get chatPauseStates(): Record<string, PauseState> {
     return Object.fromEntries(this.chatPauses);
@@ -2335,7 +2311,7 @@ export class SessionBroker {
     const existing = this.chatPauses.get(chatId);
     if (existing) return existing;
     const session = this.sessions.get(chatId);
-    const live = session && this.isTurnLive(session) ? [session] : [];
+    const live = session && this.slots.isTurnLive(session) ? [session] : [];
     const state: PauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
     this.chatPauses.set(chatId, state);
     this.publishScheduler();
@@ -2364,7 +2340,7 @@ export class SessionBroker {
     const existing = this.projectPauses.get(projectId);
     if (existing) return existing;
     const live = [...this.sessions.values()].filter(
-      (s) => s.projectId === projectId && this.isTurnLive(s),
+      (s) => s.projectId === projectId && this.slots.isTurnLive(s),
     );
     const state: PauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
     this.projectPauses.set(projectId, state);
@@ -2408,7 +2384,7 @@ export class SessionBroker {
    */
   async pauseAll(onArmed?: (state: PauseState) => Promise<void>): Promise<PauseState> {
     if (this.pauseState) return this.pauseState;
-    const live = [...this.sessions.values()].filter((s) => this.isTurnLive(s));
+    const live = [...this.sessions.values()].filter((s) => this.slots.isTurnLive(s));
     this.pauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
     this.publishScheduler();
     await onArmed?.(this.pauseState).catch(log.swallow("pause not saved; a restart will not know of it"));
@@ -2457,7 +2433,7 @@ export class SessionBroker {
     for (const id of interrupted) {
       const session = this.sessions.get(id);
       if (first.includes(id) || session?.status !== "queued" || session.outbox.length > 0) continue;
-      if (this.interruptedByPause(session)) continue;
+      if (this.slots.interruptedByPause(session)) continue;
       this.dequeue(id, "start");
       session.activity.unqueued(this.now());
       this.setStatus(session, "idle", { state: "idle" });
@@ -2488,7 +2464,7 @@ export class SessionBroker {
    * resume note is built from who it interrupted. Resume first.
    */
   runNow(chatId: string): boolean {
-    if (this.pauseFor(this.sessions.get(chatId))) return false;
+    if (this.slots.pauseFor(this.sessions.get(chatId))) return false;
     const entry = this.queue.find((e) => e.chatId === chatId);
     if (!entry) return false;
     const session = this.sessions.get(chatId);
@@ -2502,7 +2478,7 @@ export class SessionBroker {
     } else {
       // Reserve before granting, exactly as `drainQueue` does — otherwise the
       // chat counts as still blocked until the grant's continuation runs.
-      if (session && this.isTurnLive(session)) {
+      if (session && this.slots.isTurnLive(session)) {
         session.slotReserved = true;
         session.onLentSlot = false;
         session.activity.unblocked(RESUME_SLOT_ID, this.now());
@@ -2523,29 +2499,12 @@ export class SessionBroker {
     const session = this.sessions.get(chatId);
     if (!session) return;
     const held = session.outbox;
-    const wasQueued = session.status === "queued" || this.isQueuedToStart(chatId);
+    const wasQueued = session.status === "queued" || this.slots.isQueuedToStart(chatId);
     await this.stop(chatId);
     if (held.length === 0 && !wasQueued) return;
     session.outbox = [...held, ...session.outbox];
-    if (this.pauseFor(session)) this.parkForPause(session);
+    if (this.slots.pauseFor(session)) this.parkForPause(session);
     else this.schedule(session);
-  }
-
-  /**
-   * Should a turn that just settled park behind the pause instead of going
-   * idle? Yes when our outbox holds work, and yes for a chat the pause itself
-   * cut off — that one is owed a resume note and runs first on resume, so it
-   * is queued in every sense but having the note yet. Settling it `idle` made
-   * every chat the pause stopped read as finished, indistinguishable from the
-   * ones that really were.
-   *
-   * Input the runtime already holds (`runtimePending`) cannot be taken back,
-   * so that case still chains — it was handed over before the pause and the
-   * provider will start it regardless.
-   */
-  private holdsForPause(session: LiveSession, runtimePending: number): boolean {
-    if (!this.pauseFor(session) || runtimePending > 0) return false;
-    return session.outbox.length > 0 || this.interruptedByPause(session);
   }
 
   /** Park a session as `queued` behind the pause. */
@@ -2557,26 +2516,7 @@ export class SessionBroker {
 
   /** What is running and what is waiting, for the scheduler panel. */
   schedulerSnapshot(): SchedulerSnapshot {
-    const running: SchedulerSnapshot["running"] = [];
-    for (const s of this.sessions.values()) {
-      if (this.isTurnLive(s)) running.push({
-          chatId: s.chatId,
-          status: s.status,
-          occupied: this.holdsSlot(s),
-          uncapped: this.uncapped(s),
-        });
-    }
-    return {
-      paused: this.pauseState ?? null,
-      projectPauses: Object.fromEntries(this.projectPauses),
-      chatPauses: Object.fromEntries(this.chatPauses),
-      cap: this.cap,
-      lent: this.lentCount(),
-      running,
-      queued: this.orderedQueue()
-        .filter((e) => e.kind === "resume" || this.sessions.get(e.chatId)?.status === "queued")
-        .map((e) => ({ chatId: e.chatId, kind: e.kind, tier: this.tierOf(e) })),
-    };
+    return this.slots.schedulerSnapshot();
   }
 
   /**
@@ -2715,11 +2655,9 @@ export class SessionBroker {
       .catch(log.swallow("session cap refresh failed", undefined, { every: 10 * 60_000 }));
   }
 
-  /** Count of sessions holding one of the cap's slots — see {@link holdsSlot}, {@link uncapped}. */
+  /** How many chats are using one of the `maxActiveSessions` slots right now. */
   activeCount(): number {
-    let n = 0;
-    for (const s of this.sessions.values()) if (this.holdsSlot(s) && !this.uncapped(s)) n += 1;
-    return n;
+    return this.slots.activeCount();
   }
 
   /** Resolve when a chat reaches `status` via a future event (test helper). */
@@ -2762,75 +2700,17 @@ export class SessionBroker {
 
   /* -------------------------------------------------------- scheduling */
 
-  /**
-   * Is this session's turn still OPEN — has it been handed work it hasn't
-   * finished?
-   *
-   * Says nothing about whether anything is happening. A chat parked in
-   * `watch_pr` for forty minutes is turn-live: its subprocess is up, its context
-   * is loaded, and a message sent to it must STEER the open turn rather than
-   * start a new one. That is what the three call sites here want, and why this
-   * must not be narrowed to "is busy" — see {@link holdsSlot} for that question.
-   */
-  private isTurnLive(s: LiveSession): boolean {
-    return s.status === "running" || s.status === "waiting" || s.status === "awaiting-input";
-  }
-
-  /**
-   * Does this session cost one of the `maxActiveSessions` slots?
-   *
-   * THE DISTINCTION THIS DRAWS. The cap exists to bound how much is happening at
-   * once. Counting every turn-live chat bounded something else — how many chats
-   * are mid-task — and those diverge badly, because most of a long turn is spent
-   * blocked on someone else. Six chats each waiting on CI held the entire app at
-   * its cap while zero tokens were being spent, and six open question cards
-   * deadlocked it outright: nothing could start, and the only thing that would
-   * free a slot was the human who had walked away.
-   *
-   * So a slot is held while the chat is doing something — generating, running a
-   * tool, running a shell — and released while it is blocked on a human, a peer,
-   * a subprocess of GitHub's, or a deliberate sleep. {@link ActivityTracker.occupied}
-   * is the arbiter, over the same `activityClass` rollup the runtime chart uses.
-   *
-   * Gated on `isTurnLive` first so a settled chat can never hold a slot on the
-   * strength of a span the tracker failed to close.
-   *
-   * RELEASING IS ADMISSION-ONLY. A blocked chat's tool call cannot be paused, so
-   * when it unblocks it resumes immediately — possibly over the cap, if the slot
-   * it gave up was taken meanwhile. That burst is deliberate: the alternative is
-   * re-queueing a chat mid-tool-call, which is not a thing that can be done, and
-   * it matches the existing rule that lowering the cap never preempts.
-   */
-  private holdsSlot(s: LiveSession): boolean {
-    return this.isTurnLive(s) && (s.activity.occupied || s.slotReserved === true);
-  }
-
-  /**
-   * Is this chat outside the cap altogether? True for a PR reviewer (it has
-   * `reviewOf`) while `AppSettings.reviewersSkipCap` is on.
-   *
-   * THE WHOLE RULE, in three places and no more: it is not counted
-   * ({@link activeCount}), it is always admissible ({@link admission}), and it
-   * does not wait its turn behind parked chats ({@link schedule}). Everything
-   * else — tiers, loans, reservations — is about sharing slots, and a chat that
-   * doesn't use one has nothing to share. `holdsSlot` itself is untouched: it
-   * still answers "is this chat busy", which the resume path relies on.
-   */
-  private uncapped(s: LiveSession | undefined): boolean {
-    return this.reviewersSkipCap && s?.reviewOf !== undefined;
-  }
-
   private schedule(session: LiveSession): void {
     // Cheap and off the critical path — see refreshCap. A cap raised by the OTHER
     // instance reaches this one here rather than only at its next restart.
     this.refreshCap();
     // A turn is already active → inject the buffered message(s) as steering.
-    if (session.started && this.isTurnLive(session)) {
+    if (session.started && this.slots.isTurnLive(session)) {
       // Paused with a turn still open means its interrupt hasn't landed (or the
       // provider refused it). Steering it would hand the agent new work through
       // the side door, so the message waits in the outbox; the turn-end handler
       // parks the chat as `queued` once the turn settles.
-      if (this.pauseFor(session)) {
+      if (this.slots.pauseFor(session)) {
         this.setStatus(session, session.status);
         return;
       }
@@ -2844,10 +2724,10 @@ export class SessionBroker {
     // A free slot is not enough on its own: something already parked may
     // outrank this start (a resume, a chat somebody is waiting on), and taking
     // the slot past it would be the FIFO the tiers replace.
-    const admission = this.pauseFor(session) ? undefined : this.admission(session.chatId);
+    const admission = this.slots.pauseFor(session) ? undefined : this.slots.admission(session.chatId);
     if (
       admission &&
-      (this.uncapped(session) || !this.outranked({ chatId: session.chatId, kind: "start", human: false }))
+      (this.slots.uncapped(session) || !this.slots.outranked({ chatId: session.chatId, kind: "start", human: false }))
     ) {
       this.startTurn(session, admission === "lent");
     } else {
@@ -3228,7 +3108,7 @@ export class SessionBroker {
     for (const entry of [...this.queue]) {
       if (entry.kind !== "resume") continue;
       const session = this.sessions.get(entry.chatId);
-      if (session && this.holdsSlot(session) && !this.pauseFor(session)) {
+      if (session && this.slots.holdsSlot(session) && !this.slots.pauseFor(session)) {
         this.queue = this.queue.filter((e) => e !== entry);
         session.activity.unblocked(RESUME_SLOT_ID, this.now());
         entry.grant?.();
@@ -3241,10 +3121,10 @@ export class SessionBroker {
       let admission: "slot" | "lent" | undefined;
       // A paused project's entries stay where they are — the queue is closed to
       // them, not to everyone behind them.
-      const entry = this.orderedQueue().find(
+      const entry = this.slots.orderedQueue().find(
         (e) =>
-          !this.pauseFor(this.sessions.get(e.chatId)) &&
-          (admission = this.admission(e.chatId)) !== undefined,
+          !this.slots.pauseFor(this.sessions.get(e.chatId)) &&
+          (admission = this.slots.admission(e.chatId)) !== undefined,
       );
       if (!entry) break;
       this.queue = this.queue.filter((e) => e !== entry);
@@ -3257,7 +3137,7 @@ export class SessionBroker {
       // A resume. Reserve BEFORE granting: the grant resolves a promise whose
       // continuation runs after this loop, so without the reservation the next
       // iteration would count the chat as still blocked and admit over it.
-      if (session && this.isTurnLive(session)) {
+      if (session && this.slots.isTurnLive(session)) {
         session.slotReserved = true;
         session.onLentSlot = admission === "lent";
         session.activity.unblocked(RESUME_SLOT_ID, this.now());
@@ -3269,160 +3149,8 @@ export class SessionBroker {
 
   /* ------------------------------------------------------ queue ordering */
 
-  /**
-   * May this chat take a slot now?
-   *
-   * THE SECOND HALF OF PRIORITY INHERITANCE. Tier 1 puts a chat somebody is
-   * waiting on at the head of the queue — but the head of the queue still needs
-   * a free slot, and on a busy install one never comes: six chats were
-   * generating under a cap of six for half an hour while two shippers sat in
-   * `watch_pr` and their reviewers sat queued at tier 1. The shippers had each
-   * released a slot (PR #258), and cold starts had taken both. The pair that
-   * should cost one slot was costing zero, and the reviewer could not run.
-   *
-   * So a blocked waiter LENDS its slot: a chat that some turn-live, unoccupied
-   * chat is waiting on is admitted even at a full cap, as long as that waiter
-   * is not already lending to another running dependent. The waiter cannot use
-   * the slot — it is parked on exactly this chat — so nothing new is spent, and
-   * the overshoot is bounded by the number of chats parked on a dependency.
-   * Lent slots are reported in the snapshot (`lent`) so the panel can say
-   * "7/6 slots · 1 lent" rather than look like a broken cap.
-   *
-   * Load is counted NET of lent slots, and ONLY slots actually lent count:
-   * a chat is credited as lent when it was admitted past the cap on a loan
-   * (`onLentSlot`, stamped at admission), never because it happens to have a
-   * blocked waiter. The waiter's own slot already left the count under #258;
-   * crediting a dependent that got an ordinary slot would count that pair
-   * twice and admit a cold start on the difference. So the effective cap is
-   * `cap + dependents that NEEDED a loan`, not `cap + waiters`.
-   *
-   * Returns how the chat would be admitted — on a free slot, on a loan — or
-   * `undefined` when it cannot be. A free slot is taken before a loan is.
-   */
-  private admission(chatId: string): "slot" | "lent" | undefined {
-    if (this.uncapped(this.sessions.get(chatId))) return "slot";
-    const net = this.activeCount() - this.lentCount();
-    if (net + 1 <= this.cap) return "slot";
-    return this.freeSponsorOf(chatId) ? "lent" : undefined;
-  }
-
-  /**
-   * Chats this blocked waiter is parked on, by id or through the PR a reviewer
-   * was spawned for — the same two edges {@link isWaitedOn} reads, inverted.
-   */
-  private dependentsOf(waiter: LiveSession): LiveSession[] {
-    const out: LiveSession[] = [];
-    for (const d of this.sessions.values()) {
-      if (d === waiter) continue;
-      const reviewed = d.reviewOf ? prNumberOfKey(d.reviewOf) : undefined;
-      if (waiter.waitingOn.chats.has(d.chatId) || (reviewed !== undefined && waiter.waitingOn.prs.has(reviewed))) {
-        out.push(d);
-      }
-    }
-    return out;
-  }
-
-  /** A waiter is lending when a dependent of its is working ON A LOAN. One each. */
-  private isLending(waiter: LiveSession): boolean {
-    return this.dependentsOf(waiter).some((d) => d.onLentSlot === true && this.holdsSlot(d));
-  }
-
-  /** Blocked, turn-live sessions — the only ones with a slot to lend. */
-  private blockedWaiters(): LiveSession[] {
-    return [...this.sessions.values()].filter((s) => this.isTurnLive(s) && !this.holdsSlot(s));
-  }
-
-  /**
-   * How many working chats are running on a lent slot right now. Counts the
-   * CHATS, not their lenders: two chats parked on the same dependent lend it one
-   * slot between them, not two.
-   */
-  private lentCount(): number {
-    let n = 0;
-    for (const s of this.sessions.values()) if (s.onLentSlot && this.holdsSlot(s) && !this.uncapped(s)) n += 1;
-    return n;
-  }
-
-  /** A blocked waiter of `chatId` that is not lending to anyone yet, if there is one. */
-  private freeSponsorOf(chatId: string): LiveSession | undefined {
-    const target = this.sessions.get(chatId);
-    const reviewed = target?.reviewOf ? prNumberOfKey(target.reviewOf) : undefined;
-    return this.blockedWaiters().find(
-      (w) =>
-        w.chatId !== chatId &&
-        (w.waitingOn.chats.has(chatId) || (reviewed !== undefined && w.waitingOn.prs.has(reviewed))) &&
-        !this.isLending(w),
-    );
-  }
-
-  /** The queue as it will be admitted: lowest tier first, oldest first within it. */
-  private orderedQueue(): QueueEntry[] {
-    return [...this.queue]
-      .map((e) => ({ e, tier: this.tierOf(e) }))
-      .sort((a, b) => a.tier - b.tier || a.e.since - b.e.since)
-      .map((x) => x.e);
-  }
-
-  /**
-   * The admission class of a parked chat. Computed at PICK time, not at
-   * enqueue, because the facts it reads move: the shipper that was watching a
-   * PR may have been steered away, the parent waiting on a child may have ended
-   * its turn.
-   *
-   *   0  a resume a human answered — see {@link QueueEntry.human}
-   *   1  a chat another live, BLOCKED chat is waiting on — admitting it frees
-   *      two chats, not one. This is the deadlock PR #258 was written against:
-   *      ship chats parked on reviewer chats that sat behind unrelated cold
-   *      starts in a FIFO. Releasing blocked chats' slots made room; this is
-   *      the actual fix.
-   *   2  any other resume — its context is loaded and it is closer to
-   *      finishing. Finishing in-flight work before admitting new work is what
-   *      keeps the queue from growing.
-   *   3  a cold start.
-   */
-  private tierOf(e: Pick<QueueEntry, "chatId" | "kind" | "human">): QueueTier {
-    if (e.kind === "resume" && e.human) return 0;
-    if (this.isWaitedOn(e.chatId)) return 1;
-    return e.kind === "resume" ? 2 : 3;
-  }
-
-  /**
-   * Is some OTHER chat — turn-live and blocked, so genuinely stuck — parked on
-   * this one, either by id (`wait_for_chat`, `chat_ask`) or through the PR this
-   * chat was spawned to review (`watch_pr` on the shipper's side, `reviewOf` on
-   * the reviewer's)?
-   */
-  private isWaitedOn(chatId: string): boolean {
-    const target = this.sessions.get(chatId);
-    const reviewed = target?.reviewOf ? prNumberOfKey(target.reviewOf) : undefined;
-    for (const s of this.sessions.values()) {
-      if (s.chatId === chatId || !this.isTurnLive(s) || this.holdsSlot(s)) continue;
-      if (s.waitingOn.chats.has(chatId)) return true;
-      if (reviewed !== undefined && s.waitingOn.prs.has(reviewed)) return true;
-    }
-    return false;
-  }
-
-  /** Would something already parked be admitted before an entry of this shape? */
-  private outranked(shape: Pick<QueueEntry, "chatId" | "kind" | "human">): boolean {
-    const mine = this.tierOf(shape);
-    // A paused project's parked entries cannot be admitted, so they outrank
-    // nothing — otherwise one paused project's cold starts would queue every
-    // other project's sends behind a door that is shut.
-    return this.queue.some(
-      (e) =>
-        e.chatId !== shape.chatId &&
-        this.tierOf(e) <= mine &&
-        !this.pauseFor(this.sessions.get(e.chatId)),
-    );
-  }
-
-  private isQueuedToStart(chatId: string): boolean {
-    return this.queue.some((e) => e.chatId === chatId && e.kind === "start");
-  }
-
   private enqueueStart(session: LiveSession): void {
-    if (this.isQueuedToStart(session.chatId)) return;
+    if (this.slots.isQueuedToStart(session.chatId)) return;
     this.queue.push({ chatId: session.chatId, kind: "start", since: this.now(), human: false });
   }
 
@@ -3441,7 +3169,7 @@ export class SessionBroker {
   /**
    * Re-acquire a slot before a blocked chat's answer continues its turn.
    *
-   * THE OTHER HALF OF {@link holdsSlot}. Releasing on block was admission-only
+   * THE OTHER HALF OF {@link SlotRules.holdsSlot}. Releasing on block was admission-only
    * — a tool call cannot be paused, so the chat resumed the instant its call
    * returned, over the cap if its slot had been taken meanwhile. A tool call
    * cannot be paused, but its RESULT can be held, and almost every blocking
@@ -3459,7 +3187,7 @@ export class SessionBroker {
    */
   acquireSlot(chatId: string, opts: { human?: boolean; signal?: AbortSignal } = {}): Promise<void> {
     const session = this.sessions.get(chatId);
-    if (!session || !this.isTurnLive(session) || this.holdsSlot(session)) return Promise.resolve();
+    if (!session || !this.slots.isTurnLive(session) || this.slots.holdsSlot(session)) return Promise.resolve();
     if (opts.signal?.aborted) return Promise.resolve();
     // Already parked for an earlier call: join that entry's wait. Two parallel
     // blocking calls (a `watch_pr` and a `wait_for_chat` in one message) must
@@ -3526,11 +3254,6 @@ export class SessionBroker {
   }
 
   /**
-   * Declare (`on`) or clear what a chat's blocking call is parked on, so
-   * {@link tierOf} can put that target first. Counted, not flagged: a subagent
-   * can open a second wait while the main loop holds one.
-   */
-  /**
    * Whether `waiter` has a blocking call parked on chat `target` right now
    * (`wait_for_chat`, `chat_ask`) — the raw registration, regardless of slots.
    * The completion notice reads it to avoid telling a parent twice.
@@ -3539,6 +3262,11 @@ export class SessionBroker {
     return this.sessions.get(waiter)?.waitingOn.chats.has(target) ?? false;
   }
 
+  /**
+   * Declare (`on`) or clear what a chat's blocking call is parked on, so
+   * {@link SlotRules.tierOf} can put that target first. Counted, not flagged: a subagent
+   * can open a second wait while the main loop holds one.
+   */
   noteWaitingOn(chatId: string, target: { chatId?: string; pr?: number }, on: boolean): void {
     const session = this.sessions.get(chatId);
     if (!session) return;
@@ -3561,7 +3289,7 @@ export class SessionBroker {
    * budget. Idle chats retain their native sessions but do not consume an active
    * execution slot; queued work is retried whenever another turn settles.
    *
-   * `isTurnLive`, deliberately NOT {@link holdsSlot}, even though the two shared
+   * `isTurnLive`, deliberately NOT {@link SlotRules.holdsSlot}, even though the two shared
    * one predicate until the slot cap stopped counting blocked chats. These
    * measure different things: a slot is "is work happening", and a chat parked
    * in `watch_pr` is doing none — but its context is still loaded in a live
@@ -3574,7 +3302,7 @@ export class SessionBroker {
     if (!limit) return true;
     const perChatLimit = settings?.harness?.contextLimits?.perChatTokens;
     const active = [...this.sessions.values()]
-      .filter((candidate) => candidate.chatId !== session.chatId && this.isTurnLive(candidate))
+      .filter((candidate) => candidate.chatId !== session.chatId && this.slots.isTurnLive(candidate))
       .reduce(
         (sum, candidate) =>
           sum + (candidate.lastContextTokens ?? candidate.contextWindow ?? perChatLimit ?? 200_000),
@@ -3787,7 +3515,7 @@ export class SessionBroker {
         }
         // The prompt-free list ("always allow"), the same whichever provider a
         // chat runs on.
-        if (session.harnessSession && (await this.autoAllows(session, event.toolName))) {
+        if (session.harnessSession && (await this.posture.autoAllows(session, event.toolName))) {
           session.harnessSession.resolvePermission(event.requestId, { decision: "allow" });
           return;
         }
@@ -3972,7 +3700,7 @@ export class SessionBroker {
         await this.compactIfPastThreshold(session, event.ok);
         // Paused: settle and park rather than chaining a fresh turn. See
         // `holdsForPause`.
-        const holdForPause = this.holdsForPause(session, session.harnessSession?.pending() ?? 0);
+        const holdForPause = this.slots.holdsForPause(session, session.harnessSession?.pending() ?? 0);
         if (!holdForPause && ((session.harnessSession?.pending() ?? 0) > 0 || session.outbox.length > 0)) {
           session.turnOpen = true;
           this.setStatus(session, "running", { state: "thinking" });
@@ -4305,7 +4033,7 @@ export class SessionBroker {
     try {
       await this.sendMessage(chatId, composeMessageText(parts), {
         parts,
-        priority: this.isTurnLive(session) ? "next" : undefined,
+        priority: this.slots.isTurnLive(session) ? "next" : undefined,
         keepPendingQuestions: true,
       });
     } catch (err) {
@@ -4825,7 +4553,7 @@ export class SessionBroker {
     if (!teardown && session.pendingPermissions.size === 0 && session.status === "awaiting-input") {
       // The tool call waiting on the plugin carries on, so the turn is still
       // running — unless the card outlived its turn, and then there is none.
-      if (this.isTurnLive(session)) {
+      if (this.slots.isTurnLive(session)) {
         this.setStatus(session, "running", { state: allowed ? "tool" : "responding" });
       } else {
         this.setStatus(session, "idle", { state: "idle" });
@@ -4940,7 +4668,7 @@ export class SessionBroker {
     });
     this.publishScheduler();
     // A slot may have just freed WITHOUT a turn ending: the chat blocked on a
-    // human, a peer or the network, and {@link holdsSlot} stopped counting it.
+    // human, a peer or the network, and {@link SlotRules.holdsSlot} stopped counting it.
     // Every `pump` call elsewhere hangs off turn settlement, so none of them
     // fires for that — a queued chat could sit behind six chats waiting on CI
     // indefinitely. Every occupancy change passes through here (a tool start
@@ -4964,13 +4692,13 @@ export class SessionBroker {
     // which is the overwhelmingly common case.
     // The reservation a granted resume carried is spent the moment the tracker
     // sees work again, and void once the turn is over.
-    if (session.slotReserved && (session.activity.occupied || !this.isTurnLive(session))) {
+    if (session.slotReserved && (session.activity.occupied || !this.slots.isTurnLive(session))) {
       session.slotReserved = false;
     }
     // A loan ends with the slot: a chat that blocks or finishes gives it back,
     // and if it resumes later it is admitted afresh — on a free slot or a new loan.
-    if (session.onLentSlot && !this.holdsSlot(session)) session.onLentSlot = false;
-    if (this.isTurnLive(session) && !session.activity.occupied) this.pump();
+    if (session.onLentSlot && !this.slots.holdsSlot(session)) session.onLentSlot = false;
+    if (this.slots.isTurnLive(session) && !session.activity.occupied) this.pump();
   }
 
   /**
@@ -5287,46 +5015,7 @@ export class SessionBroker {
 
   /** The permission mode `modeId` resolves to — authored modes first, then built-ins. */
   permissionModeOf(modeId: string): Promise<PermissionMode> {
-    return this.resolvePermissionMode(modeId);
-  }
-
-  private async resolvePermissionMode(modeId: string): Promise<PermissionMode> {
-    const mode = await this.resolveMode(modeId);
-    if (mode) return mode.permissionMode;
-    return BUILTIN_MODE_PERMISSION[modeId] ?? "default";
-  }
-
-  /**
-   * Resolve a mode by id, config-first: a `.dispatch/`-authored mode
-   * (the source of truth) wins over a `.data`-defined one on id collision.
-   */
-  private async resolveMode(modeId: string): Promise<ModeConfig | null> {
-    // A PROTECTED built-in wins over both authored layers, which inverts this
-    // method's usual rule. It has to: `global` is writable as a project mode
-    // and as a store row, so under the normal order any repo could ship a
-    // `modes/global.yaml` with no denylist and silently unrestrict every
-    // global chat on the install. See `PROTECTED_MODE_IDS`.
-    if (isProtectedMode(modeId)) return BUILTIN_MODE_CONFIGS[modeId] ?? null;
-    return (
-      this.projectConfig?.getMode(modeId) ??
-      (await this.store.getMode(modeId).catch(unreadable(`The mode "${modeId}"`, { modeId }))) ??
-      // A plugin's mode sits under both authored homes: something the operator
-      // installed, but still somebody else's definition, so a project or the
-      // store can refine or replace it by id.
-      this.plugins?.modes().find((m) => m.id === modeId) ??
-      // Other built-ins come LAST, so a project, the store or a plugin can refine them.
-      BUILTIN_MODE_CONFIGS[modeId] ??
-      null
-    );
-  }
-
-  /**
-   * Resolve an agent by id, config-first: a `.dispatch/`-authored agent
-   * (the source of truth) wins over a `.data`-defined one on id collision.
-   */
-  private async resolveAgent(agentId: string): Promise<AgentConfig | null> {
-    return this.projectConfig?.getAgent(agentId) ??
-      (await this.store.getAgent(agentId).catch(unreadable(`The agent "${agentId}"`, { agentId })));
+    return this.posture.resolvePermissionMode(modeId);
   }
 
   /** The project owning a chat (for the run_subapp MCP binding). Null on any miss. */
@@ -5334,104 +5023,6 @@ export class SessionBroker {
     const chat = await this.store.chatOrNull(chatId);
     if (!chat) return null;
     return this.store.projectOrNull(chat.projectId);
-  }
-
-  /**
-   * The chat's posture as the shared resolver sees it right now: the session's
-   * pins over the project manifest's `defaults` over the app's per-provider
-   * defaults. The SAME function `createChat` used to decide what the row pins,
-   * so a chat starts as, and runs as, one answer.
-   */
-  private async resolvePosture(session: LiveSession): Promise<ChatPosture> {
-    let settings = await this.store.settingsOrNull();
-    // Fail CLOSED on a dangling global-chat default. `globalChatModeId` is a
-    // free-form id: pick a custom mode in Settings, delete that mode later,
-    // and `resolveMode` returns null — `stampModeGate(session, null)` then
-    // leaves NO denylist, so the global chat would come up with shells and
-    // PR tools merely prompted. An id nothing resolves falls back to `global`.
-    const globalDefault = settings?.globalChatModeId;
-    if (
-      settings &&
-      globalDefault &&
-      isGlobalProject(session.projectId) &&
-      !(globalDefault in BUILTIN_MODE_PERMISSION) &&
-      !(await this.resolveMode(globalDefault).catch(log.fallback(null, "default global mode unreadable, using the built-in", { modeId: globalDefault })))
-    ) {
-      settings = { ...settings, globalChatModeId: undefined };
-    }
-    return resolveChatPosture(
-      enforceGlobalPosture(session.projectId, {
-        chat: {
-          harness: session.harnessKind,
-          subscriptionId: session.subscriptionId,
-          ...session.pins,
-        },
-        project: this.projectConfig?.getDefaults?.(session.projectId),
-        settings,
-      }),
-    );
-  }
-
-  /**
-   * Re-read every UNPINNED posture field from the layers beneath the chat.
-   *
-   * Called at the top of `buildOptions`, i.e. every time a session is (re)built
-   * — a fresh chat, a resume after an idle purge, a restart. That is what makes
-   * "absent means inherit" LIVE: an unpinned chat picks up a changed app default
-   * or an edited manifest on its next session start, where it used to carry the
-   * value `createChat` had copied in on the day it was made.
-   */
-  private async refreshInheritedPosture(session: LiveSession): Promise<void> {
-    const { pins } = session;
-    if (pins.modeId !== undefined && pins.effort !== undefined && pins.model !== undefined) return;
-    const posture = await this.resolvePosture(session);
-    if (pins.modeId === undefined) session.modeId = posture.modeId.effective;
-    if (pins.effort === undefined) session.effort = posture.effort.effective;
-    if (pins.model === undefined) session.modelOverride = posture.model.effective;
-  }
-
-  /**
-   * Copy the resolved mode's tool policy onto the session, where the guard
-   * reads it.
-   *
-   * One function because two callers need it at different times — the session
-   * build, and a live `setMode` — and a gate that only one of them refreshed
-   * is a gate enforcing the wrong mode.
-   */
-  private stampModeGate(session: LiveSession, mode: ModeConfig | null): void {
-    session.modeName = mode?.name ?? session.modeId;
-    session.allowedTools = mode?.allowedTools;
-    session.deniedTools = mode?.disallowedTools;
-    session.modeAutoAllow = mode?.autoAllowTools;
-    session.planning =
-      (mode?.permissionMode ?? BUILTIN_MODE_PERMISSION[session.modeId]) === "plan";
-  }
-
-  /**
-   * Would this tool run without a prompt here? Read per call, not per session:
-   * an "Always allow" clicked in one chat has to quiet the NEXT card in every
-   * chat, including the dozen already mid-turn — which is the whole complaint
-   * that motivated it.
-   */
-  private async autoAllows(session: LiveSession, toolName: string): Promise<boolean> {
-    const settings = await this.store.settingsOrNull();
-    return isAutoAllowed(toolName, {
-      app: settings?.autoAllowTools,
-      mode: session.modeAutoAllow,
-      planning: session.planning,
-    });
-  }
-
-  /** "Always allow" — append to the app list. Best-effort: the call already ran. */
-  private async rememberAutoAllow(toolName: string): Promise<void> {
-    try {
-      await this.store.updateSettings((current) => {
-        const next = withAutoAllowed(current.autoAllowTools, toolName);
-        return next ? { ...current, autoAllowTools: next } : null;
-      });
-    } catch {
-      /* the allow itself stands; only the remembering failed */
-    }
   }
 
   /**
@@ -5471,8 +5062,8 @@ export class SessionBroker {
   }
 
   private async buildOptions(session: LiveSession): Promise<SessionSetup> {
-    await this.refreshInheritedPosture(session);
-    const permissionMode = await this.resolvePermissionMode(session.modeId);
+    await this.posture.refreshInheritedPosture(session);
+    const permissionMode = await this.posture.resolvePermissionMode(session.modeId);
     const project =
       session.project ??
       (session.projectId
@@ -5504,12 +5095,12 @@ export class SessionBroker {
 
     // Config-sourced agents/modes (the `.dispatch/` source of truth) win
     // over `.data`-defined ones on id collision.
-    const mode = await this.resolveMode(session.modeId);
-    const agent = session.agentId ? await this.resolveAgent(session.agentId) : null;
+    const mode = await this.posture.resolveMode(session.modeId);
+    const agent = session.agentId ? await this.posture.resolveAgent(session.agentId) : null;
 
     // The mode's tool gating, applied two ways — see `LiveSession.deniedTools`:
     // handed to the runtime to thin its catalogue, and enforced by the guard.
-    this.stampModeGate(session, mode);
+    this.posture.stampModeGate(session, mode);
 
     // The workflow contract — how change ships in THIS project. Resolved BEFORE
     // the tools directive because it decides one of the session's capabilities:
