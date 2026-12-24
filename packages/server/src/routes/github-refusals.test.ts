@@ -122,33 +122,33 @@ describe("ci", () => {
       ["POST /api/projects/p1/ci/jobs/abc/rerun"],
     ])).toMatchInlineSnapshot(`
       "404 GET /api/projects/nope/ci | project not found
-      404 GET /api/projects/..%2Fx/ci | project not found
-      400 GET /api/projects/p1/ci/workflows/abc/dispatch | invalid workflow id "NaN"
-      400 GET /api/projects/p1/ci/workflows/0/dispatch | invalid workflow id "0"
-      404 GET /api/projects/nope/ci/workflows/abc/dispatch | project not found
-      400 POST /api/projects/p1/ci/workflows/7/dispatch | [ { "expected": "string", "code": "invalid_type", "path": [ "ref" ], "message": "Invalid input: expected string, received undefined" } ]
-      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":""} | [ { "origin": "string", "code": "too_small", "minimum": 1, "inclusive": true, "path": [ "ref" ], "message": "Too small: expected string to have >=1 characters" …
-      502 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":"  "} | dispatch: a ref is required
-      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "ref" ], "message": "Invalid input: expected string, received number" } ]
-      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":"main","inputs":{"a":1}} | [ { "expected": "string", "code": "invalid_type", "path": [ "inputs", "a" ], "message": "Invalid input: expected string, received number" } ]
-      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":"main","inputs":null} | [ { "expected": "record", "code": "invalid_type", "path": [ "inputs" ], "message": "Invalid input: expected record, received null" } ]
-      502 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":"main","inputs":{"a b":"1"}} | dispatch: invalid input name "a b"
-      400 POST /api/projects/p1/ci/workflows/abc/dispatch {"ref":"main"} | invalid workflow id "NaN"
-      400 POST /api/projects/nope/ci/workflows/7/dispatch {} | [ { "expected": "string", "code": "invalid_type", "path": [ "ref" ], "message": "Invalid input: expected string, received undefined" } ]
-      400 GET /api/projects/p1/ci/runs?workflowId=abc | workflowId, page and perPage must be positive integers
-      400 GET /api/projects/p1/ci/runs?page=0 | workflowId, page and perPage must be positive integers
-      400 GET /api/projects/p1/ci/runs?perPage=1.5 | workflowId, page and perPage must be positive integers
-      400 GET /api/projects/nope/ci/runs?page=0 | workflowId, page and perPage must be positive integers
-      400 GET /api/projects/p1/ci/runs/abc | invalid run id "NaN"
-      400 GET /api/projects/p1/ci/runs/abc/jobs | invalid run id "NaN"
-      400 GET /api/projects/p1/ci/runs/abc/artifacts | invalid run id "NaN"
-      400 POST /api/projects/p1/ci/runs/abc/rerun | invalid run id "NaN"
-      400 POST /api/projects/p1/ci/runs/5/rerun {"failedOnly":"yes"} | [ { "expected": "boolean", "code": "invalid_type", "path": [ "failedOnly" ], "message": "Invalid input: expected boolean, received string" } ]
-      400 POST /api/projects/p1/ci/runs/5/rerun {"failedOnly":null} | [ { "expected": "boolean", "code": "invalid_type", "path": [ "failedOnly" ], "message": "Invalid input: expected boolean, received null" } ]
-      400 POST /api/projects/p1/ci/runs/5/rerun [1] | [ { "expected": "object", "code": "invalid_type", "path": [], "message": "Invalid input: expected object, received array" } ]
-      400 POST /api/projects/p1/ci/runs/abc/cancel | invalid run id "NaN"
-      400 GET /api/projects/p1/ci/jobs/abc/logs | invalid job id "NaN"
-      400 POST /api/projects/p1/ci/jobs/abc/rerun | invalid job id "NaN""
+      400 GET /api/projects/..%2Fx/ci | invalid project id
+      400 GET /api/projects/p1/ci/workflows/abc/dispatch | workflowId must be a number above 0
+      400 GET /api/projects/p1/ci/workflows/0/dispatch | workflowId must be a number above 0
+      400 GET /api/projects/nope/ci/workflows/abc/dispatch | workflowId must be a number above 0
+      400 POST /api/projects/p1/ci/workflows/7/dispatch | ref required
+      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":""} | ref required
+      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":"  "} | ref required
+      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":5} | ref must be text
+      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":"main","inputs":{"a":1}} | inputs.a must be text
+      202 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":"main","inputs":null} | ok
+      400 POST /api/projects/p1/ci/workflows/7/dispatch {"ref":"main","inputs":{"a b":"1"}} | invalid input name "a b"
+      400 POST /api/projects/p1/ci/workflows/abc/dispatch {"ref":"main"} | workflowId must be a number above 0
+      400 POST /api/projects/nope/ci/workflows/7/dispatch {} | ref required
+      400 GET /api/projects/p1/ci/runs?workflowId=abc | workflowId must be a number
+      400 GET /api/projects/p1/ci/runs?page=0 | page must be at least 1
+      400 GET /api/projects/p1/ci/runs?perPage=1.5 | perPage must be a whole number
+      400 GET /api/projects/nope/ci/runs?page=0 | page must be at least 1
+      400 GET /api/projects/p1/ci/runs/abc | runId must be a number above 0
+      400 GET /api/projects/p1/ci/runs/abc/jobs | runId must be a number above 0
+      400 GET /api/projects/p1/ci/runs/abc/artifacts | runId must be a number above 0
+      400 POST /api/projects/p1/ci/runs/abc/rerun | runId must be a number above 0
+      400 POST /api/projects/p1/ci/runs/5/rerun {"failedOnly":"yes"} | failedOnly must be true or false
+      202 POST /api/projects/p1/ci/runs/5/rerun {"failedOnly":null} | ok
+      400 POST /api/projects/p1/ci/runs/5/rerun [1] | the request body must be an object
+      400 POST /api/projects/p1/ci/runs/abc/cancel | runId must be a number above 0
+      400 GET /api/projects/p1/ci/jobs/abc/logs | jobId must be a number above 0
+      400 POST /api/projects/p1/ci/jobs/abc/rerun | jobId must be a number above 0"
     `);
   });
 
@@ -192,25 +192,25 @@ describe("ci", () => {
       200 GET /api/projects/p1/ci/jobs/5/logs | ok
       -- {"stderr":"","timedOut":true}
       200 GET /api/projects/p1/ci | ok
-      502 GET /api/projects/p1/ci/workflows | gh api failed (exit undefined)
-      502 GET /api/projects/p1/ci/runs | gh api failed (exit undefined)
-      502 GET /api/projects/p1/ci/runs/5 | gh api failed (exit undefined)
-      502 GET /api/projects/p1/ci/runs/5/jobs | gh api failed (exit undefined)
-      502 GET /api/projects/p1/ci/jobs/5/logs | gh api failed (exit undefined)
+      502 GET /api/projects/p1/ci/workflows | gh api did not answer in time
+      502 GET /api/projects/p1/ci/runs | gh api did not answer in time
+      502 GET /api/projects/p1/ci/runs/5 | gh api did not answer in time
+      502 GET /api/projects/p1/ci/runs/5/jobs | gh api did not answer in time
+      502 GET /api/projects/p1/ci/jobs/5/logs | gh api did not answer in time
       -- {"stderr":""}
       200 GET /api/projects/p1/ci | ok
-      502 GET /api/projects/p1/ci/workflows | gh api failed (exit undefined)
-      502 GET /api/projects/p1/ci/runs | gh api failed (exit undefined)
-      502 GET /api/projects/p1/ci/runs/5 | gh api failed (exit undefined)
-      502 GET /api/projects/p1/ci/runs/5/jobs | gh api failed (exit undefined)
-      502 GET /api/projects/p1/ci/jobs/5/logs | gh api failed (exit undefined)
+      502 GET /api/projects/p1/ci/workflows | gh api could not be started
+      502 GET /api/projects/p1/ci/runs | gh api could not be started
+      502 GET /api/projects/p1/ci/runs/5 | gh api could not be started
+      502 GET /api/projects/p1/ci/runs/5/jobs | gh api could not be started
+      502 GET /api/projects/p1/ci/jobs/5/logs | gh api could not be started
       -- Cannot read properties of undefined (reading 'secret')
       200 GET /api/projects/p1/ci | ok
-      502 GET /api/projects/p1/ci/workflows | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/projects/p1/ci/runs | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/projects/p1/ci/runs/5 | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/projects/p1/ci/runs/5/jobs | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/projects/p1/ci/jobs/5/logs | Cannot read properties of undefined (reading 'secret')"
+      500 GET /api/projects/p1/ci/workflows | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/projects/p1/ci/runs | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/projects/p1/ci/runs/5 | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/projects/p1/ci/runs/5/jobs | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/projects/p1/ci/jobs/5/logs | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
 
@@ -222,9 +222,9 @@ describe("ci", () => {
     }
     expect(said.join("\n")).toMatchInlineSnapshot(`
       "409 GET /api/projects/bare/ci | No GitHub repository for this project (gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 1): no git remotes found)
-      409 GET /api/projects/bare/ci | No GitHub repository for this project (GitHubService: invalid repo "not a repo" (expected owner/repo))
-      409 GET /api/projects/bare/ci | No GitHub repository for this project (gh repo view --json nameWithOwner -q .nameWithOwner failed (exit undefined): )
-      409 GET /api/projects/bare/ci | No GitHub repository for this project (Cannot read properties of undefined (reading 'secret'))"
+      409 GET /api/projects/bare/ci | No GitHub repository for this project (invalid repo "not a repo" (expected owner/repo))
+      409 GET /api/projects/bare/ci | No GitHub repository for this project (gh repo view --json nameWithOwner -q .nameWithOwner did not answer in time)
+      500 GET /api/projects/bare/ci | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
 });
@@ -254,27 +254,27 @@ describe("github", () => {
       "GET /api/github/runs",
       "GET /api/github/runs?projectId=p1&limit=abc",
     ])).toMatchInlineSnapshot(`
-      "400 GET /api/github/prs | valid projectId required
-      400 GET /api/github/prs?projectId= | valid projectId required
-      400 GET /api/github/prs?projectId=nope | valid projectId required
+      "400 GET /api/github/prs | projectId required
+      400 GET /api/github/prs?projectId= | projectId required
+      404 GET /api/github/prs?projectId=nope | project not found
       400 GET /api/github/prs?projectId=..%2Fx | invalid project id
       200 GET /api/github/prs?projectId=p1&state=merged | ok
-      200 GET /api/github/prs?projectId=p1&state=sideways | ok
-      200 GET /api/github/prs?projectId=p1&limit=abc | ok
-      200 GET /api/github/prs?projectId=p1&limit=-1 | ok
-      400 GET /api/github/project-prs | valid projectId required
-      400 GET /api/github/pr/5 | valid projectId required
-      404 GET /api/github/pr/abc?projectId=p1 | PR not found
+      400 GET /api/github/prs?projectId=p1&state=sideways | state must be open, closed, merged or all
+      400 GET /api/github/prs?projectId=p1&limit=abc | limit must be a number
+      400 GET /api/github/prs?projectId=p1&limit=-1 | limit must be at least 1
+      400 GET /api/github/project-prs | projectId required
+      400 GET /api/github/pr/5 | projectId required
+      400 GET /api/github/pr/abc?projectId=p1 | number must be a PR number
       404 GET /api/github/pr/5?projectId=p1 | PR not found
-      404 GET /api/github/pr/abc/detail?projectId=p1 | PR not found
+      400 GET /api/github/pr/abc/detail?projectId=p1 | number must be a PR number
       404 GET /api/github/pr/5/detail?projectId=p1 | PR not found
-      400 GET /api/github/workflows | valid projectId required
-      400 GET /api/github/workflows/status | valid projectId required
-      400 GET /api/github/workflows/inputs | valid projectId required
+      400 GET /api/github/workflows | projectId required
+      400 GET /api/github/workflows/status | projectId required
+      400 GET /api/github/workflows/inputs | projectId and workflow required
       400 GET /api/github/workflows/inputs?projectId=p1 | workflow required
-      502 GET /api/github/workflows/inputs?projectId=p1&workflow=--help | workflowInputs: invalid workflow "--help"
-      400 GET /api/github/runs | valid projectId required
-      200 GET /api/github/runs?projectId=p1&limit=abc | ok"
+      400 GET /api/github/workflows/inputs?projectId=p1&workflow=--help | invalid workflow "--help"
+      400 GET /api/github/runs | projectId required
+      400 GET /api/github/runs?projectId=p1&limit=abc | limit must be a number"
     `);
   });
 
@@ -318,28 +318,28 @@ describe("github", () => {
       502 GET /api/github/project-prs?projectId=p1 | gh pr list --repo acme/widgets --state open --json number,title,headRefName,state,isDraft,statusCheckRollup,reviewDecision,comments,updatedAt,url,labels --limit…
       404 GET /api/github/pr/5?projectId=p1 | PR not found
       404 GET /api/github/pr/5/detail?projectId=p1 | PR not found
-      502 GET /api/github/workflows?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state failed (exit undefined): 
-      502 GET /api/github/workflows/status?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state failed (exit undefined): 
+      502 GET /api/github/workflows?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state did not answer in time
+      502 GET /api/github/workflows/status?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state did not answer in time
       200 GET /api/github/workflows/inputs?projectId=p1&workflow=ci.yml | ok
-      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 failed (exit undefined…
+      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 did not answer in time
       -- {"stderr":""}
       502 GET /api/github/prs?projectId=p1 | gh pr list --repo acme/widgets --state open --json number,url,title,state,headRefName,baseRefName,isDraft,author,body,mergeable,mergeStateStatus,labels,addition…
       502 GET /api/github/project-prs?projectId=p1 | gh pr list --repo acme/widgets --state open --json number,title,headRefName,state,isDraft,statusCheckRollup,reviewDecision,comments,updatedAt,url,labels --limit…
       404 GET /api/github/pr/5?projectId=p1 | PR not found
       404 GET /api/github/pr/5/detail?projectId=p1 | PR not found
-      502 GET /api/github/workflows?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state failed (exit undefined): 
-      502 GET /api/github/workflows/status?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state failed (exit undefined): 
+      502 GET /api/github/workflows?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state could not be started
+      502 GET /api/github/workflows/status?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state could not be started
       200 GET /api/github/workflows/inputs?projectId=p1&workflow=ci.yml | ok
-      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 failed (exit undefined…
+      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 could not be started
       -- Cannot read properties of undefined (reading 'secret')
-      502 GET /api/github/prs?projectId=p1 | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/github/project-prs?projectId=p1 | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/github/pr/5?projectId=p1 | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/github/pr/5/detail?projectId=p1 | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/github/workflows?projectId=p1 | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/github/workflows/status?projectId=p1 | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/github/workflows/inputs?projectId=p1&workflow=ci.yml | Cannot read properties of undefined (reading 'secret')
-      502 GET /api/github/runs?projectId=p1 | Cannot read properties of undefined (reading 'secret')"
+      500 GET /api/github/prs?projectId=p1 | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/github/project-prs?projectId=p1 | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/github/pr/5?projectId=p1 | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/github/pr/5/detail?projectId=p1 | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/github/workflows?projectId=p1 | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/github/workflows/status?projectId=p1 | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/github/workflows/inputs?projectId=p1&workflow=ci.yml | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/github/runs?projectId=p1 | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
 
@@ -353,14 +353,14 @@ describe("github", () => {
       ]));
     }
     expect(said.join("\n")).toMatchInlineSnapshot(`
-      "500 GET /api/github/prs?projectId=bare | Something went wrong inside Dispatch. The server log has the details.
+      "502 GET /api/github/prs?projectId=bare | gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 1): no git remotes found
       502 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 1): no git remotes found
+      400 GET /api/github/prs?projectId=bare | invalid repo "not a repo" (expected owner/repo)
+      400 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | invalid repo "not a repo" (expected owner/repo)
+      502 GET /api/github/prs?projectId=bare | gh repo view --json nameWithOwner -q .nameWithOwner did not answer in time
+      502 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | gh repo view --json nameWithOwner -q .nameWithOwner did not answer in time
       500 GET /api/github/prs?projectId=bare | Something went wrong inside Dispatch. The server log has the details.
-      502 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | GitHubService: invalid repo "not a repo" (expected owner/repo)
-      500 GET /api/github/prs?projectId=bare | Something went wrong inside Dispatch. The server log has the details.
-      502 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | gh repo view --json nameWithOwner -q .nameWithOwner failed (exit undefined): 
-      500 GET /api/github/prs?projectId=bare | Something went wrong inside Dispatch. The server log has the details.
-      502 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | Cannot read properties of undefined (reading 'secret')"
+      500 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
 
@@ -403,24 +403,24 @@ describe("github", () => {
     });
     said.push(await ask([action({ op: "resolve-thread", projectId: "p1", threadId: "T1" })]));
     expect(said.join("\n")).toMatchInlineSnapshot(`
-      "400 POST /api/github/action | [ { "code": "invalid_value", "values": [ "ship", "refresh", "merge", "hold", "unhold", "label", "unlabel", "rerun", "resolve-thread", "review", "dispatch" ], "p…
-      400 POST /api/github/action {"op":"explode"} | [ { "code": "invalid_value", "values": [ "ship", "refresh", "merge", "hold", "unhold", "label", "unlabel", "rerun", "resolve-thread", "review", "dispatch" ], "p…
-      400 POST /api/github/action {"op":"merge","prNumber":"5"} | [ { "expected": "number", "code": "invalid_type", "path": [ "prNumber" ], "message": "Invalid input: expected number, received string" } ]
-      502 POST /api/github/action {"op":"merge"} | gh-action requires a projectId or chatId
-      502 POST /api/github/action {"op":"merge","projectId":"nope","prNumber":5} | project "nope" not found
-      502 POST /api/github/action {"op":"merge","projectId":"../x","prNumber":5} | invalid project id
-      502 POST /api/github/action {"op":"merge","chatId":"nope","prNumber":5} | chat "nope" not found
-      502 POST /api/github/action {"op":"merge","projectId":"p1"} | gh-action "merge" requires a prNumber
-      400 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":null} | [ { "expected": "number", "code": "invalid_type", "path": [ "prNumber" ], "message": "Invalid input: expected number, received null" } ]
-      502 POST /api/github/action {"op":"label","projectId":"p1","prNumber":5} | label op requires a label
-      502 POST /api/github/action {"op":"unlabel","projectId":"p1","prNumber":5} | unlabel op requires a label
-      502 POST /api/github/action {"op":"resolve-thread","projectId":"p1"} | resolve-thread op requires a threadId
-      502 POST /api/github/action {"op":"dispatch","projectId":"p1"} | dispatch op requires a workflow
-      502 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"--help"} | dispatch: invalid workflow "--help"
-      502 POST /api/github/action {"op":"ship","projectId":"p1"} | ship requires a chat with a worktree branch
-      502 POST /api/github/action {"op":"ship","projectId":"p1","chatId":"nope"} | ship requires a chat with a worktree branch
-      502 POST /api/github/action {"op":"ship","chatId":"c1"} | ship requires a chat with a worktree branch
-      502 POST /api/github/action {"op":"rerun","projectId":"p1","prNumber":5} | rerunFailedChecks: PR #5 not found
+      "400 POST /api/github/action | op required
+      400 POST /api/github/action {"op":"explode"} | op must be ship, refresh, merge, hold, unhold, label, unlabel, rerun, resolve-thread, review or dispatch
+      400 POST /api/github/action {"op":"merge","prNumber":"5"} | prNumber must be a number
+      400 POST /api/github/action {"op":"merge"} | gh-action requires a projectId or chatId
+      404 POST /api/github/action {"op":"merge","projectId":"nope","prNumber":5} | project "nope" not found
+      400 POST /api/github/action {"op":"merge","projectId":"../x","prNumber":5} | invalid project id
+      404 POST /api/github/action {"op":"merge","chatId":"nope","prNumber":5} | chat "nope" not found
+      400 POST /api/github/action {"op":"merge","projectId":"p1"} | gh-action "merge" requires a prNumber
+      400 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":null} | gh-action "merge" requires a prNumber
+      400 POST /api/github/action {"op":"label","projectId":"p1","prNumber":5} | label op requires a label
+      400 POST /api/github/action {"op":"unlabel","projectId":"p1","prNumber":5} | unlabel op requires a label
+      400 POST /api/github/action {"op":"resolve-thread","projectId":"p1"} | resolve-thread op requires a threadId
+      400 POST /api/github/action {"op":"dispatch","projectId":"p1"} | dispatch op requires a workflow
+      400 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"--help"} | invalid workflow "--help"
+      400 POST /api/github/action {"op":"ship","projectId":"p1"} | ship requires a chat with a worktree branch
+      400 POST /api/github/action {"op":"ship","projectId":"p1","chatId":"nope"} | ship requires a chat with a worktree branch
+      400 POST /api/github/action {"op":"ship","chatId":"c1"} | ship requires a chat with a worktree branch
+      404 POST /api/github/action {"op":"rerun","projectId":"p1","prNumber":5} | PR #5 not found
       -- {"exitCode":1,"stderr":"GraphQL: Pull request is not mergeable"}
       502 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":5} | gh pr merge 5 --repo acme/widgets --squash --delete-branch failed (exit 1): GraphQL: Pull request is not mergeable
       502 POST /api/github/action {"op":"hold","projectId":"p1","prNumber":5} | gh pr edit 5 --repo acme/widgets --add-label hold failed (exit 1): GraphQL: Pull request is not mergeable
@@ -428,17 +428,17 @@ describe("github", () => {
       502 POST /api/github/action {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | gh api graphql -f query=mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id isResolved pullRequest{number repository{nameWithOwner}} comments(…
       502 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"ci.yml"} | gh workflow run ci.yml --repo acme/widgets --ref main failed (exit 1): GraphQL: Pull request is not mergeable
       -- {"stderr":"","timedOut":true}
-      502 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":5} | gh pr merge 5 --repo acme/widgets --squash --delete-branch failed (exit undefined): 
-      502 POST /api/github/action {"op":"hold","projectId":"p1","prNumber":5} | gh pr edit 5 --repo acme/widgets --add-label hold failed (exit undefined): 
-      502 POST /api/github/action {"op":"label","projectId":"p1","prNumber":5,"label":"x"} | gh pr edit 5 --repo acme/widgets --add-label x failed (exit undefined): 
+      502 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":5} | gh pr merge 5 --repo acme/widgets --squash --delete-branch did not answer in time
+      502 POST /api/github/action {"op":"hold","projectId":"p1","prNumber":5} | gh pr edit 5 --repo acme/widgets --add-label hold did not answer in time
+      502 POST /api/github/action {"op":"label","projectId":"p1","prNumber":5,"label":"x"} | gh pr edit 5 --repo acme/widgets --add-label x did not answer in time
       502 POST /api/github/action {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | gh api graphql -f query=mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id isResolved pullRequest{number repository{nameWithOwner}} comments(…
-      502 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"ci.yml"} | gh workflow run ci.yml --repo acme/widgets --ref main failed (exit undefined): 
+      502 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"ci.yml"} | gh workflow run ci.yml --repo acme/widgets --ref main did not answer in time
       -- Cannot read properties of undefined (reading 'secret')
-      502 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":5} | Cannot read properties of undefined (reading 'secret')
-      502 POST /api/github/action {"op":"hold","projectId":"p1","prNumber":5} | Cannot read properties of undefined (reading 'secret')
-      502 POST /api/github/action {"op":"label","projectId":"p1","prNumber":5,"label":"x"} | Cannot read properties of undefined (reading 'secret')
-      502 POST /api/github/action {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | Cannot read properties of undefined (reading 'secret')
-      502 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"ci.yml"} | Cannot read properties of undefined (reading 'secret')
+      500 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":5} | Something went wrong inside Dispatch. The server log has the details.
+      500 POST /api/github/action {"op":"hold","projectId":"p1","prNumber":5} | Something went wrong inside Dispatch. The server log has the details.
+      500 POST /api/github/action {"op":"label","projectId":"p1","prNumber":5,"label":"x"} | Something went wrong inside Dispatch. The server log has the details.
+      500 POST /api/github/action {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | Something went wrong inside Dispatch. The server log has the details.
+      500 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"ci.yml"} | Something went wrong inside Dispatch. The server log has the details.
       502 POST /api/github/action {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | Review thread resolved, but Dispatch's changes-requested review could not be cleared: HTTP 403: insufficient permission"
     `);
   });
@@ -469,10 +469,10 @@ describe("the PR catalog", () => {
         400 GET /api/prs?sort=height | invalid query: sort Invalid option: expected one of "recent"|"created"|"name"
         400 POST /api/prs/refresh | key required
         400 POST /api/prs/refresh {"key":""} | key required
-        404 POST /api/prs/refresh {"key":5} | PR not tracked
+        400 POST /api/prs/refresh {"key":5} | key must be text
         404 POST /api/prs/refresh {"key":"acme/widgets#5"} | PR not tracked
-        500 GET /api/prs | Cannot read properties of undefined (reading 'secret')
-        502 POST /api/prs/refresh {"key":"acme/widgets#5"} | Cannot read properties of undefined (reading 'secret')"
+        500 GET /api/prs | Something went wrong inside Dispatch. The server log has the details.
+        500 POST /api/prs/refresh {"key":"acme/widgets#5"} | Something went wrong inside Dispatch. The server log has the details."
       `);
   });
 });
@@ -490,12 +490,12 @@ describe("issues", () => {
       ["PUT /api/projects/nope/config/issues", {}],
     ])).toMatchInlineSnapshot(`
       "404 GET /api/projects/nope/issues/source | project not found
-      404 GET /api/projects/..%2Fx/issues/source | project not found
+      400 GET /api/projects/..%2Fx/issues/source | invalid project id
       404 GET /api/projects/nope/issues/status | project not found
       404 POST /api/projects/nope/issues/poll | project not found
       404 GET /api/projects/nope/issues/open | project not found
       404 POST /api/projects/nope/issues/take {"numbers":[1]} | project not found
-      404 POST /api/projects/nope/issues/take {} | project not found
+      400 POST /api/projects/nope/issues/take {} | numbers required
       404 PUT /api/projects/nope/config/issues {} | project not found"
     `);
   });
@@ -511,13 +511,13 @@ describe("issues", () => {
       ["POST /api/projects/p1/issues/take", { numbers: Array.from({ length: 21 }, (_, i) => i + 1) }],
       ["PUT /api/projects/p1/config/issues", { source: 5 }],
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/projects/p1/issues/take | numbers: 1–20 issue numbers
-      400 POST /api/projects/p1/issues/take {"numbers":[]} | numbers: 1–20 issue numbers
-      400 POST /api/projects/p1/issues/take {"numbers":[0]} | numbers: 1–20 issue numbers
-      400 POST /api/projects/p1/issues/take {"numbers":["1"]} | numbers: 1–20 issue numbers
-      400 POST /api/projects/p1/issues/take {"numbers":5} | numbers: 1–20 issue numbers
-      400 POST /api/projects/p1/issues/take {"numbers":null} | numbers: 1–20 issue numbers
-      400 POST /api/projects/p1/issues/take {"numbers":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]} | numbers: 1–20 issue numbers
+      "400 POST /api/projects/p1/issues/take | numbers required
+      400 POST /api/projects/p1/issues/take {"numbers":[]} | numbers required
+      400 POST /api/projects/p1/issues/take {"numbers":[0]} | numbers[0] must be more than 0
+      400 POST /api/projects/p1/issues/take {"numbers":["1"]} | numbers[0] must be a number
+      400 POST /api/projects/p1/issues/take {"numbers":5} | numbers must be a list
+      400 POST /api/projects/p1/issues/take {"numbers":null} | numbers required
+      400 POST /api/projects/p1/issues/take {"numbers":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]} | numbers must have at most 20 items
       400 PUT /api/projects/p1/config/issues {"source":5} | source must be an object"
     `);
   });
@@ -529,13 +529,13 @@ describe("issues", () => {
       said.push(await ask(["GET /api/projects/p1/issues/open"]));
     }
     expect(said.join("\n")).toMatchInlineSnapshot(`
-      "502 GET /api/projects/bare/issues/open | no issue source: set issues.source or point origin at a supported host
+      "409 GET /api/projects/bare/issues/open | no issue source: set issues.source or point origin at a supported host
       502 GET /api/projects/p1/issues/open | gh: Not Found (HTTP 404)
-      502 GET /api/projects/p1/issues/open | gh api failed
-      502 GET /api/projects/p1/issues/open | Unexpected token '<', "<html>" is not valid JSON
-      502 GET /api/projects/p1/issues/open | gh api failed
-      502 GET /api/projects/p1/issues/open | gh api failed
-      502 GET /api/projects/p1/issues/open | Cannot read properties of undefined (reading 'secret')"
+      502 GET /api/projects/p1/issues/open | gh api failed (exit 1)
+      502 GET /api/projects/p1/issues/open | gh api: invalid JSON (SyntaxError: Unexpected token '<', "<html>" is not valid JSON)
+      502 GET /api/projects/p1/issues/open | gh api did not answer in time
+      502 GET /api/projects/p1/issues/open | gh api could not be started
+      500 GET /api/projects/p1/issues/open | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
 });

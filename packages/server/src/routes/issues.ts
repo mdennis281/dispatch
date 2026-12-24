@@ -17,15 +17,23 @@ import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { IssueConfigSchema, resolveIssuePolicy } from "@dispatch/shared";
 import { saveProjectIssues } from "../services/workflow-writer.js";
+import { projectOr404 } from "../http/lookups.js";
 import { parseBody } from "../http/validate.js";
 import { saveSetting } from "./project-config.js";
+
+/** How many issues one chat can be handed at once. */
+const TAKE_MAX = 20;
+const TakeBody = z.object({
+  numbers: z.array(z.number().int().positive()).min(1).max(TAKE_MAX),
+});
+
+type ProjectParams = { Params: { id: string } };
 
 export function registerIssueRoutes(app: FastifyInstance): void {
   const { issues, issueWatcher, store, projectConfig } = app.services;
 
-  app.get<{ Params: { id: string } }>("/api/projects/:id/issues/source", async (req, reply) => {
-    const project = await store.projectOrNull(req.params.id);
-    if (!project) return reply.code(404).send({ error: "project not found" });
+  app.get<ProjectParams>("/api/projects/:id/issues/source", async (req) => {
+    const project = await projectOr404(store, req.params.id);
     const configured = projectConfig.getIssues(project.id)?.source ?? null;
     const { remote, source: detected } = await issues.detect(project.repoPath);
     const effective = configured
@@ -36,9 +44,8 @@ export function registerIssueRoutes(app: FastifyInstance): void {
     return { configured, detected, remote, effective };
   });
 
-  app.get<{ Params: { id: string } }>("/api/projects/:id/issues/status", async (req, reply) => {
-    const project = await store.projectOrNull(req.params.id);
-    if (!project) return reply.code(404).send({ error: "project not found" });
+  app.get<ProjectParams>("/api/projects/:id/issues/status", async (req) => {
+    const project = await projectOr404(store, req.params.id);
     const [status, settings] = await Promise.all([
       issueWatcher.status(project.id),
       store.settingsOrNull(),
@@ -51,40 +58,29 @@ export function registerIssueRoutes(app: FastifyInstance): void {
     };
   });
 
-  app.post<{ Params: { id: string } }>("/api/projects/:id/issues/poll", async (req, reply) => {
-    const project = await store.projectOrNull(req.params.id);
-    if (!project) return reply.code(404).send({ error: "project not found" });
+  app.post<ProjectParams>("/api/projects/:id/issues/poll", async (req) => {
+    const project = await projectOr404(store, req.params.id);
     return issueWatcher.pollNow(project.id);
   });
 
-  app.get<{ Params: { id: string } }>("/api/projects/:id/issues/open", async (req, reply) => {
-    const project = await store.projectOrNull(req.params.id);
-    if (!project) return reply.code(404).send({ error: "project not found" });
-    try {
-      return { issues: await issueWatcher.listOpen(project.id) };
-    } catch (err) {
-      return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
-    }
+  app.get<ProjectParams>("/api/projects/:id/issues/open", async (req) => {
+    const project = await projectOr404(store, req.params.id);
+    return { issues: await issueWatcher.listOpen(project.id) };
   });
 
   // The human's hand-over. Bypasses the poll's gates on purpose (see
   // `IssueWatcher.take`): a person pointing at an issue is the authority every
   // one of those gates defers to.
-  app.post<{ Params: { id: string }; Body: { numbers?: unknown } }>(
-    "/api/projects/:id/issues/take",
-    async (req, reply) => {
-      const project = await store.projectOrNull(req.params.id);
-      if (!project) return reply.code(404).send({ error: "project not found" });
-      const parsed = z.array(z.number().int().positive()).min(1).max(20).safeParse(req.body?.numbers);
-      if (!parsed.success) return reply.code(400).send({ error: "numbers: 1–20 issue numbers" });
-      return issueWatcher.take(project.id, parsed.data);
-    },
-  );
+  app.post<ProjectParams>("/api/projects/:id/issues/take", async (req) => {
+    const { numbers } = parseBody(req, TakeBody);
+    const project = await projectOr404(store, req.params.id);
+    return issueWatcher.take(project.id, numbers);
+  });
 
   // `null` removes the block (the project stops being enrolled and loses its
   // authored source/filters); a value replaces it whole. Manifest-only, like
   // `defaults`: the block is read from the loaded config and nowhere else.
-  app.put<{ Params: { id: string } }>("/api/projects/:id/config/issues", async (req) => {
+  app.put<ProjectParams>("/api/projects/:id/config/issues", async (req) => {
     // Only a literal null removes it. No body at all is an empty block, its defaults.
     const block = req.body === null ? null : parseBody(req, IssueConfigSchema);
     return saveSetting(app, () => saveProjectIssues({ store, projectConfig }, req.params.id, block));
