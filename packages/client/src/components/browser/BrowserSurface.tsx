@@ -163,6 +163,25 @@ export function BrowserSurface({
     onTargets,
   });
 
+  // Handing the browser back ends the human's turn at the wheel. Left on,
+  // control kept routing stray clicks and keys into the page the agent had
+  // just resumed driving — the both-driving strip, right after "Done".
+  // Keyed on the request CLEARING rather than on this viewer's own button:
+  // the hand-back may come from the chat card, or another tab, and only
+  // `permission-resolved` reaches every viewer. Only the toggle is dropped;
+  // Take control stays available to switch straight back on.
+  const requestKey = request ? (request.requestId ?? request.reason) : null;
+  const lastRequestKey = useRef(requestKey);
+  const controlRef = useRef(stream.control);
+  controlRef.current = stream.control;
+  const setControlRef = useRef(stream.setControl);
+  setControlRef.current = stream.setControl;
+  useEffect(() => {
+    const had = lastRequestKey.current;
+    lastRequestKey.current = requestKey;
+    if (had !== null && requestKey === null && controlRef.current) setControlRef.current(false);
+  }, [requestKey]);
+
   // Another page (or none): the last page's pixels must not stand in for it.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
