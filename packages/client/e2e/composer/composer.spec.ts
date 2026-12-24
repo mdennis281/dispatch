@@ -597,6 +597,23 @@ scenario(
   `-${process.platform}`,
 );
 
+scenario("narrowed", "Tab past Send, before and after the window narrows", {}, async (rig) => {
+  const pastSend = async () => {
+    await rig.tool("Send").focus();
+    await rig.page.keyboard.press("Tab");
+  };
+  await rig.step("wide: on into the side panel, which is a column here", pastSend);
+  // Below 1280 that panel is a drawer, parked shut off the edge of the window.
+  await rig.step("narrowed: past the shut drawer", async () => {
+    await rig.resize(1100);
+    await pastSend();
+  });
+  await rig.step("opened at that width: the same", async () => {
+    await rig.reload();
+    await pastSend();
+  });
+});
+
 /* ---------------------------------------------------- standing down for a question */
 
 scenario("question", "stepping aside while a question is open", { chat: ECHO }, async (rig) => {

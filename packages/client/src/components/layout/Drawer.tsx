@@ -124,7 +124,9 @@ export function Drawer({
     const el = panelRef.current;
     if (!el) return;
     el.toggleAttribute("inert", !shown);
-  }, [shown]);
+    // `enabled` as well: narrowing the window with the drawer shut leaves `shown` false
+    // throughout, but the panel is a new element, and it needs the attribute too.
+  }, [shown, enabled]);
 
   // Escape, and focus handling. Only for a modal drawer — a pane isn't something
   // you dismiss, it's something you switch away from.
