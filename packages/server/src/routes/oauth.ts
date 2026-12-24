@@ -15,8 +15,8 @@
  *   DELETE /api/auth/oauth/grants/:id                revoke a grant family — owner
  *
  * CLIENT FLOW (Dispatch obtains tokens for a plugin)
- *   POST /api/plugins/:id/oauth/:name/connect        { url } — session bearer
- *   DELETE /api/plugins/:id/oauth/:name              forget the tokens — session bearer
+ *   POST /api/plugins/:id/oauth/:name/connect        { url } — owner's session bearer
+ *   DELETE /api/plugins/:id/oauth/:name              forget the tokens — owner's session bearer
  *   GET  /oauth/callback/:plugin/:name               provider redirect → stores tokens, redirects to #settings=plugins
  *
  * THE PATH SPLIT IS THE DESIGN. The auth gate authenticates `/api/*` from a
@@ -40,8 +40,24 @@ import { AuthFailure, type RequestIdentity } from "../services/auth.js";
 import { OAuthError, type ClientCredentials } from "../services/oauth-server.js";
 import { PluginOAuthError } from "../plugins/oauth.js";
 import { PluginNotFound } from "../plugins/service.js";
+import { requireRole } from "./role-gate.js";
 
 const DecisionBody = z.object({ approve: z.boolean() });
+
+/**
+ * A plugin's connection is the owner's. It is stored once per (plugin, client),
+ * not per person, so a member who connected replaced the owner's account and the
+ * running plugin acted on theirs from then on, and a member who disconnected
+ * took the plugin's access away for everyone.
+ */
+const CONNECT_REFUSALS = {
+  token: "Integration tokens cannot connect plugins.",
+  insufficient: "Only the owner can connect a plugin to an account.",
+};
+const DISCONNECT_REFUSALS = {
+  token: "Integration tokens cannot disconnect plugins.",
+  insufficient: "Only the owner can disconnect a plugin from its account.",
+};
 
 /** Where the plugin callback lands the browser. `oauthError` rides in the hash for the pane's toast. */
 function pluginsPage(error?: string): string {
@@ -234,13 +250,13 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
 
   app.post<{ Params: { id: string; name: string } }>("/api/plugins/:id/oauth/:name/connect", (req, reply) =>
     run(reply, async () => {
+      requireRole(req, "owner", CONNECT_REFUSALS);
       const identity = req.authIdentity;
-      if (identity && identity.kind !== "user") throw new AuthFailure(403, "Integration tokens cannot connect plugins.");
       // The origin this click arrived on backs the redirect URL only when no
       // canonical URL is configured — an auth-off dev instance has none.
       const fallbackOrigin = `${req.protocol}://${req.headers.host ?? "localhost"}`;
       const url = await pluginOAuth.connectUrl(req.params.id, req.params.name, {
-        ...(identity ? { sessionId: identity.sessionId } : {}),
+        ...(identity?.kind === "user" ? { sessionId: identity.sessionId } : {}),
         fallbackOrigin,
       });
       return { url };
@@ -249,7 +265,7 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
 
   app.delete<{ Params: { id: string; name: string } }>("/api/plugins/:id/oauth/:name", (req, reply) =>
     run(reply, async () => {
-      if (req.authIdentity && req.authIdentity.kind !== "user") throw new AuthFailure(403, "Integration tokens cannot disconnect plugins.");
+      requireRole(req, "owner", DISCONNECT_REFUSALS);
       await pluginOAuth.disconnect(req.params.id, req.params.name);
       const info = plugins.get(req.params.id);
       if (!info) throw new PluginNotFound(req.params.id);
