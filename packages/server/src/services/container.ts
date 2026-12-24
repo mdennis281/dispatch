@@ -82,13 +82,14 @@ import { brokerPrCatalog, recordWatchedPoll, reviewerFor } from "./pr-review-hoo
 import type { PrReviewWatcher } from "./pr-review-watcher.js";
 import type { PrRegistry } from "./pr-registry.js";
 import type { LaunchTask } from "./unattended-chats.js";
+import { attachToBroker } from "./wiring/broker.js";
 import { createLifecycle } from "./wiring/lifecycle.js";
 import { wireMessaging } from "./wiring/messaging.js";
 import { wireOutbound } from "./wiring/outbound.js";
 import { wirePlugins } from "./wiring/plugins.js";
 import { wireProcesses } from "./wiring/processes.js";
 import { wireProjectConfig } from "./wiring/project-config.js";
-import { attachPrReviewHooks, wirePullRequests } from "./wiring/pull-requests.js";
+import { wirePullRequests } from "./wiring/pull-requests.js";
 import { wireRecovery } from "./wiring/recovery.js";
 import { wireSpawning } from "./wiring/spawning.js";
 import { wireTerminals } from "./wiring/terminals.js";
@@ -508,7 +509,6 @@ export function createServices(
     createChat: startChat,
     ensureSession: openSession,
   });
-  attachPrReviewHooks({ store, broker, prRegistry, prReviewWatcher });
   const { chatMessenger, channelChats, chatSummaries } = wireMessaging({
     store, bus, broker, harnesses, managerMcp, inspect, memory, memoryHistory, issues, authored, eventFeed,
     attention, chatProcesses, overrides,
@@ -527,11 +527,13 @@ export function createServices(
     bus,
     browserProcess: (d) => browserProcessOwner(processTracker, d),
   });
-  // What `request_browser_takeover` checks before it puts a card up: a card
-  // for a browser nobody can open is a card the human can only dismiss.
-  broker.browserPreviewStatus = (chatId) => browserPreview.status(chatId);
   const { chatCompletionNotices, terminalExitNotices } = wireSpawning({
     store, bus, broker, terminals, chatMessenger, overrides, hasPendingWork,
+    ensureSession: openSession,
+  });
+  attachToBroker({
+    store, broker, resume, prRegistry, prReviewWatcher, chatMessenger, plugins, browserPreview,
+    chatCompletionNotices,
     createChat: startChat,
     ensureSession: openSession,
   });

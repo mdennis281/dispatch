@@ -448,14 +448,14 @@ describe("SessionBroker neutral harness path", () => {
       authored: new AuthoredConfigService({ globalRoot: join(dir, "global") }),
       deps: { stopTimeoutMs: 5 },
     });
-    lateBroker.plugins = {
+    Object.assign(lateBroker, { plugins: {
       modes: () => [],
       mcpServers: () => [],
       // Activation lands while the chat is waiting on it.
       activationSettled: async () => {
         registry.register(late, { ...CODEX_PROVIDER, id: "late", label: "Late" });
       },
-    };
+    } });
     try {
       const chat = await store.saveChat({ id: "late-chat", projectId: "p1", title: "Late", modeId: "plan", effort: "low", harness: "late", worktrees: [], prs: [], createdAt: 1 });
       lateBroker.create(chat);

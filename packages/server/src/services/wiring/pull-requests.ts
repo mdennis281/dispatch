@@ -5,7 +5,7 @@
  * they share is built with GitHub, in workspace.ts.
  */
 import type { ServiceOverrides, Services } from "../container.js";
-import { armPrWatch, discoverOpenPrs, nudgeRequestedReview, reviewPolicyFor } from "../pr-review-hooks.js";
+import { discoverOpenPrs, reviewPolicyFor } from "../pr-review-hooks.js";
 import { PrReviewWatcher } from "../pr-review-watcher.js";
 import { spawnReviewer, type LaunchTask } from "../unattended-chats.js";
 
@@ -57,13 +57,4 @@ export function wirePullRequests(
       },
     });
   return { prReviewWatcher };
-}
-
-/** What the broker calls when a session opens a PR or asks for a review. */
-export function attachPrReviewHooks(
-  { store, broker, prRegistry, prReviewWatcher }: Pick<Services, "store" | "broker" | "prRegistry" | "prReviewWatcher">,
-): void {
-  broker.armPrWatch = (chatId, ref) => armPrWatch({ store, prRegistry, prReviewWatcher }, chatId, ref);
-  broker.onReviewRequested = (chatId, repo, number) =>
-    nudgeRequestedReview({ store, prReviewWatcher }, chatId, repo, number);
 }

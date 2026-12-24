@@ -41,9 +41,9 @@ import {
 } from "./workspace-bindings.js";
 
 /**
- * The broker, for what a tool reaches through it. `container.ts` assigns the
- * fields after the broker is built, so they are read off it here rather than
- * passed as values. Which of them decide what is BOUND, and are read when the
+ * The broker, for what a tool reaches through it. Some of the fields are only
+ * there once `attach` has run, after the broker is built, so they are read off it
+ * here rather than passed as values. Which of them decide what is BOUND, and are read when the
  * session is built, and which are read when a tool is CALLED differs per
  * binding; `session-setup.test.ts` tells the two apart.
  */

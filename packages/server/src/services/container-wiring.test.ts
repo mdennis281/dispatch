@@ -261,6 +261,7 @@ const ANSWERS: Record<string, Dict> = {
   },
   IssueService: { forProject: async () => ({ tracker: "t" }) },
   SessionBroker: {
+    attach: () => undefined,
     mcpPorts: { ports: true },
     mcpPrewarm: { prewarm: true },
     idleTimeoutMinutes: 30,
@@ -785,7 +786,7 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^ReleaseService\[0\]\.channelStore\.write$/, [["stable"]]],
   [/^FailoverService\[0\]\.switchTo$/, [["c1", "other"]]],
   [/^ResumeScheduler\[0\]\.send$/, [["c1", "text", [{ kind: "text" }]]]],
-  [/^SessionBroker\.onTurnError$/, [["c1", "limit", { hit: true }]]],
+  [/^SessionBroker\.attach#1\[0\]\.onTurnError$/, [["c1", "limit", { hit: true }]]],
   [/^RestartResumeService\[0\]\.send$/, [["c1", "text"], ["c1", "text", { peer: { chatId: "x" } }]]],
   [/^RestartResumeService\[0\]\.interrupt$/, [["c1"]]],
   [/^PauseService\[0\]\.killChat$/, [["c1"]]],
@@ -814,8 +815,8 @@ const PROBES: [RegExp, unknown[][]][] = [
     projectId: "p1", trigger: "manual", previous: [], runNumber: 1,
     schedule: { id: "nightly", name: "Nightly", prompt: "do it", cron: "0 0 * * *", personaId: "po", model: "m", effort: "low", harness: "claude", modeId: "auto" },
   }]]],
-  [/^SessionBroker\.armPrWatch$/, [["c1", PR_REF], ["off", PR_REF], ["account", PR_REF], ["orphan", PR_REF], ["missing", PR_REF], ["c1", { ...PR_REF, repo: undefined }]]],
-  [/^SessionBroker\.onReviewRequested$/, [["c1", "o/r", 7], ["orphan", "o/r", 7], ["missing", "o/r", 7]]],
+  [/^SessionBroker\.attach#1\[0\]\.armPrWatch$/, [["c1", PR_REF], ["off", PR_REF], ["account", PR_REF], ["orphan", PR_REF], ["missing", PR_REF], ["c1", { ...PR_REF, repo: undefined }]]],
+  [/^SessionBroker\.attach#1\[0\]\.onReviewRequested$/, [["c1", "o/r", 7], ["orphan", "o/r", 7], ["missing", "o/r", 7]]],
   [/^SessionBroker\[0\]\.resolveReviewer$/, [["p1"], ["missing"], [undefined]]],
   [/^ChatMessenger\[0\]\.(getChat|ensureSession|getContextUsage)$/, [["c1"]]],
   [/^ChatMessenger\[0\]\.isBlockedOnHuman$/, [["c1"], ["account"]]],
@@ -842,7 +843,7 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^BrowserPreviewService\[0\]\.browserProcess$/, [
     [{}], [{ pid: 10, port: 9222 }], [{ pid: 20, port: 9333 }], [{ pid: 30, port: 9444 }],
   ]],
-  [/^SessionBroker\.browserPreviewStatus$/, [["c1"]]],
+  [/^SessionBroker\.attach#1\[0\]\.browserPreviewStatus$/, [["c1"]]],
   [/^ChatCompletionNotices\[0\]\.(getTarget|getTitle)$/, IDS],
   [/^ChatCompletionNotices\[0\]\.isWaitingOn$/, [["parent", "c1"]]],
   [/^ChatCompletionNotices\[0\]\.getOutcome$/, [["c1", "idle"]]],
@@ -852,7 +853,7 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^TerminalExitNotices\[0\]\.isMidTurn$/, IDS],
   [/^TerminalExitNotices\[0\]\.send$/, [["c1", "text", [{ kind: "text" }]]]],
   [/^SessionBroker\[0\]\.chatNestingDepth$/, [["c1"], ["missing"]]],
-  [/^SessionBroker\.spawnChat$/, [
+  [/^SessionBroker\.attach#1\[0\]\.spawnChat$/, [
     spawnWith({}),
     spawnWith({ title: "T", modeId: "auto", provider: "codex", agentId: "a", personaId: "p", effort: "low", model: "m" }),
     spawnWith({ subscription: "acct" }),
