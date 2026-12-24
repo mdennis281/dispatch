@@ -99,6 +99,9 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
+import { logger } from "../log.js";
+
+const flushLog = logger("terminals");
 
 /* ------------------------------------------------------------------ spawn seam */
 
@@ -1893,7 +1896,7 @@ export class TerminalService {
   private ensureFlushTimer(): void {
     if (this.flushTimer || !this.store) return;
     this.flushTimer = setInterval(() => {
-      void this.flush().catch(() => {});
+      void this.flush().catch(flushLog.swallow("terminal output flush failed", undefined, { every: 60_000 }));
     }, this.flushIntervalMs);
     this.flushTimer.unref?.();
   }
@@ -2111,7 +2114,7 @@ export class TerminalService {
     }
     term.hookStop?.();
     this.publishUpdate(term);
-    void this.flush().catch(() => {});
+    void this.flush().catch(flushLog.swallow("terminal output flush failed", undefined, { every: 60_000 }));
   }
 
   /* ----------------------------------------------------------- teardown */
@@ -2288,7 +2291,7 @@ export class TerminalService {
     // Fire-and-forget: teardown can't await, but the queued tail is usually the
     // most interesting part of the transcript — it's what was on screen when
     // whatever prompted the shutdown happened.
-    void this.flush().catch(() => {});
+    void this.flush().catch(flushLog.swallow("terminal output flush failed", undefined, { every: 60_000 }));
     // `killProc` never rejects (see its docblock), so floating it here is safe —
     // and floating is all a synchronous teardown can do. `reap()` is the caller
     // that gets to wait for the trees to actually go.

@@ -135,7 +135,7 @@ export class PluginUpdateWatcher {
     if (this.opts.intervalHours <= 0 || this.cancelSweep || this.stopped) return;
     const first = this.opts.firstCheckMs ?? 2 * 60_000;
     this.nextRunAt = this.now() + first;
-    this.cancelSweep = startDelayedSweep(() => this.run(), first, this.opts.intervalHours * HOUR);
+    this.cancelSweep = startDelayedSweep(() => this.run(), first, this.opts.intervalHours * HOUR, "plugin update check");
   }
 
   stop(): void {

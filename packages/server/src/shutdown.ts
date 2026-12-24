@@ -34,6 +34,16 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import { envVar } from "./config.js";
+import { flushLogs, logger } from "./log.js";
+
+const log = logger("shutdown");
+
+/**
+ * How long the final log flush may hold the exit. Short: the `exit` handler in
+ * log.ts writes whatever is still buffered synchronously anyway, so this only
+ * decides whether an append already in flight gets to land first.
+ */
+const LOG_FLUSH_BUDGET_MS = 2_000;
 
 /** How long teardown gets before we stop being polite. */
 export const SHUTDOWN_GRACE_MS = 20_000;
@@ -127,10 +137,7 @@ export function installShutdown(
     // running — and a rejection arriving after that is an unhandled rejection,
     // which `installCrashNet` records as a crash. A shutdown that reports
     // itself as a crash is worse than the slow reap it was reporting.
-    const reaped = terminals.reap().catch((err: unknown) => {
-      // eslint-disable-next-line no-console
-      console.error("[dispatch] error reaping shells:", err);
-    });
+    const reaped = terminals.reap().catch(log.swallow("error reaping shells", undefined, { level: "error" }));
     await Promise.race([
       reaped,
       new Promise((r) => setTimeout(r, REAP_BUDGET_MS).unref?.()),
@@ -147,10 +154,9 @@ export function installShutdown(
   const shutDownPlugins = async (reason: "restart" | "stop"): Promise<void> => {
     const plugins = app.services?.plugins;
     if (!plugins) return;
-    await plugins.shutdown(reason).catch((err: unknown) => {
-      // eslint-disable-next-line no-console
-      console.error("[dispatch] error running plugin shutdown hooks:", err);
-    });
+    await plugins.shutdown(reason).catch(
+      log.swallow("error running plugin shutdown hooks", undefined, { level: "error" }),
+    );
   };
 
   /**
@@ -172,8 +178,8 @@ export function installShutdown(
     restart?: { resumeAgents: boolean },
   ): Promise<void> => {
     if (closing) return closing;
-    // eslint-disable-next-line no-console
-    console.log(`[dispatch] shutting down (${reason})…`);
+    const began = Date.now();
+    log.info("shutting down", { reason, ...(restart ? { restart: true } : {}) });
     if (restart) {
       // Only here, past the `closing` check: this call owns the teardown. If
       // it were set by the route instead, a Restart(resume off) arriving while a
@@ -210,8 +216,8 @@ export function installShutdown(
       // not strand the process forever — the shell would tree-kill us anyway,
       // and exiting on our own terms at least lets the rest of teardown land.
       const timer = setTimeout(() => {
-        // eslint-disable-next-line no-console
-        console.error(`[dispatch] teardown exceeded ${graceMs}ms; exiting anyway`);
+        // The `exit` handler in log.ts flushes this synchronously on the way out.
+        log.error("teardown exceeded the grace window; exiting anyway", { graceMs });
         exit(1);
       }, graceMs);
       timer.unref();
@@ -223,12 +229,16 @@ export function installShutdown(
       try {
         await app.close();
       } catch (err) {
-        // eslint-disable-next-line no-console
-        console.error("[dispatch] error during teardown:", err);
+        log.error("error during teardown", { err });
       }
       clearTimeout(timer);
-      // eslint-disable-next-line no-console
-      console.log(`[dispatch] shutdown complete${restart ? "; restarting" : ""}`);
+      log.info(restart ? "shutdown complete; restarting" : "shutdown complete", { ms: Date.now() - began });
+      // Let the last batch land before the exit. Bounded, and never a reason
+      // to hang: what doesn't make it is written by the `exit` handler.
+      await Promise.race([
+        flushLogs().catch(() => undefined),
+        new Promise((r) => setTimeout(r, LOG_FLUSH_BUDGET_MS).unref?.()),
+      ]);
       exit(restart ? RESTART_EXIT_CODE : 0);
     })();
     return closing;

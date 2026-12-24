@@ -719,6 +719,8 @@ and is never deleted — it's the only copy of the thing that broke.
 | `DISPATCH_TRUST_PROXY` | unset | upstreams allowed to set `X-Forwarded-For` — see [Behind a reverse proxy](#behind-a-reverse-proxy) |
 | `DISPATCH_IPC` | unset | `1` makes the server accept `shutdown` on stdin (the launcher sets it) |
 | `DISPATCH_HOME` | `%LOCALAPPDATA%\dispatch` | root for the whole installed layout |
+| `DISPATCH_LOG_LEVEL` | `info` | server log level spec — `debug`, or `info,exec=debug` — see [Logs](#logs) |
+| `DISPATCH_LOG_CONSOLE` | `info` | minimum level echoed to stdout/stderr (the file follows `DISPATCH_LOG_LEVEL`) |
 
 To run the launcher against a checkout instead of the installed payload, pass
 `--app-dir` rather than an env var: `python tools/app/launch.py --app-dir .`
@@ -732,8 +734,8 @@ another laptop while the agents keep running on the box that owns the repos, exp
 set `DISPATCH_HOST=0.0.0.0`. In that mode boot prints both addresses:
 
 ```
-[dispatch] listening on http://127.0.0.1:4318  (data: …)
-[dispatch] host mode — also reachable at http://192.168.1.20:4318  (no auth: …)
+10:11:12.345 INFO  dispatch  listening  url=http://127.0.0.1:4318 ms=2140 dataDir=…
+10:11:12.346 INFO  dispatch  host mode: also reachable on the LAN (sign-in enabled)  lan=["http://192.168.1.20:4318"]
 ```
 
 Two things to know:
@@ -838,6 +840,44 @@ per browser and "on" can't honestly mean anything else.
 Projects, agents, modes, and settings are plain files under `.data/` and editable in the UI.
 SubApp definitions live on the project (or its `.dispatch/project.yaml`) — adjust the run
 commands and ports per repo.
+
+## Logs
+
+The server writes one structured log per instance: `<dataDir>/server.log`, one JSON object
+per line (`time`, `level`, `scope`, `msg`, `pid`, plus `chatId` / `projectId` / `reqId` and
+whatever the call site measured — `ms`, `cmd`, `exitCode`, an `err` with name, message, code
+and stack frames). It rotates at 5 MB keeping `server.log.1`–`.3`, so it never takes more
+than 20 MB. At the default `info` level a healthy idle server writes a few lines per boot.
+
+Read it with the CLI, which reads the files directly and so works with the server down:
+
+```
+pnpm dispatch logs --since 1h --level warn       # last hour of warnings and errors
+pnpm dispatch logs --chat <chatId> --since 1d    # everything about one chat
+pnpm dispatch logs -f                            # follow live
+pnpm dispatch logs --json --scope exec           # NDJSON for jq / agents
+pnpm dispatch logs files                         # what exists, sizes, paths
+```
+
+It prints which instance it read on stderr. `--instance stable|dev` or `--data-dir` choose;
+the default is `DISPATCH_DATA_DIR` (set inside every Dispatch chat, so an agent reads the
+instance it runs under), else the installed app, else this checkout's `.data`.
+
+Raise the level of a **running** server without a restart — the server polls the override
+file every 5s, and the override always lapses (default 1h, at most 24h):
+
+```
+pnpm dispatch logs level exec=debug --for 30m    # every git/gh spawn
+pnpm dispatch logs level reset
+```
+
+The owner can do the same from the app (`PUT /api/logs/level`), and read the log through
+`GET /api/logs` — owner only; viewers, members and integration tokens are refused.
+
+`crash.log`, `perf.log` and `requests.log` are still written beside it exactly as before;
+their events are also copied into `server.log` (scopes `crash`, `perf`, `http`), so it is the
+one place to look first. `boot-<port>.log` in the install root still holds the console echo
+of the current boot only.
 
 ## Tests
 ```

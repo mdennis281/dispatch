@@ -28,6 +28,9 @@ import { figuresOfUsage, subscriptionFor, type HarnessKind } from "@dispatch/sha
 import type { Store } from "../store/index.js";
 import type { MetricsService } from "./metrics.js";
 import type { TokenLedger, TokenLine } from "./metrics-tokens.js";
+import { logger } from "../log.js";
+
+const log = logger("metrics");
 
 export const TOKEN_BACKFILL_VERSION = 1;
 export const TOKEN_BACKFILL_META_KEY = "backfill.tokens";
@@ -114,7 +117,7 @@ export class TokenBackfill {
           }),
         );
       } catch (err) {
-        console.error(`[Dispatch] metrics: token backfill skipped chat ${chat.id}:`, err);
+        log.warn("token backfill skipped a chat", { chatId: chat.id, err });
       }
       // Off the boot path: yield between every chat (see MetricsBackfill).
       await new Promise((resolve) => setImmediate(resolve));
@@ -147,7 +150,7 @@ export class TokenBackfill {
         const durations = await this.durationsForChat(chatId);
         if (durations.size) filled += tokens.setDurations(chatId, durations);
       } catch (err) {
-        console.error(`[Dispatch] metrics: duration backfill skipped chat ${chatId}:`, err);
+        log.warn("duration backfill skipped a chat", { chatId, err });
       }
       await new Promise((resolve) => setImmediate(resolve));
     }

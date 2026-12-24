@@ -23,6 +23,9 @@ import { appendFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
 import { execStats, resetExecStats, type ExecStat } from "./services/exec-binary.js";
+import { logger } from "./log.js";
+
+const log = logger("perf");
 
 /** How often the window rolls and (if warranted) a log line is written. */
 export const PERF_WINDOW_MS = 60_000;
@@ -129,6 +132,25 @@ function rollWindow(): void {
   windowStart = Date.now();
   if (loop.p99Ms < PERF_LOG_P99_MS && loop.maxMs < PERF_LOG_MAX_MS) return;
   lastStall = { loop, exec };
+  // The unified log gets the same window as fields, so a stall can be lined up
+  // against the spawns and requests around it without reading two formats.
+  log.warn("loop stall", {
+    p50Ms: loop.p50Ms,
+    p99Ms: loop.p99Ms,
+    maxMs: loop.maxMs,
+    windowS: Math.round((Date.now() - loop.since) / 1000),
+    spawns: exec.slice(0, 5).map((e) => ({
+      cmd: e.file,
+      count: e.count,
+      syncMs: e.syncMs,
+      maxSyncMs: e.maxSyncMs,
+      wallMs: e.wallMs,
+      waitMs: e.waitMs,
+      maxQueue: e.maxQueue,
+      coalesced: e.coalesced,
+      subs: e.subs,
+    })),
+  });
   const file = logFile;
   if (!file) return;
   const line = formatStallLine(loop, exec);

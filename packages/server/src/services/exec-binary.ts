@@ -38,6 +38,7 @@ import { access, constants } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { execa, type Options, type Result } from "execa";
+import { logger } from "../log.js";
 
 /* --------------------------------------------------------------- resolution */
 
@@ -621,6 +622,85 @@ export function execBinary<O extends Options = {}>(
   return run;
 }
 
+/* ------------------------------------------------------------------ logging */
+
+const execLog = logger("exec");
+
+/**
+ * A spawn whose SYNCHRONOUS part held the loop this long is a stall all by
+ * itself — the 2026-11-04 shape, `git×24 sync=13578ms max=3356ms` — and is
+ * named at warn with its subcommand, rather than only folded into perf.log's
+ * per-minute sum.
+ */
+export const SLOW_SPAWN_SYNC_MS = 1_000;
+/** A child that ran this long is named at info: usually the network, and what "it hangs" turns out to be. */
+export const SLOW_SPAWN_WALL_MS = 30_000;
+
+/**
+ * The one log point for every `git`/`gh` the server runs.
+ *
+ * What is a FAILURE here is deliberately narrow. A non-zero exit is routine —
+ * `merge-base --is-ancestor` answers "no" with 1, `gh pr view` on a branch with
+ * no PR exits 1, and the pollers ask questions like that hundreds of times an
+ * hour — so it is debug, and the caller that cares logs it with its own
+ * context. What is never routine is a child that could not start (a missing
+ * binary, a bad cwd), one that timed out or was killed, and a spawn that
+ * stalled the loop: those are warn, always.
+ *
+ * Logged: program + subcommand, cwd, exit code, timings, the first line of
+ * stderr on failure. NEVER the arguments — they carry commit messages, PR
+ * bodies and branch names that are the user's words.
+ */
+function noteSpawn(
+  file: string,
+  args: readonly string[],
+  options: Options | undefined,
+  t: { syncMs: number; waitMs: number; wallMs: number },
+  outcome: unknown,
+): void {
+  try {
+    const r = (outcome && typeof outcome === "object" ? outcome : {}) as Record<string, unknown>;
+    const exitCode = typeof r.exitCode === "number" ? r.exitCode : undefined;
+    const timedOut = r.timedOut === true;
+    const canceled = r.isCanceled === true;
+    const signal = typeof r.signal === "string" ? r.signal : undefined;
+    const failed = outcome instanceof Error || r.failed === true;
+    const neverRan = outcome instanceof Error && exitCode === undefined && !timedOut && !signal && !canceled;
+    let level: "debug" | "info" | "warn" = "debug";
+    let msg = failed ? "spawn exited non-zero" : "spawn";
+    if (neverRan) [level, msg] = ["warn", "spawn could not start"];
+    else if (timedOut) [level, msg] = ["warn", "spawn timed out"];
+    else if (signal && !canceled) [level, msg] = ["warn", "spawn killed"];
+    else if (t.syncMs >= SLOW_SPAWN_SYNC_MS) [level, msg] = ["warn", "spawn blocked the event loop"];
+    else if (t.wallMs >= SLOW_SPAWN_WALL_MS) [level, msg] = ["info", "slow spawn"];
+    // Hot path: a healthy spawn at the default level costs this one check.
+    if (!execLog.enabled(level)) return;
+    const stderr = failed && typeof r.stderr === "string"
+      ? r.stderr.split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, 300)
+      : undefined;
+    const cmd = `${file} ${subcommandOf(file, args)}`;
+    const cwd = typeof options?.cwd === "string" ? options.cwd : undefined;
+    const fields = {
+      cmd,
+      ...(cwd ? { cwd } : {}),
+      ms: Math.round(t.wallMs),
+      syncMs: Math.round(t.syncMs),
+      waitMs: Math.round(t.waitMs),
+      ...(exitCode !== undefined ? { exitCode } : {}),
+      ...(signal ? { signal } : {}),
+      ...(timedOut ? { timedOut } : {}),
+      ...(canceled ? { canceled } : {}),
+      ...(stderr ? { stderr } : {}),
+      ...(neverRan ? { err: outcome } : {}),
+    };
+    // A missing `gh` or a wedged repo fails EVERY poll that touches it, so a
+    // warn repeats at most once a minute per command and directory.
+    execLog.log(level, msg, fields, level === "warn" ? { every: 60_000, key: `${cmd}|${cwd ?? ""}` } : undefined);
+  } catch {
+    /* the spawn's own outcome is what the caller is waiting for */
+  }
+}
+
 async function gatedSpawn<O extends Options>(
   file: string,
   args: readonly string[],
@@ -667,7 +747,12 @@ async function gatedSpawn<O extends Options>(
     try {
       // execa's ResultPromise<O> does not narrow to Result<O> under a generic O
       // in TS's eyes, though that is exactly what awaiting it yields.
-      return (await child) as unknown as Result<O>;
+      const result = (await child) as unknown as Result<O>;
+      noteSpawn(file, args, options, { syncMs, waitMs: waited, wallMs: performance.now() - t1 }, result);
+      return result;
+    } catch (err) {
+      noteSpawn(file, args, options, { syncMs, waitMs: waited, wallMs: performance.now() - t1 }, err);
+      throw err;
     } finally {
       statFor(file).wallMs += performance.now() - t1;
     }

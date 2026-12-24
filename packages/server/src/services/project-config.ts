@@ -81,6 +81,7 @@ import {
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
+import { logger } from "../log.js";
 
 /** A file-watcher handle (the subset of fs.FSWatcher this service uses). */
 export interface ConfigWatcher {
@@ -1093,7 +1094,7 @@ export class ProjectConfigService {
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.debounceTimers.delete(projectId);
-      void this.reload(projectId).catch(() => {});
+      void this.reload(projectId).catch(logger("project-config").swallow("project config reload failed", { projectId }));
     }, this.debounceMs);
     timer.unref?.();
     this.debounceTimers.set(projectId, timer);

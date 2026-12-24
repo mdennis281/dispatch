@@ -222,6 +222,7 @@ import {
 
 // In shared so a provider plugin can size its own tool timeout past them.
 import { ASK_USER_TIMEOUT_CAP_SECONDS, WAIT_CAP_SECONDS } from "@dispatch/shared";
+import { logger } from "../../log.js";
 export { ASK_USER_TIMEOUT_CAP_SECONDS, WAIT_CAP_SECONDS };
 
 /**
@@ -4261,7 +4262,8 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         timeoutMs: timeoutSeconds * 1000,
         signals: [ctx.signal, extraSignal(extra), steer.signal],
         now: ctx.now ?? (() => Date.now()),
-        onPoll: () => void ctx.prRegistry?.noteWatched(number, repo).catch(() => {}),
+        onPoll: () => void ctx.prRegistry?.noteWatched(number, repo)
+          .catch(logger("pr-registry").swallow("watch_pr poll record failed", { repo, number })),
         reviewRounds: async () =>
           spentReviewRounds(
             (await ctx.prRegistry?.reviewAgent(number, repo).catch(() => null)) ?? null,

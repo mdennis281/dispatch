@@ -42,6 +42,9 @@ import {
   type MetricsReadTable,
 } from "./metrics-read-api.js";
 import type { MetricsWorkerData, WorkerReply, WorkerRequest } from "./metrics-worker.js";
+import { logger } from "../log.js";
+
+const log = logger("metrics");
 
 /** How long `dispose()` waits for a clean exit before terminating. */
 const CLOSE_GRACE_MS = 3_000;
@@ -228,7 +231,7 @@ export class MetricsReader {
       this.opts.db.open();
       worker = startWorker(data);
     } catch (err) {
-      console.error("[Dispatch] metrics worker unavailable; reading in-process:", err);
+      log.error("metrics worker unavailable; reading in-process", { err });
       this.fallback = createReadMethods(this.opts);
       return;
     }
@@ -237,7 +240,7 @@ export class MetricsReader {
     this.worker = worker;
     Atomics.store(this.abortCell, 0, 0);
     worker.on("message", (msg: WorkerReply) => this.onReply(msg));
-    worker.on("error", (err) => console.error("[Dispatch] metrics worker error:", err));
+    worker.on("error", (err) => log.error("metrics worker error", { err }));
     this.exited = new Promise((resolve) => {
       worker.once("exit", (code) => {
         if (this.worker === worker) this.worker = null;
@@ -245,7 +248,7 @@ export class MetricsReader {
         this.running = null;
         if (!this.disposed) {
           this.diedAt = Date.now();
-          console.error(`[Dispatch] metrics worker exited (code ${code}); restarting on next read.`);
+          log.error("metrics worker exited; restarting on next read", { exitCode: code });
         }
         if (running) this.settle(running, new Error("metrics worker exited"));
         if (this.disposed) {

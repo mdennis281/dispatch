@@ -70,6 +70,9 @@ import {
 } from "./worktree.js";
 import { pathKey, samePath } from "./path-key.js";
 import type { WorktreeService } from "./worktree.js";
+import { alreadyLogged, logger, traced } from "../log.js";
+
+const log = logger("worktree-reaper");
 
 /* --------------------------------------------------------------- tunables */
 
@@ -614,7 +617,7 @@ export class WorktreeReaper {
    * later pass, or for a human.
    */
   sweep(opts: { projectId?: string; deleteBranch?: boolean } = {}): Promise<ReapResult> {
-    return this.enqueue(async () => {
+    return this.enqueue(() => traced(log, "worktree sweep", async () => {
       const policy = await this.autoPolicy();
       if (!policy.enabled) return { outcomes: [], removed: 0, failed: 0 };
       const plan = await this.plan({ projectId: opts.projectId });
@@ -629,9 +632,10 @@ export class WorktreeReaper {
             });
       const orphans = await this.sweepOrphans(opts.projectId);
       const result = mergeResults(trees, orphans);
+      noteFailures(result);
       this.announce(result);
       return result;
-    });
+    }, summarize));
   }
 
   /**
@@ -693,7 +697,7 @@ export class WorktreeReaper {
    * and the owner has stopped, which is more evidence than the timer stands in for.
    */
   sweepChat(chatId: string, opts: { deleteBranch?: boolean } = {}): Promise<ReapResult> {
-    return this.enqueue(async () => {
+    return this.enqueue(() => traced(log.child({ chatId }), "chat worktree sweep", async () => {
       const policy = await this.autoPolicy();
       if (!policy.enabled) return { outcomes: [], removed: 0, failed: 0 };
       const chat = await this.store.getChat(chatId).catch(() => null);
@@ -710,9 +714,10 @@ export class WorktreeReaper {
         deleteBranch: opts.deleteBranch ?? policy.deleteBranch,
         chatId,
       });
+      noteFailures(result, chatId);
       this.announce(result, chatId);
       return result;
-    });
+    }, summarize));
   }
 
   /* ----------------------------------------------------------- lifecycle */
@@ -721,7 +726,7 @@ export class WorktreeReaper {
   start(intervalMs: number): void {
     if (this.timer) return;
     this.timer = setInterval(() => {
-      void this.sweep().catch(() => {});
+      void this.sweep().catch(alreadyLogged);
     }, intervalMs);
     this.timer.unref?.();
   }
@@ -908,6 +913,22 @@ export class WorktreeReaper {
 }
 
 /* ------------------------------------------------------------- internals */
+
+const summarize = (r: ReapResult) => ({ removed: r.removed, failed: r.failed });
+
+/**
+ * Removals that failed, by path. The announce() notice tells the chat; this is
+ * the record that survives it — on Windows a removal that fails every pass was
+ * once the reaper's whole output, and it said nothing anywhere.
+ */
+function noteFailures(result: ReapResult, chatId?: string): void {
+  if (!result.failed) return;
+  log.warn("worktree removals failed", {
+    ...(chatId ? { chatId } : {}),
+    failed: result.failed,
+    trees: result.outcomes.filter((o) => !o.removed).slice(0, 10).map((o) => ({ path: o.path, why: o.error })),
+  });
+}
 
 function mergeResults(a: ReapResult, b: ReapResult): ReapResult {
   return {

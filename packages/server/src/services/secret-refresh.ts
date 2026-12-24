@@ -16,6 +16,7 @@ import { EMPTY_REFRESH_REPORT, type SecretRefreshReport } from "@dispatch/shared
 import type { ProjectConfigService } from "./project-config.js";
 import type { RunnerService } from "./runner.js";
 import type { SecretKey } from "./secrets.js";
+import { logger } from "../log.js";
 
 export interface SecretRefresherDeps {
   projectConfig: Pick<
@@ -95,13 +96,10 @@ export class SecretRefresher {
           for (const instance of runner.runningFor(projectId, id)) {
             const restarted = await runner
               .restart(instance, fresh.find((s) => s.id === id))
-              .catch((err) => {
-                console.warn(
-                  `[Dispatch] could not restart sub-app ${id} after a secret change: ` +
-                    (err instanceof Error ? err.message : String(err)),
-                );
-                return null;
-              });
+              .catch(logger("secrets").fallback(null, "could not restart a sub-app after a secret change", {
+                projectId,
+                subApp: id,
+              }));
             if (restarted) part.subAppsRestarted.push(`${projectId}/${id}`);
           }
         }

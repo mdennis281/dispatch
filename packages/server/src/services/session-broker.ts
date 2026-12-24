@@ -303,6 +303,9 @@ import {
   ISSUE_HANDLE_KIND,
   type ProjectConfigDefaults,
 } from "@dispatch/shared";
+import { logger } from "../log.js";
+
+const log = logger("broker");
 
 /**
  * Cap for a VIDEO on the review card. A screenshot's 8 MB cap is generous for
@@ -4349,6 +4352,7 @@ export class SessionBroker {
   async stop(chatId: string): Promise<void> {
     const session = this.sessions.get(chatId);
     if (!session) return;
+    log.debug("session stop requested", { chatId, status: session.status });
     // RE-ARM RESUME, ahead of the terminal early-return because a session that
     // already ended needs it just as much.
     //
@@ -5045,9 +5049,8 @@ export class SessionBroker {
       // Also what keeps the sweep from repeating itself: `onDone` clears
       // `started`, so the next pass skips this session on the guard above.
       session.switching = true;
-      void this.stop(chatId).catch(() => {
-        /* best-effort: a chat that refuses to stop is retried next sweep */
-      });
+      // Best-effort: a chat that refuses to stop is retried next sweep.
+      void this.stop(chatId).catch(log.swallow("idle session stop failed", { chatId }));
       // The shells survive (above), but a backend that provisioned a machine
       // for this chat gets to decide whether that machine should keep running
       // for a chat nobody is talking to. Its shells come back on the next
@@ -5066,9 +5069,8 @@ export class SessionBroker {
     void this.store
       .getSettings()
       .then((s) => this.setIdleTimeout(s.idleSessionMinutes))
-      .catch(() => {
-        /* unreadable config → keep the window in force */
-      });
+      // Unreadable config: keep the window in force.
+      .catch(log.swallow("idle timeout refresh failed"));
   }
 
   /**
@@ -5570,6 +5572,8 @@ export class SessionBroker {
         );
       }
       session.harnessSession = harness.createSession(spec);
+      log.info("session started", { chatId: session.chatId, harness: harness.kind,
+        resumed: session.resumeSessionId ? true : undefined, fork: session.fork || undefined });
       session.resumeSessionId = undefined;
       session.forkAtUuid = undefined;
       session.fork = false;
@@ -6011,7 +6015,8 @@ export class SessionBroker {
     // bookkeeping no client renders, so it must not broadcast a `chat-update`
     // per turn, and it must not bump `updatedAt` — that field means the chat
     // changed, not that we wrote down a number about it.
-    void this.store.patchChat(session.chatId, { costBaselineUsd: total }).catch(() => {});
+    void this.store.patchChat(session.chatId, { costBaselineUsd: total })
+      .catch(log.swallow("cost baseline persist failed", { chatId: session.chatId }));
     if (last !== undefined) return total < last ? total : total - last;
     if (session.costBaselineUnknown) {
       session.costBaselineUnknown = false;
@@ -6056,7 +6061,8 @@ export class SessionBroker {
       session.lastModelUsage = now;
       // Straight to the store, like `costBaselineUsd`: bookkeeping no client
       // renders must not broadcast a chat-update or bump `updatedAt`.
-      void this.store.patchChat(session.chatId, { tokenBaseline: now }).catch(() => {});
+      void this.store.patchChat(session.chatId, { tokenBaseline: now })
+        .catch(log.swallow("token baseline persist failed", { chatId: session.chatId }));
       if (last) {
         const fell = Object.entries(last).some(([model, was]) => {
           const is = now[model];
@@ -7790,19 +7796,11 @@ export class SessionBroker {
           // runtime, which keeps reconnecting after we stop waiting. Only a swap
           // that actually FAILED leaves the chat on the old value.
           if (outcome === "slow") {
-            swap.catch((err) =>
-              console.warn(
-                `[Dispatch] MCP refresh in chat ${session.chatId} failed after the save returned: ` +
-                  (err instanceof Error ? err.message : String(err)),
-              ),
-            );
+            swap.catch(log.swallow("MCP refresh failed after the save returned", { chatId: session.chatId }));
           }
           out.refreshed.push(session.chatId);
         })().catch((err) => {
-          console.warn(
-            `[Dispatch] could not refresh MCP servers in chat ${session.chatId}: ` +
-              (err instanceof Error ? err.message : String(err)),
-          );
+          log.warn("could not refresh MCP servers", { chatId: session.chatId, err });
           out.nextSession.push(session.chatId);
         }),
       );
@@ -8310,9 +8308,10 @@ export class SessionBroker {
     if (session.turnOpen || ACTIVE_STATUSES.has(session.status)) return;
     session.pendingPolicyRestart = false;
     session.switching = true;
-    void this.stop(session.chatId).catch(() => {
+    void this.stop(session.chatId).catch((err: unknown) => {
       // The transcript is resumed on the next send either way, so a failed
       // teardown costs the catalogue refresh and nothing else.
+      log.warn("policy restart stop failed", { chatId: session.chatId, err });
       session.switching = false;
     });
   }
@@ -8320,6 +8319,7 @@ export class SessionBroker {
   private onDone(session: LiveSession): void {
     // Idempotent: a session that already settled must not emit a second "done".
     if (!session.started && !session.harnessSession && !session.stopping) return;
+    log.info("session ended", { chatId: session.chatId, ...(session.stopping ? { stopped: true } : {}) });
     session.started = false;
     session.harnessSession = undefined;
     session.toolTurn.clear();
@@ -8359,6 +8359,9 @@ export class SessionBroker {
   }
 
   private onError(session: LiveSession, err: unknown): void {
+    // Even a deliberate stop's error is worth a line, at the level that says it was expected.
+    if (session.stopping) log.debug("session ended with an error while stopping", { chatId: session.chatId, err });
+    else log.error("session error", { chatId: session.chatId, err });
     session.started = false;
     session.harnessSession = undefined;
     session.toolTurn.clear();
@@ -8571,7 +8574,7 @@ export class SessionBroker {
             this.consumeExemption(session, exemption, violation, command),
         }),
       ],
-      (err) => console.warn(`[broker] a tool guard threw for chat ${session.chatId}:`, err),
+      (err) => log.warn("a tool guard threw", { chatId: session.chatId, err }),
     );
   }
 
@@ -8710,10 +8713,8 @@ export class SessionBroker {
       layers,
       this.secrets?.resolverFor(undefined),
       (plugin, server, name) =>
-        console.warn(
-          `[Dispatch] plugin "${plugin}" MCP server "${server}" references \${secret:${name}}, ` +
-            `which its manifest does not list under secrets: — expanded to "".`,
-        ),
+        log.warn("a plugin MCP server references a secret its manifest does not list; expanded to empty",
+          { plugin, server, name }),
     );
   }
 
@@ -8872,10 +8873,10 @@ export class SessionBroker {
         socketPath: placement.socketPath,
         labelOf: (id) => backends?.labelOf?.(id),
         onUnplaceable: (name, reason) =>
-          console.warn(`[Dispatch] MCP server "${name}" stays local: ${reason}.`),
+          log.warn("MCP server stays local", { chatId: session.chatId, server: name, reason }),
       });
     } catch (err) {
-      console.warn(`[Dispatch] MCP placement failed for chat ${session.chatId}; every server stays local.`, err);
+      log.warn("MCP placement failed; every server stays local", { chatId: session.chatId, err });
       return undefined;
     }
   }
@@ -9223,10 +9224,8 @@ export class SessionBroker {
       enablement: mcpEnablement,
       chatId: session.chatId,
       onUnavailable: (name, pkg) =>
-        console.warn(
-          `[Dispatch] browser MCP "${name}" is configured but ${pkg} could not be ` +
-            `resolved — its tools will be missing from this session.`,
-        ),
+        log.warn("browser MCP configured but its package could not be resolved; its tools are missing",
+          { chatId: session.chatId, server: name, package: pkg }),
     });
     // Plugin servers go between the bundled pair and the project's own: an
     // installed plugin outranks a default Dispatch picks, and a project shadows

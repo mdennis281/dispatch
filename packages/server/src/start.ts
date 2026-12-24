@@ -12,6 +12,9 @@ import { seedDefaultsIfEmpty } from "./seed.js";
 import { ensureSetupState } from "./services/setup.js";
 import { installShutdown } from "./shutdown.js";
 import { installCrashNet, attachCrashBus } from "./crash-log.js";
+import { configureLogging, logger } from "./log.js";
+
+const log = logger("dispatch");
 
 /** Wildcard binds that answer on every interface — print real addresses instead. */
 const WILDCARD = new Set(["0.0.0.0", "::", "::0"]);
@@ -40,6 +43,10 @@ function lanUrls(): string[] {
 }
 
 export async function start({ dev = false }: { dev?: boolean } = {}): Promise<void> {
+  // The log before the crash net, so the net's very first record also reaches
+  // server.log. Here and only here: buildApp() never configures it, which is
+  // what keeps the test suite's many apps from writing log files (see log.ts).
+  configureLogging({ dataDir: config.dataDir });
   // FIRST, before anything can reject: a stray unhandled rejection used to kill
   // the whole process (and every live session with it) leaving no record at all.
   // See crash-log.ts for the 2026-08-07 double crash this was written for.
@@ -51,8 +58,9 @@ export async function start({ dev = false }: { dev?: boolean } = {}): Promise<vo
   // message that cannot be told apart from node dying before it ran a line of
   // our code. One line means an empty boot log now genuinely means the latter.
   const bootStarted = Date.now();
-  // eslint-disable-next-line no-console
-  console.log(`[dispatch] starting (pid ${process.pid}, node ${process.version})`);
+  // The pid in the MESSAGE, not just the record: the console format leaves the
+  // record's `pid` out, and this is the line a boot log is read for.
+  log.info(`starting (pid ${process.pid})`, { node: process.version, dev });
 
   const app = await buildApp({ config, dev });
   // The net had to go up before buildApp(), so this is the earliest the bus can
@@ -62,18 +70,12 @@ export async function start({ dev = false }: { dev?: boolean } = {}): Promise<vo
   // Seed default modes/agents on a fresh dataDir. No project — a first project
   // is made through the setup wizard, against a directory that exists on THIS
   // machine (see seed.ts). No-op once anything exists.
-  await seedDefaultsIfEmpty(app.cm.store).catch((err) => {
-    // eslint-disable-next-line no-console
-    console.warn("[dispatch] seed skipped:", err);
-  });
+  await seedDefaultsIfEmpty(app.cm.store).catch(log.swallow("seed skipped"));
   // Decide once, here, whether this install still owes its owner the setup
   // wizard — and write the answer down. It has to happen at boot and it has to
   // happen AFTER the seed is attempted but while `isFreshInstall()` still
   // remembers what the data root looked like before it. See services/setup.ts.
-  await ensureSetupState(app.cm.store).catch((err) => {
-    // eslint-disable-next-line no-console
-    console.warn("[dispatch] setup state unresolved:", err);
-  });
+  await ensureSetupState(app.cm.store).catch(log.swallow("setup state unresolved"));
   // Wire teardown BEFORE listening, so a signal arriving during boot still runs
   // `services.dispose()` instead of orphaning whatever already started.
   installShutdown(app);
@@ -108,50 +110,49 @@ export async function start({ dev = false }: { dev?: boolean } = {}): Promise<vo
     `http://${managerHost.includes(":") ? `[${managerHost}]` : managerHost}:${listeningPort}`,
   );
   const url = localUrl();
-  // eslint-disable-next-line no-console
-  console.log(
-    `[dispatch] listening on ${url} after ${Date.now() - bootStarted}ms` +
-      `  (data: ${config.dataDir}` +
-      (config.configDir ? `, config: ${config.configDir}` : "") +
-      `)` +
-      (dev ? "  — SPA + HMR served here" : ""),
-  );
+  log.info("listening", {
+    url,
+    ms: Date.now() - bootStarted,
+    dataDir: config.dataDir,
+    ...(config.configDir ? { configDir: config.configDir } : {}),
+    ...(dev ? { note: "SPA + HMR served here" } : {}),
+  });
   if (WILDCARD.has(config.host)) {
     const lan = lanUrls();
     const authEnabled = await app.auth.enabled();
-    // eslint-disable-next-line no-console
-    console.log(
-      lan.length > 0
-        ? authEnabled
-          ? `[dispatch] host mode — also reachable at ${lan.join(", ")}  (sign-in enabled)`
-          // Bound to every interface even so, so that turning sign-in on opens
-          // the LAN without a restart. Until then the gate in app.ts refuses
-          // every non-local peer — see local-only.ts.
-          : `[dispatch] host mode — bound to ${lan.join(", ")}, but sign-in is OFF, so connections from other devices are refused until it is turned on in Settings`
-        : `[dispatch] host mode — bound to every interface, but this box has no non-loopback IPv4 address`,
-    );
+    if (lan.length === 0) {
+      log.info("host mode: bound to every interface, but this box has no non-loopback IPv4 address");
+    } else if (authEnabled) {
+      log.info("host mode: also reachable on the LAN (sign-in enabled)", { lan });
+    } else {
+      // Bound to every interface even so, so that turning sign-in on opens
+      // the LAN without a restart. Until then the gate in app.ts refuses
+      // every non-local peer — see local-only.ts.
+      log.warn("host mode: sign-in is OFF, so connections from other devices are refused " +
+        "until it is turned on in Settings", { lan });
+    }
   }
   // Only when it is on. Worth a line because it decides whether the addresses in
   // the session list are the client's or the proxy's, and because trusting the
   // wrong upstream is the kind of thing you want to see printed at boot.
   const trustProxy = await app.auth.trustProxy();
-  if (trustProxy.active) {
-    // eslint-disable-next-line no-console
-    console.log(`[dispatch] trusting X-Forwarded-For from ${trustProxy.active}`);
-  }
+  if (trustProxy.active) log.info("trusting X-Forwarded-For", { from: trustProxy.active });
   // Which binary each provider's sessions run on. Worth a line: it decides which
   // models the picker can offer, so "why is Opus 5 missing" is answered here.
   // Every registered provider, the default included — Claude used to be logged
   // from its own module on a separate line, which a third provider would have
   // silently not had.
   for (const runtime of app.services.harnesses.runtimes()) {
-    // eslint-disable-next-line no-console
-    console.log(
-      `[dispatch] ${runtime.kind} runtime ${runtime.version ?? "unknown"} (${runtime.source})` +
-        (runtime.path ? ` — ${runtime.path}` : ""),
-    );
+    log.info("runtime", {
+      kind: runtime.kind,
+      version: runtime.version ?? "unknown",
+      source: runtime.source,
+      ...(runtime.path ? { path: runtime.path } : {}),
+    });
   }
-  // The desktop shell waits for this exact line before showing its window.
+  // The desktop shell waits for this exact line before showing its window. A
+  // protocol message on stdout, not a log record — so not through the logger,
+  // whose console format is free to change.
   if (envVar(process.env, "IPC") === "1") {
     // eslint-disable-next-line no-console
     console.log(`[dispatch] ready ${url}`);

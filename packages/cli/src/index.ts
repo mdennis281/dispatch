@@ -15,6 +15,7 @@ import { runMcpCommand } from "./commands/mcp.js";
 import { runAuthCommand } from "./commands/auth.js";
 import { runTokenCommand } from "./commands/token.js";
 import { runPluginCommand } from "./commands/plugin.js";
+import { runLogsCommand } from "./commands/logs.js";
 
 const HELP = `dispatch — Dispatch project CLI
 
@@ -23,6 +24,7 @@ Usage:
   dispatch plugin <command> [options]   Install and manage plugins (global, <configDir>/plugins/)
   dispatch auth reset-owner --config-dir <dir> [--data-dir <dir>] --password-stdin --confirm-stopped
   dispatch token create|list|revoke     Integration tokens for bots and scripts (\`dispatch token help\`)
+  dispatch logs [filters] [--follow]    Read the server log, even with the server down (\`dispatch logs help\`)
   dispatch help                         Show this help
 
 Run \`dispatch mcp help\` or \`dispatch plugin help\` for each command surface.
@@ -56,6 +58,10 @@ async function main(argv: string[]): Promise<number> {
       case "plugin":
       case "plugins":
         await runPluginCommand(rest);
+        return 0;
+      case "logs":
+      case "log":
+        await runLogsCommand(rest);
         return 0;
       default:
         process.stderr.write(`dispatch: unknown command "${command}"\n\n${HELP}`);

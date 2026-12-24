@@ -46,6 +46,9 @@ import type {
 } from "@dispatch/shared";
 import { compareBuildVersions } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
+import { logger } from "../log.js";
+
+const log = logger("release");
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -329,9 +332,9 @@ export class ReleaseService {
   /** Begin polling. A no-op on an unsupported payload: nothing would use the answer. */
   start(): void {
     if (!this.supported || this.timer) return;
-    this.firstTimer = setTimeout(() => void this.check().catch(() => {}), this.firstCheckMs);
+    this.firstTimer = setTimeout(() => void this.check().catch(log.swallow("release check failed")), this.firstCheckMs);
     this.firstTimer.unref?.();
-    this.timer = setInterval(() => void this.check().catch(() => {}), this.pollMs);
+    this.timer = setInterval(() => void this.check().catch(log.swallow("release check failed")), this.pollMs);
     this.timer.unref?.();
   }
 

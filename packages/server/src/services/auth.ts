@@ -36,6 +36,7 @@ import type {
   IntegrationTokenSummary,
   IntegrationTokenUpdateRequest,
 } from "@dispatch/shared";
+import { logger } from "../log.js";
 
 const ACCESS_SECONDS = 10 * 60;
 const REFRESH_SLIDING_MS = 30 * 24 * 60 * 60 * 1000;
@@ -493,7 +494,7 @@ export class AuthService {
     if (this.lastSeenFlush) return;
     this.lastSeenFlush = setTimeout(() => {
       this.lastSeenFlush = null;
-      void this.persistSessions().catch(() => {});
+      void this.persistSessions().catch(logger("auth").swallow("session persist failed"));
     }, LAST_SEEN_FLUSH_MS);
     // Never hold the process open for a timestamp.
     this.lastSeenFlush.unref?.();

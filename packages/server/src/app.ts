@@ -28,6 +28,7 @@ import { isBrowserPreviewStreamPath } from "./routes/browser-preview.js";
 import { healthReport } from "./health.js";
 import { startPerfMonitor } from "./perf.js";
 import { registerRequestLog } from "./request-log.js";
+import { logger } from "./log.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 import { describeTrustProxy, parseTrustProxy, trustProxyError } from "./trust-proxy.js";
 import { isLocalRequest, LOCAL_ONLY_MESSAGE, LOCAL_ONLY_PAGE } from "./local-only.js";
@@ -148,8 +149,7 @@ export async function buildApp(
     // Warn and carry on rather than throw: handing a typo to proxy-addr fails
     // inside the Fastify constructor, and a server that won't boot is a much
     // worse answer to a mistyped subnet than one that doesn't trust it.
-    // eslint-disable-next-line no-console
-    console.warn(`[dispatch] ignoring trusted proxies "${wantTrustProxy}" — ${badTrustProxy}`);
+    logger("dispatch").warn("ignoring trusted proxies setting", { value: wantTrustProxy, why: badTrustProxy });
   }
   const trustProxy = badTrustProxy ? undefined : parseTrustProxy(wantTrustProxy);
   const auth = new AuthService(store, undefined, {
@@ -463,8 +463,7 @@ export async function buildApp(
   ).catch(() => undefined);
   try {
     const moved = services.metrics.migrateLegacyManagerDetail();
-    // eslint-disable-next-line no-console
-    if (moved) console.log(`[dispatch] re-filed ${moved} metric row(s) onto their tool category`);
+    if (moved) logger("metrics").info("re-filed metric rows onto their tool category", { rows: moved });
   } catch {
     /* telemetry cosmetics must never stop a boot */
   }

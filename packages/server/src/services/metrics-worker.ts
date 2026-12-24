@@ -108,6 +108,11 @@ function tick(): void {
   } catch (err) {
     // A locked file, a full disk: reads fall back to raw rows whatever state
     // the rollup is in, so the only cost of backing off is staying slow longer.
+    //
+    // `console`, not log.ts: this is a worker THREAD, whose module state is its
+    // own — the logger here was never configured and would drop the line. A
+    // worker's stderr is piped to the main process, which is where this lands.
+    // eslint-disable-next-line no-console
     console.error("[Dispatch] metrics rollup step failed:", err);
     schedule(60_000);
   }
@@ -121,6 +126,7 @@ function settleDirty(): void {
   try {
     for (let i = 0; i < 4 && builder.hasDirty(); i++) builder.processDirty();
   } catch (err) {
+    // eslint-disable-next-line no-console -- worker thread; see `tick`
     console.error("[Dispatch] metrics rollup refresh failed:", err);
   }
 }

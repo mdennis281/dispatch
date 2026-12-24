@@ -13,6 +13,7 @@ import { mkdtemp, rm, readFile, writeFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
+import { captureLogs, resetLoggingForTest } from "./log.js";
 import {
   registerRequestLog,
   REQUEST_LOG_NAME,
@@ -105,6 +106,26 @@ describe("requests.log", () => {
     expect(text).toMatch(/at .+request-log\.test/); // a real stack, not just the message
     // The ROUTE pattern, so these lines group — never the interpolated id.
     expect(text).toContain("GET /api/chats/:id/messages");
+  });
+
+  it("sends the same failure to the unified log, as fields, with the stack and the request id", async () => {
+    // The unified copy is throttled per route+status+error, and an earlier
+    // case in this file already failed this route inside the window.
+    resetLoggingForTest({});
+    const logs = captureLogs({ level: "warn" });
+    await app.inject({ method: "GET", url: "/api/chats/c1/messages?limit=5" });
+    // A repeat inside the minute is one fact, not two — requests.log keeps both.
+    await app.inject({ method: "GET", url: "/api/chats/c2/messages?limit=5" });
+    logs.restore();
+    const [r, ...rest] = logs.records;
+    expect(rest).toEqual([]);
+    expect(r).toMatchObject({ scope: "http", level: "error", msg: "request failed", status: 500,
+      route: "GET /api/chats/:id/messages?limit" });
+    expect(typeof r!.reqId).toBe("string");
+    expect(r!.err).toMatchObject({ message: "messages.jsonl is held open", code: "EBUSY" });
+    expect(r!.err!.stack).toMatch(/request-log\.test/);
+    // The interpolated id and the query VALUE stay out of it, as they do in requests.log.
+    expect(JSON.stringify(r)).not.toContain("/api/chats/c1");
   });
 
   it("records a REPLIED 5xx, which never reaches onError", async () => {

@@ -113,3 +113,22 @@ export {
   type MintOptions,
 } from "./integration-tokens.js";
 export { withFileLock, type FileLockOptions } from "./file-lock.js";
+export {
+  serverLogFiles,
+  listLogFiles,
+  readLogRecords,
+  readLogSince,
+  endCursor,
+  readLevelOverride,
+  writeLevelOverride,
+  clearLevelOverride,
+  resolveLogDataDir,
+  stableRoot,
+  LEGACY_LOG_FILES,
+  type LogFileInfo,
+  type ReadLogOptions,
+  type ReadLogResult,
+  type ReadSinceResult,
+  type LevelOverride,
+  type ResolvedDataDir,
+} from "./logs.js";

@@ -28,6 +28,10 @@
 import { appendFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { logger } from "./log.js";
+
+/** The unified log's copy of every line this module writes — see log.ts. */
+const httpLog = logger("http");
 
 /**
  * A request slower than this is logged even when it succeeded.
@@ -198,9 +202,20 @@ export function registerRequestLog(
     // operator's console defaults to — `Get-Content` on Windows PowerShell is
     // not UTF-8 — and an em-dash came back as mojibake in the middle of the one
     // line you are squinting at.
+    const route = routeOf(req.method, req.routeOptions?.url, req.url);
+    // Same request, as fields, with the stack — `route` is the redacted form
+    // (pattern, query KEYS only), never the interpolated URL.
+    const fields = { status: reply.statusCode, ms, route, reqId: req.id, ...(err ? { err } : {}) };
+    // Once a minute per route, status and error. A degraded `/api/health`
+    // answers 503 to every probe — HAProxy's every few seconds — and that is
+    // one fact, not hundreds; requests.log above still keeps every one.
+    // Distinct errors on one route are distinct keys, so none of them is lost.
+    const key = `${route}|${reply.statusCode}|${err?.message ?? ""}`;
+    httpLog.log(what === "failed" ? "error" : "warn", what === "failed" ? "request failed" : "request slow",
+      fields, { every: 60_000, key });
     log.write(
       `${stamp()} ${what} ${reply.statusCode} ${ms}ms ` +
-        routeOf(req.method, req.routeOptions?.url, req.url) +
+        route +
         (err
           ? ` - ${describe(err)}\n    ` +
             (err.stack ?? "").split("\n").slice(1).join("\n    ").trimEnd()

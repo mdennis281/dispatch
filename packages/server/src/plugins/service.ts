@@ -110,6 +110,11 @@ import {
 } from "./contributions.js";
 import { PluginProcessHost, type PluginProcessRunner } from "./processes.js";
 import type { PluginCleanupQueue } from "./cleanup.js";
+import { logger } from "../log.js";
+
+const pluginLog = logger("plugins");
+/** The wording `PluginService`'s own problem lines use — see the `this.log` default. */
+const PROBLEM_LINE = /\b(?:warning|failed|blocked|stopped|overran|ignored|error)\b/i;
 
 /** The host is running its TypeScript sources (tsx in `pnpm dev`), not `dist/`. */
 const RUNNING_FROM_SOURCE = fileURLToPath(import.meta.url).endsWith(".ts");
@@ -366,8 +371,10 @@ export class PluginService implements PluginContributionSource {
         })));
     this.importModule = opts.importModule ?? ((url) => import(url));
     this.fault = opts.fault ?? recordFault;
-    // eslint-disable-next-line no-console
-    this.log = opts.log ?? ((line) => console.log(line));
+    // A plain-line interface shared with plugin code's own `ctx.log`; the lines
+    // that report a problem say so in words, and go out at warn.
+    this.log = opts.log ??
+      ((line) => (PROBLEM_LINE.test(line) ? pluginLog.warn(line) : pluginLog.info(line)));
     this.processHost = opts.runner
       ? new PluginProcessHost({ runner: opts.runner, portFree: opts.portFree, log: this.log })
       : undefined;

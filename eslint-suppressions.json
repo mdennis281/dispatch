@@ -174,11 +174,6 @@
       "count": 4
     }
   },
-  "packages/server/src/routes/update.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
   "packages/server/src/services/agent-tasks.test.ts": {
     "no-useless-escape": {
       "count": 2
@@ -186,26 +181,6 @@
   },
   "packages/server/src/services/auth.ts": {
     "no-useless-assignment": {
-      "count": 1
-    }
-  },
-  "packages/server/src/services/browser-preview.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "packages/server/src/services/container.ts": {
-    "no-console": {
-      "count": 23
-    }
-  },
-  "packages/server/src/services/data-key.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "packages/server/src/services/event-feed.ts": {
-    "no-console": {
       "count": 1
     }
   },
@@ -224,21 +199,6 @@
   },
   "packages/server/src/services/growth.ts": {
     "no-control-regex": {
-      "count": 1
-    }
-  },
-  "packages/server/src/services/home.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "packages/server/src/services/instance.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "packages/server/src/services/limit-ledger.ts": {
-    "no-console": {
       "count": 1
     }
   },
@@ -262,41 +222,6 @@
       "count": 1
     }
   },
-  "packages/server/src/services/metrics-backfill.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "packages/server/src/services/metrics-reader.ts": {
-    "no-console": {
-      "count": 3
-    }
-  },
-  "packages/server/src/services/metrics-tokens-backfill.ts": {
-    "no-console": {
-      "count": 2
-    }
-  },
-  "packages/server/src/services/metrics-tokens.ts": {
-    "no-console": {
-      "count": 2
-    }
-  },
-  "packages/server/src/services/metrics-worker.ts": {
-    "no-console": {
-      "count": 2
-    }
-  },
-  "packages/server/src/services/metrics.ts": {
-    "no-console": {
-      "count": 3
-    }
-  },
-  "packages/server/src/services/pause.ts": {
-    "no-console": {
-      "count": 3
-    }
-  },
   "packages/server/src/services/pr-review-watcher.test.ts": {
     "prefer-const": {
       "count": 1
@@ -315,24 +240,9 @@
       "count": 1
     }
   },
-  "packages/server/src/services/retention.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
   "packages/server/src/services/schedule-files.test.ts": {
     "no-useless-escape": {
       "count": 1
-    }
-  },
-  "packages/server/src/services/secret-refresh.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "packages/server/src/services/secrets.ts": {
-    "no-console": {
-      "count": 3
     }
   },
   "packages/server/src/services/session-broker.test.ts": {
@@ -350,21 +260,8 @@
     "no-case-declarations": {
       "count": 7
     },
-    "no-console": {
-      "count": 7
-    },
     "prefer-const": {
       "count": 1
-    }
-  },
-  "packages/server/src/services/ssh-keys/service.ts": {
-    "no-console": {
-      "count": 3
-    }
-  },
-  "packages/server/src/services/ssh-keys/store.ts": {
-    "no-console": {
-      "count": 4
     }
   },
   "packages/server/src/services/terminal-backends.test.ts": {
@@ -385,18 +282,8 @@
       "count": 1
     }
   },
-  "packages/server/src/services/webhooks.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
   "packages/server/src/shutdown.test.ts": {
     "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "packages/server/src/store/index.ts": {
-    "no-console": {
       "count": 1
     }
   },

@@ -94,6 +94,12 @@ const VIEWER_DENIED_GETS: ReadonlyArray<{ path: RegExp; why: string }> = [
       "read-only contract, so it cannot be assumed to be one.",
   },
   {
+    path: /^\/api\/logs(?:\/|$)/,
+    why: "The server's own log: every chat's and project's ids, paths on the owner's " +
+      "disk, which repos and remotes it touches. Instance diagnostics, not a view of " +
+      "any project. The routes are owner-only in their handler too.",
+  },
+  {
     path: /^\/api\/debug\/trace(?:\/|$)/,
     why: "Client state dumps saved for debugging — drafts and payloads, not a " +
       "view of any project.",

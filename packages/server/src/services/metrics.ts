@@ -67,6 +67,9 @@ import {
 } from "./metrics-spans.js";
 import { SPAN_LONG_MS, SPAN_LONG_SQL, type StateDb } from "../store/db.js";
 import { HOUR_MS, floorHour, invalidateRollups, rollupFrontier } from "./metrics-rollup.js";
+import { logger } from "../log.js";
+
+const log = logger("metrics");
 
 /**
  * The states that are the agent actually running — everything outside the
@@ -358,10 +361,10 @@ export class MetricsService {
     try {
       const recovered = this.recoverOpenSpans();
       if (recovered > 0) {
-        console.log(`[Dispatch] metrics: closed ${recovered} span(s) left open by a crash.`);
+        log.info("closed spans left open by a crash", { spans: recovered });
       }
     } catch (err) {
-      console.error("[Dispatch] metrics: span recovery failed:", err);
+      log.error("span recovery failed", { err });
     }
     if (this.timer || this.flushMs <= 0) return;
     this.timer = setInterval(() => this.tick(), this.flushMs);
@@ -526,7 +529,7 @@ export class MetricsService {
       // A close recorded WHILE this flush was failing is newer than the one it
       // is being merged with, so it wins.
       for (const [key, c] of closes) if (!this.spanCloses.has(key)) this.spanCloses.set(key, c);
-      console.error("[Dispatch] metrics: flush failed:", err);
+      log.error("metrics flush failed", { err });
       return 0;
     }
   }

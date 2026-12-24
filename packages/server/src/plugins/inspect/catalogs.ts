@@ -113,7 +113,7 @@ export class PluginCatalogService {
     // fetch from the same hosts, and boot is not the moment to do it twice.
     const first = this.opts.firstRunMs ?? 3 * 60_000;
     this.nextRunAt = this.now() + first;
-    this.cancelSweep = startDelayedSweep(() => this.refreshAll(), first, this.intervalHours * HOUR);
+    this.cancelSweep = startDelayedSweep(() => this.refreshAll(), first, this.intervalHours * HOUR, "plugin catalog refresh");
   }
 
   stop(): void {

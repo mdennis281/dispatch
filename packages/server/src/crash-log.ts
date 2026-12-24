@@ -59,6 +59,7 @@
 import { appendFileSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EventBus } from "./bus.js";
+import { logCrash, logger } from "./log.js";
 
 /** Filename inside the state dir. Stable so `pnpm app:status` etc. can find it. */
 export const CRASH_LOG_NAME = "crash.log";
@@ -237,6 +238,14 @@ export function installCrashNet(opts: CrashNetOptions): () => void {
         // An unwritable state dir must not itself become the thing that kills us.
         safeLog(`[dispatch] could not write ${file}: ${describe(writeErr)}`);
       }
+      // And the unified log (log.ts), so `dispatch logs --level error` finds a
+      // crash without anyone knowing to open this file. Synchronous there too,
+      // and never throws — but it is a write, so it sits inside this guard.
+      try {
+        logCrash(kind, err);
+      } catch {
+        /* this file is the record of last resort; that one is the index */
+      }
       // Best-effort UI surfacing. Read off `state`, not `opts`, so a bus attached
       // AFTER install still receives this — see attachCrashBus. Wrapped because a
       // throwing bus subscriber here would re-enter this very handler.
@@ -295,6 +304,9 @@ export function attachCrashBus(bus: EventBus): void {
   if (live) live.bus = bus;
 }
 
+/** Where {@link recordFault} goes when no net is installed (tests, embedded servers). */
+const faultLog = logger("crash");
+
 /**
  * File a fault the process SURVIVED by design — a plugin whose `activate`
  * threw, say — through the same guarded recorder the handlers above use, so it
@@ -303,13 +315,12 @@ export function attachCrashBus(bus: EventBus): void {
  * Exists because "it's in the console" is not a record: under the installed
  * launcher the console is a pipe nobody reads, and a plugin that fails at boot
  * would otherwise be diagnosable only from the Settings row's one-line message.
- * Falls back to stderr when no net is installed (tests, embedded servers).
+ * Falls back to the unified log alone when no net is installed.
  */
 export function recordFault(kind: string, err: unknown): void {
   if (live?.record) {
     live.record(kind, err);
     return;
   }
-  // eslint-disable-next-line no-console
-  console.error(`[dispatch] ${kind}:`, err);
+  faultLog.error(kind, { err });
 }

@@ -19,6 +19,7 @@ import { join, resolve } from "node:path";
 import { samePath } from "./path-key.js";
 import type { PluginInstance, PluginInstanceRemintReason } from "@dispatch/shared";
 import { installedRootPaths } from "./inspect.js";
+import { logger } from "../log.js";
 
 export const INSTANCE_FILE = "instance.json";
 
@@ -58,7 +59,7 @@ export interface ResolveInstanceOptions {
  * nobody reuses, and never adopts someone else's.
  */
 export function resolveInstance(opts: ResolveInstanceOptions): PluginInstance {
-  const log = opts.log ?? ((line: string) => console.warn(`[Dispatch] ${line}`));
+  const log = opts.log ?? ((line: string) => logger("instance").warn(line));
   const file = join(opts.dataDir, INSTANCE_FILE);
   mkdirSync(opts.dataDir, { recursive: true });
   const here = describeDir(opts.dataDir, opts.hostname ?? osHostname());
