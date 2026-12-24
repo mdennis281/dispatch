@@ -32,6 +32,7 @@ import {
 } from "../../lib/api.js";
 import { enforceArtifactCacheLimits } from "../../lib/artifactCache.js";
 import { useNotices } from "../../stores/notices.js";
+import { useLogFocus } from "../../stores/logFocus.js";
 import { useSettings } from "../../stores/settings.js";
 import { useView, type AppSettingsSection } from "../../stores/view.js";
 import {
@@ -265,6 +266,8 @@ function SettingsPage({
     };
   }, [sections, visible, sectionById]);
 
+  // An error toast opening its line in the log (stores/logFocus.ts).
+  const landing = useLogFocus((s) => s.reqId !== null) && section === "logs";
   const def = sectionById.get(section) ?? APP_SECTIONS[0]!;
   const groups = visible.get(def.id) ?? [];
   const locked = readOnly && groups.some((g) => g.settings.some((s) => !viewerEditable(s)));
@@ -288,6 +291,7 @@ function SettingsPage({
       active={section}
       onSelect={select}
       search={search}
+      landing={landing}
       footer={readOnly ? undefined : footer}
     >
       <div className="space-y-3">

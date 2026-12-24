@@ -1,26 +1,24 @@
 import { Copy } from "lucide-react";
 import { useCopyId } from "../../lib/useCopyId.js";
 import { cn } from "../../lib/cn.js";
-import { Button } from "./Button.js";
+import { IconButton } from "./IconButton.js";
 
 /**
- * The id that finds a failure in the server log, beside the failure. Spelled out
- * and not just a copy icon, because what people send is a screenshot.
+ * Copies the id that finds a failure in the server log, from beside an inline
+ * error. It copies and does not navigate, unlike a toast: most inline errors sit
+ * in a dialog or a half-filled form, which opening the log would leave behind.
  */
 export function RequestId({ id, className }: { id: string; className?: string }) {
   const copy = useCopyId();
   return (
-    <Button
-      // Inline errors live inside forms, where a bare button submits.
+    <IconButton
+      // Inside a form, where a bare button submits.
       type="button"
-      variant="link"
-      leftIcon={<Copy />}
-      aria-label={`Copy request id ${id}`}
-      title="Find it with Settings → Server log, or dispatch logs --req"
-      className={cn("cm-mono", className)}
+      tip={`Copy request id ${id}`}
+      className={cn("shrink-0", className)}
       onClick={() => copy(id, "Request id")}
     >
-      request {id}
-    </Button>
+      <Copy />
+    </IconButton>
   );
 }

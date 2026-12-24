@@ -165,12 +165,8 @@ export function InlineError({ message }: { message?: string | null }) {
   return (
     <div className="flex items-start gap-1.5 rounded-md border border-danger/30 bg-danger-ghost px-2.5 py-1.5 text-xs text-danger [&_svg]:mt-px [&_svg]:size-3.5 [&_svg]:shrink-0">
       <AlertCircle />
-      {/* Wraps: beside a short message, under a long one. Side by side at phone
-          width, the id left the message half the box to break its lines in. */}
-      <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-2">
-        <span className="min-w-0 break-words">{text}</span>
-        {requestId && <RequestId id={requestId} className="-mx-2 -my-1" />}
-      </div>
+      <span className="min-w-0 flex-1 break-words">{text}</span>
+      {requestId && <RequestId id={requestId} className="-my-1 -mr-1.5" />}
     </div>
   );
 }

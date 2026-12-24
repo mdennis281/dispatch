@@ -22,6 +22,7 @@ import { Spinner } from "../../ui/Spinner.js";
 import { Switch } from "../../ui/Switch.js";
 import { InlineError, TextInput } from "../../sidebar/Modal.js";
 import { useAuth } from "../../../stores/auth.js";
+import { useLogFocus } from "../../../stores/logFocus.js";
 import { logsApi, type LogQuery } from "../../../lib/logsApi.js";
 import {
   DEFAULT_FILTERS,
@@ -180,7 +181,19 @@ function LevelPanel() {
 /* ----------------------------------------------------------------- viewer */
 
 function LogViewer() {
-  const [filters, setFilters] = useState<LogFilters>(DEFAULT_FILTERS);
+  // Opened on one request (an error toast): that filter alone, from the first
+  // read, so the whole log doesn't flash past before the one line asked for.
+  const focus = useLogFocus((s) => s.reqId);
+  const [filters, setFilters] = useState<LogFilters>({ ...DEFAULT_FILTERS, req: focus ?? "" });
+  useEffect(() => {
+    if (!focus) return;
+    setFilters({ ...DEFAULT_FILTERS, req: focus });
+    landing.current = true;
+    useLogFocus.getState().taken();
+  }, [focus]);
+  /** Opened on one request, and its line not brought into view yet. */
+  const landing = useRef(false);
+  const topRef = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const [limit, setLimit] = useState(PAGE_LIMIT);
   const [live, setLive] = useState(true);
@@ -191,6 +204,14 @@ function LogViewer() {
   const [error, setError] = useState<string | null>(null);
   /** Bumped by every first page, so the tail restarts from THAT page's cursor. */
   const [epoch, setEpoch] = useState(0);
+  // On a phone the level panel and the filters fill the screen, so the line a
+  // tap asked for was below the fold. Once it is loaded, and not before: until
+  // then the page is too short to scroll that far.
+  useEffect(() => {
+    if (epoch === 0 || !landing.current) return;
+    landing.current = false;
+    topRef.current?.scrollIntoView({ block: "start" });
+  }, [epoch]);
 
   const idRef = useRef(0);
   const nextId = useCallback(() => ++idRef.current, []);
@@ -266,7 +287,7 @@ function LogViewer() {
   const narrowed = filters.scope || filters.chat || filters.project || filters.req;
 
   return (
-    <div className="space-y-2">
+    <div ref={topRef} className="space-y-2">
       {/* Sticky so the filters stay in reach on a long list; the page scrolls, not the list. */}
       <div className="sticky top-0 z-10 -mx-1 space-y-2 bg-app px-1 py-1.5">
         <div className="flex flex-wrap items-center gap-2">

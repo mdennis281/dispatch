@@ -1,14 +1,17 @@
 import { CheckCircle2, AlertTriangle, XCircle, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { useNotices, type NoticeLevel } from "../stores/notices.js";
-import { RequestId } from "./ui/RequestId.js";
+import { useNotices, type NoticeLevel, type Toast } from "../stores/notices.js";
+import { openRequestLog } from "../stores/logFocus.js";
+import { useCopyId } from "../lib/useCopyId.js";
+import { canReadLogs } from "./settings/sections/logsModel.js";
+import { IconButton } from "./ui/IconButton.js";
 import { InstallCard } from "./pwa/InstallCard.js";
 import { EnableNotificationsCard } from "./notify/EnableNotificationsCard.js";
 import { UpdateCard } from "./update/UpdateCard.js";
 import { ResumedCard } from "./update/ResumedCard.js";
 import { useShouldOfferInstall } from "../lib/pwaInstall.js";
 import { useShouldAskToNotify } from "../lib/browserNotify.js";
-import { useReadOnly } from "../stores/auth.js";
+import { useAuth, useReadOnly } from "../stores/auth.js";
 import { useShouldNudgeUpdate } from "../stores/update.js";
 import { useShouldShowResumed } from "../stores/restartResume.js";
 import { cn } from "../lib/cn.js";
@@ -25,6 +28,48 @@ const TONE: Record<NoticeLevel, string> = {
   warn: "text-warn ring-warn/30",
   error: "text-danger ring-danger/30",
 };
+
+/** The icon and the words, which for a failed request are also the way to its log line. */
+function ToastBody({ toast: t, onUsed }: { toast: Toast; onUsed: () => void }) {
+  const canRead = useAuth((s) => canReadLogs(s.status?.enabled === true, s.user?.owner === true));
+  const copy = useCopyId();
+  const layout = "flex min-w-0 flex-1 items-start gap-2.5 text-left";
+  const body = (
+    <>
+      <span
+        className={cn(
+          "mt-px flex size-5 shrink-0 items-center justify-center rounded-md ring-1 [&_svg]:size-3.5",
+          TONE[t.level],
+        )}
+      >
+        {ICON[t.level]}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-base leading-snug text-primary">{t.text}</span>
+        {t.detail && (
+          <span className="mt-0.5 block break-words text-xs leading-snug text-muted">{t.detail}</span>
+        )}
+      </span>
+    </>
+  );
+  const id = t.requestId;
+  if (!id) return <div className={layout}>{body}</div>;
+  return (
+    <button
+      type="button"
+      // The log is the owner's. Anyone else gets the id, to pass on to them.
+      title={canRead ? "Show it in the server log" : "Copy its request id"}
+      className={cn(layout, "cursor-pointer")}
+      onClick={() => {
+        onUsed();
+        if (canRead) openRequestLog(id);
+        else copy(id, "Request id");
+      }}
+    >
+      {body}
+    </button>
+  );
+}
 
 /**
  * The bottom-right stack: transient toasts fed by the notices store (which the
@@ -57,28 +102,10 @@ export function Toasts() {
           key={t.id}
           className="pointer-events-auto flex items-start gap-2.5 rounded-lg border border-line-strong bg-overlay px-3 py-2.5 shadow-[var(--shadow-pop)] cm-anim-rise"
         >
-          <span
-            className={cn(
-              "mt-px flex size-5 shrink-0 items-center justify-center rounded-md ring-1 [&_svg]:size-3.5",
-              TONE[t.level],
-            )}
-          >
-            {ICON[t.level]}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-base leading-snug text-primary">{t.text}</p>
-            {t.detail && (
-              <p className="mt-0.5 break-words text-xs leading-snug text-muted">{t.detail}</p>
-            )}
-            {t.requestId && <RequestId id={t.requestId} className="-ml-2 mt-0.5" />}
-          </div>
-          <button
-            onClick={() => dismiss(t.id)}
-            aria-label="Dismiss"
-            className="-mr-1 -mt-0.5 shrink-0 rounded p-1 text-faint transition-colors hover:text-secondary [&_svg]:size-3.5"
-          >
+          <ToastBody toast={t} onUsed={() => dismiss(t.id)} />
+          <IconButton onClick={() => dismiss(t.id)} aria-label="Dismiss" className="-mr-1 -mt-0.5 shrink-0">
             <X />
-          </button>
+          </IconButton>
         </div>
       ))}
       {/* One standing card at a time. An available update outranks both nudges:

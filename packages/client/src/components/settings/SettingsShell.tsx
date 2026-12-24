@@ -79,6 +79,7 @@ export function SettingsShell<Id extends string>({
   active,
   onSelect,
   search,
+  landing,
   actions,
   indexFooter,
   footer,
@@ -92,6 +93,8 @@ export function SettingsShell<Id extends string>({
   /** `focus` is the setting a search hit was opened on — see `ShellSearch`. */
   onSelect: (id: Id, focus?: string) => void;
   search?: ShellSearch<Id>;
+  /** Set while something outside the page is opening `active` itself: at `sm` it skips the index. */
+  landing?: boolean;
   /** Header-right controls, shown on every subpage. */
   actions?: ReactNode;
   /** Page-level actions, parked under the rail rather than in the header — at
@@ -110,6 +113,10 @@ export function SettingsShell<Id extends string>({
   useEffect(() => {
     if (compact) setShowIndex(true);
   }, [compact]);
+  // After the effect above, which also runs on arrival and would put the index back.
+  useEffect(() => {
+    if (landing) setShowIndex(false);
+  }, [landing]);
 
   const [query, setQuery] = useState("");
   const searching = !!search && query.trim() !== "";
