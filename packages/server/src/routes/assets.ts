@@ -11,11 +11,13 @@ import type { FastifyInstance } from "fastify";
 import { basename, extname } from "node:path";
 import { tmpdir } from "node:os";
 import { nanoid } from "nanoid";
+import * as z from "zod";
 import {
-  ImageRefSchema,
+  HttpError,
   MEDIA_ROW_KINDS,
   chatRoot,
   collectChatMedia,
+  type ImageRef,
   type MediaScanRow,
 } from "@dispatch/shared";
 import {
@@ -26,14 +28,30 @@ import {
 } from "../services/media-types.js";
 import { identifyMedia, sniffMediaType } from "../services/media-sniff.js";
 import {
+  FsAssetRefused,
   isDenied,
   openFsAsset,
   resolveFsAsset,
-  type FsAssetDenial,
 } from "../services/fs-assets.js";
+import { FileTooLargeError } from "../services/git-errors.js";
+import { chatOr404, projectOr404 } from "../http/lookups.js";
+import { parseBody, parseQuery, requiredText, trimmedText, ValidationError } from "../http/validate.js";
 
 /** Cap a single upload so a runaway paste can't fill the disk / RAM. */
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+
+const UploadBody = z.object({
+  /** Base64, or a data: URL. */
+  data: requiredText,
+  mimeType: z.string().optional(),
+  alt: z.string().optional(),
+  filename: z.string().optional(),
+  // Not checked here: a size nobody could measure is dropped (`posInt`), and is
+  // no reason to refuse the picture.
+  width: z.unknown().optional(),
+  height: z.unknown().optional(),
+});
+const FsAssetQuery = z.object({ path: trimmedText });
 
 /**
  * Parse a single-range `Range: bytes=…` header against a known size.
@@ -115,7 +133,7 @@ function storedFileName(
   };
 }
 
-/** Only keep a positive integer dimension (ImageRefSchema is strict). */
+/** Only keep a positive integer dimension (`ImageRefSchema` is strict, and the transcript is read through it). */
 function posInt(v: unknown): number | undefined {
   return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined;
 }
@@ -126,22 +144,8 @@ export function registerAssetRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>(
     "/api/chats/:id/assets",
     async (req, reply) => {
-      const chat = await store.getChat(req.params.id);
-      if (!chat) return reply.code(404).send({ error: "chat not found" });
-
-      const body = (req.body ?? {}) as {
-        data?: string;
-        mimeType?: string;
-        alt?: string;
-        width?: number;
-        height?: number;
-        filename?: string;
-      };
-      if (typeof body.data !== "string" || body.data.length === 0) {
-        return reply
-          .code(400)
-          .send({ error: "data (base64 or data URL) required" });
-      }
+      const body = parseBody(req, UploadBody);
+      await chatOr404(store, req.params.id);
 
       let mime = body.mimeType;
       let b64 = body.data;
@@ -151,36 +155,28 @@ export function registerAssetRoutes(app: FastifyInstance): void {
         b64 = dataUrl[3]!;
       }
 
-      let buf: Buffer;
-      try {
-        buf = Buffer.from(b64, "base64");
-      } catch {
-        return reply.code(400).send({ error: "invalid base64 payload" });
-      }
-      if (buf.length === 0) return reply.code(400).send({ error: "empty file" });
+      const buf = Buffer.from(b64, "base64");
+      if (buf.length === 0) throw new ValidationError("empty file");
       if (buf.length > MAX_UPLOAD_BYTES) {
-        return reply
-          .code(413)
-          .send({ error: `file too large (max ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB)` });
+        throw new FileTooLargeError(`file too large (max ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB)`);
       }
 
       // Anything that isn't a picture is a FILE the agent will read by path.
       // Decided before the image path below, which would otherwise name a
       // `notes.md` with no declared type `<id>.png`.
-      const filename = typeof body.filename === "string" ? body.filename : undefined;
+      const { filename } = body;
       if (!isImageUpload(buf, mime, filename)) {
         const file = storedFileName(filename, mime);
         const relPath = await store.writeChatAsset(req.params.id, file.name, buf);
-        const parsed = ImageRefSchema.safeParse({
+        const ref: ImageRef = {
           id: nanoid(),
           path: relPath,
           mimeType: file.mimeType(buf),
           // The original name, which is what the chip shows and what the
           // model is told — the stored name carries an id prefix.
-          alt: typeof body.alt === "string" ? body.alt : file.display,
-        });
-        if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-        return reply.code(201).send(parsed.data);
+          alt: body.alt ?? file.display,
+        };
+        return reply.code(201).send(ref);
       }
 
       // Prefer the declared type's canonical extension; fall back to the
@@ -188,7 +184,7 @@ export function registerAssetRoutes(app: FastifyInstance): void {
       // path, so an image is the overwhelmingly likely truth).
       const ext = extFromMediaType(
         mime,
-        body.filename ? extname(body.filename).toLowerCase() : ".png",
+        filename ? extname(filename).toLowerCase() : ".png",
       );
       const safeExt = /^\.[a-z0-9]+$/.test(ext) ? ext : ".png";
       mime = mime ?? mediaTypeFromName(safeExt);
@@ -202,20 +198,17 @@ export function registerAssetRoutes(app: FastifyInstance): void {
       const name = `${nanoid()}${/^\.[a-z0-9]+$/.test(realExt) ? realExt : safeExt}`;
       const relPath = await store.writeChatAsset(req.params.id, name, buf);
 
-      const parsed = ImageRefSchema.safeParse({
+      const ref: ImageRef = {
         id: nanoid(),
         path: relPath,
         mimeType: sniffed.mimeType,
-        alt: typeof body.alt === "string" ? body.alt : undefined,
+        alt: body.alt,
         // A caller-supplied dimension wins: the composer measures the decoded
         // image, which is authoritative for formats this can't parse.
         width: posInt(body.width) ?? sniffed.width,
         height: posInt(body.height) ?? sniffed.height,
-      });
-      if (!parsed.success) {
-        return reply.code(400).send({ error: parsed.error.message });
-      }
-      return reply.code(201).send(parsed.data);
+      };
+      return reply.code(201).send(ref);
     },
   );
 
@@ -231,11 +224,9 @@ export function registerAssetRoutes(app: FastifyInstance): void {
         // names it and always will, and the client draws "image expired" for a
         // 410 where a 404 can only be a broken picture.
         const expiredAt = await store.chatAssetExpiredAt(req.params.id, req.params.name);
-        if (expiredAt !== null) return reply.code(410).send({ error: "expired", expiredAt });
-        return reply.code(404).send({ error: "not found" });
+        if (expiredAt !== null) throw new HttpError(410, "expired", { detail: { expiredAt } });
+        throw new HttpError(404, "not found");
       }
-      reply.header("content-type", mediaTypeFromName(req.params.name));
-      reply.header("cache-control", "private, max-age=31536000, immutable");
       // Advertised unconditionally: a browser decides whether to seek by looking
       // for this on the FIRST (rangeless) response, so omitting it here means it
       // never asks for a range at all.
@@ -251,8 +242,12 @@ export function registerAssetRoutes(app: FastifyInstance): void {
         req.params.name,
         range ?? undefined,
       );
-      // Raced with a delete between the stat and the open.
-      if (!stream) return reply.code(404).send({ error: "not found" });
+      // Raced with a delete between the stat and the open. Before the headers
+      // below: they made this answer an image, which a JSON error cannot be, so
+      // it came out a 500 that the browser was told to keep for a year.
+      if (!stream) throw new HttpError(404, "not found");
+      reply.header("content-type", mediaTypeFromName(req.params.name));
+      reply.header("cache-control", "private, max-age=31536000, immutable");
       if (range) {
         reply.header("content-range", `bytes ${range.start}-${range.end}/${info.size}`);
         reply.header("content-length", String(range.end - range.start + 1));
@@ -277,9 +272,8 @@ export function registerAssetRoutes(app: FastifyInstance): void {
    * Only the whole transcript can answer it, and only the server has that
    * without paging the client through every row it has no other reason to hold.
    */
-  app.get<{ Params: { id: string } }>("/api/chats/:id/media", async (req, reply) => {
-    const chat = await store.getChat(req.params.id);
-    if (!chat) return reply.code(404).send({ error: "chat not found" });
+  app.get<{ Params: { id: string } }>("/api/chats/:id/media", async (req) => {
+    await chatOr404(store, req.params.id);
 
     // `scanMessages`, NOT `readMessages`: the gallery is the WHOLE transcript,
     // and zod is 77% of the cost of reading one (343ms of validation on an
@@ -314,16 +308,12 @@ export function registerAssetRoutes(app: FastifyInstance): void {
    * size cap all live in `resolveFsAsset` — see there for why each is load-
    * bearing.
    */
-  app.get<{ Params: { id: string }; Querystring: { path?: string } }>(
+  app.get<{ Params: { id: string } }>(
     "/api/chats/:id/fs-asset",
     async (req, reply) => {
-      const wanted = (req.query.path ?? "").trim();
-      if (!wanted) return reply.code(400).send({ error: "path required" });
-
-      const chat = await store.getChat(req.params.id);
-      if (!chat) return reply.code(404).send({ error: "chat not found" });
-      const project = await store.getProject(chat.projectId);
-      if (!project) return reply.code(404).send({ error: "project not found" });
+      const { path: wanted } = parseQuery(req, FsAssetQuery);
+      const chat = await chatOr404(store, req.params.id);
+      const project = await projectOr404(store, chat.projectId);
 
       // Order matters: the chat's own worktree is roots[0] and therefore the
       // base a relative path resolves against. The project checkout is included
@@ -331,9 +321,7 @@ export function registerAssetRoutes(app: FastifyInstance): void {
       // capture tools stage a file before naming it.
       const roots = [chatRoot(chat, project), project.repoPath, tmpdir()].filter(Boolean);
       const found = await resolveFsAsset(wanted, roots);
-      if (isDenied(found)) {
-        return reply.code(DENIAL_STATUS[found.denied]).send({ error: found.denied });
-      }
+      if (isDenied(found)) throw new FsAssetRefused(found.denied);
 
       reply.header("content-type", found.mimeType);
       // `nosniff` so a browser can never re-interpret these bytes as something
@@ -367,15 +355,3 @@ export function registerAssetRoutes(app: FastifyInstance): void {
     },
   );
 }
-
-/**
- * Denials map to distinct statuses so the client can tell "typo" from "not
- * allowed" from "that isn't a picture" — a single 404 for all three makes a
- * confinement rejection indistinguishable from a missing file when debugging.
- */
-const DENIAL_STATUS: Record<FsAssetDenial, number> = {
-  "not-found": 404,
-  forbidden: 403,
-  "too-large": 413,
-  "not-media": 415,
-};

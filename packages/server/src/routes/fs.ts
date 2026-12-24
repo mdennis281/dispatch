@@ -21,6 +21,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
 import type { FastifyInstance } from "fastify";
+import * as z from "zod";
 import {
   CONFIG_DIR_NAME,
   LEGACY_CONFIG_DIR_NAME,
@@ -30,7 +31,8 @@ import {
   type Project,
   realProjects,
 } from "@dispatch/shared";
-import { enclosingRepoRoot, fwd, FsPathError } from "../services/fs-explorer.js";
+import { parseBody, parseQuery, queryFlag, queryNumber, trimmedText } from "../http/validate.js";
+import { enclosingRepoRoot, fwd } from "../services/fs-explorer.js";
 import { readFault } from "../store/read-fault.js";
 
 // Both of these started life here, beside the probe that first needed them, and
@@ -224,31 +226,26 @@ export function inferProjectsRoot(projects: Project[], home: string): string {
   return fwd(existsSync(conventional) ? conventional : home);
 }
 
-/** `?showHidden=true` / `?showHidden=1` — query strings have no booleans. */
-const flag = (v: string | undefined): boolean => v === "true" || v === "1";
-
-/**
- * A failed read, as a status code.
- *
- * 400 for a path the caller got wrong (relative, empty) and 404 for one that's
- * simply not there or not readable. Both are normal things for a browser to hit
- * — a stale bookmark, someone else's home directory — and neither is a 500. But
- * they are different problems: collapsing a client bug into "not found" sends
- * whoever is debugging it looking for a missing file.
- */
-const readError = (err: unknown): { code: number; error: string } => ({
-  code: err instanceof FsPathError ? 400 : 404,
-  error: err instanceof Error ? err.message : String(err),
-});
-
 /** `?ext=png,jpg` or `?ext=.PNG` → `["png","jpg"]`. */
-const extList = (v: string | undefined): string[] | undefined => {
+const extList = z.string().optional().transform((v) => {
   const parts = (v ?? "")
     .split(",")
     .map((e) => e.trim().replace(/^\./, "").toLowerCase())
     .filter(Boolean);
   return parts.length ? parts : undefined;
-};
+});
+
+const PathQuery = z.object({ path: trimmedText });
+const ListQuery = PathQuery.extend({ limit: queryNumber({ min: 1 }) });
+const SearchQuery = z.object({
+  root: trimmedText,
+  q: z.string().default(""),
+  limit: queryNumber({ min: 1 }),
+  select: FsSelectKindSchema.default("any"),
+  ext: extList,
+  showHidden: queryFlag.default(false),
+  includeIgnored: queryFlag.default(false),
+});
 
 export function registerFsRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
@@ -294,70 +291,23 @@ export function registerFsRoutes(app: FastifyInstance): void {
     };
   });
 
-  app.get<{ Querystring: { path?: string } }>("/api/fs/probe", async (req, reply) => {
-    const path = (req.query.path ?? "").trim();
-    if (!path) return reply.code(400).send({ error: "path required" });
-    return probePath(path);
+  app.get("/api/fs/probe", async (req) => probePath(parseQuery(req, PathQuery).path));
+
+  app.get("/api/fs/list", async (req) => {
+    const { path, limit } = parseQuery(req, ListQuery);
+    return fsExplorer.list(path, { limit });
   });
 
-  app.get<{ Querystring: { path?: string; limit?: string } }>(
-    "/api/fs/list",
-    async (req, reply) => {
-      const path = (req.query.path ?? "").trim();
-      if (!path) return reply.code(400).send({ error: "path required" });
-      try {
-        const limit = Number(req.query.limit);
-        return await fsExplorer.list(path, {
-          limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
-        });
-      } catch (err) {
-        const { code, error } = readError(err);
-        return reply.code(code).send({ error });
-      }
-    },
-  );
+  app.get("/api/fs/details", async (req) => fsExplorer.details(parseQuery(req, PathQuery).path));
 
-  app.get<{ Querystring: { path?: string } }>("/api/fs/details", async (req, reply) => {
-    const path = (req.query.path ?? "").trim();
-    if (!path) return reply.code(400).send({ error: "path required" });
-    try {
-      return await fsExplorer.details(path);
-    } catch (err) {
-      const { code, error } = readError(err);
-      return reply.code(code).send({ error });
-    }
-  });
-
-  app.get<{
-    Querystring: {
-      root?: string;
-      q?: string;
-      limit?: string;
-      select?: string;
-      ext?: string;
-      showHidden?: string;
-      includeIgnored?: string;
-    };
-  }>("/api/fs/search", async (req, reply) => {
-    const root = (req.query.root ?? "").trim();
-    if (!root) return reply.code(400).send({ error: "root required" });
-    const select = FsSelectKindSchema.safeParse(req.query.select);
-    const limit = Number(req.query.limit);
-    try {
-      const results = await fsExplorer.search(root, req.query.q ?? "", {
-        limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
-        includeIgnored: flag(req.query.includeIgnored),
-        filter: {
-          select: select.success ? select.data : "any",
-          extensions: extList(req.query.ext),
-          showHidden: flag(req.query.showHidden),
-        },
-      });
-      return { root, results };
-    } catch (err) {
-      const { code, error } = readError(err);
-      return reply.code(code).send({ error });
-    }
+  app.get("/api/fs/search", async (req) => {
+    const { root, q, limit, select, ext, showHidden, includeIgnored } = parseQuery(req, SearchQuery);
+    const results = await fsExplorer.search(root, q, {
+      limit,
+      includeIgnored,
+      filter: { select, extensions: ext, showHidden },
+    });
+    return { root, results };
   });
 
   /**
@@ -369,15 +319,8 @@ export function registerFsRoutes(app: FastifyInstance): void {
    * to know which URL each operation lived at would be six times the wiring for
    * no extra clarity.
    */
-  app.post("/api/fs/mutate", async (req, reply) => {
-    const parsed = FsMutationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "invalid mutation" });
-    }
-    const result = await fsExplorer.mutate(parsed.data);
-    // 200 even for a failed mutation: the body carries per-path errors, and a
-    // non-2xx would collapse "two of five files were locked" into "the request
-    // failed", which is exactly the distinction the caller needs.
-    return result;
-  });
+  // 200 even for a failed mutation: the body carries per-path errors, and a
+  // non-2xx would collapse "two of five files were locked" into "the request
+  // failed", which is exactly the distinction the caller needs.
+  app.post("/api/fs/mutate", async (req) => fsExplorer.mutate(parseBody(req, FsMutationSchema)));
 }

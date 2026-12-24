@@ -28,7 +28,7 @@
 import { createReadStream } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve as resolvePath } from "node:path";
-import { mediaKind } from "@dispatch/shared";
+import { HttpError, mediaKind } from "@dispatch/shared";
 import { isPathWithinRoots } from "./mcp-assets.js";
 import { sniffMediaType } from "./media-sniff.js";
 
@@ -44,6 +44,24 @@ export const MAX_FS_ASSET_BYTES = 256 * 1024 * 1024;
 
 /** Why a path could not be served. Distinct so the route can pick a status. */
 export type FsAssetDenial = "not-found" | "forbidden" | "too-large" | "not-media";
+
+/**
+ * Distinct statuses, so the client can tell "typo" from "not allowed" from
+ * "that isn't a picture": a single 404 for all of them makes a confinement
+ * rejection indistinguishable from a missing file when debugging.
+ */
+const DENIAL_STATUS: Record<FsAssetDenial, number> = {
+  "not-found": 404,
+  forbidden: 403,
+  "too-large": 413,
+  "not-media": 415,
+};
+
+export class FsAssetRefused extends HttpError {
+  constructor(denial: FsAssetDenial) {
+    super(DENIAL_STATUS[denial], denial);
+  }
+}
 
 export interface FsAssetHit {
   /** The realpath'd, confinement-checked absolute path. */

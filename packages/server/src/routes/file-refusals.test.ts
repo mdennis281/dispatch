@@ -85,18 +85,18 @@ describe("the file explorer", () => {
       400 GET /api/fs/probe?path=%20 | path required
       400 GET /api/fs/list | path required
       400 GET /api/fs/list?path=packages | not an absolute path: packages
-      404 GET /api/fs/list?path=<dir>/nope | ENOENT: no such file or directory, scandir '<dir>\\nope'
-      404 GET /api/fs/list?path=<dir>/a.txt | ENOTDIR: not a directory, scandir '<dir>\\a.txt'
-      200 GET /api/fs/list?path=<dir>&limit=abc | ok
-      200 GET /api/fs/list?path=<dir>&limit=0 | ok
+      404 GET /api/fs/list?path=<dir>/nope | Could not open <dir>/nope: it does not exist
+      404 GET /api/fs/list?path=<dir>/a.txt | Could not open <dir>/a.txt: it is a file, not a folder
+      400 GET /api/fs/list?path=<dir>&limit=abc | limit must be a number
+      400 GET /api/fs/list?path=<dir>&limit=0 | limit must be at least 1
       200 GET /api/fs/list?path=<dir>&limit=1 | ok
       400 GET /api/fs/details | path required
       400 GET /api/fs/details?path=packages | not an absolute path: packages
       400 GET /api/fs/search | root required
       400 GET /api/fs/search?root=packages&q=a | not an absolute path: packages
-      200 GET /api/fs/search?root=<dir>&q=a&select=folders | ok
-      200 GET /api/fs/search?root=<dir>&q=a&showHidden=yes | ok
-      200 GET /api/fs/search?root=<dir>&q=a&limit=many | ok
+      400 GET /api/fs/search?root=<dir>&q=a&select=folders | select must be file, directory or any
+      400 GET /api/fs/search?root=<dir>&q=a&showHidden=yes | showHidden must be true or false
+      400 GET /api/fs/search?root=<dir>&q=a&limit=many | limit must be a number
       200 GET /api/fs/search?root=<dir>&q=a&limit=5&select=file&showHidden=false&includeIgnored=true&ext=.txt | ok"
     `);
   });
@@ -109,17 +109,17 @@ describe("the file explorer", () => {
       ["POST /api/fs/mutate", { op: "delete", paths: "a.txt" }],
       ["POST /api/fs/mutate", { op: "mkdir", path: "relative" }],
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/fs/mutate | Invalid input: expected object, received undefined
-      400 POST /api/fs/mutate {"op":"explode","path":"<dir>/x"} | Invalid discriminator value. Expected 'mkdir' | 'create-file' | 'rename' | 'move' | 'copy' | 'delete'
-      400 POST /api/fs/mutate {"op":"mkdir"} | Invalid input: expected string, received undefined
-      400 POST /api/fs/mutate {"op":"delete","paths":"a.txt"} | Invalid input: expected array, received string
+      "400 POST /api/fs/mutate | op required
+      400 POST /api/fs/mutate {"op":"explode","path":"<dir>/x"} | op must be mkdir, create-file, rename, move, copy or delete
+      400 POST /api/fs/mutate {"op":"mkdir"} | path required
+      400 POST /api/fs/mutate {"op":"delete","paths":"a.txt"} | paths must be a list
       200 POST /api/fs/mutate {"op":"mkdir","path":"relative"} | ok"
     `);
   });
 
   it("does not pass a bug off as a missing file", async () => {
     vi.spyOn(app.services.fsExplorer, "list").mockRejectedValue(bug());
-    expect(await ask([`GET /api/fs/list?path=${encodeURIComponent(wire)}`])).toMatchInlineSnapshot(`"404 GET /api/fs/list?path=<dir> | Cannot read properties of undefined (reading 'secret')"`);
+    expect(await ask([`GET /api/fs/list?path=${encodeURIComponent(wire)}`])).toMatchInlineSnapshot(`"500 GET /api/fs/list?path=<dir> | Something went wrong inside Dispatch. The server log has the details."`);
   });
 });
 
@@ -140,8 +140,8 @@ describe("the file picker", () => {
       400 GET /api/files?chatId=..%2Fx | invalid chat id
       404 GET /api/files?projectId=nope | project not found
       409 GET /api/files?projectId=bare | project has no checkout to search
-      200 GET /api/files?chatId=<chat>&limit=abc | ok
-      200 GET /api/files?chatId=<chat>&limit=0 | ok"
+      400 GET /api/files?chatId=<chat>&limit=abc | limit must be a number
+      400 GET /api/files?chatId=<chat>&limit=0 | limit must be at least 1"
     `);
   });
 });
@@ -163,15 +163,15 @@ describe("chat assets", () => {
       [url, { data: "aGk=", filename: "a.txt", width: -1, height: "tall" }],
     ])).toMatchInlineSnapshot(`
       "404 POST /api/chats/nope/assets {"data":"aGk="} | chat not found
-      404 POST /api/chats/nope/assets {} | chat not found
-      400 POST /api/chats/<chat>/assets | data (base64 or data URL) required
-      400 POST /api/chats/<chat>/assets {"data":""} | data (base64 or data URL) required
-      400 POST /api/chats/<chat>/assets {"data":5} | data (base64 or data URL) required
+      400 POST /api/chats/nope/assets {} | data required
+      400 POST /api/chats/<chat>/assets | data required
+      400 POST /api/chats/<chat>/assets {"data":""} | data required
+      400 POST /api/chats/<chat>/assets {"data":5} | data must be text
       400 POST /api/chats/<chat>/assets {"data":"%%%"} | empty file
       400 POST /api/chats/<chat>/assets {"data":"data:text/plain;base64,"} | empty file
-      500 POST /api/chats/<chat>/assets {"data":"aGk=","mimeType":5} | Something went wrong inside Dispatch. The server log has the details.
-      500 POST /api/chats/<chat>/assets {"data":"aGk=","filename":5} | Something went wrong inside Dispatch. The server log has the details.
-      201 POST /api/chats/<chat>/assets {"data":"aGk=","alt":5} | ok
+      400 POST /api/chats/<chat>/assets {"data":"aGk=","mimeType":5} | mimeType must be text
+      400 POST /api/chats/<chat>/assets {"data":"aGk=","filename":5} | filename must be text
+      400 POST /api/chats/<chat>/assets {"data":"aGk=","alt":5} | alt must be text
       201 POST /api/chats/<chat>/assets {"data":"aGk=","filename":"a.txt","width":-1,"height":"tall"} | ok"
     `);
   });
@@ -205,9 +205,9 @@ describe("chat assets", () => {
     const got = await app.inject({ url: `/api/chats/${chatId}/assets/${name}` });
     expect([got.statusCode, got.json().error, got.headers["cache-control"]]).toMatchInlineSnapshot(`
       [
-        500,
-        "Something went wrong inside Dispatch. The server log has the details.",
-        "private, max-age=31536000, immutable",
+        404,
+        "not found",
+        undefined,
       ]
     `);
   });
@@ -250,7 +250,7 @@ describe("artifacts", () => {
     ]);
     expect(lines.replaceAll(meta.id, "<page>")).toMatchInlineSnapshot(`
       "404 GET /api/chats/nope/artifacts | chat not found
-      404 GET /api/chats/..%2Fx/artifacts | chat not found
+      400 GET /api/chats/..%2Fx/artifacts | invalid chat id
       404 GET /api/chats/nope/artifacts/a | chat not found
       404 GET /api/chats/nope/artifacts/a/head | chat not found
       404 GET /api/chats/nope/artifacts/a/storage | chat not found
@@ -262,22 +262,22 @@ describe("artifacts", () => {
       404 GET /api/chats/<chat>/artifacts/nope/storage | No artifact "nope" in this chat.
       400 GET /api/chats/<chat>/artifacts/a%20b | "a b" is not an artifact id.
       400 GET /api/chats/<chat>/artifacts/a%20b/head | "a b" is not an artifact id.
-      400 GET /api/chats/<chat>/artifacts/<page>?version=0 | version must be a positive integer
-      400 GET /api/chats/<chat>/artifacts/<page>?version=1.5 | version must be a positive integer
-      400 GET /api/chats/<chat>/artifacts/<page>?version=two | version must be a positive integer
-      400 GET /api/chats/<chat>/artifacts/<page>?version= | version must be a positive integer
+      400 GET /api/chats/<chat>/artifacts/<page>?version=0 | version must be at least 1
+      400 GET /api/chats/<chat>/artifacts/<page>?version=1.5 | version must be a whole number
+      400 GET /api/chats/<chat>/artifacts/<page>?version=two | version must be a number
+      200 GET /api/chats/<chat>/artifacts/<page>?version= | ok
       404 GET /api/chats/<chat>/artifacts/<page>?version=9 | Artifact "<page>" has no version 9 (kept: 1–1).
-      400 GET /api/chats/<chat>/artifacts/<page>/head?version=0 | version must be a positive integer
+      400 GET /api/chats/<chat>/artifacts/<page>/head?version=0 | version must be at least 1
       200 GET /api/chats/<chat>/artifacts/<page>/head?version=9 | ok
       404 POST /api/chats/nope/artifacts/a/errors {"version":1,"errors":[]} | chat not found
-      400 POST /api/chats/<chat>/artifacts/<page>/errors | [ { "expected": "object", "code": "invalid_type", "path": [], "message": "Invalid input: expected object, received undefined" } ]
-      400 POST /api/chats/<chat>/artifacts/<page>/errors {"version":0,"errors":["x"]} | [ { "origin": "number", "code": "too_small", "minimum": 0, "inclusive": false, "path": [ "version" ], "message": "Too small: expected number to be >0" } ]
-      400 POST /api/chats/<chat>/artifacts/<page>/errors {"version":1,"errors":"x"} | [ { "expected": "array", "code": "invalid_type", "path": [ "errors" ], "message": "Invalid input: expected array, received string" } ]
-      400 POST /api/chats/<chat>/artifacts/<page>/errors {"version":1,"errors":[5]} | [ { "expected": "string", "code": "invalid_type", "path": [ "errors", 0 ], "message": "Invalid input: expected string, received number" } ]
+      400 POST /api/chats/<chat>/artifacts/<page>/errors | version and errors required
+      400 POST /api/chats/<chat>/artifacts/<page>/errors {"version":0,"errors":["x"]} | version must be more than 0
+      400 POST /api/chats/<chat>/artifacts/<page>/errors {"version":1,"errors":"x"} | errors must be a list
+      400 POST /api/chats/<chat>/artifacts/<page>/errors {"version":1,"errors":[5]} | errors[0] must be text
       404 PATCH /api/chats/nope/artifacts/a/storage {"set":{}} | chat not found
-      400 PATCH /api/chats/<chat>/artifacts/<page>/storage {"set":{"k":5}} | [ { "expected": "string", "code": "invalid_type", "path": [ "set", "k" ], "message": "Invalid input: expected string, received number" } ]
-      400 PATCH /api/chats/<chat>/artifacts/<page>/storage {"set":"x"} | [ { "expected": "record", "code": "invalid_type", "path": [ "set" ], "message": "Invalid input: expected record, received string" } ]
-      400 PATCH /api/chats/<chat>/artifacts/<page>/storage {"clear":"yes"} | [ { "expected": "boolean", "code": "invalid_type", "path": [ "clear" ], "message": "Invalid input: expected boolean, received string" } ]"
+      400 PATCH /api/chats/<chat>/artifacts/<page>/storage {"set":{"k":5}} | set.k must be text
+      400 PATCH /api/chats/<chat>/artifacts/<page>/storage {"set":"x"} | set must be an object
+      400 PATCH /api/chats/<chat>/artifacts/<page>/storage {"clear":"yes"} | clear must be true or false"
     `);
   });
 
@@ -289,10 +289,10 @@ describe("artifacts", () => {
     const lines = await ask([`GET ${at}`, `GET ${at}/head`, `GET ${at}/storage`, [`PATCH ${at}/storage`, { set: {} }]]);
     expect(lines.replaceAll(meta.id, "<old>").replace(/\d{13}/g, "<ms>").replace(/\d{4}-\d\d-\d\d/g, "<day>"))
       .toMatchInlineSnapshot(`
-        "410 GET /api/chats/<chat>/artifacts/<old> | expired + {"expiredAt":<ms>}
-        410 GET /api/chats/<chat>/artifacts/<old>/head | expired + {"expiredAt":<ms>}
-        410 GET /api/chats/<chat>/artifacts/<old>/storage | expired + {"expiredAt":<ms>}
-        410 PATCH /api/chats/<chat>/artifacts/<old>/storage {"set":{}} | expired + {"expiredAt":<ms>}"
+        "410 GET /api/chats/<chat>/artifacts/<old> | Artifact "<old>" expired on <day> and its content was deleted. + {"expiredAt":<ms>}
+        410 GET /api/chats/<chat>/artifacts/<old>/head | Artifact "<old>" has expired. + {"expiredAt":<ms>}
+        410 GET /api/chats/<chat>/artifacts/<old>/storage | Artifact "<old>" has expired. + {"expiredAt":<ms>}
+        410 PATCH /api/chats/<chat>/artifacts/<old>/storage {"set":{}} | Artifact "<old>" has expired. + {"expiredAt":<ms>}"
       `);
   });
 
@@ -303,8 +303,8 @@ describe("artifacts", () => {
       `GET /api/chats/${chatId}/artifacts/a/head`,
       `GET /api/chats/${chatId}/media`,
     ])).toMatchInlineSnapshot(`
-      "404 GET /api/chats/<chat>/artifacts | chat not found
-      404 GET /api/chats/<chat>/artifacts/a/head | chat not found
+      "500 GET /api/chats/<chat>/artifacts | Something went wrong inside Dispatch. The server log has the details.
+      500 GET /api/chats/<chat>/artifacts/a/head | Something went wrong inside Dispatch. The server log has the details.
       500 GET /api/chats/<chat>/media | Something went wrong inside Dispatch. The server log has the details."
     `);
   });

@@ -24,7 +24,10 @@
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { HttpError, isGlobalProject, parseRegistryQuery } from "@dispatch/shared";
-import { optionalText, parseBody, parseParams, parseQuery, queryFlag, queryNumber, requiredText } from "../http/validate.js";
+import { chatOr404, projectOr404 } from "../http/lookups.js";
+import {
+  optionalText, parseBody, parseParams, parseQuery, queryFlag, queryNumber, requiredText, trimmedText,
+} from "../http/validate.js";
 import { chatRoot } from "./files.js";
 
 const TerminalParams = z.object({ id: requiredText });
@@ -36,7 +39,7 @@ const OutputQuery = z.object({
   stream: z.enum(["stdout", "stderr", "command"]).optional(),
 });
 
-const OpenBody = z.object({ chatId: requiredText, name: requiredText.transform((v) => v.trim()) });
+const OpenBody = z.object({ chatId: requiredText, name: trimmedText });
 
 const RunBody = OpenBody.extend({
   command: requiredText,
@@ -52,10 +55,8 @@ const RunBody = OpenBody.extend({
 
 /** The chat's default shell cwd, or the reason it has none. */
 async function resolveCwd(app: FastifyInstance, chatId: string): Promise<{ cwd: string; projectId: string }> {
-  const chat = await app.cm.store.getChat(chatId);
-  if (!chat) throw new HttpError(404, "chat not found");
-  const project = await app.cm.store.getProject(chat.projectId);
-  if (!project) throw new HttpError(404, "project not found");
+  const chat = await chatOr404(app.cm.store, chatId);
+  const project = await projectOr404(app.cm.store, chat.projectId);
   // The global chat has no repo, and a shell there would be a working route
   // around the posture that makes a project-less chat safe — the mode denies
   // `mcp__dispatch-workspace__terminal`, and these routes are a thin wrapper
