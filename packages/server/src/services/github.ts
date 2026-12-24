@@ -49,7 +49,6 @@ import {
   WorkflowWithLastRunSchema,
   WorkflowInputSchema,
   COPILOT_LOGIN,
-  HttpError,
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
@@ -2222,7 +2221,8 @@ export class GitHubService {
     opts: { limit?: number; chatId?: string } = {},
   ): Promise<number> {
     const pr = await this.getPr(repo, prNumber);
-    if (!pr) throw new HttpError(404, `PR #${prNumber} not found`);
+    // Not "not found": `getPr` reads a `gh` that failed the same as a PR that is not there.
+    if (!pr) throw new GhError(`could not read PR #${prNumber} from GitHub`);
     const runs = await this.listRuns(repo, undefined, {
       branch: pr.branch,
       limit: opts.limit ?? 20,

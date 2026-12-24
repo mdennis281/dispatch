@@ -421,7 +421,7 @@ describe("github", () => {
       400 POST /api/github/action {"op":"ship","projectId":"p1"} | ship requires a chat with a worktree branch
       400 POST /api/github/action {"op":"ship","projectId":"p1","chatId":"nope"} | ship requires a chat with a worktree branch
       400 POST /api/github/action {"op":"ship","chatId":"c1"} | ship requires a chat with a worktree branch
-      404 POST /api/github/action {"op":"rerun","projectId":"p1","prNumber":5} | PR #5 not found
+      502 POST /api/github/action {"op":"rerun","projectId":"p1","prNumber":5} | could not read PR #5 from GitHub
       -- {"exitCode":1,"stderr":"GraphQL: Pull request is not mergeable"}
       502 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":5} | gh pr merge 5 --repo acme/widgets --squash --delete-branch failed (exit 1): GraphQL: Pull request is not mergeable
       502 POST /api/github/action {"op":"hold","projectId":"p1","prNumber":5} | gh pr edit 5 --repo acme/widgets --add-label hold failed (exit 1): GraphQL: Pull request is not mergeable
