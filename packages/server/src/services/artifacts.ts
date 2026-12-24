@@ -447,8 +447,8 @@ export class ArtifactService {
 
   /* -------------------------------------------------------------- storage */
 
-  /** Live (not expired) meta, or the `ArtifactError` a storage call should fail with. */
-  private async liveMeta(chatId: string, id: string): Promise<ArtifactMeta> {
+  /** Live (not expired) meta, or the `ArtifactError` to fail with. */
+  async liveMeta(chatId: string, id: string): Promise<ArtifactMeta> {
     const meta = await this.getMeta(chatId, id);
     if (!meta) throw new ArtifactError("not_found", `No artifact "${id}" in this chat.`);
     if (meta.expiredAt !== undefined) {

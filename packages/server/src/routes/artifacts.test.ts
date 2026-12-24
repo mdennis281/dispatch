@@ -139,7 +139,7 @@ describe("artifact routes", () => {
 
     const gone = await app.inject({ url: `/api/chats/${chatId}/artifacts/${meta.id}` });
     expect(gone.statusCode).toBe(410);
-    expect(gone.json()).toMatchObject({ error: "expired" });
+    expect(gone.json()).toMatchObject({ expiredAt: expect.any(Number) });
 
     expect((await app.inject({ url: `/api/chats/${chatId}/artifacts/nope` })).statusCode).toBe(404);
     expect((await app.inject({ url: `/api/chats/${chatId}/artifacts/..%2F..` })).statusCode).toBe(400);

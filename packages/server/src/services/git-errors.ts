@@ -45,7 +45,8 @@ export class FileTooLargeError extends HttpError {
   }
 }
 
-const FILE_REASON: Record<string, string> = {
+/** An errno in words, to end a sentence with. */
+export const FILE_REASON: Record<string, string> = {
   EEXIST: "a file with that name is in the way",
   ENOTDIR: "part of that path is a file, not a folder",
   ENOENT: "that folder or drive does not exist",

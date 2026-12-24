@@ -51,7 +51,6 @@ import { constants as FS, existsSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, dirname, basename, extname } from "node:path";
 import {
-  HttpError,
   fsNormalize,
   fsParent,
   fsIsRoot,
@@ -73,6 +72,7 @@ import {
 import { scorePath } from "./file-index.js";
 import type { ExecFn } from "./worktree.js";
 import { execBinary } from "./exec-binary.js";
+import { FsPathError, unreadableFolder } from "./fs-errors.js";
 
 /* ------------------------------------------------------------------- limits */
 
@@ -414,19 +414,6 @@ const realExec: ExecFn = async (file, args, opts) => {
   }
 };
 
-/**
- * A path the caller got wrong — relative, or empty.
- *
- * A distinct type so the routes can answer 400 (you sent something malformed)
- * rather than 404 (it isn't there). Those are different problems with different
- * fixes, and collapsing them makes a client bug look like a missing file.
- */
-export class FsPathError extends HttpError {
-  constructor(message: string) {
-    super(400, message);
-  }
-}
-
 /** Move a path to the OS trash. Swapped for a spy in tests. */
 export type TrashFn = (paths: string[]) => Promise<void>;
 
@@ -571,7 +558,9 @@ export class FsExplorerService {
     const dir = this.native(norm);
     const limit = Math.min(Math.max(1, opts.limit ?? MAX_ENTRIES), MAX_ENTRIES);
 
-    const names = await readdir(dir);
+    const names = await readdir(dir).catch((err: unknown) => {
+      throw unreadableFolder(norm, err);
+    });
     // Sorted before the cap so truncation takes a stable, alphabetical slice
     // rather than whatever order the filesystem happened to hand back — a
     // truncated listing that reshuffles between two refreshes is unusable.

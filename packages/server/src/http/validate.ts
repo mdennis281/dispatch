@@ -32,6 +32,9 @@ export class ValidationError extends HttpError {
 /** Text that must be there: absent, empty and all-blank are all "required". Keeps the text as sent. */
 export const requiredText = z.string().refine((v) => v.trim() !== "", { error: "required" });
 
+/** {@link requiredText} without the blanks around it: a name, or a path somebody typed. */
+export const trimmedText = requiredText.transform((v) => v.trim());
+
 /** Optional text, where the empty string means "not given": what `?ref=` and an unfilled field send. */
 export const optionalText = z.string().optional().transform((v) => v || undefined);
 
@@ -152,6 +155,12 @@ function sentence(issue: Issue, whole: string): string {
       return `${name} must ${bound(issue.origin, "at least", issue.minimum, issue.inclusive)}`;
     case "too_big":
       return `${name} must ${bound(issue.origin, "at most", issue.maximum, issue.inclusive)}`;
+    case "invalid_union": {
+      // Only a DISCRIMINATED union can say what it would have taken. A plain
+      // one has a list of failures per branch, and none of them is the reason.
+      const { options } = issue as { options?: readonly unknown[] };
+      return options?.length ? `${name} must be ${list(options.map(String), "or")}` : `${name} is not valid`;
+    }
     case "unrecognized_keys":
       return `${name} has unknown ${issue.keys.length === 1 ? "field" : "fields"} ${list(issue.keys, "and")}`;
     default:
