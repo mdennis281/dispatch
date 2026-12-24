@@ -2678,7 +2678,8 @@ describe("SessionBroker — steering & concurrency", () => {
       broker.create(chatFor(id));
     }
     await broker.sendMessage("c1", "go");
-    await until(() => broker.getStatus("c1") === "running");
+    // The process, not the status: `running` is published while it is still being started.
+    await until(() => controllers.length === 1);
 
     await store.saveSettings({ theme: "dark", maxActiveSessions: 1 });
     broker.setCap(1);
