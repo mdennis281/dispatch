@@ -52,6 +52,8 @@ import {
 import { KeyedMutex } from "../store/fsq.js";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
+import { fileFault } from "./git-errors.js";
+import { MemoryRefused } from "./memory-errors.js";
 import {
   MemoryStatsStore,
   usefulness,
@@ -634,9 +636,7 @@ export class MemoryService {
   /** Guard a projectId so it can't escape the data dir (no separators/traversal). */
   private safeProjectId(projectId: string): string {
     const id = String(projectId ?? "").trim();
-    if (!id || id !== basename(id) || id === "." || id === "..") {
-      throw new Error(`invalid projectId: ${JSON.stringify(projectId)}`);
-    }
+    if (!id || id !== basename(id) || id === "." || id === "..") throw new MemoryRefused("invalid project id");
     return id;
   }
 
@@ -717,7 +717,7 @@ export class MemoryService {
   async write(projectId: string, input: MemoryInput): Promise<ProjectMemory> {
     const pid = this.safeProjectId(projectId);
     const name = slugifyMemoryName(input.name);
-    if (!name) throw new Error("memory name must contain a letter or digit");
+    if (!name) throw new MemoryRefused("memory name must contain a letter or digit");
     const memory: ProjectMemory = ProjectMemorySchema.parse({
       projectId: pid,
       name,
@@ -733,7 +733,7 @@ export class MemoryService {
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, memory.file), serialize(memory), "utf8");
       await this.regenerateIndex(pid, dir);
-    });
+    }).catch((err: unknown) => { throw fileFault("save", memory.file, err); });
 
     this.bus.publish({ type: "memory-update", projectId: pid, memory });
     return memory;
@@ -755,7 +755,7 @@ export class MemoryService {
       await rm(abs, { force: true });
       removed = true;
       await this.regenerateIndex(pid, dir);
-    });
+    }).catch((err: unknown) => { throw fileFault("delete", `${slug}.md`, err); });
     if (removed) {
       this.bus.publish({ type: "memory-deleted", projectId: pid, name: slug });
       // Drop the removed memory's access stats so a later slug reuse starts clean.

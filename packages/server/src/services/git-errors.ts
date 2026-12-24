@@ -66,6 +66,6 @@ export const FILE_REASON: Record<string, string> = {
 export function fileFault(verb: "read" | "save" | "create" | "delete", rel: string, err: unknown): unknown {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (typeof code !== "string") return err;
-  if (code === "EISDIR") return new GitInputError(`${rel} is a folder`);
+  if (code === "EISDIR" || code === "ERR_FS_EISDIR") return new GitInputError(`${rel} is a folder`);
   return new HttpError(500, `Could not ${verb} ${rel}: ${FILE_REASON[code] ?? code}`, { cause: err });
 }

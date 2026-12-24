@@ -86,24 +86,24 @@ describe("project memory", () => {
       "DELETE /api/projects/p1/memory/a",
     ])).toMatchInlineSnapshot(`
       "404 GET /api/projects/nope/memory | project not found
-      404 GET /api/projects/..%2Fx/memory | project not found
+      400 GET /api/projects/..%2Fx/memory | invalid project id
       404 GET /api/projects/nope/memory/stats | project not found
-      404 GET /api/projects/nope/memory/a | not found
-      404 GET /api/projects/p1/memory/a | not found
-      500 GET /api/projects/..%2Fx/memory/a | Something went wrong inside Dispatch. The server log has the details.
+      404 GET /api/projects/nope/memory/a | memory not found
+      404 GET /api/projects/p1/memory/a | memory not found
+      400 GET /api/projects/..%2Fx/memory/a | invalid project id
       404 POST /api/projects/nope/memory {"name":"a"} | project not found
-      404 POST /api/projects/nope/memory | project not found
-      400 POST /api/projects/p1/memory | name is required
-      400 POST /api/projects/p1/memory {"name":"  "} | name is required
+      400 POST /api/projects/nope/memory | name required
+      400 POST /api/projects/p1/memory | name required
+      400 POST /api/projects/p1/memory {"name":"  "} | name required
       400 POST /api/projects/p1/memory {"name":"!!!"} | memory name must contain a letter or digit
-      400 POST /api/projects/p1/memory {"name":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "name" ], "message": "Invalid input: expected string, received number" } ]
-      400 POST /api/projects/p1/memory {"name":"a","type":"opinion"} | [ { "code": "invalid_value", "values": [ "user", "feedback", "project", "reference" ], "path": [ "type" ], "message": "Invalid option: expected one of \\"user\\"|…
-      400 POST /api/projects/p1/memory {"name":"a","description":5,"body":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "description" ], "message": "Invalid input: expected string, received number" }, { "expected": "stri…
+      400 POST /api/projects/p1/memory {"name":5} | name must be text
+      400 POST /api/projects/p1/memory {"name":"a","type":"opinion"} | type must be user, feedback, project or reference
+      400 POST /api/projects/p1/memory {"name":"a","description":5,"body":5} | description must be text; body must be text
       404 PUT /api/projects/nope/memory/a {"body":"x"} | project not found
-      400 PUT /api/projects/p1/memory/a {"type":"opinion"} | [ { "code": "invalid_value", "values": [ "user", "feedback", "project", "reference" ], "path": [ "type" ], "message": "Invalid option: expected one of \\"user\\"|…
+      400 PUT /api/projects/p1/memory/a {"type":"opinion"} | type must be user, feedback, project or reference
       400 PUT /api/projects/p1/memory/!!! {"body":"x"} | memory name must contain a letter or digit
-      404 DELETE /api/projects/nope/memory/a | not found
-      404 DELETE /api/projects/p1/memory/a | not found"
+      404 DELETE /api/projects/nope/memory/a | memory not found
+      404 DELETE /api/projects/p1/memory/a | memory not found"
     `);
   });
 
@@ -113,8 +113,8 @@ describe("project memory", () => {
       ["POST /api/projects/p1/memory", { name: "a" }],
       ["PUT /api/projects/p1/memory/a", { body: "x" }],
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/projects/p1/memory {"name":"a"} | Cannot read properties of undefined (reading 'secret')
-      400 PUT /api/projects/p1/memory/a {"body":"x"} | Cannot read properties of undefined (reading 'secret')"
+      "500 POST /api/projects/p1/memory {"name":"a"} | Something went wrong inside Dispatch. The server log has the details.
+      500 PUT /api/projects/p1/memory/a {"body":"x"} | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
 });
@@ -136,15 +136,15 @@ describe("house rules", () => {
       ["PUT /api/house-rules/global", { text: "Be kind." }],
     ])).toMatchInlineSnapshot(`
       "404 GET /api/house-rules?projectId=nope | project not found
-      404 GET /api/house-rules?projectId=..%2Fx | project not found
+      400 GET /api/house-rules?projectId=..%2Fx | invalid project id
       400 PUT /api/house-rules/team {"text":"x"} | scope must be global or project
       400 PUT /api/house-rules/team | scope must be global or project
-      400 PUT /api/house-rules/global | [ { "expected": "string", "code": "invalid_type", "path": [ "text" ], "message": "Invalid input: expected string, received undefined" } ]
-      400 PUT /api/house-rules/global {"text":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "text" ], "message": "Invalid input: expected string, received number" } ]
-      404 PUT /api/house-rules/project {"text":"x"} | project not found
-      404 PUT /api/house-rules/project {"text":"x","projectId":""} | project not found
+      400 PUT /api/house-rules/global | text required
+      400 PUT /api/house-rules/global {"text":5} | text must be text
+      400 PUT /api/house-rules/project {"text":"x"} | project house rules need a projectId
+      400 PUT /api/house-rules/project {"text":"x","projectId":""} | project house rules need a projectId
       404 PUT /api/house-rules/project {"text":"x","projectId":"nope"} | project not found
-      400 PUT /api/house-rules/project {"text":"x","projectId":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "projectId" ], "message": "Invalid input: expected string, received number" } ]
+      400 PUT /api/house-rules/project {"text":"x","projectId":5} | projectId must be text
       400 PUT /api/house-rules/global {"text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… | house rules are capped at 1000 characters (got 200000). Raise the cap in Settings → Agent context, or move the overflow into a skill.
       200 PUT /api/house-rules/global {"text":"Be kind."} | ok"
     `);
@@ -168,10 +168,10 @@ describe("Claude Code's own memory", () => {
       "DELETE /api/projects/p1/claude-memory/MEMORY.md",
     ])).toMatchInlineSnapshot(`
       "404 GET /api/projects/nope/claude-memory | project not found
-      404 GET /api/projects/..%2Fx/claude-memory | project not found
+      400 GET /api/projects/..%2Fx/claude-memory | invalid project id
       404 PUT /api/projects/nope/claude-memory/a.md {"content":"x"} | project not found
-      400 PUT /api/projects/p1/claude-memory/a.md | [ { "expected": "string", "code": "invalid_type", "path": [ "content" ], "message": "Invalid input: expected string, received undefined" } ]
-      400 PUT /api/projects/p1/claude-memory/a.md {"content":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "content" ], "message": "Invalid input: expected string, received number" } ]
+      400 PUT /api/projects/p1/claude-memory/a.md | content required
+      400 PUT /api/projects/p1/claude-memory/a.md {"content":5} | content must be text
       404 PUT /api/projects/p1/claude-memory/a.md {"content":"x"} | no such memory file: a.md
       400 PUT /api/projects/p1/claude-memory/a.txt {"content":"x"} | not a memory file name: a.txt
       200 PUT /api/projects/p1/claude-memory/MEMORY.md {"content":""} | ok
@@ -207,31 +207,31 @@ describe("authored config", () => {
       ["POST /api/authored/persona/product-owner/customize", { from: "shipped" }],
       ["POST /api/authored/persona/product-owner/customize", { from: "shipped" }],
       "DELETE /api/authored/rune/a",
-      "DELETE /api/authored/skill/a",
+      "DELETE /api/authored/skill/never",
       "DELETE /api/authored/skill/Not%20A%20Name",
     ])).toMatchInlineSnapshot(`
-      "400 GET /api/authored/rune | Unknown kind "rune".
-      400 GET /api/authored/rune/global/a | Unknown kind or scope.
-      400 GET /api/authored/skill/team/a | Unknown kind or scope.
-      400 GET /api/authored/skill/project/a | Unknown kind or scope.
+      "400 GET /api/authored/rune | kind must be instruction, skill or persona
+      400 GET /api/authored/rune/global/a | kind must be instruction, skill or persona
+      400 GET /api/authored/skill/team/a | scope must be shipped, plugin or global
+      400 GET /api/authored/skill/project/a | scope must be shipped, plugin or global
       404 GET /api/authored/skill/global/a | No global skill named "a".
       404 GET /api/authored/persona/shipped/nope | No shipped persona named "nope".
-      400 PUT /api/authored/rune/a {"body":"x"} | Unknown kind "rune".
-      400 PUT /api/authored/skill/a | body must be non-empty text.
-      400 PUT /api/authored/skill/a {"body":"  "} | body must be non-empty text.
-      400 PUT /api/authored/skill/a {"body":5} | body must be non-empty text.
-      400 PUT /api/authored/skill/a {"body":"x","description":5} | description must be text.
-      400 PUT /api/authored/skill/a {"body":"x","description":null} | description must be text.
+      400 PUT /api/authored/rune/a {"body":"x"} | kind must be instruction, skill or persona
+      400 PUT /api/authored/skill/a | body required
+      400 PUT /api/authored/skill/a {"body":"  "} | body required
+      400 PUT /api/authored/skill/a {"body":5} | body must be text
+      400 PUT /api/authored/skill/a {"body":"x","description":5} | description must be text
+      200 PUT /api/authored/skill/a {"body":"x","description":null} | ok
       400 PUT /api/authored/skill/Not%20A%20Name {"body":"x"} | "Not A Name" is not a valid name — use lowercase letters, digits and dashes (starting with a letter or digit), up to 64 characters.
-      400 POST /api/authored/rune/a/customize {"from":"shipped"} | Customize needs a kind and from: shipped | plugin.
-      400 POST /api/authored/persona/product-owner/customize | Customize needs a kind and from: shipped | plugin.
-      400 POST /api/authored/persona/product-owner/customize {"from":"global"} | Customize needs a kind and from: shipped | plugin.
+      400 POST /api/authored/rune/a/customize {"from":"shipped"} | kind must be instruction, skill or persona
+      400 POST /api/authored/persona/product-owner/customize | from required
+      400 POST /api/authored/persona/product-owner/customize {"from":"global"} | from must be shipped or plugin
       404 POST /api/authored/persona/nope/customize {"from":"shipped"} | No shipped persona named "nope".
-      404 POST /api/authored/persona/product-owner/customize {"from":"plugin","plugin":5} | No plugin persona named "product-owner".
+      400 POST /api/authored/persona/product-owner/customize {"from":"plugin","plugin":5} | plugin must be text
       200 POST /api/authored/persona/product-owner/customize {"from":"shipped"} | ok
       409 POST /api/authored/persona/product-owner/customize {"from":"shipped"} | A global persona named "product-owner" already exists — edit that one instead.
-      400 DELETE /api/authored/rune/a | Unknown kind "rune".
-      404 DELETE /api/authored/skill/a | Not found.
+      400 DELETE /api/authored/rune/a | kind must be instruction, skill or persona
+      404 DELETE /api/authored/skill/never | No global skill named "never".
       400 DELETE /api/authored/skill/Not%20A%20Name | "Not A Name" is not a valid name — use lowercase letters, digits and dashes (starting with a letter or digit), up to 64 characters."
     `);
   });
@@ -246,9 +246,9 @@ describe("authored config", () => {
       ["POST /api/authored/skill/mcp-setup/customize", { from: "shipped" }],
       "DELETE /api/authored/skill/a",
     ])).toMatchInlineSnapshot(`
-      "400 PUT /api/authored/skill/a {"body":"x"} | Cannot read properties of undefined (reading 'secret')
-      400 POST /api/authored/skill/mcp-setup/customize {"from":"shipped"} | Cannot read properties of undefined (reading 'secret')
-      400 DELETE /api/authored/skill/a | Cannot read properties of undefined (reading 'secret')"
+      "500 PUT /api/authored/skill/a {"body":"x"} | Something went wrong inside Dispatch. The server log has the details.
+      500 POST /api/authored/skill/mcp-setup/customize {"from":"shipped"} | Something went wrong inside Dispatch. The server log has the details.
+      500 DELETE /api/authored/skill/a | Something went wrong inside Dispatch. The server log has the details."
     `);
 
     vi.spyOn(authored, "write").mockResolvedValue("nowhere");
@@ -257,8 +257,25 @@ describe("authored config", () => {
       ["PUT /api/authored/skill/a", { body: "x" }],
       ["POST /api/authored/skill/mcp-setup/customize", { from: "shipped" }],
     ])).toMatchInlineSnapshot(`
-      "500 PUT /api/authored/skill/a {"body":"x"} | Written, but not found on re-read.
+      "200 PUT /api/authored/skill/a {"body":"x"} | ok
       500 POST /api/authored/skill/mcp-setup/customize {"from":"shipped"} | Copied, but not found on re-read."
+    `);
+  });
+});
+
+describe("files the disk will not give up", () => {
+  it("says which file, and why", async () => {
+    // A folder where the file has to go: the one refusal every platform makes.
+    await mkdir(join(dir, "config", "global", "personas", "held.md"), { recursive: true });
+    await mkdir(join(store.projectMemoryDir("p1"), "held.md"), { recursive: true });
+    expect(await ask([
+      ["PUT /api/authored/persona/held", { body: "x" }],
+      ["PUT /api/projects/p1/memory/held", { body: "x" }],
+      "DELETE /api/projects/p1/memory/held",
+    ])).toMatchInlineSnapshot(`
+      "400 PUT /api/authored/persona/held {"body":"x"} | held is a folder
+      400 PUT /api/projects/p1/memory/held {"body":"x"} | held.md is a folder
+      400 DELETE /api/projects/p1/memory/held | held.md is a folder"
     `);
   });
 });
@@ -280,13 +297,13 @@ describe("personas", () => {
       ["PUT /api/chats/c1/persona", { personaId: "nope" }],
       ["PUT /api/chats/busy/persona", { personaId: null }],
     ])).toMatchInlineSnapshot(`
-      "404 GET /api/projects/nope/personas | Project not found
+      "404 GET /api/projects/nope/personas | project not found
       400 GET /api/projects/..%2Fx/personas | invalid project id
-      404 PUT /api/chats/nope/persona {"personaId":null} | Chat not found
+      404 PUT /api/chats/nope/persona {"personaId":null} | chat not found
       400 PUT /api/chats/..%2Fx/persona {"personaId":null} | invalid chat id
-      400 PUT /api/chats/c1/persona | personaId must be a persona name or null (off).
-      400 PUT /api/chats/c1/persona {"personaId":5} | personaId must be a persona name or null (off).
-      400 PUT /api/chats/c1/persona {"personaId":"Not A Name"} | personaId must be a persona name or null (off).
+      400 PUT /api/chats/c1/persona | personaId required
+      400 PUT /api/chats/c1/persona {"personaId":5} | personaId must be a persona name or null (off)
+      400 PUT /api/chats/c1/persona {"personaId":"Not A Name"} | personaId must be a persona name or null (off)
       400 PUT /api/chats/c1/persona {"personaId":"nope"} | Persona "nope" is unavailable. Choose another persona or turn it off.
       400 PUT /api/chats/busy/persona {"personaId":null} | Wait for the current turn to finish before changing persona."
     `);
@@ -295,7 +312,7 @@ describe("personas", () => {
 
   it("does not blame the caller for a bug", async () => {
     vi.spyOn(app.services.broker, "setPersona").mockRejectedValue(bug());
-    expect(await ask([["PUT /api/chats/c1/persona", { personaId: null }]])).toMatchInlineSnapshot(`"400 PUT /api/chats/c1/persona {"personaId":null} | Cannot read properties of undefined (reading 'secret')"`);
+    expect(await ask([["PUT /api/chats/c1/persona", { personaId: null }]])).toMatchInlineSnapshot(`"500 PUT /api/chats/c1/persona {"personaId":null} | Something went wrong inside Dispatch. The server log has the details."`);
   });
 });
 
@@ -311,14 +328,14 @@ describe("agent tasks", () => {
       ["POST /api/projects/..%2Fx/tasks", { taskId: "git:commit-sweep" }],
       ["POST /api/projects/p1/tasks", { taskId: "git:commit-sweep", harness: "nosuch" }],
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/projects/p1/tasks | [ { "code": "invalid_value", "values": [ "project:setup", "config:instructions", "config:agents", "config:modes", "config:skills", "config:personas", "config:mc…
-      400 POST /api/projects/p1/tasks {"taskId":"make:tea"} | [ { "code": "invalid_value", "values": [ "project:setup", "config:instructions", "config:agents", "config:modes", "config:skills", "config:personas", "config:mc…
+      "400 POST /api/projects/p1/tasks | taskId required
+      400 POST /api/projects/p1/tasks {"taskId":"make:tea"} | taskId must be project:setup, config:instructions, config:agents, config:modes, config:skills, config:personas, config:mcp, config:subApps, git:commit-sweep, me…
       400 POST /api/projects/p1/tasks {"taskId":"config:skills"} | instructions required for this task
       400 POST /api/projects/p1/tasks {"taskId":"config:skills","instructions":"  "} | instructions required for this task
-      400 POST /api/projects/p1/tasks {"taskId":"git:commit-sweep","effort":"heroic"} | [ { "code": "invalid_value", "values": [ "low", "medium", "high", "xhigh", "max" ], "path": [ "effort" ], "message": "Invalid option: expected one of \\"low\\"|\\"…
+      400 POST /api/projects/p1/tasks {"taskId":"git:commit-sweep","effort":"heroic"} | effort must be low, medium, high, xhigh or max
       404 POST /api/projects/nope/tasks {"taskId":"git:commit-sweep"} | project not found
       404 POST /api/projects/..%2Fx/tasks {"taskId":"git:commit-sweep"} | project not found
-      400 POST /api/projects/p1/tasks {"taskId":"git:commit-sweep","harness":"nosuch"} | nosuch is not available — its provider plugin is disabled or not installed."
+      409 POST /api/projects/p1/tasks {"taskId":"git:commit-sweep","harness":"nosuch"} | nosuch is not available — its provider plugin is disabled or not installed. + {"code":"provider-unavailable","provider":"nosuch","reason":"unregistered"}"
     `);
   });
 
@@ -326,6 +343,6 @@ describe("agent tasks", () => {
     vi.spyOn(store, "saveChat").mockRejectedValue(bug());
     expect(await ask([
       ["POST /api/projects/p1/tasks", { taskId: "git:commit-sweep" }],
-    ])).toMatchInlineSnapshot(`"400 POST /api/projects/p1/tasks {"taskId":"git:commit-sweep"} | Cannot read properties of undefined (reading 'secret')"`);
+    ])).toMatchInlineSnapshot(`"500 POST /api/projects/p1/tasks {"taskId":"git:commit-sweep"} | Something went wrong inside Dispatch. The server log has the details."`);
   });
 });

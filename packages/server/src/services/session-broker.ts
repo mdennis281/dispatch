@@ -124,7 +124,7 @@ import { type SshKeysService } from "./ssh-keys/service.js";
 import type { IssueService } from "./issues/service.js";
 import type { ArtifactService } from "./artifacts.js";
 import type { SpawnNestingVerdict } from "./chat-nesting.js";
-import { resolvePersona } from "./personas.js";
+import { PersonaRefused, resolvePersona } from "./personas.js";
 import { configPathsFor } from "./config-location.js";
 import type { AuthoredConfigService } from "./authored-config.js";
 import type { HouseRulesService } from "./house-rules.js";
@@ -1308,10 +1308,10 @@ export class SessionBroker {
 
   async setPersona(chatId: string, personaId: string | null): Promise<void> {
     const session = this.mustGet(chatId);
-    if (session.personaChange) throw new Error("A persona change is already in progress.");
+    if (session.personaChange) throw new PersonaRefused("A persona change is already in progress.");
     const assertIdle = () => {
       if (session.turnOpen || ["running", "queued", "waiting", "awaiting-input"].includes(session.status)) {
-        throw new Error("Wait for the current turn to finish before changing persona.");
+        throw new PersonaRefused("Wait for the current turn to finish before changing persona.");
       }
     };
     assertIdle();
@@ -1331,7 +1331,7 @@ export class SessionBroker {
         await this.stop(chatId);
       }
       const saved = await this.store.patchChat(chatId, { personaId: personaId ?? undefined });
-      if (!saved) throw new Error("Chat no longer exists.");
+      if (!saved) throw new PersonaRefused("Chat no longer exists.");
       session.personaId = saved.personaId;
       this.bus.publish({ type: "chat-update", chat: saved });
     })();

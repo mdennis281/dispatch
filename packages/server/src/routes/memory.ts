@@ -22,36 +22,36 @@
  */
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { HouseRulesScopeSchema, MemoryTypeSchema } from "@dispatch/shared";
-import { ClaudeMemoryError } from "../services/claude-memory.js";
-import { HouseRulesError } from "../services/house-rules.js";
+import { HouseRulesScopeSchema, HttpError, MemoryTypeSchema } from "@dispatch/shared";
+import { projectOr404 } from "../http/lookups.js";
+import { optionalText, parseBody, parseParams, parseQuery, requiredText } from "../http/validate.js";
 
-const MemoryBodySchema = z.object({
-  name: z.string().optional(),
+const MemoryBody = z.object({
   description: z.string().default(""),
   type: MemoryTypeSchema.default("project"),
   body: z.string().default(""),
 });
+const NewMemoryBody = MemoryBody.extend({ name: requiredText });
+
+const HouseRulesQuery = z.object({ projectId: optionalText });
+// Empty text is an answer here: it removes the file.
+const HouseRulesBody = z.object({ text: z.string(), projectId: optionalText });
+const HouseRulesPath = z.object({ scope: HouseRulesScopeSchema });
+
+const ClaudeMemoryBody = z.object({ content: z.string() });
+
+type InProject = { Params: { projectId: string } };
+type NamedMemory = { Params: { projectId: string; name: string } };
+type ClaudeFile = { Params: { projectId: string; file: string } };
 
 export function registerMemoryRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
   const { memory, houseRules, claudeMemory, harnesses } = app.services;
 
-  /** 404 unless the project entity exists (also guards a stray projectId). */
-  async function ensureProject(projectId: string): Promise<boolean> {
-    const project = await store.projectOrNull(projectId);
-    return !!project;
-  }
-
-  app.get<{ Params: { projectId: string } }>(
-    "/api/projects/:projectId/memory",
-    async (req, reply) => {
-      if (!(await ensureProject(req.params.projectId))) {
-        return reply.code(404).send({ error: "project not found" });
-      }
-      return memory.list(req.params.projectId);
-    },
-  );
+  app.get<InProject>("/api/projects/:projectId/memory", async (req) => {
+    const project = await projectOr404(store, req.params.projectId);
+    return memory.list(project.id);
+  });
 
   /**
    * Access telemetry for a project's memories — usefulness counts (how often each
@@ -59,181 +59,86 @@ export function registerMemoryRoutes(app: FastifyInstance): void {
    * data for the Memory panel. Registered before `/memory/:name` so "stats" isn't
    * swallowed as a memory name.
    */
-  app.get<{ Params: { projectId: string } }>(
-    "/api/projects/:projectId/memory/stats",
-    async (req, reply) => {
-      if (!(await ensureProject(req.params.projectId))) {
-        return reply.code(404).send({ error: "project not found" });
-      }
-      const [entries, prunable] = await Promise.all([
-        memory.accessStats(req.params.projectId),
-        memory.pruneCandidates(req.params.projectId),
-      ]);
-      return { entries, pruneCandidates: prunable.map((m) => m.name) };
-    },
-  );
+  app.get<InProject>("/api/projects/:projectId/memory/stats", async (req) => {
+    const project = await projectOr404(store, req.params.projectId);
+    const [entries, prunable] = await Promise.all([
+      memory.accessStats(project.id),
+      memory.pruneCandidates(project.id),
+    ]);
+    return { entries, pruneCandidates: prunable.map((m) => m.name) };
+  });
 
-  app.get<{ Params: { projectId: string; name: string } }>(
-    "/api/projects/:projectId/memory/:name",
-    async (req, reply) => {
-      const found = await memory.read(req.params.projectId, req.params.name);
-      if (!found) return reply.code(404).send({ error: "not found" });
-      return found;
-    },
-  );
+  app.get<NamedMemory>("/api/projects/:projectId/memory/:name", async (req) => {
+    const found = await memory.read(req.params.projectId, req.params.name);
+    if (!found) throw new HttpError(404, "memory not found");
+    return found;
+  });
 
-  app.post<{ Params: { projectId: string } }>(
-    "/api/projects/:projectId/memory",
-    async (req, reply) => {
-      if (!(await ensureProject(req.params.projectId))) {
-        return reply.code(404).send({ error: "project not found" });
-      }
-      const parsed = MemoryBodySchema.safeParse(req.body ?? {});
-      if (!parsed.success || !parsed.data.name?.trim()) {
-        return reply
-          .code(400)
-          .send({ error: parsed.success ? "name is required" : parsed.error.message });
-      }
-      try {
-        const saved = await memory.write(req.params.projectId, {
-          name: parsed.data.name,
-          description: parsed.data.description,
-          type: parsed.data.type,
-          body: parsed.data.body,
-        });
-        return reply.code(201).send(saved);
-      } catch (err) {
-        return reply
-          .code(400)
-          .send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.post<InProject>("/api/projects/:projectId/memory", async (req, reply) => {
+    const input = parseBody(req, NewMemoryBody);
+    const project = await projectOr404(store, req.params.projectId);
+    return reply.code(201).send(await memory.write(project.id, input));
+  });
 
-  app.put<{ Params: { projectId: string; name: string } }>(
-    "/api/projects/:projectId/memory/:name",
-    async (req, reply) => {
-      if (!(await ensureProject(req.params.projectId))) {
-        return reply.code(404).send({ error: "project not found" });
-      }
-      const parsed = MemoryBodySchema.safeParse(req.body ?? {});
-      if (!parsed.success) {
-        return reply.code(400).send({ error: parsed.error.message });
-      }
-      try {
-        const saved = await memory.write(req.params.projectId, {
-          name: req.params.name,
-          description: parsed.data.description,
-          type: parsed.data.type,
-          body: parsed.data.body,
-        });
-        return saved;
-      } catch (err) {
-        return reply
-          .code(400)
-          .send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.put<NamedMemory>("/api/projects/:projectId/memory/:name", async (req) => {
+    const input = parseBody(req, MemoryBody);
+    const project = await projectOr404(store, req.params.projectId);
+    return memory.write(project.id, { ...input, name: req.params.name });
+  });
 
-  app.delete<{ Params: { projectId: string; name: string } }>(
-    "/api/projects/:projectId/memory/:name",
-    async (req, reply) => {
-      const removed = await memory.delete(req.params.projectId, req.params.name);
-      if (!removed) return reply.code(404).send({ error: "not found" });
-      return reply.code(204).send();
-    },
-  );
+  app.delete<NamedMemory>("/api/projects/:projectId/memory/:name", async (req, reply) => {
+    const removed = await memory.delete(req.params.projectId, req.params.name);
+    if (!removed) throw new HttpError(404, "memory not found");
+    return reply.code(204).send();
+  });
 
   /* ------------------------------------------------------------ house rules */
 
-  app.get<{ Querystring: { projectId?: string } }>("/api/house-rules", async (req, reply) => {
-    const projectId = req.query.projectId || undefined;
-    if (projectId && !(await ensureProject(projectId))) {
-      return reply.code(404).send({ error: "project not found" });
-    }
+  app.get("/api/house-rules", async (req) => {
+    const { projectId } = parseQuery(req, HouseRulesQuery);
+    if (projectId) await projectOr404(store, projectId);
     return houseRules.read(projectId);
   });
 
-  app.put<{ Params: { scope: string } }>("/api/house-rules/:scope", async (req, reply) => {
-    const scope = HouseRulesScopeSchema.safeParse(req.params.scope);
-    const body = z
-      .object({ text: z.string(), projectId: z.string().optional() })
-      .safeParse(req.body ?? {});
-    if (!scope.success) return reply.code(400).send({ error: "scope must be global or project" });
-    if (!body.success) return reply.code(400).send({ error: body.error.message });
-    const { text, projectId } = body.data;
-    if (scope.data === "project" && !(projectId && (await ensureProject(projectId)))) {
-      return reply.code(404).send({ error: "project not found" });
-    }
-    try {
-      return await houseRules.write(scope.data, text, projectId);
-    } catch (err) {
-      if (err instanceof HouseRulesError) return reply.code(400).send({ error: err.message });
-      throw err;
-    }
+  app.put("/api/house-rules/:scope", async (req) => {
+    const { scope } = parseParams(req, HouseRulesPath);
+    const { text, projectId } = parseBody(req, HouseRulesBody);
+    // Without an id the service refuses it, and says that one is needed.
+    if (scope === "project" && projectId) await projectOr404(store, projectId);
+    return houseRules.write(scope, text, projectId);
   });
 
   /* ----------------------------------------------------- Claude Code memory */
-
-  async function repoPathOf(projectId: string): Promise<string | null> {
-    const project = await store.projectOrNull(projectId);
-    return project?.repoPath ?? null;
-  }
 
   // Claude Code's auto-memory is Claude's alone, and Claude is a plugin now
   // (#428). With it switched off nothing reads that directory, so editing it
   // would be curating a file for no one — the routes answer as absent, the
   // same way the client stops offering the section.
-  function claudeOff(): boolean {
-    return !harnesses.find("claude");
+  function requireClaude(): void {
+    if (!harnesses.find("claude")) throw new HttpError(404, "the Claude provider is not enabled");
   }
-  const CLAUDE_OFF = { error: "the Claude provider is not enabled" };
 
-  app.get<{ Params: { projectId: string } }>(
-    "/api/projects/:projectId/claude-memory",
-    async (req, reply) => {
-      if (claudeOff()) return reply.code(404).send(CLAUDE_OFF);
-      const repoPath = await repoPathOf(req.params.projectId);
-      if (!repoPath) return reply.code(404).send({ error: "project not found" });
-      return claudeMemory.list(repoPath);
-    },
-  );
+  /** The folder Claude Code files the project's memory under. Without one there is no memory to show. */
+  async function repoPathOf(projectId: string): Promise<string> {
+    const { repoPath } = await projectOr404(store, projectId);
+    if (!repoPath) throw new HttpError(404, "this project has no folder");
+    return repoPath;
+  }
 
-  app.put<{ Params: { projectId: string; file: string } }>(
-    "/api/projects/:projectId/claude-memory/:file",
-    async (req, reply) => {
-      if (claudeOff()) return reply.code(404).send(CLAUDE_OFF);
-      const repoPath = await repoPathOf(req.params.projectId);
-      if (!repoPath) return reply.code(404).send({ error: "project not found" });
-      const body = z.object({ content: z.string() }).safeParse(req.body ?? {});
-      if (!body.success) return reply.code(400).send({ error: body.error.message });
-      try {
-        return await claudeMemory.write(repoPath, req.params.file, body.data.content);
-      } catch (err) {
-        if (err instanceof ClaudeMemoryError) {
-          return reply.code(err.status).send({ error: err.message });
-        }
-        throw err;
-      }
-    },
-  );
+  app.get<InProject>("/api/projects/:projectId/claude-memory", async (req) => {
+    requireClaude();
+    return claudeMemory.list(await repoPathOf(req.params.projectId));
+  });
 
-  app.delete<{ Params: { projectId: string; file: string } }>(
-    "/api/projects/:projectId/claude-memory/:file",
-    async (req, reply) => {
-      if (claudeOff()) return reply.code(404).send(CLAUDE_OFF);
-      const repoPath = await repoPathOf(req.params.projectId);
-      if (!repoPath) return reply.code(404).send({ error: "project not found" });
-      try {
-        await claudeMemory.delete(repoPath, req.params.file);
-        return reply.code(204).send();
-      } catch (err) {
-        if (err instanceof ClaudeMemoryError) {
-          return reply.code(err.status).send({ error: err.message });
-        }
-        throw err;
-      }
-    },
-  );
+  app.put<ClaudeFile>("/api/projects/:projectId/claude-memory/:file", async (req) => {
+    requireClaude();
+    const { content } = parseBody(req, ClaudeMemoryBody);
+    return claudeMemory.write(await repoPathOf(req.params.projectId), req.params.file, content);
+  });
+
+  app.delete<ClaudeFile>("/api/projects/:projectId/claude-memory/:file", async (req, reply) => {
+    requireClaude();
+    await claudeMemory.delete(await repoPathOf(req.params.projectId), req.params.file);
+    return reply.code(204).send();
+  });
 }
