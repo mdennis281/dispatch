@@ -46,7 +46,10 @@ const PKG_MANAGERS = new Set(["pnpm", "npm", "yarn", "npx", "bun"]);
 
 /** Cheap gate: does the command create a worktree at all (git add / pnpm worktree)? */
 export function looksLikeWorktreeCreate(command: string): boolean {
-  if (/\bgit\b[^\n]*\bworktree\b[^\n]*\badd\b/.test(command)) return true;
+  // `add` has to be the very next word, and `worktree` a word of its own. Both
+  // used to match anywhere on the line, so `git restore --worktree . ; git add -A`
+  // was refused as if it cut a tree.
+  if (/\bgit\b[^\n]*(?<![-\w./\\])worktree["']?[^\S\n]+["']?add\b/.test(command)) return true;
   return command.split(/[\n&|;]+/).some(runsWorktreeScript);
 }
 

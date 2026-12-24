@@ -31,7 +31,7 @@ const log = logger("worktree-detector");
  * are ignored; without the bump, a parser fix would never reach any transcript
  * that has already been read.
  */
-export const CLAIMS_VERSION = 1;
+export const CLAIMS_VERSION = 2;
 
 const ClaimSchema = z.object({
   /** A branch it created, a path it entered, or an `EnterWorktree` name (resolved against the repo later). */

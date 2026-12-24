@@ -136,6 +136,34 @@ describe("worktree guard", () => {
     }
   });
 
+  it("does not read the word `worktree` and a later `add` as one command", async () => {
+    // The first refused a real `git restore`, whose `--worktree` means the files
+    // on disk, because the same line went on to stage something.
+    for (const command of [
+      "git restore --source=HEAD~1 --staged --worktree -- . ; git add -A",
+      "git worktree list && git add -A",
+      "git -C /repos/worktree add -A",
+      "git diff -- src/worktree.ts; git add src/worktree.ts",
+    ]) {
+      expect(await wtGuard()("Bash", { command }), command).toEqual({});
+    }
+  });
+
+  it("still fires on every way of spelling `git worktree add`", async () => {
+    for (const command of [
+      "git  worktree   add ../x",
+      "git -C /repo worktree add ../x",
+      "git --git-dir=/repo/.git worktree add ../x",
+      "& 'C:\\Program Files\\Git\\bin\\git.exe' worktree add ../x",
+      'bash -c "git worktree add ../x"',
+      'git "worktree" "add" ../x',
+      "git worktree list; git worktree add ../x",
+    ]) {
+      const out = await wtGuard()("Bash", { command });
+      expect(out.hookSpecificOutput?.permissionDecision, command).toBe("deny");
+    }
+  });
+
   it("still fires on every package-manager script shape", async () => {
     for (const command of [
       "pnpm worktree feat/z",

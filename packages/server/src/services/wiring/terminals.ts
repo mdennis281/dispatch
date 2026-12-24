@@ -11,6 +11,8 @@ import { SshKeysService } from "../ssh-keys/service.js";
 import { TerminalBackendRegistry, stateDbBackendMemory } from "../terminal-backends.js";
 import { TerminalService } from "../terminal.js";
 
+const log = logger("services");
+
 export type TerminalWiringDeps = Pick<Services, "config" | "store" | "bus"> & {
   overrides: Pick<ServiceOverrides, "terminalBackends" | "sshKeys" | "terminals">;
   // Built after the terminals, and only read once a chat opens a shell.
@@ -82,7 +84,8 @@ export function wireTerminals(
       dataDir: config.dataDir,
       onChange: () => bus.publish({ type: "ssh-keys-changed" }),
     });
-  bus.on("chat-deleted", (e) => void sshKeys.chatDeleted(e.chatId));
+  bus.on("chat-deleted", (e) => void sshKeys.chatDeleted(e.chatId)
+    .catch(log.swallow("SSH cleanup for a deleted chat failed", { chatId: e.chatId })));
   const terminals =
     overrides.terminals ??
     new TerminalService({
