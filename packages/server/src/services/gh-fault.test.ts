@@ -35,10 +35,11 @@ describe("GitHub answers that are not answers", () => {
     expect(JSON.stringify(logs.records)).not.toContain("Unicorn");
   });
 
-  it("logs the errors a GraphQL body carries", async () => {
-    const gh = service(answering(JSON.stringify({ errors: [{ message: "API rate limit exceeded" }, null] })));
-    expect(await gh.pollPrState("o/r", 7)).toBeNull();
-    expect(logs.records).toHaveLength(1);
+  it("logs the errors a GraphQL body carries, once for each PR", async () => {
+    const body = JSON.stringify({ errors: [{ message: "API rate limit exceeded" }, null] });
+    const gh = service(async () => ({ stdout: body, exitCode: 1 }));
+    for (const n of [7, 8, 7]) expect(await gh.pollPrState("o/r", n)).toBeNull();
+    expect(logs.records.map((r) => r.number)).toEqual([7, 8]);
     expect(logs.records[0]).toMatchObject({
       msg: "GitHub answered a query with errors", repo: "o/r", number: 7, errors: ["API rate limit exceeded", "unknown"],
     });

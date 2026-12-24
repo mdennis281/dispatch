@@ -58,6 +58,12 @@ describe("recordingCatalog", () => {
     expect(logs.records).toHaveLength(1);
   });
 
+  it("names every PR that fails, not only the first one each sweep reaches", async () => {
+    const c = recordingCatalog(broken, "chat1");
+    for (let sweep = 0; sweep < 3; sweep++) for (const n of [7, 8]) await c.refresh(n, "o/r");
+    expect(logs.records.map((r) => r.number)).toEqual([7, 8]);
+  });
+
   it("passes answers through untouched and logs nothing", async () => {
     const c = recordingCatalog({ ...broken, reviewAgent: async () => ({ rounds: 2 }) as never }, "chat1");
     expect(await c.reviewAgent(7)).toEqual({ rounds: 2 });

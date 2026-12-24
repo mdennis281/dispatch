@@ -6,7 +6,7 @@
  * of `errors` when the rate limit is spent. Every caller turns that into `null`, so the PR list
  * just stopped moving, and the log said each `gh` had finished normally.
  */
-import { logger, type LogFields } from "../log.js";
+import { logger } from "../log.js";
 
 export const githubLog = logger("github");
 
@@ -19,16 +19,20 @@ export function notJson(args: readonly string[]): void {
   githubLog.log("warn", "gh answered with something that is not JSON", { cmd }, { every: EVERY_MS, key: cmd });
 }
 
-/** Whether a GraphQL body reports errors, which it does inside an otherwise normal answer. */
+/**
+ * Whether a GraphQL body reports errors, which it does inside an otherwise normal answer. Throttled
+ * per PR, so one PR that always errors cannot hide another's.
+ */
 export function graphqlFailed(
   raw: { errors?: unknown[] },
   what: string,
-  fields: LogFields,
+  pr: { repo: string; number: number },
 ): boolean {
   if (!raw.errors?.length) return false;
   const errors = raw.errors.slice(0, 3).map((e) =>
     String((e as { message?: unknown } | null)?.message ?? "unknown").slice(0, 200),
   );
-  githubLog.log("warn", "GitHub answered a query with errors", { what, ...fields, errors }, { every: EVERY_MS, key: what });
+  githubLog.log("warn", "GitHub answered a query with errors", { what, ...pr, errors },
+    { every: EVERY_MS, key: `${what}|${pr.repo}#${pr.number}` });
   return true;
 }

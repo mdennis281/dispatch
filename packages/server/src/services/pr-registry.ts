@@ -48,14 +48,16 @@ const log = logger("pr-catalog");
  * A `.catch` handler for a catalog call whose caller carries on without it: records which call
  * failed on which PR, then answers `value`. A row that is never written is a PR missing from the
  * list, and a lost `record` is a review that looks as if it never happened; both used to leave
- * nothing to look for. Throttled like the store's reads, because the sweep retries every 90s.
+ * nothing to look for. Throttled like the store's reads, because the sweep retries every 90s, but
+ * per PR: on one shared slot the first PR of every sweep would win it and hide the others for good.
  */
 export function catalogFault<T = null>(
   op: string,
   pr: LogFields & { repo?: string; number?: number } = {},
   value: T = null as T,
 ): (err: unknown) => T {
-  return log.fallback(value, `PR catalog ${op} failed`, pr, { every: READ_FAULT_EVERY_MS });
+  const key = pr.number === undefined ? undefined : `${pr.repo ?? ""}#${pr.number}`;
+  return log.fallback(value, `PR catalog ${op} failed`, pr, { every: READ_FAULT_EVERY_MS, key });
 }
 
 /**
