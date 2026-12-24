@@ -49,6 +49,7 @@ import {
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { MetricsService } from "./metrics.js";
+import { lastEventAt } from "./lastEventAt.js";
 import type { AttentionQueue } from "./attention.js";
 import { logger } from "../log.js";
 
@@ -275,7 +276,7 @@ export class HomeService {
         // all archived has only the ledger, so on 24h it read "never" and sank
         // to the bottom, then jumped back up on 7d.
         lastActivityAt: Math.max(
-          ledger?.lastAt ?? this.metrics.lastEventAt(p.id),
+          ledger?.lastAt ?? lastEventAt(this.store.stateDb, p.id),
           lastChatActivity.get(p.id) ?? 0,
         ),
       };
