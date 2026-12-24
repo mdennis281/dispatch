@@ -142,7 +142,12 @@ export function ModeEditor({
       <div className="space-y-5">
         {locked && <Note>{locked}</Note>}
         {entry?.shadowed && <Note warn>No chat uses this copy. Another mode with the same id comes first, so editing this one changes nothing.</Note>}
-        <InlineError message={error} />
+        {/* Sticky: Save is always in reach, so it can fail while the top of the form is scrolled away. */}
+        {error && (
+          <div className="sticky top-0 z-10 rounded-md bg-overlay">
+            <InlineError message={error} />
+          </div>
+        )}
 
         {!locked && !nameFixed && (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -174,9 +179,11 @@ export function ModeEditor({
             <Note warn>
               A command can still change files, so this alone doesn't stop edits. Block {shellNames(gap)} too.
               {!locked && (
-                <Button type="button" className="mt-1.5 flex" onClick={() => set({ disallowedTools: applyToolChange(mode.disallowedTools ?? [], { add: gap }) })}>
-                  Block {gap.length > 1 ? "them" : "it"}
-                </Button>
+                <span className="mt-1.5 block">
+                  <Button type="button" onClick={() => set({ disallowedTools: applyToolChange(mode.disallowedTools ?? [], { add: gap }) })}>
+                    Block {gap.length > 1 ? "them" : "it"}
+                  </Button>
+                </span>
               )}
             </Note>
           )}
