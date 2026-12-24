@@ -1,0 +1,258 @@
+/**
+ * What a {@link SessionBroker} is built from: its constructor options, and the
+ * narrow slices of the config, plugin and inspection services it consumes.
+ * Types only.
+ */
+import type { McpPlacementService } from "../mcp/placement.js";
+import type { PluginMcpDeclaration } from "../../plugins/contributions.js";
+import type {
+  Project,
+  AgentConfig,
+  ModeConfig,
+  McpServerConfig,
+  SkillConfig,
+  ProjectConfig,
+  SubApp,
+  BrowserMcpConfig,
+} from "@dispatch/shared";
+import type { ResolvedAgentContext, ProjectConfigDefaults } from "@dispatch/shared";
+import type { Store } from "../../store/index.js";
+import type { EventBus } from "../../bus.js";
+import type { TerminalService } from "../terminal.js";
+import type { TerminalBackendRegistry } from "../terminal-backends.js";
+import type { MemoryService } from "../memory.js";
+import type { MetricsService } from "../metrics.js";
+import type { TokenLedger } from "../metrics-tokens.js";
+import type { MemoryHistoryService } from "../memory-history.js";
+import type {
+  FindChatsQuery,
+  FindChatsResult,
+  InspectInstance,
+  ProjectInfoQuery,
+  ProjectInfoResult,
+  ProjectListEntry,
+  ReadChatQuery,
+  ReadChatResult,
+} from "../inspect.js";
+import type { GitHubService } from "../github.js";
+import type { RunnerService } from "../runner.js";
+import type { WorktreeService } from "../worktree.js";
+import type { PluginToolRegistry } from "../../plugins/tools.js";
+import type { SecretsService } from "../secrets.js";
+import type { SshKeysService } from "../ssh-keys/service.js";
+import type { IssueService } from "../issues/service.js";
+import type { ArtifactService } from "../artifacts.js";
+import type { SecretRefresher } from "../secret-refresh.js";
+import type { AuthoredConfigService } from "../authored-config.js";
+import type { HouseRulesService } from "../house-rules.js";
+import type { SlashCommandService } from "../slash-commands.js";
+import type { HarnessLimitHit } from "../../harness/types.js";
+import type { HarnessRegistry } from "../../harness/index.js";
+import type { ProviderLogins } from "../provider-logins.js";
+import type { ManagerMcpBridge } from "../mcp/manager-http.js";
+
+/* ------------------------------------------------------------------ deps */
+
+/** The subset of the SDK `query` signature the broker calls. */
+/** Injectable seams (all default to the real implementations). */
+export interface SessionBrokerDeps {
+  genId?: () => string;
+  now?: () => number;
+  /** Teardown grace period. Production uses 5s; tests can exercise forced retirement quickly. */
+  stopTimeoutMs?: number;
+}
+
+/**
+ * The slice of {@link ProjectConfigService} the broker consumes: a managed
+ * repo's self-contained `.dispatch/` config as the SOURCE OF TRUTH for
+ * authored agents, modes, and custom instructions. Config-sourced agents/modes
+ * take precedence over `.data`-defined ones (resolved config-first, store-
+ * fallback), and the authored instructions are injected into the session's
+ * system prompt. A minimal interface keeps the dependency one-way + stubbable.
+ */
+export interface BrokerProjectConfig {
+  /** A config-sourced agent by id, or null when none is authored. */
+  getAgent(id: string): AgentConfig | null;
+  /** A config-sourced mode by id (mapped to the store shape), or null. */
+  getMode(id: string): ModeConfig | null;
+  /** A project's whole loaded config, for the `config_*` tools' project-scope
+   *  listing (which needs `instructions` + `skills` + the resolved dirs together).
+   *  Optional so older fakes stay valid — absent just means an empty listing. */
+  getConfig?(projectId: string): ProjectConfig | null | undefined;
+  /** The bounded, delimited system-prompt append for a project's authored
+   *  instructions, or null when it has none (inject nothing). */
+  buildInstructionsInjection(projectId: string): string | null;
+  /** Stable ids for the individual authored instruction entries, for the usage
+   *  ledger. Optional so older fakes stay valid — absent just means uncounted. */
+  listInstructions?(projectId: string): string[];
+  /** A project's config-sourced external MCP servers (name → config), or `{}`.
+   *  Handed to the runtime alongside Dispatch's own servers. */
+  getMcpServers(projectId: string): Record<string, McpServerConfig>;
+  /** A project's config-sourced skills (from `.dispatch/skills/`), or `[]`.
+   *  Materialized into the session cwd's `.claude/skills/` so the SDK finds them. */
+  getSkills(projectId: string): SkillConfig[];
+  /** A project's committed per-server MCP on/off pins (manifest `mcpEnabled`),
+   *  or `{}`. The more specific of the two layers — it wins over the app's own
+   *  pins (see `mcp-enablement.ts`). Optional so older fakes stay valid. */
+  getMcpEnabled?(projectId: string): Record<string, boolean>;
+  /** Secret name → consumers referencing it in this project's config. Optional for older fakes. */
+  secretReferences?(projectId: string): Record<string, string[]>;
+  /** A project's bundled-browser block, or undefined when the manifest says
+   *  nothing — which means the `auto` default, NOT off. Optional so older fakes
+   *  stay valid. */
+  getBrowserConfig?(projectId: string): BrowserMcpConfig | undefined;
+  /** A project's config-sourced sub-apps. Read from config rather than the
+   *  store copy so a live manifest edit gates the browser servers on the next
+   *  session. Optional so older fakes stay valid. */
+  getSubApps?(projectId: string): SubApp[];
+  /** A project's authored spawn-chat consent override, or null when it has none
+   *  (then the app setting decides). Optional so older fakes stay valid. */
+  getSpawnAutoApprove?(projectId: string): boolean | null;
+  /** A project's authored `defaults:` block — the project layer of the chat
+   *  posture chain — or null when it has none. Optional so older fakes stay
+   *  valid; absent just means the app layer answers. */
+  getDefaults?(projectId: string): ProjectConfigDefaults | null;
+  /** A project's authored chat-nesting cap, or null when it has none (then
+   *  `DEFAULT_SPAWN_MAX_DEPTH` applies). Optional so older fakes stay valid. */
+  getSpawnMaxDepth?(projectId: string): number | null;
+}
+
+/**
+ * The read-only inspection surface, narrowed to what a session needs. Mirrors
+ * {@link ManagerMcpInspect} except that `projectInfo` also takes the CALLER's
+ * project id — the tool lets the agent omit `project` and mean "my own", and
+ * only the broker knows which that is.
+ */
+/**
+ * The slice of the plugin host a session needs: the modes enabled plugins
+ * contribute (a fourth home, resolved under project and store) and every
+ * declared plugin MCP server (selected per session by `selectPluginMcpServers`).
+ */
+export interface BrokerPluginContributions {
+  modes(): ModeConfig[];
+  mcpServers(): PluginMcpDeclaration[];
+  /**
+   * Resolves once every installed plugin has had its `activate` (or its budget
+   * ran out). Awaited only when a chat's provider is not registered — see
+   * `startHarnessSession`.
+   */
+  activationSettled?(): Promise<void>;
+}
+
+export interface BrokerInspect {
+  findChats(q: FindChatsQuery): Promise<FindChatsResult>;
+  readChat(q: ReadChatQuery): Promise<ReadChatResult>;
+  projectInfo(q: ProjectInfoQuery, callerProjectId?: string): Promise<ProjectInfoResult>;
+  projectList(instance?: InspectInstance): Promise<ProjectListEntry[]>;
+}
+
+export interface SessionBrokerOptions {
+  store: Store;
+  bus: EventBus;
+  /** Max concurrently-active sessions (running + awaiting-input). Default 6. */
+  maxActiveSessions?: number;
+  /** Minutes a session may sit idle before its subprocess is retired. 0 = never. */
+  idleSessionMinutes?: number;
+  /** How often the idle sweep runs. Tests pass 0 to drive it by hand. */
+  idleSweepMs?: number;
+  /** Persistent-terminal service exposed to sessions as `mcp__dispatch-workspace__terminal`. */
+  terminals?: TerminalService;
+  /** Plugins' agent tools (`ctx.tools`). Absent ⇒ sessions get none. */
+  pluginTools?: Pick<PluginToolRegistry, "bind">;
+  /**
+   * Plugin terminal backends (#414): told when the idle sweep retires a chat,
+   * asked for the "where your terminal runs" prompt section, and the source of
+   * the forwarded ports terminal results list. Absent or empty ⇒ none of that.
+   */
+  terminalBackends?: Pick<TerminalBackendRegistry, "size" | "chatIdle" | "agentNote" | "ports"> &
+    Partial<
+      Pick<
+        TerminalBackendRegistry,
+        "locations" | "checkLocation" | "canHostProcesses" | "defaultBackendOf" | "labelOf"
+      >
+    >;
+  /**
+   * The relay for MCP servers placed on another machine (E7). Absent ⇒ every
+   * server runs locally, whatever `location` says.
+   */
+  mcpPlacement?: Pick<McpPlacementService, "place" | "socketPath">;
+  /** Per-project agent memory: injected at start + exposed as `mcp__dispatch-memory__remember|recall|forget`. */
+  memory?: MemoryService;
+  /**
+   * The secret store behind `mcp__dispatch-secrets__*`, and the refresher its
+   * saves go through. A getter for the refresher because it is built AFTER the
+   * broker — it needs the broker to reconnect live chats.
+   */
+  secrets?: SecretsService;
+  /** App-level SSH keys and each chat's ssh-agent (omitted → no ssh tools, no SSH_AUTH_SOCK). */
+  sshKeys?: SshKeysService;
+  secretRefresher?: () => SecretRefresher | undefined;
+  /** The project's issue tracker behind `mcp__dispatch-issues__*`. */
+  issues?: IssueService;
+  /** The artifact store behind `mcp__dispatch-artifacts__*`. */
+  artifacts?: ArtifactService;
+  /** Git history of the memory dir: backs `mcp__dispatch-memory__memory_history`. Optional —
+   *  without it that one tool reports itself unavailable and the rest still work. */
+  memoryHistory?: MemoryHistoryService;
+  /** App-level (shipped + user-global) instructions and skills, and the write
+   *  surface behind `mcp__dispatch-config__config_write`. Optional — without it
+   *  the `config_*` tools are simply not offered. */
+  authored?: AuthoredConfigService;
+  /** The human's always-on house rules (global + project). Optional — without
+   *  it no house-rules section is injected. */
+  houseRules?: HouseRulesService;
+  /**
+   * What rides on every turn, resolved project-over-app (see
+   * `resolveAgentContext`). Optional — without it the shipped defaults apply,
+   * which is exactly what every install did before the setting existed.
+   */
+  agentContext?: (projectId?: string) => ResolvedAgentContext | Promise<ResolvedAgentContext>;
+  /** The composer's `/` menu — given each live session's command list to cache. */
+  slashCommands?: SlashCommandService;
+  /** GitHub control plane: backs `mcp__dispatch-github__watch_pr`'s checks/threads/merge polls. */
+  github?: GitHubService;
+  /** SubApp runner: backs `mcp__dispatch-workspace__run_subapp` (launch apps + get a URL). */
+  runner?: RunnerService;
+  /** Worktrees: resolve/create a launch dir for run_subapp + list branches. */
+  worktrees?: WorktreeService;
+  /** Self-contained `.dispatch/` config: source of truth for authored
+   *  agents/modes/instructions (config wins over `.data` on id collision). */
+  projectConfig?: BrokerProjectConfig;
+  /** The providers chats run on — every chat, Claude's included. */
+  harnesses?: HarnessRegistry;
+  /**
+   * Cached login state per provider account. When given, a chat whose account
+   * last probed as logged out is refused as `logged-out` before its turn
+   * starts, instead of failing mid-turn on the runtime's auth error (#428).
+   */
+  logins?: ProviderLogins;
+  /** HTTP front door for Dispatch's manager MCP tools (required by Codex). */
+  managerMcp?: ManagerMcpBridge;
+  /** Read-only cross-chat inspection behind `chat_find`/`chat_read`/`project_info`. */
+  inspect?: BrokerInspect;
+  /**
+   * Registers a project — the same `createProject` behind `POST /api/projects`.
+   * Omitted → no `project_create` tool.
+   */
+  createProject?: (body: Record<string, unknown>) => Promise<Project>;
+  /**
+   * The usage ledger. Optional, and every call into it is fire-and-forget: a
+   * broker without one behaves identically, just uncounted. Telemetry must never
+   * be able to fail a turn.
+   */
+  metrics?: MetricsService;
+  /** The token ledger (Metrics → Tokens). Optional and fire-and-forget, like `metrics`. */
+  tokens?: TokenLedger;
+  /**
+   * Called when a turn ends in ERROR, with the SDK's message. The broker doesn't
+   * interpret it — the ResumeScheduler decides whether it was a usage limit and
+   * either moves the chat to a fallback account or schedules it to continue
+   * itself (see services/resume-scheduler.ts).
+   *
+   * `hit` is the harness seam's already-normalized limit, forwarded rather than
+   * flattened into `reason`: it carries an exact reset timestamp for the
+   * runtimes that report one, which no amount of parsing the prose recovers.
+   */
+  onTurnError?: (chatId: string, reason: string | undefined, hit?: HarnessLimitHit) => void;
+  deps?: SessionBrokerDeps;
+}
