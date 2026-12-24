@@ -35,14 +35,14 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as z from "zod";
-import { INTEGRATION_TRUST_LEVELS } from "@dispatch/shared";
+import { HttpError, INTEGRATION_TRUST_LEVELS } from "@dispatch/shared";
 import { AuthFailure, type RequestIdentity } from "../services/auth.js";
 import { OAuthError, type ClientCredentials } from "../services/oauth-server.js";
-import { PluginOAuthError } from "../plugins/oauth.js";
 import { PluginNotFound } from "../plugins/service.js";
+import { AnyFields, parseBody, ValidationError } from "../http/validate.js";
 import { requireRole } from "./role-gate.js";
 
-const DecisionBody = z.object({ approve: z.boolean() });
+const GrantBody = z.object({ trust: z.enum(INTEGRATION_TRUST_LEVELS) });
 
 /**
  * A plugin's connection is the owner's. It is stored once per (plugin, client),
@@ -124,15 +124,16 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
   const server = app.oauthServer;
   const { pluginOAuth, plugins } = app.services;
 
-  /** Map the two error classes to their status; everything else is a 500. */
+  /**
+   * Answers an {@link OAuthError} here and not in the central handler: RFC 6749
+   * §5.2 has `error` be a code from its list, with the sentence beside it in
+   * `error_description`. Everything else goes the way it does everywhere.
+   */
   const run = async <T>(reply: FastifyReply, fn: () => Promise<T> | T): Promise<T | FastifyReply> => {
     try {
       return await fn();
     } catch (err) {
       if (err instanceof OAuthError) return reply.code(err.status).header("cache-control", "no-store").send(err.body());
-      if (err instanceof AuthFailure) return reply.code(err.status).send({ error: err.message });
-      if (err instanceof PluginOAuthError) return reply.code(err.status).send({ error: err.message });
-      if (err instanceof PluginNotFound) return reply.code(404).send({ error: err.message });
       throw err;
     }
   };
@@ -188,9 +189,9 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
   app.post<{ Params: { nonce: string } }>("/api/oauth/requests/:nonce/decision", (req, reply) =>
     run(reply, () => {
       owner(req);
-      const parsed = DecisionBody.safeParse(req.body ?? {});
-      if (!parsed.success) throw new AuthFailure(400, "approve (boolean) is required.");
-      return server.decide(req.params.nonce, parsed.data.approve);
+      const { approve } = parseBody(req, AnyFields);
+      if (typeof approve !== "boolean") throw new ValidationError("approve (boolean) is required.");
+      return server.decide(req.params.nonce, approve);
     }),
   );
 
@@ -221,57 +222,46 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
 
   /* ----------------------------------------------------------- grants */
 
-  app.get("/api/auth/oauth/grants", (req, reply) =>
-    run(reply, () => {
-      owner(req);
-      return { grants: server.listGrants() };
-    }),
-  );
+  app.get("/api/auth/oauth/grants", async (req) => {
+    owner(req);
+    return { grants: server.listGrants() };
+  });
 
-  app.patch<{ Params: { id: string } }>("/api/auth/oauth/grants/:id", (req, reply) =>
-    run(reply, async () => {
-      owner(req);
-      const parsed = z.object({ trust: z.enum(INTEGRATION_TRUST_LEVELS) }).safeParse(req.body ?? {});
-      if (!parsed.success) throw new AuthFailure(400, parsed.error.message);
-      if (!(await server.setGrantTrust(req.params.id, parsed.data.trust))) throw new AuthFailure(404, "Grant not found.");
-      return { ok: true };
-    }),
-  );
+  app.patch<{ Params: { id: string } }>("/api/auth/oauth/grants/:id", async (req) => {
+    owner(req);
+    const { trust } = parseBody(req, GrantBody);
+    if (!(await server.setGrantTrust(req.params.id, trust))) throw new HttpError(404, "Grant not found.");
+    return { ok: true };
+  });
 
-  app.delete<{ Params: { id: string } }>("/api/auth/oauth/grants/:id", (req, reply) =>
-    run(reply, async () => {
-      owner(req);
-      if (!(await server.revokeGrant(req.params.id))) throw new AuthFailure(404, "Grant not found.");
-      return { ok: true };
-    }),
-  );
+  app.delete<{ Params: { id: string } }>("/api/auth/oauth/grants/:id", async (req) => {
+    owner(req);
+    if (!(await server.revokeGrant(req.params.id))) throw new HttpError(404, "Grant not found.");
+    return { ok: true };
+  });
 
   /* ------------------------------------------------------ plugin flow */
 
-  app.post<{ Params: { id: string; name: string } }>("/api/plugins/:id/oauth/:name/connect", (req, reply) =>
-    run(reply, async () => {
-      requireRole(req, "owner", CONNECT_REFUSALS);
-      const identity = req.authIdentity;
-      // The origin this click arrived on backs the redirect URL only when no
-      // canonical URL is configured — an auth-off dev instance has none.
-      const fallbackOrigin = `${req.protocol}://${req.headers.host ?? "localhost"}`;
-      const url = await pluginOAuth.connectUrl(req.params.id, req.params.name, {
-        ...(identity?.kind === "user" ? { sessionId: identity.sessionId } : {}),
-        fallbackOrigin,
-      });
-      return { url };
-    }),
-  );
+  app.post<{ Params: { id: string; name: string } }>("/api/plugins/:id/oauth/:name/connect", async (req) => {
+    requireRole(req, "owner", CONNECT_REFUSALS);
+    const identity = req.authIdentity;
+    // The origin this click arrived on backs the redirect URL only when no
+    // canonical URL is configured — an auth-off dev instance has none.
+    const fallbackOrigin = `${req.protocol}://${req.headers.host ?? "localhost"}`;
+    const url = await pluginOAuth.connectUrl(req.params.id, req.params.name, {
+      ...(identity?.kind === "user" ? { sessionId: identity.sessionId } : {}),
+      fallbackOrigin,
+    });
+    return { url };
+  });
 
-  app.delete<{ Params: { id: string; name: string } }>("/api/plugins/:id/oauth/:name", (req, reply) =>
-    run(reply, async () => {
-      requireRole(req, "owner", DISCONNECT_REFUSALS);
-      await pluginOAuth.disconnect(req.params.id, req.params.name);
-      const info = plugins.get(req.params.id);
-      if (!info) throw new PluginNotFound(req.params.id);
-      return info;
-    }),
-  );
+  app.delete<{ Params: { id: string; name: string } }>("/api/plugins/:id/oauth/:name", async (req) => {
+    requireRole(req, "owner", DISCONNECT_REFUSALS);
+    await pluginOAuth.disconnect(req.params.id, req.params.name);
+    const info = plugins.get(req.params.id);
+    if (!info) throw new PluginNotFound(req.params.id);
+    return info;
+  });
 
   app.get<{ Params: { plugin: string; name: string } }>("/oauth/callback/:plugin/:name", async (req, reply) => {
     const query = req.query && typeof req.query === "object" ? (req.query as Record<string, unknown>) : {};

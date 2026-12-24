@@ -226,19 +226,19 @@ describe("the integration API", () => {
       "GET /api/integration/events?since=whenever",
       "GET /api/integration/events?cursor=garbage",
     ])).toMatchInlineSnapshot(`
-      "400 GET /api/integration/chats?limit=0 | DUMP limit: Too small: expected number to be >0
-      400 GET /api/integration/chats?limit=500&since=-1&before=x&archived=maybe&unmerged=2 | DUMP unmerged: Invalid option: expected one of "0"|"1"|"true"|"false"; since: Too small: expected number to be >=0; before: Invalid input: expected number, received NaN; limit: Too big: expected number to be <=200; archived: Invalid option: expected one of "0"|"1"|"true"|"false"
-      400 GET /api/integration/chats?projectId= | DUMP projectId: Too small: expected string to have >=1 characters
+      "400 GET /api/integration/chats?limit=0 | {"error":"limit must be more than 0"}
+      400 GET /api/integration/chats?limit=500&since=-1&before=x&archived=maybe&unmerged=2 | {"error":"unmerged must be 0, 1, true or false; since must be at least 0; before must be a number; limit must be at most 200; archived must be 0, 1, true or false"}
+      400 GET /api/integration/chats?projectId= | {"error":"projectId required"}
       400 GET /api/integration/chats?status=asleep | {"error":"Unknown status \\"asleep\\". Valid statuses: idle, queued, running, waiting, awaiting-input, done, failed, error."}
       400 GET /api/integration/chats?since=5&before=2 | {"error":"\`before\` is not after \`since\`, so no chat can match — swap them or widen the window."}
       400 GET /api/integration/chats?cursor=garbage | {"error":"That cursor is not one chat_find handed out. Run the search again without it."}
-      400 GET /api/integration/chats/chat-mine/messages?limit=501 | DUMP limit: Too big: expected number to be <=500
-      400 GET /api/integration/chats/chat-mine/messages?before= | DUMP before: Too small: expected string to have >=1 characters
+      400 GET /api/integration/chats/chat-mine/messages?limit=501 | {"error":"limit must be at most 500"}
+      400 GET /api/integration/chats/chat-mine/messages?before= | {"error":"before required"}
       200 GET /api/integration/chats/chat-mine/messages?kinds=nonsense | ok
-      400 GET /api/integration/chats/chat-mine/summary?focus=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | DUMP focus: Too big: expected string to have <=500 characters
-      400 GET /api/integration/chats/chat-mine/stream?thinking=maybe | DUMP thinking: Invalid option: expected one of "0"|"1"|"true"|"false"
+      400 GET /api/integration/chats/chat-mine/summary?focus=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | {"error":"focus must be at most 500 characters"}
+      400 GET /api/integration/chats/chat-mine/stream?thinking=maybe | {"error":"thinking must be 0, 1, true or false"}
       400 GET /api/integration/chats/chat-mine/stream?kinds=nonsense | {"error":"Unknown row kind(s): nonsense. Valid: user, assistant, tool_use, tool_result, result, system, permission, notice, task_status."}
-      400 GET /api/integration/events?limit=0 | DUMP limit: Too small: expected number to be >0
+      400 GET /api/integration/events?limit=0 | {"error":"limit must be more than 0"}
       400 GET /api/integration/events?types=chat.exploded | {"error":"Unknown event type(s): chat.exploded. Valid: chat.settled, pr.opened, pr.merged, pr.closed, attention.raised, attention.resolved."}
       400 GET /api/integration/events?since=whenever | {"error":"\\"whenever\\" is not a time — pass epoch ms or ISO 8601."}
       400 GET /api/integration/events?cursor=garbage | {"error":"\\"garbage\\" is not a cursor — pass the \`id\` of the last event you saw (a whole number)."}"
@@ -274,27 +274,27 @@ describe("the integration API", () => {
       [answer, { answers: [{ question: 5 }] }],
       [answer, { answer: "x" }],
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/integration/chats/chat-mine/messages | DUMP text: Invalid input: expected string, received undefined
-      400 POST /api/integration/chats/chat-mine/messages {"text":""} | DUMP text: Too small: expected string to have >=1 characters
-      400 POST /api/integration/chats/chat-mine/messages {"text":null} | DUMP text: Invalid input: expected string, received null
-      400 POST /api/integration/chats/chat-mine/messages {"text":"hi","delivery":"shout","sender":" "} | DUMP delivery: Invalid option: expected one of "queue"|"interrupt"; sender: Too small: expected string to have >=1 characters
-      400 POST /api/integration/chats/chat-mine/messages {"text":"hi","sender":null} | DUMP sender: Invalid input: expected string, received null
-      400 POST /api/integration/chats/chat-mine/messages [1] | DUMP : Invalid input: expected object, received array
-      400 POST /api/integration/chats | DUMP projectId: Invalid input: expected string, received undefined; text: Invalid input: expected string, received undefined
-      400 POST /api/integration/chats {"projectId":"mine"} | DUMP text: Invalid input: expected string, received undefined
-      400 POST /api/integration/chats {"projectId":5,"text":5,"title":5,"modeId":5,"provider":5,"model":5,"effort":"heroic"} | DUMP projectId: Invalid input: expected string, received number; text: Invalid input: expected string, received number; title: Invalid input: expected string, received number; modeId: Invalid input: expected string, received number; provider: Invalid input: expected string, received number; model: Invalid input: expected string, received number; effort: Invalid option: expected one of "low"|"medium"|"high"|"xhigh"|"max"
-      400 POST /api/integration/chats {"projectId":"mine","text":"hi","title":null} | DUMP title: Invalid input: expected string, received null
-      400 POST /api/integration/chats/chat-mine/stop {"archive":"yes"} | DUMP archive: Invalid input: expected boolean, received string
-      400 POST /api/integration/chats/chat-mine/stop {"archive":null} | DUMP archive: Invalid input: expected boolean, received null
-      400 POST /api/integration/chats/chat-mine/archive | DUMP archived: Invalid input: expected boolean, received undefined
-      400 POST /api/integration/chats/chat-mine/archive {"archived":null} | DUMP archived: Invalid input: expected boolean, received null
-      400 POST /api/integration/attention/dismiss {"ids":[]} | DUMP ids: Too small: expected array to have >=1 items
+      "400 POST /api/integration/chats/chat-mine/messages | {"error":"text required"}
+      400 POST /api/integration/chats/chat-mine/messages {"text":""} | {"error":"text required"}
+      400 POST /api/integration/chats/chat-mine/messages {"text":null} | {"error":"text must be text"}
+      400 POST /api/integration/chats/chat-mine/messages {"text":"hi","delivery":"shout","sender":" "} | {"error":"delivery must be queue or interrupt; sender must be at least 1 characters"}
+      400 POST /api/integration/chats/chat-mine/messages {"text":"hi","sender":null} | {"error":"sender must be text"}
+      400 POST /api/integration/chats/chat-mine/messages [1] | {"error":"the request body must be an object"}
+      400 POST /api/integration/chats | {"error":"projectId and text required"}
+      400 POST /api/integration/chats {"projectId":"mine"} | {"error":"text required"}
+      400 POST /api/integration/chats {"projectId":5,"text":5,"title":5,"modeId":5,"provider":5,"model":5,"effort":"heroic"} | {"error":"projectId must be text; text must be text; title must be text; modeId must be text; provider must be text; model must be text; effort must be low, medium, high, xhigh or max"}
+      400 POST /api/integration/chats {"projectId":"mine","text":"hi","title":null} | {"error":"title must be text"}
+      400 POST /api/integration/chats/chat-mine/stop {"archive":"yes"} | {"error":"archive must be true or false"}
+      400 POST /api/integration/chats/chat-mine/stop {"archive":null} | {"error":"archive must be true or false"}
+      400 POST /api/integration/chats/chat-mine/archive | {"error":"archived required"}
+      400 POST /api/integration/chats/chat-mine/archive {"archived":null} | {"error":"archived must be true or false"}
+      400 POST /api/integration/attention/dismiss {"ids":[]} | {"error":"ids required"}
       400 POST /api/integration/attention/dismiss {"ids":["a"],"kinds":["idle"]} | {"error":"Pass either ids, or kinds/chatId/projectId to sweep — not both."}
-      400 POST /api/integration/attention/dismiss {"ids":null} | DUMP ids: Invalid input: expected array, received null
-      400 POST /api/integration/attention/dismiss {"kinds":["explosion"]} | DUMP kinds.0: Invalid option: expected one of "permission"|"question"|"idle"|"done"|"review"
-      400 POST /api/integration/attention/x/answer {"answer":5} | DUMP answer: Invalid input: expected string, received number
-      400 POST /api/integration/attention/x/answer {"answer":null} | DUMP answer: Invalid input: expected string, received null
-      400 POST /api/integration/attention/x/answer {"answers":[{"question":5}]} | DUMP answers.0.questionIndex: Invalid input: expected number, received undefined
+      400 POST /api/integration/attention/dismiss {"ids":null} | {"error":"ids must be a list"}
+      400 POST /api/integration/attention/dismiss {"kinds":["explosion"]} | {"error":"kinds[0] must be permission, question, idle, done or review"}
+      400 POST /api/integration/attention/x/answer {"answer":5} | {"error":"answer must be text"}
+      400 POST /api/integration/attention/x/answer {"answer":null} | {"error":"answer must be text"}
+      400 POST /api/integration/attention/x/answer {"answers":[{"question":5}]} | {"error":"answers[0].questionIndex required"}
       404 POST /api/integration/attention/x/answer {"answer":"x"} | {"error":"No attention item \\"x\\". List them with attention_list."}"
     `);
   });
@@ -400,23 +400,23 @@ describe("tokens, at Settings", () => {
     }
     expect(lines.join("\n")).toMatchInlineSnapshot(`
       "owner: 200 GET /api/auth/tokens | ok
-      owner: 400 POST /api/auth/tokens | DUMP name: Invalid input: expected string, received undefined; scopes: Invalid input: expected array, received undefined
+      owner: 400 POST /api/auth/tokens | {"error":"name and scopes required","requestId":"<id>"}
       owner: 400 POST /api/auth/tokens {"name":"x","scopes":["everything"]} | {"error":"unknown scope(s): everything","requestId":"<id>"}
       owner: 400 POST /api/auth/tokens {"name":"","scopes":["chats:read"]} | {"error":"a token needs a name","requestId":"<id>"}
-      owner: 400 POST /api/auth/tokens {"name":"x","scopes":["chats:read"],"trust":"total","expiresAt":"soon","projectIds":"mine"} | DUMP projectIds: Invalid input: expected array, received string; expiresAt: Invalid input: expected number, received string; trust: Invalid option: expected one of "external"|"owner"
-      owner: 400 POST /api/auth/tokens {"name":"x","scopes":["chats:read"],"projectIds":null} | DUMP projectIds: Invalid input: expected array, received null
-      owner: 400 PATCH /api/auth/tokens/nope {"trust":"total"} | DUMP trust: Invalid option: expected one of "external"|"owner"
-      owner: 400 PATCH /api/auth/tokens/nope {"scopes":null} | DUMP scopes: Invalid input: expected array, received null
+      owner: 400 POST /api/auth/tokens {"name":"x","scopes":["chats:read"],"trust":"total","expiresAt":"soon","projectIds":"mine"} | {"error":"projectIds must be a list; expiresAt must be a number; trust must be external or owner","requestId":"<id>"}
+      owner: 400 POST /api/auth/tokens {"name":"x","scopes":["chats:read"],"projectIds":null} | {"error":"projectIds must be a list","requestId":"<id>"}
+      owner: 400 PATCH /api/auth/tokens/nope {"trust":"total"} | {"error":"trust must be external or owner","requestId":"<id>"}
+      owner: 400 PATCH /api/auth/tokens/nope {"scopes":null} | {"error":"scopes must be a list","requestId":"<id>"}
       owner: 404 PATCH /api/auth/tokens/nope {"trust":"owner"} | {"error":"Token not found.","requestId":"<id>"}
       owner: 404 DELETE /api/auth/tokens/nope | {"error":"Token not found.","requestId":"<id>"}
       member: 403 GET /api/auth/tokens | {"error":"Owner access required.","requestId":"<id>"}
-      member: 400 POST /api/auth/tokens | DUMP name: Invalid input: expected string, received undefined; scopes: Invalid input: expected array, received undefined
+      member: 400 POST /api/auth/tokens | {"error":"name and scopes required","requestId":"<id>"}
       member: 403 POST /api/auth/tokens {"name":"x","scopes":["everything"]} | {"error":"Owner access required.","requestId":"<id>"}
       member: 403 POST /api/auth/tokens {"name":"","scopes":["chats:read"]} | {"error":"Owner access required.","requestId":"<id>"}
-      member: 400 POST /api/auth/tokens {"name":"x","scopes":["chats:read"],"trust":"total","expiresAt":"soon","projectIds":"mine"} | DUMP projectIds: Invalid input: expected array, received string; expiresAt: Invalid input: expected number, received string; trust: Invalid option: expected one of "external"|"owner"
-      member: 400 POST /api/auth/tokens {"name":"x","scopes":["chats:read"],"projectIds":null} | DUMP projectIds: Invalid input: expected array, received null
-      member: 400 PATCH /api/auth/tokens/nope {"trust":"total"} | DUMP trust: Invalid option: expected one of "external"|"owner"
-      member: 400 PATCH /api/auth/tokens/nope {"scopes":null} | DUMP scopes: Invalid input: expected array, received null
+      member: 400 POST /api/auth/tokens {"name":"x","scopes":["chats:read"],"trust":"total","expiresAt":"soon","projectIds":"mine"} | {"error":"projectIds must be a list; expiresAt must be a number; trust must be external or owner","requestId":"<id>"}
+      member: 400 POST /api/auth/tokens {"name":"x","scopes":["chats:read"],"projectIds":null} | {"error":"projectIds must be a list","requestId":"<id>"}
+      member: 400 PATCH /api/auth/tokens/nope {"trust":"total"} | {"error":"trust must be external or owner","requestId":"<id>"}
+      member: 400 PATCH /api/auth/tokens/nope {"scopes":null} | {"error":"scopes must be a list","requestId":"<id>"}
       member: 403 PATCH /api/auth/tokens/nope {"trust":"owner"} | {"error":"Owner access required.","requestId":"<id>"}
       member: 403 DELETE /api/auth/tokens/nope | {"error":"Owner access required.","requestId":"<id>"}
       token: 403 GET /api/auth/tokens | {"error":"Integration tokens may only call /api/integration/* and /api/mcp/integration/*.","requestId":"<id>"}
@@ -507,8 +507,8 @@ describe("oauth", () => {
       owner: 400 POST /api/oauth/requests/nope/decision {"approve":null} | {"error":"approve (boolean) is required.","requestId":"<id>"}
       owner: 404 POST /api/oauth/requests/nope/decision {"approve":true} | {"error":"invalid_request","error_description":"This authorization request has expired. Start again from the application.","requestId":"<id>"} | cache-control: no-store
       owner: 200 GET /api/auth/oauth/grants | ok
-      owner: 400 PATCH /api/auth/oauth/grants/nope | DUMP trust: Invalid option: expected one of "external"|"owner"
-      owner: 400 PATCH /api/auth/oauth/grants/nope {"trust":"total"} | DUMP trust: Invalid option: expected one of "external"|"owner"
+      owner: 400 PATCH /api/auth/oauth/grants/nope | {"error":"trust required","requestId":"<id>"}
+      owner: 400 PATCH /api/auth/oauth/grants/nope {"trust":"total"} | {"error":"trust must be external or owner","requestId":"<id>"}
       owner: 404 PATCH /api/auth/oauth/grants/nope {"trust":"owner"} | {"error":"Grant not found.","requestId":"<id>"}
       owner: 404 DELETE /api/auth/oauth/grants/nope | {"error":"Grant not found.","requestId":"<id>"}
       owner: 404 POST /api/plugins/nope/oauth/x/connect | {"error":"plugin \\"nope\\" declares no OAuth client \\"x\\"","requestId":"<id>"}

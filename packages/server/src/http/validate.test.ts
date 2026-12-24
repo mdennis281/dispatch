@@ -4,6 +4,7 @@ import * as z from "zod";
 import {
   optionalText,
   parseBody,
+  parseContract,
   parseParams,
   parseQuery,
   queryFlag,
@@ -80,6 +81,23 @@ describe("the sentence for a refused request", () => {
     const said = body(Many, { a: 1, b: 2, c: 3, d: 4, e: 5 });
     expect(said).toBe("a must be text; b must be text; c must be text; and 2 more");
     expect(said).not.toMatch(/[{[\n]/);
+  });
+});
+
+describe("the integration API's reading of a request", () => {
+  const Body = z.object({ a: z.string(), b: z.string(), c: z.number(), d: z.boolean(), e: z.string().optional() });
+  const read = (input: unknown) => parseContract(input, Body, "the request body");
+
+  it("names every problem, however many", () => {
+    expect(refusal(() => read({ a: 1, b: 1, c: "x", d: "x", e: 1 })))
+      .toBe("a must be text; b must be text; c must be a number; d must be true or false; e must be text");
+    expect(refusal(() => read(undefined))).toBe("a, b, c and d required");
+  });
+
+  it("refuses a null where the app's own routes read one as left out", () => {
+    const sent = { a: "a", b: "b", c: 1, d: true, e: null };
+    expect(refusal(() => read(sent))).toBe("e must be text");
+    expect(parseBody({ body: sent }, Body).e).toBeUndefined();
   });
 });
 

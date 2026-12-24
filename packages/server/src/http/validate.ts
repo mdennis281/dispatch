@@ -110,10 +110,19 @@ export function parsePatch<S extends z.ZodType>(req: { body: unknown }, schema: 
   return parseAsSent(req.body ?? {}, schema);
 }
 
-function parseAsSent<S extends z.ZodType>(input: unknown, schema: S): z.output<S> {
+/**
+ * For the integration API, which other people's code is written against. A null
+ * is refused as it always was there, and every problem is named: the answer it
+ * replaced was zod's whole list.
+ */
+export function parseContract<S extends z.ZodType>(input: unknown, schema: S, whole: string): z.output<S> {
+  return parseAsSent(input ?? {}, schema, whole, Infinity);
+}
+
+function parseAsSent<S extends z.ZodType>(input: unknown, schema: S, whole = "the request body", maxNamed = MAX_NAMED): z.output<S> {
   const read = schema.safeParse(input);
   if (read.success) return read.data;
-  throw new ValidationError(describeIssues(read.error, input, "the request body"));
+  throw new ValidationError(describeIssues(read.error, input, whole, maxNamed));
 }
 
 /** Any object, for a body whose fields are checked once they are merged. */
@@ -148,7 +157,7 @@ type Issue = z.core.$ZodIssue;
 const MAX_NAMED = 3;
 
 /** One short sentence for a failed parse. `input` is what was parsed, `whole` what to call all of it. */
-export function describeIssues(error: z.ZodError, input: unknown, whole = "the request"): string {
+export function describeIssues(error: z.ZodError, input: unknown, whole = "the request", maxNamed = MAX_NAMED): string {
   const missing: string[] = [];
   const wrong: string[] = [];
   const named = new Set<string>();
@@ -164,7 +173,7 @@ export function describeIssues(error: z.ZodError, input: unknown, whole = "the r
     else wrong.push(sentence(issue, whole));
   }
   const parts = [...(missing.length ? [`${list(missing, "and")} required`] : []), ...wrong];
-  const shown = parts.slice(0, MAX_NAMED);
+  const shown = parts.slice(0, maxNamed);
   if (parts.length > shown.length) shown.push(`and ${parts.length - shown.length} more`);
   return shown.reduce((said, part) => `${said}${said.endsWith(".") ? "" : ";"} ${part}`);
 }

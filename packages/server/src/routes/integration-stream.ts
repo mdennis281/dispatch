@@ -23,6 +23,7 @@ import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import {
   ChatMessageSchema,
+  HttpError,
   INTEGRATION_STREAM_DEFAULT_KINDS,
   INTEGRATION_STREAM_HEARTBEAT_MS,
   INTEGRATION_STREAM_MAX_AGE_MS,
@@ -31,7 +32,8 @@ import {
   type ChatMessageKind,
   type IntegrationStreamEvents,
 } from "@dispatch/shared";
-import { ScopeFailure, projectAllowed, requireScope, sendScopeFailure } from "../services/integration-tokens.js";
+import { parseContract } from "../http/validate.js";
+import { projectAllowed, requireScope } from "../services/integration-tokens.js";
 import { ChatStreamConnection, parseStreamKinds } from "../services/chat-stream.js";
 
 const ROW_KINDS = ChatMessageSchema.options.map((o) => o.shape.kind.value) as ChatMessageKind[];
@@ -76,21 +78,14 @@ export function registerIntegrationStreamRoute(app: FastifyInstance): void {
   });
 
   app.get<{ Params: { id: string } }>("/api/integration/chats/:id/stream", async (req, reply) => {
-    try {
-      requireScope(req, "chats:read");
-    } catch (error) {
-      if (error instanceof ScopeFailure) return sendScopeFailure(reply, error);
-      throw error;
-    }
-    const parsed = StreamQuery.safeParse(req.query ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const q = parsed.data;
+    requireScope(req, "chats:read");
+    const q = parseContract(req.query, StreamQuery, "the query");
     const kinds = parseStreamKinds(q.kinds, ROW_KINDS, INTEGRATION_STREAM_DEFAULT_KINDS);
     if ("unknown" in kinds) {
-      return reply.code(400).send({ error: `Unknown row kind(s): ${kinds.unknown.join(", ")}. Valid: ${ROW_KINDS.join(", ")}.` });
+      throw new HttpError(400, `Unknown row kind(s): ${kinds.unknown.join(", ")}. Valid: ${ROW_KINDS.join(", ")}.`);
     }
     const chat = await store.chatOrNull(req.params.id);
-    if (!chat || !projectAllowed(req, chat.projectId)) return reply.code(404).send({ error: "No such chat." });
+    if (!chat || !projectAllowed(req, chat.projectId)) throw new HttpError(404, "No such chat.");
     const projectId = chat.projectId;
 
     const identity = req.authIdentity;
@@ -139,13 +134,10 @@ export function registerIntegrationStreamRoute(app: FastifyInstance): void {
 
     const admitted = chatStream.admit(key, chat.id, INTEGRATION_STREAM_MAX_PER_TOKEN, () => end("superseded"));
     if (!admitted) {
-      return reply
-        .code(429)
-        .header("retry-after", "30")
-        .send({
-          error: `This caller already has ${INTEGRATION_STREAM_MAX_PER_TOKEN} open streams. Close one first.`,
-          limit: INTEGRATION_STREAM_MAX_PER_TOKEN,
-        });
+      reply.header("retry-after", "30");
+      throw new HttpError(429, `This caller already has ${INTEGRATION_STREAM_MAX_PER_TOKEN} open streams. Close one first.`, {
+        detail: { limit: INTEGRATION_STREAM_MAX_PER_TOKEN },
+      });
     }
     release = admitted.release;
     open.add(end);
