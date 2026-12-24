@@ -412,7 +412,6 @@ export class PluginService implements PluginContributionSource {
 
   private async discover(): Promise<void> {
     const settings = await this.store.settingsOrNull();
-    const map = settings?.plugins ?? {};
     this.records.clear();
     const shipped = this.shippedRoot ? await discoverPluginsAt(this.shippedRoot) : [];
     const builtinIds = new Set(shipped.map((p) => p.id));
@@ -428,8 +427,9 @@ export class PluginService implements PluginContributionSource {
       ...shipped.map((p) => [true, p] as const),
       ...installed.map((p) => [false, p] as const),
     ]) {
-      const entry = map[found.id];
-      const enabled = entry?.enabled ?? true;
+      const entry = settings?.plugins?.[found.id];
+      // On by default, but not when the switch is unreadable: that ran plugins the owner had turned off.
+      const enabled = entry?.enabled ?? (builtin || settings !== null);
       const eligible = !!found.manifest && !found.incompatible && enabled;
       // Contributions are read for every VALID plugin, enabled or not: a
       // disabled plugin's MCP servers still appear in the catalog (switched

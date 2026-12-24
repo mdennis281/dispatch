@@ -72,7 +72,7 @@ export interface IssueWatcherOptions {
     Store,
     | "listProjects"
     | "getProject"
-    | "settingsOrNull"
+    | "getSettings"
     | "listIssueClaims"
     | "claimIssues"
     | "updateIssueClaim"
@@ -236,18 +236,29 @@ export class IssueWatcher {
   }
 
   private async globallyEnabled(): Promise<boolean> {
-    const settings = await this.store.settingsOrNull();
-    return settings?.issueWatcher?.enabled ?? true;
+    return (await this.store.getSettings()).issueWatcher?.enabled ?? true;
   }
 
   private async pollProject(projectId: string, { force }: { force: boolean }): Promise<IssuePollResult> {
     const result: IssuePollResult = { projectId, seen: [], taken: [] };
     if (!this.active) return { ...result, skipped: "inactive" };
     const policy = resolveIssuePolicy(this.opts.configFor(projectId));
-    if (!policy.enabled || !(await this.globallyEnabled())) return { ...result, skipped: "disabled" };
+    if (!policy.enabled) return { ...result, skipped: "disabled" };
 
     const now = this.now();
-    const watch = await this.store.getIssueWatch(projectId).catch(() => null);
+    // This watcher's own state is read strictly, and a fault ends the poll. Each fallback
+    // here used to ACT: unreadable settings read as "the master switch is on", an unreadable
+    // watch row as "never enrolled", which moved the baseline to now and dropped every issue
+    // opened since the last poll, and unreadable claims as "nothing in flight".
+    let watch: IssueWatch | null;
+    let held: IssueClaim[];
+    try {
+      if (!(await this.globallyEnabled())) return { ...result, skipped: "disabled" };
+      watch = await this.store.getIssueWatch(projectId);
+      held = await this.store.listIssueClaims(projectId);
+    } catch (err) {
+      return { ...result, error: `could not read the watcher's state: ${msg(err)}` };
+    }
     if (!watch) {
       // First sight of this project enrolled: mark where "new" starts and take
       // nothing. The backlog is the human's to hand over, one issue at a time.
@@ -279,12 +290,7 @@ export class IssueWatcher {
     // Reap BEFORE listing: the reap takes our own label off, and a list read
     // first still shows it there, so the issue the reap just freed would be
     // turned away as "being worked elsewhere" by its own stale lock.
-    const claims = await this.reapInterrupted(
-      tracker,
-      policy,
-      await this.store.listIssueClaims(projectId).catch(() => []),
-      now,
-    );
+    const claims = await this.reapInterrupted(tracker, policy, held, now);
 
     let open: Issue[];
     try {
@@ -306,7 +312,10 @@ export class IssueWatcher {
     let inFlight = 0;
     for (const c of claims) {
       if (c.state !== "claimed" && c.state !== "working") continue;
-      if (c.chatId && this.opts.chatExists && !(await this.opts.chatExists(c.chatId).catch(() => true))) {
+      const gone = c.chatId && this.opts.chatExists && !(await this.opts.chatExists(c.chatId)
+        // Unreadable is not gone: releasing here abandons an issue a chat is still working.
+        .catch(log.fallback(true, "chat unreadable, issue claim kept", { chatId: c.chatId }, { every: 10 * 60_000 })));
+      if (gone) {
         await this.store.updateIssueClaim(c.key, { state: "released", note: "chat gone", updatedAt: now });
         continue;
       }
@@ -614,7 +623,18 @@ export class IssueWatcher {
     const label = policy.claimLabel.toLowerCase();
     for (const c of claims) {
       if (c.state !== "working" && c.state !== "parked") continue;
-      const issue = openByNumber.get(c.number) ?? (await tracker.get(c.number).catch(() => null));
+      let issue = openByNumber.get(c.number) ?? null;
+      if (!issue) {
+        try {
+          issue = await tracker.get(c.number);
+        } catch (err) {
+          // `get` answers null for an issue that is gone and throws when it could not ask.
+          // Taking the second for the first marked live work `done` on one failed request.
+          log.log("warn", "issue unreadable, claim left as it is", { projectId: c.projectId, number: c.number, err },
+            { every: 10 * 60_000, key: c.key });
+          continue;
+        }
+      }
       let next: IssueClaim["state"] | null = null;
       const labelled = issue?.labels.some((l) => l.toLowerCase() === label) ?? false;
       if (!issue || issue.state !== "open") next = "done";
@@ -629,7 +649,7 @@ export class IssueWatcher {
   /** Release every claim a deleted chat held, and take the label back off. */
   async releaseChat(chatId: string): Promise<void> {
     const now = this.now();
-    for (const c of await this.store.listIssueClaims().catch(() => [])) {
+    for (const c of await this.store.listIssueClaims()) {
       if (c.chatId !== chatId || (c.state !== "claimed" && c.state !== "working" && c.state !== "parked")) continue;
       await this.store.updateIssueClaim(c.key, { state: "released", note: "chat deleted", updatedAt: now });
       const tracker = await this.opts.trackerFor(c.projectId).catch(() => null);

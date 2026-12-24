@@ -31,6 +31,11 @@ export type ChatDeletionDeps = Pick<
 export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<void> {
   const { store, bus, broker, attention, checkpoints } = deps;
   const existing = await store.getChat(id);
+  // Read strictly, and before anything is torn down. `forget` below needs the project's
+  // checkout once the chat's own worktrees are gone. Reading a fault as "no project" left
+  // the refs in place and then dropped the rows, the only record that they exist. Failing
+  // here costs a retry instead.
+  const owner = existing?.projectId ? await store.getProject(existing.projectId) : null;
   // Tear the subprocess down, THEN forget the session so it can't leak. The
   // shared reap: stop the session, kill the shells (awaited), and kill what
   // outlived both — a browser shim can outlive the provider that launched it,
@@ -62,9 +67,6 @@ export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<vo
   // landed and leaves the chat behind, so for any chat deleted a while after
   // its work merged, every path its rows name is already gone. Refs are
   // shared repo-wide, so the primary checkout can always delete them.
-  const owner = existing?.projectId
-    ? await store.projectOrNull(existing.projectId)
-    : null;
   await checkpoints.forget(id, owner?.repoPath).catch(() => {});
   await store.deleteChat(id);
   // Swept AGAIN, after the rows are gone. `forget` takes the per-chat lock,

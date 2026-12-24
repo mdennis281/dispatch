@@ -446,3 +446,19 @@ describe("classifyAssets", () => {
     expect(attached.size).toBe(0);
   });
 });
+
+describe("unreadable settings", () => {
+  it("deletes nothing, rather than enforcing the default windows", async () => {
+    const long = new Date(NOW - REVIEWER_CHAT_RETENTION_MS - DAY).toISOString();
+    await pr("o/r#1", { state: "merged", mergedAt: long });
+    await chat("reviewer", { reviewOf: "o/r#1", purpose: { kind: "pr:review" } });
+    await writeFile(join(dir, "config.json"), "{");
+
+    await expect(service().sweep()).rejects.toThrow();
+    expect(deleted).toEqual([]);
+
+    // The same store, readable again: the pass was put off, not lost.
+    await rm(join(dir, "config.json"));
+    expect((await service().sweep()).reviewerChats.deleted).toEqual(["reviewer"]);
+  });
+});

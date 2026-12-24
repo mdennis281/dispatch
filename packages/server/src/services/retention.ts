@@ -54,6 +54,7 @@ import {
   resolveRetention,
   reviewTargetKey,
   type Chat,
+  type Project,
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { CheckpointService } from "./checkpoint.js";
@@ -189,10 +190,17 @@ export class RetentionService {
     // Resolved ONCE per pass, not per rule: a settings write landing between two
     // rules would otherwise have one pass enforcing two different policies, and
     // the log line would name neither.
-    const settings = await this.store.settingsOrNull();
-    const policy = resolveRetention(settings?.retention);
+    //
+    // STRICT: unreadable settings end the pass. Falling back to the defaults here meant
+    // a window someone had raised, or switched off, was enforced at the shipped length for
+    // one pass, and what that pass deleted does not come back.
+    const settings = await this.store.getSettings();
+    const policy = resolveRetention(settings.retention);
     const chats = await this.store.listChats();
-    const projects = await this.store.listProjects().catch(() => []);
+    // Lenient: a chat whose repo is unknown has its checkpoints skipped, not deleted.
+    const projects = await this.store
+      .listProjects()
+      .catch(log.fallback([] as Project[], "projects unreadable, checkpoint sweep skipped"));
     const repoByProject = new Map(projects.map((p) => [p.id, p.repoPath]));
     const repoByChat = new Map(chats.map((c) => [c.id, repoByProject.get(c.projectId)]));
 
