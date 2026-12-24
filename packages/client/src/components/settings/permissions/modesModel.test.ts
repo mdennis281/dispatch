@@ -53,6 +53,8 @@ const ALL = [
   entry("project", mode("review", { projectId: "p1" }), { projectName: "Shop" }),
   entry("project", mode("review", { projectId: "p2" }), { projectName: "Shop" }),
   entry("machine", mode("review")),
+  // Stored by the old modes dialog, for one project.
+  entry("machine", mode("old", { projectId: "p1" }), { projectName: "Shop" }),
   entry("machine", mode("auto", { permissionMode: "bypassPermissions" })),
   entry("plugin", mode("p", { pluginId: "acme" })),
   ...["auto", "bypass", "yolo", "global"].map((id) => entry("builtin", id === "global" ? GLOBAL_MODE : mode(id), { shadowed: id === "auto" })),
@@ -61,7 +63,7 @@ const ALL = [
 it("lists what a person can be offered, by where it lives, and keeps a copy of theirs that nothing uses", () => {
   expect(modeSections(ALL).map((s) => [s.title, s.entries.map((e) => e.mode.id)])).toEqual([
     ["In every project", ["review", "auto"]],
-    ["Only in Shop", ["review"]],
+    ["Only in Shop", ["review", "old"]],
     ["Only in Shop", ["review"]],
     ["From plugins", ["p"]],
     ["Built in", ["bypass", "global"]],

@@ -45,7 +45,7 @@ export function CheckTool() {
     return shown.map((e) => ({
       value: modeKey(e),
       label: modeTitle(e),
-      hint: e.home === "project" ? `only in ${e.projectName}` : PERMISSION_LEVELS[e.mode.permissionMode].label,
+      hint: e.mode.projectId ? `only in ${e.projectName}` : PERMISSION_LEVELS[e.mode.permissionMode].label,
     }));
   }, [modes, entry]);
 

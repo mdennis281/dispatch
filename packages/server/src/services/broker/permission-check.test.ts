@@ -61,8 +61,9 @@ it("says what the broker does, for every level, list and tool", async () => {
 it("picks the mode the broker picks, wherever an id is defined", async () => {
   const at = (home: ModeCatalogEntry["home"], id: string, projectId?: string): ModeCatalogEntry =>
     ({ home, mode: { id, name: `${home} ${projectId ?? ""}`, permissionMode: "plan", scope: "global", projectId } });
-  for (const id of ["auto", "global", "review"]) {
-    const homes = [at("project", id, "a"), at("project", id, "b"), at("machine", id), at("plugin", id)];
+  // The stored one is for every project, or was kept for one by the old modes dialog.
+  for (const id of ["auto", "global", "review"]) for (const storedFor of [undefined, "a", "c"]) {
+    const homes = [at("project", id, "a"), at("project", id, "b"), at("machine", id, storedFor), at("plugin", id)];
     // Every subset of the four, seen from each project and from neither.
     for (let bits = 0; bits < 16; bits++) for (const projectId of ["a", "b", "c", undefined]) {
       const found = homes.filter((_, i) => bits & (1 << i));
@@ -76,8 +77,9 @@ it("picks the mode the broker picks, wherever an id is defined", async () => {
       });
       const broker = await posture.resolveMode(id, projectId);
       const page = modeInEffect(catalog, id, projectId);
+      const where = [id, storedFor, bits, projectId];
       // The broker has no record for a plain built-in, only its level.
-      expect([id, bits, projectId, broker?.name ?? null]).toEqual([id, bits, projectId, page?.home === "builtin" && id !== "global" ? null : page?.mode.name ?? null]);
+      expect([...where, broker?.name ?? null]).toEqual([...where, page?.home === "builtin" && id !== "global" ? null : page?.mode.name ?? null]);
     }
   }
 });

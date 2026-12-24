@@ -57,8 +57,9 @@ export function registerModeRoutes(app: FastifyInstance): void {
     // Every project's modes come along unmerged, so an id can repeat. A project
     // that redefined `auto` used to hide the app's own from every other project;
     // `modesForProject` picks per chat.
-    const everywhere = mergeById(await store.listModes(), plugins?.modes() ?? []);
-    return [...projectConfig.configModes(), ...everywhere].filter((m) => !isProtectedMode(m.id));
+    const stored = await store.listModes();
+    const everywhere = mergeById(stored.filter((m) => !m.projectId), plugins?.modes() ?? []);
+    return [...projectConfig.configModes(), ...stored.filter((m) => m.projectId), ...everywhere].filter((m) => !isProtectedMode(m.id));
   });
 
   app.get("/api/mode-catalog", () => catalog.list());

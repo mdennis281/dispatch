@@ -26,10 +26,10 @@ export const isDefaultMode = (e: ModeCatalogEntry, defaultModeId: string | undef
 export function modeSections(all: ModeCatalogEntry[]): { title: string; entries: ModeCatalogEntry[] }[] {
   const listed = listedModes(all);
   const sections = [
-    { title: "In every project", entries: listed.filter((e) => e.home === "machine") },
+    { title: "In every project", entries: listed.filter((e) => e.home === "machine" && !e.mode.projectId) },
     // By id: two projects can share a name.
-    ...[...new Set(listed.flatMap((e) => (e.home === "project" ? [e.mode.projectId] : [])))].map((id) => {
-      const entries = listed.filter((e) => e.home === "project" && e.mode.projectId === id);
+    ...[...new Set(listed.flatMap((e) => e.mode.projectId ?? []))].map((id) => {
+      const entries = listed.filter((e) => e.mode.projectId === id);
       return { title: `Only in ${entries[0]!.projectName}`, entries };
     }),
     { title: "From plugins", entries: listed.filter((e) => e.home === "plugin") },
@@ -97,7 +97,7 @@ export function afterDelete(all: ModeCatalogEntry[], gone: ModeCatalogEntry): st
   if (gone.shadowed) return "No chat uses this copy, so nothing changes for any of them.";
   const next = modeInEffect(all.filter((e) => modeKey(e) !== modeKey(gone)), gone.mode.id, gone.mode.projectId);
   if (!next) return `Chats on it can use every tool, and go to “${permissionLevelLabel("default")}”.`;
-  const whose = next.home === "project" ? `${next.projectName}'s mode` : WHOSE[next.home];
+  const whose = next.projectName ? `${next.projectName}'s mode` : next.home === "project" ? "another project's mode" : WHOSE[next.home];
   return `Chats on it go to ${whose} of the same name: ${modeSummary(next.mode)}.`;
 }
 

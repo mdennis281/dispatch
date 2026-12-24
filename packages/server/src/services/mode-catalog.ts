@@ -61,7 +61,8 @@ export class ModeCatalog {
   async list(): Promise<ModeCatalogEntry[]> {
     const { store, projectConfig } = this.deps;
     const out: ModeCatalogEntry[] = [];
-    for (const project of realProjects(await store.listProjects())) {
+    const projects = realProjects(await store.listProjects());
+    for (const project of projects) {
       const config = projectConfig.getConfig(project.id);
       for (const m of config?.modes ?? []) {
         const { file, ...rest } = m;
@@ -85,7 +86,15 @@ export class ModeCatalog {
       }
       for (const mode of modes) taken.add(mode.id);
     };
-    add("machine", await store.listModes());
+    const stored = await store.listModes();
+    // One project's, from the old modes dialog. Its file, when it has one, beats
+    // this everywhere; without one, chats elsewhere that are on it still get it.
+    for (const mode of stored) if (mode.projectId) out.push({
+      mode, home: "machine",
+      projectName: projects.find((p) => p.id === mode.projectId)?.name ?? "a project that was removed",
+      shadowed: isProtectedMode(mode.id) || out.some((e) => e.mode.id === mode.id && e.mode.projectId === mode.projectId),
+    });
+    add("machine", stored.filter((m) => !m.projectId));
     add("plugin", this.deps.pluginModes());
     // A protected id is the built-in's whatever else exists.
     for (const id of Object.keys(BUILTIN_MODE_CONFIGS)) if (isProtectedMode(id)) taken.delete(id);

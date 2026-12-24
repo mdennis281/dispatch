@@ -16,8 +16,9 @@ export type ModeHome = "project" | "machine" | "plugin" | "builtin";
 export interface ModeCatalogEntry {
   mode: ModeConfig;
   home: ModeHome;
-  /** For `project`: whose, and the file that defines it. */
+  /** Whose, when it is one project's (`mode.projectId`). A `machine` one can be: the old modes dialog stored those too. */
   projectName?: string;
+  /** For `project`: the file that defines it. */
   file?: string;
   /** For `project`: the file is inside the repo, so teammates get it once it's committed. */
   inRepo?: boolean;
@@ -78,23 +79,28 @@ export function onlyListEntryFault(entry: string): string | null {
  */
 export function modeInEffect(all: readonly ModeCatalogEntry[], id: string, projectId?: string): ModeCatalogEntry | undefined {
   const same = all.filter((e) => e.mode.id === id);
-  const from = (home: ModeHome) => same.find((e) => e.home === home);
+  const from = (home: ModeHome, ok = (_: ModeConfig) => true) => same.find((e) => e.home === home && ok(e.mode));
   if (isProtectedMode(id)) return from("builtin");
   return (
-    same.find((e) => e.home === "project" && e.mode.projectId === projectId) ??
-    from("machine") ?? from("plugin") ?? from("builtin") ?? from("project")
+    from("project", (m) => m.projectId === projectId) ??
+    from("machine", (m) => !m.projectId || m.projectId === projectId) ??
+    from("plugin") ?? from("builtin") ?? from("project") ?? from("machine")
   );
 }
 
 /**
  * The modes to offer in a chat of this project (none: app-wide ones only). Out
- * of every definition, so ids repeat in and not out.
+ * of every definition, in lookup order, so ids repeat in and not out.
  *
  * `keep` is an id already in use: another project's mode is listed only then.
  */
 export function modesForProject(all: readonly ModeConfig[], projectId: string | null | undefined, keep?: string): ModeConfig[] {
-  const own = projectId ? all.filter((m) => m.projectId === projectId) : [];
-  const out = [...own, ...all.filter((m) => !m.projectId && !own.some((o) => o.id === m.id))];
+  const out: ModeConfig[] = [];
+  const add = (ok: (m: ModeConfig) => boolean) => {
+    for (const m of all) if (ok(m) && !out.some((o) => o.id === m.id)) out.push(m);
+  };
+  if (projectId) add((m) => m.projectId === projectId);
+  add((m) => !m.projectId);
   const kept = keep && !out.some((m) => m.id === keep) ? all.find((m) => m.id === keep) : undefined;
   return kept ? [...out, kept] : out;
 }

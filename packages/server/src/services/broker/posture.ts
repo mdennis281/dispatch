@@ -69,9 +69,11 @@ export class PostureLookup {
     // `modes/global.yaml` with no denylist and silently unrestrict every
     // global chat on the install. See `PROTECTED_MODE_IDS`.
     if (isProtectedMode(modeId)) return BUILTIN_MODE_CONFIGS[modeId] ?? null;
+    const stored = await this.store.getMode(modeId).catch(unreadable(`The mode "${modeId}"`, { modeId }));
     return (
       (projectId ? this.projectConfig?.getMode(modeId, projectId) : null) ??
-      (await this.store.getMode(modeId).catch(unreadable(`The mode "${modeId}"`, { modeId }))) ??
+      // The old modes dialog kept a project's mode in the store too.
+      (stored?.projectId && stored.projectId !== projectId ? null : stored) ??
       // A plugin's mode sits under both authored homes: something the operator
       // installed, but still somebody else's definition, so a project or the
       // store can refine or replace it by id.
@@ -80,7 +82,7 @@ export class PostureLookup {
       BUILTIN_MODE_CONFIGS[modeId] ??
       // Another project's, when nothing else has the id: a chat already on it
       // would find no mode, and go on with none of its tools blocked.
-      (modeId in BUILTIN_MODE_PERMISSION ? null : this.projectConfig?.getMode(modeId)) ??
+      (modeId in BUILTIN_MODE_PERMISSION ? null : this.projectConfig?.getMode(modeId) ?? stored) ??
       null
     );
   }

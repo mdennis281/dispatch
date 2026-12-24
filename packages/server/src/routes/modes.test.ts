@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ModeCatalogEntry, ModeConfig } from "@dispatch/shared";
+import { modesForProject, type ModeCatalogEntry, type ModeConfig } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { EventBus } from "../bus.js";
 import { registerErrorPath } from "../http/error-path.js";
@@ -238,6 +238,15 @@ describe("GET /api/mode-catalog", () => {
     expect(row("machine", "careful-review")!.shadowed).toBe(false);
     expect(row("plugin", "from-plugin")).toMatchObject({ shadowed: false, mode: { pluginId: "acme" } });
     expect([row("machine", "auto")!.shadowed, row("builtin", "auto")!.shadowed]).toEqual([false, true]);
+    // What saving a project's mode from the old dialog left behind, and one that dialog made.
+    await store.saveMode({ id: "careful-review", name: "Stripped", permissionMode: "plan", scope: "project", projectId: "p1" });
+    await store.saveMode({ id: "old", name: "Old", permissionMode: "plan", scope: "project", projectId: "p1" });
+    const again = (await app.inject({ method: "GET", url: "/api/mode-catalog" })).json() as ModeCatalogEntry[];
+    expect(again.filter((r) => r.home === "machine" && r.mode.projectId).map((r) => [r.mode.name, r.projectName, r.shadowed])).toEqual(
+      expect.arrayContaining([["Stripped", "P", true], ["Old", "P", false]]),
+    );
+    const offered = modesForProject((await app.inject({ method: "GET", url: "/api/modes" })).json(), "p1");
+    expect(offered.filter((m) => ["careful-review", "old"].includes(m.id)).map((m) => m.name)).toEqual(["Careful review", "Old"]);
     expect(row("builtin", "global")).toMatchObject({ shadowed: false, mode: { disallowedTools: expect.arrayContaining(["Bash"]) } });
   });
 });
