@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +12,7 @@ import {
 } from "@dispatch/shared";
 import { ArtifactError, ArtifactService } from "./artifacts.js";
 import { createArtifactTools, type ManagerMcpArtifacts } from "./mcp/artifact-tools.js";
+import { captureLogs, resetLoggingForTest } from "../log.js";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -148,6 +149,17 @@ describe("ArtifactService", () => {
 });
 
 describe("artifact storage", () => {
+  it("refuses a write onto a save it cannot read, but a clear still starts it over", async () => {
+    const { id } = await svc.create("c1", { title: "g", type: "html", content: "p" });
+    const file = join(root, "c1", "artifacts", id, "storage.json");
+    await writeFile(file, '{"level":"9"');
+    await expect(svc.writeStorage("c1", id, { set: { music: "off" } })).rejects.toThrow();
+    expect(await readFile(file, "utf8")).toBe('{"level":"9"');
+    expect((await svc.readStorage("c1", id)).entries).toEqual({});
+    await svc.writeStorage("c1", id, { clear: true, set: { music: "off" } });
+    expect((await svc.readStorage("c1", id)).entries).toEqual({ music: "off" });
+  });
+
   it("round-trips, applies clear BEFORE set, and removes on null", async () => {
     const { id } = await svc.create("c1", { title: "game", type: "html", content: "x" });
     expect(await svc.readStorage("c1", id)).toEqual({ entries: {}, chars: 0 });
@@ -272,6 +284,29 @@ describe("artifact assets", () => {
     await utimes(blob, monthAgo, monthAgo);
     await svc.create("c1", { title: "b", type: "html", content: "p", assets: src });
     expect((await stat(blob)).mtimeMs).toBeGreaterThan(clock - 60_000);
+  });
+
+  it("deletes nothing while one artifact's record cannot be read: its files only look unused", async () => {
+    clock = Date.now();
+    const a = await svc.create("c1", { title: "A", type: "html", content: "p", assets: await files({ "a.bin": "aaa" }) });
+    await svc.create("c1", { title: "B", type: "html", content: "p", assets: await files({ "b.bin": "bbb" }) });
+    const record = join(root, "c1", "artifacts", a.id, "meta.json");
+    const good = await readFile(record, "utf8");
+    await writeFile(record, "{ torn");
+    clock = Date.now() + 2 * 60 * 60_000;
+    resetLoggingForTest();
+    const logs = captureLogs();
+    try {
+      await expect(svc.gcBlobs("c1")).rejects.toThrow();
+      await svc.sweep(["c1"], 365 * DAY);
+      expect(await blobs()).toEqual([sha("aaa"), sha("bbb")].sort());
+      expect(logs.records.map((r) => r.msg)).toEqual(["artifact record read failed", "artifact files not cleaned up"]);
+    } finally {
+      logs.restore();
+      resetLoggingForTest();
+    }
+    await writeFile(record, good);
+    expect((await svc.gcBlobs("c1")).files).toBe(0);
   });
 
   it("collects blobs no live version names — but only once they are past the grace period", async () => {

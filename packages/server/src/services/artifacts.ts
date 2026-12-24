@@ -43,6 +43,11 @@ import {
   type ArtifactType,
 } from "@dispatch/shared";
 import { KeyedMutex, isMissing, readJson, writeJsonAtomic } from "../store/fsq.js";
+import { logger } from "../log.js";
+
+const log = logger("artifacts");
+/** The viewer and the retention pass ask for the same artifact over and over. */
+const FAULT_EVERY = { every: 10 * 60_000 };
 
 /**
  * Shape of an artifact id. Checked on EVERY id that arrives from outside — a
@@ -174,23 +179,23 @@ export class ArtifactService {
   /* ---------------------------------------------------------------- reads */
 
   async getMeta(chatId: string, id: string): Promise<ArtifactMeta | null> {
-    const raw = await readJson(this.metaPath(chatId, id)).catch(() => undefined);
-    const parsed = ArtifactMetaSchema.safeParse(raw);
-    return parsed.success ? parsed.data : null;
+    return readMeta(this.metaPath(chatId, id)).catch(
+      log.fallback(null, "artifact record read failed", { chatId, artifactId: id }, FAULT_EVERY),
+    );
   }
 
-  /** Every artifact in a chat, most recently edited first. `[]` when none. */
-  async list(chatId: string): Promise<ArtifactMeta[]> {
-    let names: string[];
+  private async ids(chatId: string): Promise<string[]> {
     try {
-      names = await readdir(this.dirFor(chatId));
+      return (await readdir(this.dirFor(chatId))).filter((n) => ARTIFACT_ID.test(n));
     } catch (err) {
       if (isMissing(err)) return [];
       throw err;
     }
-    const metas = await Promise.all(
-      names.filter((n) => ARTIFACT_ID.test(n)).map((n) => this.getMeta(chatId, n)),
-    );
+  }
+
+  /** Every artifact in a chat, most recently edited first. `[]` when none. */
+  async list(chatId: string): Promise<ArtifactMeta[]> {
+    const metas = await Promise.all((await this.ids(chatId)).map((n) => this.getMeta(chatId, n)));
     return metas.filter((m): m is ArtifactMeta => !!m).sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
@@ -402,9 +407,13 @@ export class ArtifactService {
       if (isMissing(err)) return { files: 0, bytes: 0 };
       throw err;
     }
+    // Strict, where `list` skips what it cannot read: an artifact with an unreadable record still
+    // owns its files, and leaving it out made them look unreferenced and deleted them. One such
+    // record stops this chat's pass until it reads again.
+    const metas = await Promise.all((await this.ids(chatId)).map((n) => readMeta(this.metaPath(chatId, n))));
     const referenced = new Set<string>();
-    for (const meta of await this.list(chatId)) {
-      if (meta.expiredAt !== undefined) continue;
+    for (const meta of metas) {
+      if (!meta || meta.expiredAt !== undefined) continue;
       for (const v of meta.versions) for (const a of Object.values(v.assets ?? {})) referenced.add(a.sha256);
     }
     const cutoff = this.now() - BLOB_GC_GRACE_MS;
@@ -440,8 +449,9 @@ export class ArtifactService {
     return meta;
   }
 
+  /** Throws when a save exists but cannot be read: {@link writeStorage} would replace it with one patch. */
   private async readEntries(chatId: string, id: string): Promise<Record<string, string>> {
-    const raw = await readJson(this.storagePath(chatId, id)).catch(() => undefined);
+    const raw = await readJson(this.storagePath(chatId, id));
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
@@ -452,7 +462,9 @@ export class ArtifactService {
 
   async readStorage(chatId: string, id: string): Promise<ArtifactStorage> {
     await this.liveMeta(chatId, id);
-    const entries = await this.readEntries(chatId, id);
+    const entries = await this.readEntries(chatId, id).catch(
+      log.fallback({} as Record<string, string>, "artifact storage read failed", { chatId, artifactId: id }, FAULT_EVERY),
+    );
     return { entries, chars: artifactStorageChars(entries) };
   }
 
@@ -532,7 +544,7 @@ export class ArtifactService {
     let chats = 0;
     for (const chatId of chatIds) {
       let touched = false;
-      for (const meta of await this.list(chatId).catch(() => [] as ArtifactMeta[])) {
+      for (const meta of await this.list(chatId).catch(log.fallback([] as ArtifactMeta[], "artifacts not listed, none expired", { chatId }))) {
         if (meta.expiredAt !== undefined || meta.updatedAt > cutoff) continue;
         const freed = await this.mutex.run(`${chatId}:${meta.id}`, () => this.expire(chatId, meta.id, cutoff));
         if (freed === null) continue;
@@ -541,7 +553,9 @@ export class ArtifactService {
         touched = true;
       }
       // After the expiries, so this pass frees what it just orphaned.
-      const gc = await this.gcBlobs(chatId).catch(() => ({ files: 0, bytes: 0 }));
+      const gc = await this.gcBlobs(chatId).catch(
+        log.fallback({ files: 0, bytes: 0 }, "artifact files not cleaned up", { chatId }),
+      );
       bytes += gc.bytes;
       if (touched || gc.files) chats++;
     }
@@ -575,6 +589,12 @@ export class ArtifactService {
     for (const v of meta.versions) this.errors.delete(this.errorKey(chatId, id, v.n));
     return freed;
   }
+}
+
+/** Null when there is no record; throws when there is one that cannot be read or parsed. */
+async function readMeta(path: string): Promise<ArtifactMeta | null> {
+  const raw = await readJson(path);
+  return raw === undefined ? null : ArtifactMetaSchema.parse(raw);
 }
 
 /** Bytes of a main document, or the refusal past {@link ARTIFACT_MAX_BYTES}. */

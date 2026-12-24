@@ -49,7 +49,7 @@ import {
   type SshKeySummary,
   SshKeySummarySchema,
 } from "@dispatch/shared";
-import { KeyedMutex, readJson, writeJsonAtomic } from "../../store/fsq.js";
+import { KeyedMutex, readJson, statIfExists, writeJsonAtomic } from "../../store/fsq.js";
 import { DataKeyFile, defaultKeyProtector, type KeyProtector, seal, unseal } from "../data-key.js";
 import type { AgentIdentity } from "./agent.js";
 import {
@@ -126,6 +126,8 @@ export class SshKeyStore {
   private loaded: Map<string, SshPrivateKey> = new Map();
   private mtimeMs = -1;
   private pluginMtimeMs = -1;
+  /** Why the plugin grants could not be read last time. While set, they are not written either. */
+  private pluginFault: unknown;
   private synced = false;
   private watching = false;
   private listeners = new Set<() => void>();
@@ -242,14 +244,16 @@ export class SshKeyStore {
 
   /** Deleting a key takes every grant of it with it. */
   async delete(id: string): Promise<boolean> {
-    return this.mutate(async (s, p) => {
+    const removed = await this.mutate(async (s, p) => {
       const before = s.keys.length;
       s.keys = s.keys.filter((k) => k.id !== id);
       s.grants = s.grants.filter((g) => g.keyId !== id);
       p.grants = p.grants.filter((g) => g.keyId !== id);
-      this.loaded.delete(id);
       return s.keys.length !== before;
     });
+    // Only once it is written: a delete that was refused must leave the key usable.
+    this.loaded.delete(id);
+    return removed;
   }
 
   /** Idempotent: an identical grant that already exists is returned as is. */
@@ -415,12 +419,16 @@ export class SshKeyStore {
       const pluginDraft: PluginGrantsFile = { version: 1, grants: structuredClone(this.pluginGrants) };
       const before = JSON.stringify(this.pluginGrants);
       const result = await fn(draft, pluginDraft);
+      const grantsChanged = JSON.stringify(pluginDraft.grants) !== before;
+      if (grantsChanged && this.pluginFault) {
+        throw new Error("The plugin key grants could not be read, so nothing was changed. Try again.", { cause: this.pluginFault });
+      }
       if (JSON.stringify(draft) !== JSON.stringify(this.state)) {
         await writeJsonAtomic(this.file, draft, { mode: 0o600 });
         this.state = draft;
         this.mtimeMs = (await stat(this.file).catch(() => null))?.mtimeMs ?? -1;
       }
-      if (JSON.stringify(pluginDraft.grants) !== before) {
+      if (grantsChanged) {
         await writeJsonAtomic(this.pluginFile, pluginDraft, { mode: 0o600 });
         this.pluginGrants = pluginDraft.grants;
         this.pluginMtimeMs = (await stat(this.pluginFile).catch(() => null))?.mtimeMs ?? -1;
@@ -432,7 +440,9 @@ export class SshKeyStore {
 
   private async sync(announce = false): Promise<void> {
     const pluginChanged = await this.syncPluginGrants();
-    const st = await stat(this.file).catch(() => null);
+    // Throws unless the file is truly absent: read as "no keys yet", a failed `stat` let the next
+    // change write a store without any of the existing private keys.
+    const st = await statIfExists(this.file);
     const mtime = st?.mtimeMs ?? -1;
     if (this.synced && mtime === this.mtimeMs) {
       if (pluginChanged && announce) this.emit();
@@ -470,14 +480,28 @@ export class SshKeyStore {
    * The plugin grants file. A broken one grants nothing rather than failing
    * the key store with it: chats and sub-apps must not lose their keys over a
    * file only plugins read.
+   *
+   * Broken is not the same as UNREADABLE. A file another process holds for a moment keeps the
+   * grants already loaded and is read again next time; it used to count as empty, stay that way
+   * until the file next changed, and lose every other plugin's grant to the next one added.
    */
   private async syncPluginGrants(): Promise<boolean> {
-    const st = await stat(this.pluginFile).catch(() => null);
-    const mtime = st?.mtimeMs ?? -1;
-    if (this.synced && mtime === this.pluginMtimeMs) return false;
-    const raw = st ? await readJson(this.pluginFile).catch(() => undefined) : undefined;
+    let mtime = -1;
+    let raw: unknown;
+    try {
+      mtime = (await statIfExists(this.pluginFile))?.mtimeMs ?? -1;
+      this.pluginFault = undefined;
+      if (this.synced && mtime === this.pluginMtimeMs) return false;
+      if (mtime !== -1) raw = await readJson(this.pluginFile);
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) {
+        this.pluginFault = err;
+        log.log("warn", "plugin grant list could not be read; keeping the last one", { err }, { every: 10 * 60_000 });
+        return false;
+      }
+    }
     const parsed = raw === undefined ? undefined : PluginGrantsFileSchema.safeParse(raw).data;
-    if (st && !parsed) {
+    if (mtime !== -1 && !parsed) {
       log.warn("not a valid plugin grant list; no plugin can use an SSH key until it is fixed", { file: this.pluginFile });
     }
     this.pluginGrants = parsed?.grants ?? [];
