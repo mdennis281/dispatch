@@ -1,13 +1,12 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { safeEqual } from "./safe-equal.js";
+import { checkPasskeyRegistration, checkPasskeySignIn } from "./passkey-verify.js";
 import { stat } from "node:fs/promises";
 import { withFileLock } from "@dispatch/cli/core";
 import { hash as argonHash, verify as argonVerify } from "@node-rs/argon2";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
   type AuthenticatorTransportFuture,
@@ -1063,11 +1062,12 @@ export class AuthService {
     });
   }
 
-  async createSetupCode(identity: RequestIdentity, role: UserRole = "member"): Promise<AuthSetupCode> {
+  /** `role` as it was sent. Judged after the owner check, so only an owner learns which roles exist. */
+  async createSetupCode(identity: RequestIdentity, role: string = "member"): Promise<AuthSetupCode> {
     return this.sharedMutation(() => this.createSetupCodeUnsafe(identity, role));
   }
 
-  private async createSetupCodeUnsafe(identity: RequestIdentity, role: UserRole): Promise<AuthSetupCode> {
+  private async createSetupCodeUnsafe(identity: RequestIdentity, role: string): Promise<AuthSetupCode> {
     if (!identity.user.owner) throw new AuthFailure(403, "Owner access required.");
     if (!isUserRole(role)) throw new AuthFailure(400, "Unknown role.");
     const data = await this.load();
@@ -1178,7 +1178,7 @@ export class AuthService {
     const settings = await this.settings();
     const challenge = this.challenges.get(`reg:${identity.user.id}`);
     if (!settings?.rpId || !settings.canonicalUrl || !challenge || challenge.expiresAt < Date.now()) throw new AuthFailure(400, "Passkey challenge expired.");
-    const verified = await verifyRegistrationResponse({ response, expectedChallenge: challenge.challenge,
+    const verified = await checkPasskeyRegistration({ response, expectedChallenge: challenge.challenge,
       expectedOrigin: settings.canonicalUrl, expectedRPID: settings.rpId, requireUserVerification: true });
     if (!verified.verified) throw new AuthFailure(400, "Passkey verification failed.");
     const user = data.users.find((u) => u.id === identity.user.id)!;
@@ -1214,7 +1214,7 @@ export class AuthService {
     const user = data.users.find((u) => u.passkeys.some((p) => p.id === input.response.id) && !u.disabled);
     const passkey = user?.passkeys.find((p) => p.id === input.response.id);
     if (!settings?.rpId || !settings.canonicalUrl || !challenge || challenge.expiresAt < Date.now() || !user || !passkey) throw new AuthFailure(401, "Unable to sign in with this passkey.");
-    const verified = await verifyAuthenticationResponse({ response: input.response,
+    const verified = await checkPasskeySignIn({ response: input.response,
       expectedChallenge: challenge.challenge, expectedOrigin: settings.canonicalUrl, expectedRPID: settings.rpId,
       credential: { id: passkey.id, publicKey: Buffer.from(passkey.publicKey, "base64url"), counter: passkey.counter, transports: passkey.transports },
       requireUserVerification: true });
@@ -1296,11 +1296,11 @@ export class AuthService {
     await this.persistAuth();
   }
 
-  async setUserRole(identity: RequestIdentity, userId: string, role: UserRole): Promise<AuthUserSummary> {
+  async setUserRole(identity: RequestIdentity, userId: string, role: string | undefined): Promise<AuthUserSummary> {
     return this.sharedMutation(() => this.setUserRoleUnsafe(identity, userId, role));
   }
 
-  private async setUserRoleUnsafe(identity: RequestIdentity, userId: string, role: UserRole): Promise<AuthUserSummary> {
+  private async setUserRoleUnsafe(identity: RequestIdentity, userId: string, role: string | undefined): Promise<AuthUserSummary> {
     if (!identity.user.owner) throw new AuthFailure(403, "Owner access required.");
     if (!isUserRole(role)) throw new AuthFailure(400, "Unknown role.");
     const data = await this.load();
