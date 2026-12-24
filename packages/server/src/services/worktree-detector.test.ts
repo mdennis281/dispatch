@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execa } from "execa";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,10 +7,8 @@ import type { Chat, Project, WsServerEvent } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { WorktreeService } from "./worktree.js";
-import {
-  WorktreeDetector,
-  parseEnterWorktreeResult,
-} from "./worktree-detector.js";
+import { WorktreeDetector } from "./worktree-detector.js";
+import { parseEnterWorktreeResult } from "./worktree-commands.js";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
 
 /* -------------------------------------------------- real temp git repo fixture */
@@ -542,7 +540,7 @@ describe("WorktreeDetector history-based heal (bug: persisted mis-attribution)",
     const fresh = new WorktreeDetector({ store, bus, worktrees });
     try {
       await fresh.start();
-      await fresh.drain();
+      await fresh.heal();
     } finally {
       fresh.stop();
     }
@@ -581,7 +579,7 @@ describe("WorktreeDetector history-based heal (bug: persisted mis-attribution)",
     const fresh = new WorktreeDetector({ store, bus, worktrees });
     try {
       await fresh.start();
-      await fresh.drain();
+      await fresh.heal();
     } finally {
       fresh.stop();
     }
@@ -591,6 +589,96 @@ describe("WorktreeDetector history-based heal (bug: persisted mis-attribution)",
     expect(a!.worktrees).toHaveLength(1);
     expect(a!.worktrees[0].replace(/\\/g, "/")).toContain("feat-mine");
     expect(pMine).toBeTruthy();
+  });
+});
+
+/* ----------------------------------- what a boot reads (2026-12-24: all of it) */
+
+describe("WorktreeDetector heal cost", () => {
+  /** One server restart: a fresh detector, healed, reporting what it had to read. */
+  async function boot(): Promise<{ chats: number; transcriptsRead: number }> {
+    const fresh = new WorktreeDetector({ store, bus, worktrees });
+    try {
+      await fresh.start();
+      return await fresh.heal();
+    } finally {
+      fresh.stop();
+    }
+  }
+
+  it("reads no transcript when an ownerless tree turns up after the heal", async () => {
+    // Launching a subApp on a branch records exactly such a tree. The pass that
+    // meets it runs inside the chain, so a whole project's transcripts read there
+    // would stall detection for every project.
+    await agentAddsWorktree("feat/aaa");
+    await persistWorktreeCommand("chatA", "feat/aaa", 1000);
+    await persistWorktreeCommand("chatB", "feat/late", 2000);
+    await store.saveChat(mkChat({ id: "chatA" }));
+    await store.saveChat(mkChat({ id: "chatB" }));
+    await boot(); // chatA's ownership is on record from here on
+    const live = new WorktreeDetector({ store, bus, worktrees });
+    try {
+      await live.start();
+      await live.heal();
+      const scan = vi.spyOn(store, "scanMessages");
+      await agentAddsWorktree("feat/late");
+      await live.refreshProject("p1");
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      live.stop();
+    }
+    // And it still got the right owner, from the saved claims.
+    expect((await store.getChat("chatB"))!.worktrees).toHaveLength(1);
+  });
+
+  it("with an unowned tree, re-reads only the transcripts that changed since the last boot", async () => {
+    await agentAddsWorktree("feat/ownerless");
+    await persistWorktreeCommand("chatA", "feat/other", 1000);
+    await persistWorktreeCommand("chatB", "feat/another", 1000);
+    await store.saveChat(mkChat({ id: "chatA" }));
+    await store.saveChat(mkChat({ id: "chatB" }));
+    expect(await boot()).toMatchObject({ chats: 2, transcriptsRead: 2 });
+    expect(await boot()).toMatchObject({ chats: 2, transcriptsRead: 0 });
+
+    // chatB turns out to be the creator: its new row must be seen, and win.
+    await persistWorktreeCommand("chatB", "feat/ownerless", 2000);
+    expect(await boot()).toMatchObject({ chats: 2, transcriptsRead: 1 });
+    expect((await store.getChat("chatB"))!.worktrees).toHaveLength(1);
+    expect((await store.getChat("chatA"))!.worktrees).toEqual([]);
+  });
+
+  it("does not write back a chat record it listed before a long read", async () => {
+    await agentAddsWorktree("feat/aaa");
+    await persistWorktreeCommand("chatA", "feat/aaa", 1000);
+    await store.saveChat(mkChat({ id: "chatA", title: "before" }));
+    const real = store.scanMessages.bind(store);
+    const scan = vi.spyOn(store, "scanMessages").mockImplementation(async (id, visit) => {
+      await real(id, visit);
+      await store.patchChat("chatA", { title: "renamed during the read" });
+    });
+    await detector.refreshProject("p1"); // no heal first, so the pass itself does the reading
+    expect(scan).toHaveBeenCalled();
+    const a = await store.getChat("chatA");
+    expect(a!.title).toBe("renamed during the read");
+    expect(a!.worktrees).toHaveLength(1);
+  });
+
+  it("stops between transcripts on shutdown, and draws no conclusion from half of them", async () => {
+    const p = await agentAddsWorktree("feat/aaa");
+    for (const id of ["chatA", "chatB", "chatC"]) {
+      await persistWorktreeCommand(id, "feat/else", 1000);
+      await store.saveChat(mkChat({ id, worktrees: id === "chatA" ? [p, join(root, "gone")] : [] }));
+    }
+    const fresh = new WorktreeDetector({ store, bus, worktrees });
+    await fresh.start();
+    const real = store.scanMessages.bind(store);
+    const scan = vi.spyOn(store, "scanMessages").mockImplementation(async (id, visit) => {
+      await real(id, visit);
+      fresh.stop();
+    });
+    await fresh.heal();
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect((await store.getChat("chatA"))!.worktrees).toEqual([p, join(root, "gone")]);
   });
 });
 
@@ -800,7 +888,7 @@ describe("WorktreeDetector EnterWorktree (bug: only appeared once a PR existed)"
     const fresh = new WorktreeDetector({ store, bus, worktrees });
     try {
       await fresh.start();
-      await fresh.drain();
+      await fresh.heal();
     } finally {
       fresh.stop();
     }

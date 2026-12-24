@@ -483,7 +483,8 @@ describe("ACT methods — argv + bus events", () => {
     expect(calls[1]).toEqual({
       file: "pnpm",
       args: ["ship"],
-      options: { cwd: join(WT_ROOT, "feat-thing"), reject: false },
+      // timeout 0: it may build, test and push, so no deadline may cut it short.
+      options: { cwd: join(WT_ROOT, "feat-thing"), reject: false, timeout: 0 },
     });
     // No `gh pr create` on the shipCmd path.
     expect(calls.some((c) => c.file === "gh" && c.args[0] === "pr" && c.args[1] === "create")).toBe(false);

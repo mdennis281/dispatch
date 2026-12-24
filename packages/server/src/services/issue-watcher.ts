@@ -39,7 +39,7 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
-import { clearSweepTimer, setSweepTimer } from "./sweep-timer.js";
+import { clearSweepTimer, drainWithin, setSweepTimer } from "./sweep-timer.js";
 import type { BoundIssueTracker } from "./issues/service.js";
 import { alreadyLogged, logger, traced } from "../log.js";
 
@@ -191,8 +191,9 @@ export class IssueWatcher {
     this.stop();
   }
 
-  async drain(): Promise<void> {
-    await this.inflight?.catch(() => {});
+  /** Let an in-flight pass land, within a bound (see {@link drainWithin}). */
+  drain(): Promise<void> {
+    return drainWithin(this.inflight, "issue");
   }
 
   /** One pass over every project. Serialised behind any pass already running. */
@@ -301,10 +302,14 @@ export class IssueWatcher {
       this.bus.publish({ type: "notice", level: "warn", text: `Issue poll failed for ${sourceLabel}: ${error}` });
       return { ...result, error };
     }
+    // `drain` may have stopped waiting for that read: taking an issue now would
+    // start a chat on a server that is closing.
+    if (this.disposed) return result;
     const claimed = new Map(claims.map((c) => [c.key, c]));
     // Settle BEFORE counting: an issue the last chat closed or parked is a slot
     // this poll can use, not one it should wait a full interval to notice.
     await this.settle(tracker, policy, claims, open, now);
+    if (this.disposed) return result;
     // Anything this instance took and is not finished with, whose chat is
     // still around. A chat that vanished without a `chat-deleted` (a crash, a
     // hand-deleted file) drops out of the count here rather than holding a
@@ -375,7 +380,7 @@ export class IssueWatcher {
     adjective: "new" | "",
   ): Promise<Omit<IssueTakeResult, "projectId">> {
     const out: Omit<IssueTakeResult, "projectId"> = { taken: [], refused: [] };
-    if (!candidates.length) return out;
+    if (!candidates.length || this.disposed) return out;
     // Claim in the store first: a second poll landing right now gets the rest.
     const taken = await this.store.claimIssues(
       candidates.map((issue) => ({
@@ -409,6 +414,14 @@ export class IssueWatcher {
         await this.store.updateIssueClaim(key, { state: "failed", note: `label: ${msg(err)}`, updatedAt: now });
         out.refused.push({ number: issue.number, reason: `could not label: ${msg(err)}` });
       }
+      if (this.disposed) break;
+    }
+    // `drain` waits 5 s, and one label write may take longer. No chat may start on
+    // a server that is closing, so the claims are left at `claimed` with no chat:
+    // what a crash leaves, and what `reapInterrupted` undoes on the next boot.
+    if (this.disposed) {
+      out.refused.push(...batch.map((i) => ({ number: i.number, reason: "the server is shutting down" })));
+      return out;
     }
     if (!batch.length) return out;
 
@@ -635,6 +648,7 @@ export class IssueWatcher {
           continue;
         }
       }
+      if (this.disposed) return;
       let next: IssueClaim["state"] | null = null;
       const labelled = issue?.labels.some((l) => l.toLowerCase() === label) ?? false;
       if (!issue || issue.state !== "open") next = "done";

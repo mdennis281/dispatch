@@ -295,7 +295,10 @@ describe("the boot split: start() vs warm()", () => {
       sshKeys: stub(),
       attention: stub(),
       // The five that scale with the size of the install.
-      worktreeDetector: stub({ start: async () => void order.push("worktreeDetector.start") }),
+      worktreeDetector: stub({
+        start: async () => void order.push("worktreeDetector.start"),
+        heal: async () => void order.push("worktreeDetector.heal"),
+      }),
       resume: stub({ restore: async () => void order.push("resume.restore") }),
       terminals: stub({
         reconcile: async () => void order.push("terminals.reconcile"),
@@ -327,16 +330,19 @@ describe("the boot split: start() vs warm()", () => {
     expect(order).toEqual([]);
 
     await services.warm();
-    expect(order).toEqual([
-      // Detection first — its baseline is what stops pre-existing worktrees
-      // reading as newly created, and a resumed turn is the first thing that
-      // could ask.
-      "worktreeDetector.start",
-      "resume.restore",
-      "terminals.reconcile",
+    // Every one of them ran. What waits for what is warm-pass.test.ts's subject;
+    // only the ends are pinned here: the baseline is asked for first (a resumed
+    // turn is what could otherwise finish ahead of it), and the heal, whose cost
+    // is the size of the store, holds nothing up.
+    expect(order[0]).toBe("worktreeDetector.start");
+    expect(order.at(-1)).toBe("worktreeDetector.heal");
+    expect([...order].sort()).toEqual([
       "prRegistry.backfill",
-      // Last: the slowest (a `docker compose down` per persisted runner).
+      "resume.restore",
       "runner.reconcile",
+      "terminals.reconcile",
+      "worktreeDetector.heal",
+      "worktreeDetector.start",
     ]);
   });
 
@@ -393,17 +399,24 @@ describe("the boot split: start() vs warm()", () => {
     // process and takes every live session with it (see crash-log.ts) — so the
     // one thing warm() must never do is reject.
     //
-    // Every step in the pass guards its OWN failure, so this has to break one
-    // in a way no step anticipates: a `backfill()` that returns a non-promise
-    // makes warm's own `.catch()` the thing that throws, outside every guard.
+    // Every step in the pass guards its OWN failure, so this has to break
+    // something between two of them: arming the terminal sweep's timer, which is
+    // the first `setInterval` after the sweep step.
     const order: string[] = [];
     const logs = captureLogs({ level: "error" });
     const services = build(order, {
-      prRegistry: stub({ backfill: () => undefined }),
+      terminals: stub({
+        sweep: async () => {
+          vi.spyOn(globalThis, "setInterval").mockImplementationOnce(() => {
+            throw new Error("no timers left");
+          });
+        },
+      }),
     });
     await services.start();
 
     await expect(services.warm()).resolves.toBeUndefined();
+    vi.restoreAllMocks();
     // Surfaced, not swallowed: a skipped warm pass must be findable in the log.
     logs.restore();
     expect(logs.records.some((r) => r.msg === "warm boot pass failed (server stays up)")).toBe(true);
@@ -416,33 +429,47 @@ describe("the boot split: start() vs warm()", () => {
     // detector or a sweep timer AFTER dispose() has torn them down leaves git
     // subprocesses and timers outliving the store they were spawned against.
     const order: string[] = [];
-    let releaseDetector!: () => void;
-    const detectorStarted = new Promise<void>((resolve) => {
-      releaseDetector = resolve;
+    let release!: () => void;
+    const parked = new Promise<void>((resolve) => {
+      release = resolve;
     });
     const services = build(order, {
       worktreeDetector: stub({
         start: async () => {
           order.push("worktreeDetector.start");
-          await detectorStarted;
+          await parked;
+        },
+        stop: () => void order.push("worktreeDetector.stop"),
+        heal: async () => void order.push("worktreeDetector.heal"),
+      }),
+      terminals: stub({
+        reconcile: async () => {
+          order.push("terminals.reconcile");
+          await parked;
         },
       }),
     });
     await services.start();
 
     const warm = services.warm();
-    // Hand the loop over so warm actually reaches the detector and parks there.
+    // Hand the loop over so both halves of warm reach their first step and park.
     await Promise.resolve();
-    expect(order).toEqual(["worktreeDetector.start"]);
+    expect(order).toEqual(["worktreeDetector.start", "terminals.reconcile"]);
 
     const disposed = services.dispose();
-    releaseDetector();
+    // Told to stop while warm is still in flight. Waiting first would hold the
+    // shutdown for as long as a first heal takes to read the store.
+    await vi.waitFor(() => expect(order).toContain("worktreeDetector.stop"));
+    release();
     await disposed;
     await warm;
 
-    // Everything past the first guard was skipped — nothing armed itself on the
-    // far side of the teardown.
-    expect(order).toEqual(["worktreeDetector.start"]);
+    // Everything past the first guards was skipped — nothing armed itself on
+    // the far side of the teardown.
+    expect(order.filter((s) => s !== "worktreeDetector.stop")).toEqual([
+      "worktreeDetector.start",
+      "terminals.reconcile",
+    ]);
   });
 
   it("waits for the in-flight warm before tearing services down", async () => {

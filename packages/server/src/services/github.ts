@@ -21,7 +21,7 @@
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { execBinary } from "./exec-binary.js";
+import { ghExec } from "./gh-exec.js";
 import { parse as parseYaml } from "yaml";
 import type {
   GhCliStatus,
@@ -67,16 +67,8 @@ export interface ExecResult {
 export type ExecaLike = (
   file: string,
   args?: readonly string[],
-  options?: { cwd?: string; reject?: boolean; env?: NodeJS.ProcessEnv },
+  options?: { cwd?: string; reject?: boolean; env?: NodeJS.ProcessEnv; timeout?: number },
 ) => Promise<ExecResult>;
-
-/** Default: the real execa, with reject:false handling delegated to callers. */
-const defaultExec: ExecaLike = (file, args = [], options) =>
-  execBinary(file, args as string[], {
-    cwd: options?.cwd,
-    reject: options?.reject,
-    env: options?.env,
-  }) as unknown as Promise<ExecResult>;
 
 /* --------------------------------------------------------------------- consts */
 
@@ -894,7 +886,7 @@ export class GitHubService {
   constructor(deps: GitHubServiceDeps) {
     this.bus = deps.bus;
     this.store = deps.store;
-    this.exec = deps.exec ?? defaultExec;
+    this.exec = deps.exec ?? ghExec;
   }
 
   /* -------------------------------------------------------- repo resolution */
@@ -2696,7 +2688,7 @@ export class GitHubService {
     const parts = cmdline.trim().split(/\s+/);
     const [cmd, ...args] = parts;
     if (!cmd) throw new Error("runCommand: empty command");
-    const res = await this.exec(cmd, args, { cwd, reject: false });
+    const res = await this.exec(cmd, args, { cwd, reject: false, timeout: 0 }); // 0: see gh-exec.ts
     if (res.exitCode !== 0) {
       const detail = (res.stderr || res.stdout || "").trim().slice(0, 500);
       throw new Error(`command \`${cmdline}\` failed (exit ${res.exitCode}): ${detail}`);
