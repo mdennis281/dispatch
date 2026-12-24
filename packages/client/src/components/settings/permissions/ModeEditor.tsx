@@ -10,7 +10,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, Lock, SlidersHorizontal, Trash2 } from "lucide-react";
 import {
-  BUILTIN_MODE_PERMISSION, listProviders, PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS, permissionLevelLabel,
+  listProviders, PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS,
   type ModeCatalogEntry, type ModeConfig, type PermissionMode,
 } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
@@ -18,6 +18,7 @@ import { modesApi } from "../../../lib/modesApi.js";
 import { useNotices } from "../../../stores/notices.js";
 import { useReadOnly } from "../../../stores/auth.js";
 import { useConfig } from "../../../stores/config.js";
+import { usePermissions } from "../../../stores/permissions.js";
 import { useRealProjects } from "../../../stores/projects.js";
 import { Field, InlineError, Modal, TextArea, TextInput } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
@@ -25,7 +26,7 @@ import { READ_ONLY_HINT } from "../../ui/ReadOnly.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { Select } from "../../ui/Select.js";
 import { Switch } from "../../ui/Switch.js";
-import { modeEdit, modePatch, modeTitle, NEVER_ASK_MOOT, readOnlyReason, shellGap, shellNames } from "./modesModel.js";
+import { afterDelete, modeEdit, modePatch, modeTitle, NEVER_ASK_MOOT, readOnlyReason, shellGap, shellNames } from "./modesModel.js";
 import { applyToolChange, ToolList } from "./ToolList.js";
 
 export type EditorTarget = { entry: ModeCatalogEntry } | { copyOf: ModeCatalogEntry | null };
@@ -53,6 +54,7 @@ export function ModeEditor({
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"delete" | "discard" | null>(null);
   const projects = useModeHomes(!entry);
+  const modes = usePermissions((s) => s.modes);
 
   // Asked here and not left to the page's disabled fieldset: a dialog is mounted
   // on the body, outside it.
@@ -65,7 +67,7 @@ export function ModeEditor({
   // A project's mode is known by its name: a new one would strand chats on the old.
   const nameFixed = entry?.home === "project";
 
-  const close = () => (dirty && entry && !locked ? setConfirm("discard") : onClose());
+  const close = () => (dirty && !locked ? setConfirm("discard") : onClose());
   const run = async (work: () => Promise<unknown>, said: string) => {
     setBusy(true);
     setError(null);
@@ -117,7 +119,7 @@ export function ModeEditor({
           </>
         ) : confirm === "delete" && entry ? (
           <>
-            <span className="min-w-0 flex-1 text-xs text-warn">{afterDelete(entry)}</span>
+            <span className="min-w-0 flex-1 text-xs text-warn">{afterDelete(modes ?? [], entry)}</span>
             <Button type="button" variant="ghost" onClick={() => setConfirm(null)}>Keep it</Button>
             <Button type="button" variant="danger" disabled={busy} onClick={() => void remove()}>Delete</Button>
           </>
@@ -127,7 +129,7 @@ export function ModeEditor({
               <Button type="button" variant="danger" leftIcon={<Trash2 />} disabled={busy} onClick={() => setConfirm("delete")}>Delete</Button>
             )}
             {entry && !viewer && (
-              <Button type="button" variant={locked ? "primary" : "ghost"} leftIcon={<Copy />} disabled={busy} onClick={() => onCopy(entry)}>
+              <Button type="button" variant={locked ? "primary" : "ghost"} leftIcon={<Copy />} disabled={busy} onClick={() => onCopy({ ...entry, mode })}>
                 Make a copy
               </Button>
             )}
@@ -243,14 +245,6 @@ function useModeHomes(wanted: boolean) {
     if (wanted) for (const p of projects) if (!byProject[p.id]) void load(p.id);
   }, [wanted, projects]);
   return projects.filter((p) => configs[p.id]?.config);
-}
-
-/** Deleting a mode does not stop the chats on it; say what they turn into. */
-function afterDelete({ mode, home }: ModeCatalogEntry): string {
-  const under = home === "machine" ? BUILTIN_MODE_PERMISSION[mode.id] : undefined;
-  return under
-    ? `Chats on it go to the built-in mode of the same name, which is “${permissionLevelLabel(under)}” with nothing blocked.`
-    : "Chats on it go to “Ask first” with nothing blocked.";
 }
 
 function Part({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {

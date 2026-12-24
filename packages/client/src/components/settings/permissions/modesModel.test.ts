@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GLOBAL_MODE, type ModeCatalogEntry, type ModeConfig } from "@dispatch/shared";
 import { applyToolChange } from "./ToolList.js";
-import { describeAnswer, isDefaultMode, listedModes, modeEdit, modeInUse, modePatch, modeSections, modeSummary, readOnlyReason, shellGap } from "./modesModel.js";
+import { afterDelete, describeAnswer, isDefaultMode, listedModes, modeEdit, modeInUse, modePatch, modeSections, modeSummary, readOnlyReason, shellGap } from "./modesModel.js";
 
 const LISTS = { allowedTools: ["Read"], disallowedTools: ["Bash"], autoAllowTools: ["WebSearch"] };
 const mode = (id: string, over: Partial<ModeConfig> = {}): ModeConfig => ({ id, name: id, permissionMode: "default", scope: "global", ...over });
@@ -33,6 +33,19 @@ describe("modePatch", () => {
       disallowedTools: ["Bash", "Write"], instructions: "Hi", was: { disallowedTools: ["Bash"], instructions: null },
     });
   });
+});
+
+// The broker falls through to the next definition of the id, which can allow far more.
+it("says where a deleted mode's chats go, by the order they are looked up in", () => {
+  const project = entry("project", mode("auto", { projectId: "p1", disallowedTools: ["Bash"] }), { projectName: "Shop" });
+  const other = entry("project", mode("auto", { projectId: "p2", disallowedTools: ["Edit"] }), { projectName: "Till", shadowed: true });
+  const machine = entry("machine", mode("auto", { permissionMode: "bypassPermissions" }), { shadowed: true });
+  const builtin = entry("builtin", mode("auto", { permissionMode: "acceptEdits" }), { shadowed: true });
+  expect(afterDelete([project, other, machine, builtin], project)).toBe("Chats on it go to Till's mode of the same name: Ask first · 1 tool blocked.");
+  expect(afterDelete([project, machine, builtin], project)).toBe("Chats on it go to this machine's mode of the same name: Run everything · nothing blocked.");
+  expect(afterDelete([{ ...machine, shadowed: false }, builtin], { ...machine, shadowed: false })).toContain("the built-in mode of the same name: Edit without asking");
+  expect(afterDelete([project], project)).toBe("Chats on it go to “Ask first” with nothing blocked.");
+  expect(afterDelete([project, machine], machine)).toContain("nothing changes");
 });
 
 const ALL = [

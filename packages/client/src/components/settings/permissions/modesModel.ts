@@ -51,6 +51,22 @@ export function modeSummary(m: ModeConfig): string {
   ].filter(Boolean).join(" · ");
 }
 
+const WHOSE = { machine: "this machine's mode", plugin: "a plugin's mode", builtin: "the built-in mode" };
+
+/**
+ * Deleting a mode does not stop the chats on it: they go to the next definition
+ * of the same id, which may allow far more, or to asking when there is none.
+ * `all` is in the broker's lookup order.
+ */
+export function afterDelete(all: ModeCatalogEntry[], gone: ModeCatalogEntry): string {
+  if (gone.shadowed) return "No chat uses this copy, so nothing changes for any of them.";
+  const next = all.find((e) => e.mode.id === gone.mode.id && modeKey(e) !== modeKey(gone));
+  if (!next) return `Chats on it go to “${permissionLevelLabel("default")}” with nothing blocked.`;
+  const whose = next.home === "project" ? `${next.projectName}'s mode` : WHOSE[next.home];
+  const open = !next.mode.disallowedTools?.length && !next.mode.allowedTools;
+  return `Chats on it go to ${whose} of the same name: ${modeSummary(next.mode)}${open ? " · nothing blocked" : ""}.`;
+}
+
 export function readOnlyReason(e: ModeCatalogEntry): string | null {
   if (isEditableHome(e.home)) return null;
   if (e.home === "plugin") return `This mode comes from the ${e.mode.pluginId ?? "installed"} plugin, which would overwrite a change. Make a copy to change it.`;
