@@ -1,4 +1,4 @@
-import { useEditor, EditorContent, type JSONContent } from "@tiptap/react";
+import { useEditor, EditorContent } from "@tiptap/react";
 import { flushSync } from "react-dom";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -11,27 +11,21 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import {
   Paperclip,
   ArrowUp,
   Bot,
-  Pencil,
-  Layers,
-  X,
   SlidersHorizontal,
   Settings2,
   Eye,
   Check,
-  ChevronLeft,
   ChevronRight,
   Cpu,
   ChevronsUpDown,
   Gauge,
   Square,
   File as FileIcon,
-  FileCode2,
   Mic,
   Drama,
   KeyRound,
@@ -48,13 +42,13 @@ import {
   findModel,
   chatRoot,
   providerFor,
-  mediaKind,
   type SubscriptionStatus,
 } from "@dispatch/shared";
 import { api } from "../../lib/api.js";
 import { postureSourceShort, useChatPosture } from "../../lib/chatPosture.js";
 import { pathsFromDrop, dropIntent, type DropIntent } from "../../lib/dropPaths.js";
 import { filesFrom } from "../../lib/dropFiles.js";
+import { pathsText, richPasteToText, spokenText, textToContent } from "../../lib/composerText.js";
 import { useFileDrag } from "../../lib/useFileDrag.js";
 import { useDictation, PTT_LABEL } from "../../lib/useDictation.js";
 import {
@@ -72,12 +66,9 @@ import { useFsRoots } from "../../stores/fsRoots.js";
 import { useProjects } from "../../stores/projects.js";
 import { IconButton } from "../ui/IconButton.js";
 import { Button } from "../ui/Button.js";
-import { RowButton } from "../ui/RowButton.js";
 import { Select, type SelectInherit } from "../ui/Select.js";
 import { EffortGauge } from "../ui/EffortGauge.js";
-import { Chip } from "../ui/Chip.js";
 import { Tooltip } from "../ui/Tooltip.js";
-import { Spinner } from "../ui/Spinner.js";
 import { Popover, MenuItem } from "../ui/Popover.js";
 import { cn } from "../../lib/cn.js";
 import { composerPlaceholder, isTouchPrimary } from "../../lib/submitHint.js";
@@ -107,7 +98,6 @@ import { useLayoutMode } from "../../stores/layout.js";
 import { Drawer } from "../layout/Drawer.js";
 import { actions, uploadChatImage } from "../../lib/actions.js";
 import { useAssetSrc } from "../../lib/assetSrc.js";
-import { AssetImage } from "../ui/AssetImage.js";
 import { useEffectiveEffort } from "../../lib/effectiveEffort.js";
 import { EFFORT_OPTIONS } from "../../lib/efforts.js";
 import {
@@ -132,6 +122,12 @@ import { EffortChip } from "../agents/runVisuals.js";
 import { ContextMeter, ContextHint, ContextPanelBody } from "./ContextMeter.js";
 import { usePersonaPicker, PersonaRows, PersonaConfigureDialog } from "./PersonaControl.js";
 import { ModeControl, ModeMenu, modeLabel, modeIcon } from "./ModeControl.js";
+import { AttachmentStrip } from "./composer/AttachmentStrip.js";
+import { ComposerErrors } from "./composer/ComposerErrors.js";
+import { ProviderUnavailableNotice, QueuedNotices } from "./composer/ComposerNotices.js";
+import { ConfigBackRow } from "./composer/ConfigBackRow.js";
+import { DropOverlay } from "./composer/DropOverlay.js";
+import { StandDownRow } from "./composer/StandDownRow.js";
 
 /** The markup editor pulls in two annotation engines — lazy so they stay out of
     the initial bundle and only load when a thumbnail is actually opened. */
@@ -151,99 +147,6 @@ export interface ComposerProps {
 }
 
 /**
- * What the drop overlay promises, per outcome. Phrased as the result the user
- * gets, not the mechanism: "insert its path" is checkable against what lands in
- * the box a moment later, "read via webUtils" is not.
- */
-const DROP_COPY: Record<Exclude<DropIntent, null>, { icon: ReactNode; title: string; hint: string }> =
-  {
-    upload: {
-      icon: <Paperclip />,
-      title: "Drop to attach",
-      hint: "the file is uploaded and sent with your message",
-    },
-    path: {
-      icon: <FileCode2 />,
-      title: "Drop to insert the file path",
-      hint: "The agent reads the file itself — nothing is uploaded",
-    },
-  };
-
-/**
- * The mid-drag overlay. Covers the composer so the promise is unmissable, and
- * is `pointer-events-none` so it can't eat the drop it's advertising or bounce
- * the dragleave/dragenter pair underneath it.
- */
-function DropOverlay({ intent, armed }: { intent: Exclude<DropIntent, null>; armed: boolean }) {
-  const copy = DROP_COPY[intent];
-  return (
-    <div
-      className={cn(
-        "pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-1 rounded-lg",
-        "border-2 border-dashed transition-colors duration-150",
-        armed
-          ? "border-accent bg-panel-2/95"
-          : "border-accent-line bg-panel-2/80",
-      )}
-    >
-      <div
-        className={cn(
-          "flex items-center gap-2 text-base font-medium transition-colors",
-          armed ? "text-accent-hi" : "text-secondary",
-          "[&_svg]:size-4",
-        )}
-      >
-        {copy.icon}
-        {copy.title}
-      </div>
-      <div className="px-4 text-center text-xs text-faint">{copy.hint}</div>
-    </div>
-  );
-}
-
-/**
- * Turn pasted rich HTML into literal text for this plain-text composer. Hyperlinks
- * become markdown `[label](url)` — but only when the label differs from the bare URL,
- * so pasting a plain link stays a plain link rather than `[url](url)`. `<br>` and
- * block boundaries become newlines; everything else collapses to its text. The
- * markdown is kept literal on purpose: it's only interpreted when the message is
- * rendered, after send — never live in the box.
- */
-function richPasteToText(html: string): string {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  doc.querySelectorAll("a").forEach((a) => {
-    const href = a.getAttribute("href")?.trim() ?? "";
-    const label = (a.textContent ?? "").trim();
-    const linkable = /^(https?:|mailto:)/i.test(href);
-    a.replaceWith(
-      doc.createTextNode(linkable && label && label !== href ? `[${label}](${href})` : href || label),
-    );
-  });
-  doc.querySelectorAll("br").forEach((br) => br.replaceWith(doc.createTextNode("\n")));
-  // A block element implies a line break between its text and whatever follows.
-  doc
-    .querySelectorAll("p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote")
-    .forEach((el) => el.append(doc.createTextNode("\n")));
-  return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
-}
-
-const filenameOf = (img: ImageRef) => img.path.split(/[\\/]/).pop() ?? "image";
-
-/**
- * An attachment the agent READS rather than sees. Same rule as the server's
- * `splitAttachments`: a ref with no type is an image, because every one written
- * before files could be uploaded was.
- */
-const isFileRef = (ref: ImageRef) => !!ref.mimeType && mediaKind(ref.mimeType) !== "image";
-
-/** "PDF", "MD", … — the extension says more at a glance than `application/octet-stream`. */
-const fileTypeLabel = (ref: ImageRef) => {
-  const name = ref.alt ?? filenameOf(ref);
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot + 1).toUpperCase() : "file";
-};
-
-/**
  * True when the caret already sits in some other text field — a rename box, a
  * dialog, the command palette. Opening a chat auto-focuses the composer, and
  * that must never yank the cursor out from under someone mid-typing.
@@ -256,37 +159,6 @@ function typingElsewhere(editorDom: Element): boolean {
     el.tagName === "INPUT" ||
     el.tagName === "TEXTAREA" ||
     el.tagName === "SELECT"
-  );
-}
-
-/**
- * The header of a drilled-into options page. Shared by the popover and the
- * sheet, which differ only in row height — the popover is aimed with a pointer,
- * the sheet with a thumb.
- */
-function ConfigBackRow({
-  title,
-  dense,
-  onBack,
-}: {
-  title: string;
-  dense: boolean;
-  onBack: () => void;
-}) {
-  return (
-    <div className="mb-1 flex items-center gap-1 border-b border-line-soft pb-1.5">
-      <Button
-        variant="ghost"
-        onClick={onBack}
-        leftIcon={<ChevronLeft />}
-        className={dense ? "h-7 px-1.5 text-sm" : "h-11 px-2 text-base"}
-      >
-        Back
-      </Button>
-      <span className={cn("font-medium text-primary", dense ? "text-sm" : "text-base")}>
-        {title}
-      </span>
-    </div>
   );
 }
 
@@ -701,36 +573,23 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
 
   /** Insert literal text at the cursor, newlines becoming hard breaks. */
   const insertText = (text: string) => {
-    const content: JSONContent[] = [];
-    text.split("\n").forEach((part, i) => {
-      if (i > 0) content.push({ type: "hardBreak" });
-      if (part) content.push({ type: "text", text: part });
-    });
+    const content = textToContent(text);
     if (content.length) editor?.commands.insertContent(content);
   };
   insertRichRef.current = insertText;
 
-  /**
-   * Insert a dictated phrase at the cursor. Speech arrives as bare phrases with
-   * no spacing of its own, so we supply the join: a space before it unless the
-   * draft is empty or already ends in whitespace, and a trailing space so the
-   * next phrase — spoken or typed — doesn't run into this one.
-   */
+  /** Insert a dictated phrase at the cursor. */
   const insertSpoken = (text: string) => {
     if (!editor) return;
     const before = editor.state.doc.textBetween(0, editor.state.selection.from, "\n", " ");
-    insertText(before && !/\s$/.test(before) ? ` ${text} ` : `${text} `);
+    insertText(spokenText(before, text));
   };
   insertSpokenRef.current = insertSpoken;
 
-  /**
-   * Drop file paths into the message as text. One per line, with a trailing
-   * space so the cursor lands ready for the sentence that follows — the path is
-   * almost never the last thing someone types.
-   */
+  /** Drop file paths into the message as text. */
   const insertPaths = (paths: string[]) => {
     if (!paths.length) return;
-    insertText(`${paths.join("\n")} `);
+    insertText(pathsText(paths));
     editor?.commands.focus();
   };
 
@@ -1756,62 +1615,13 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
           CONTENTS and leaves its border and fill where they are - see SHELL
           ENTRANCE in index.css. */}
       <div data-shell-piece="composer" className="mx-auto w-full max-w-[860px]">
-      {/* Two different states, deliberately worded as such: a steered message is
-          already inside the running turn's input and may be read at any moment,
-          where a withheld one has not been handed over at all and cannot be seen
-          until the next turn starts. One chip for both would make the difference
-          between Steer and Queue invisible at exactly the moment it matters. */}
-      {queued > 0 && (
-        <div className="mb-2 flex items-center gap-2">
-          <Chip tone="accent" icon={<Layers />}>
-            {queued} steering
-          </Chip>
-          <span className="text-xs text-muted">
-            {queued === 1 ? "message" : "messages"} will inject into the current turn
-          </span>
-        </div>
-      )}
-      {pending > 0 && (
-        <div className="mb-2 flex items-center gap-2">
-          <Chip icon={SEND_MODE_ICON.queue}>{pending} waiting</Chip>
-          <span className="text-xs text-muted">
-            {pending === 1 ? "message" : "messages"} will send when this turn finishes
-          </span>
-        </div>
-      )}
-      {/* Provider unavailable — a STATE, not a toast (#426). It used to flash
-          "x is unavailable; using claude" and quietly move the chat to Claude
-          for good. Now the chat stays on its provider and says why it can't
-          run; it clears by itself when the provider comes back, and the way
-          out — another provider — is offered right here. */}
+      <QueuedNotices queued={queued} pending={pending} />
       {unavailable && (
-        <div
-          role="status"
-          data-testid="provider-unavailable"
-          className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-warn-line bg-warn-ghost px-3 py-2 text-xs text-secondary [&_svg]:size-3.5"
-        >
-          <span className="flex min-w-0 flex-1 items-center gap-2">
-            <TriangleAlert className="shrink-0 text-warn" />
-            <span className="min-w-0">
-              {unavailable.message}{" "}
-              <span className="text-muted">
-                {switchable.length
-                  ? "Switch provider to keep going, or bring this one back."
-                  : "No other provider is available — enable one in Settings → Plugins."}
-              </span>
-            </span>
-          </span>
-          {switchable.slice(0, 3).map((h) => (
-            <Button
-              key={h.kind}
-              size="sm"
-              leftIcon={<Cpu />}
-              onClick={() => switchProvider(h.kind)}
-            >
-              Switch to {providerFor(h.kind).label}
-            </Button>
-          ))}
-        </div>
+        <ProviderUnavailableNotice
+          message={unavailable.message}
+          switchable={switchable}
+          onSwitch={switchProvider}
+        />
       )}
 
       <div
@@ -1864,126 +1674,16 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
         {(over ?? (fileDrag.active ? fileDrag.intent : null)) && (
           <DropOverlay intent={(over ?? fileDrag.intent)!} armed={over !== null} />
         )}
-        {/* attachment strip */}
-        {(attachments.length > 0 || uploading > 0) && (
-          <div className="flex flex-wrap items-center gap-2 px-3 pt-2.5">
-            {attachments.map((img) => (
-              <div
-                key={img.id}
-                className="group/att relative flex items-center gap-2 rounded-md border border-line bg-inset py-1 pl-1 pr-2"
-              >
-                {isFileRef(img) ? (
-                  // A file has nothing to annotate — just say what it is.
-                  <span
-                    className="flex size-8 shrink-0 items-center justify-center rounded-[5px] border border-line-soft text-muted [&_svg]:size-4"
-                    aria-hidden
-                  >
-                    <FileIcon />
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setEditing(img)}
-                    title="Click to annotate or crop"
-                    aria-label="Edit image"
-                    className="group/thumb relative size-8 shrink-0 overflow-hidden rounded-[5px] border border-line-soft"
-                  >
-                    <AssetImage chatId={chat.id} img={img} className="size-full object-cover" />
-                    <span className="absolute inset-0 flex items-center justify-center bg-scrim text-primary opacity-0 transition-opacity group-hover/thumb:opacity-100 [&_svg]:size-3.5">
-                      <Pencil />
-                    </span>
-                  </button>
-                )}
-                <div className="leading-tight">
-                  <div className="max-w-[160px] truncate text-xs text-secondary" title={img.alt ?? filenameOf(img)}>
-                    {img.alt ?? filenameOf(img)}
-                  </div>
-                  <div className="cm-mono !text-2xs text-faint">
-                    {img.width && img.height
-                      ? `${img.width}×${img.height}`
-                      : isFileRef(img)
-                        ? fileTypeLabel(img)
-                        : (img.mimeType ?? "image")}
-                  </div>
-                </div>
-                <button
-                  onClick={() => removeAttachment(img.id)}
-                  className="ml-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover/att:opacity-100 [&_svg]:size-3"
-                  aria-label="remove attachment"
-                >
-                  <X />
-                </button>
-              </div>
-            ))}
-            {Array.from({ length: uploading }).map((_, i) => (
-              <div
-                key={`up-${i}`}
-                className="flex items-center gap-2 rounded-md border border-line bg-inset py-1 pl-2 pr-3"
-              >
-                <Spinner size={14} />
-                <span className="text-xs text-muted">uploading…</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <AttachmentStrip
+          chatId={chat.id}
+          attachments={attachments}
+          uploading={uploading}
+          onEdit={setEditing}
+          onRemove={removeAttachment}
+        />
+        <ComposerErrors error={error} dictation={dictation} persona={persona} />
 
-        {error && (
-          <div className="px-3 pt-2 text-xs text-danger" role="alert">
-            {error}
-          </div>
-        )}
-
-        {/* A failed mic is reported separately from `error` (send/upload
-            failures): the two are unrelated, and one must not clear the other. */}
-        {dictation.error && (
-          <div
-            className="flex items-start gap-2 px-3 pt-2 text-xs text-danger"
-            role="alert"
-          >
-            <span className="min-w-0 flex-1">{dictation.error}</span>
-            <button
-              onClick={dictation.dismissError}
-              aria-label="Dismiss"
-              className="shrink-0 text-faint hover:text-danger [&_svg]:size-3"
-            >
-              <X />
-            </button>
-          </div>
-        )}
-
-        {/* Persona failures get their own slot for the same reason. */}
-        {persona.error && (
-          <div className="flex items-center gap-2 px-3 pt-2 text-xs text-danger" role="alert">
-            <span className="min-w-0 flex-1">{persona.error}</span>
-            <IconButton tip="Dismiss" onClick={persona.dismissError} className="shrink-0">
-              <X />
-            </IconButton>
-          </div>
-        )}
-
-        {/* The stand-down row, in place of the text box — the control row
-            below it stays live and visible on purpose: deciding what to do
-            about the question means reading the model, the effort, the context
-            left and whether a turn is still running, and a bar that hid all of
-            that would be pushing you toward an answer with the evidence
-            removed. `RowButton`, not `Button`: this is a whole row that happens
-            to be clickable, and `Button` is `h-6 justify-center
-            whitespace-nowrap` with padding of its own. */}
-        {deferred && (
-          <RowButton
-            onClick={onStubTap}
-            aria-label={`Answer the question above, or ${reclaimHint} a message anyway`}
-            className="flex w-full items-center gap-2 px-3 pb-1 pt-2.5 text-xs text-muted hover:text-secondary"
-          >
-            <span className="flex w-full items-center gap-2 rounded-md border border-dashed border-line bg-inset/60 px-2.5 py-1.5">
-              <ArrowUp className="size-3.5 shrink-0" />
-              <span className="flex-1 truncate">Answer the question above</span>
-              <span className="shrink-0 text-2xs uppercase tracking-wide text-muted/70">
-                {reclaimHint}
-              </span>
-            </span>
-          </RowButton>
-        )}
+        {deferred && <StandDownRow reclaimHint={reclaimHint} onTap={onStubTap} />}
         {/* editor */}
         <div className={cn("cm-prose px-3 py-2.5", deferred && "hidden")}>
           <EditorContent editor={editor} />
