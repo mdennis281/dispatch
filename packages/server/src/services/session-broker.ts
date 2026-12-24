@@ -39,8 +39,7 @@ import {
   type PluginApprovalCard,
   type PluginApprovalDecision,
 } from "@dispatch/shared";
-import type { SentContext } from "@dispatch/shared";
-import { DISPATCH_INPUT_SUBTYPE, withRuntimeMcpReport } from "@dispatch/shared";
+import { DISPATCH_INPUT_SUBTYPE, guardRecoveryInput, withRuntimeMcpReport, type SentContext } from "@dispatch/shared";
 import {
   compactCommand,
   compactedText,
@@ -138,7 +137,6 @@ import type {
   HarnessAgentSpec,
   HarnessSessionSpec,
 } from "../harness/types.js";
-import { guardRecoveryInput } from "@dispatch/shared";
 import {
   ProviderUnavailableError,
   type Harness,
@@ -205,12 +203,7 @@ import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
 import { assembleMcpServers, sentMcpServers } from "./broker/mcp-servers.js";
-import {
-  addCompactFocus,
-  addStandingBlocks,
-  leadWithToolMap,
-  PromptBlocks,
-} from "./broker/prompt-blocks.js";
+import { addCompactFocus, addStandingBlocks, leadWithToolMap, PromptBlocks } from "./broker/prompt-blocks.js";
 import { PostureLookup } from "./broker/posture.js";
 import { sessionDirs } from "./broker/repo-resolver.js";
 import { SecretCards } from "./broker/secret-cards.js";
@@ -220,12 +213,7 @@ import { ToolGuards } from "./broker/tool-guards.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
-import {
-  outboxText,
-  splitAttachments,
-  peerReminder,
-  channelReminder,
-} from "./broker/message-text.js";
+import { channelReminder, outboxText, peerReminder, splitAttachments } from "./broker/message-text.js";
 import {
   toolPolicyKey,
   BUILTIN_MODE_PERMISSION,
@@ -1898,6 +1886,7 @@ export class SessionBroker {
     // button and an idle sweep both land here. `fork()` does the same thing one
     // screen down, for the same reason.
     session.resumeSessionId = session.sessionId;
+    session.startToken = undefined;
     // Already terminal — nothing to tear down. Never re-run onDone (that would
     // emit a duplicate "Session ended" attention item, e.g. from dispose()).
     if ((session.status === "done" || session.status === "error") && !session.started) {
@@ -1949,6 +1938,7 @@ export class SessionBroker {
     // Abandon any in-flight permission prompt (+ its card / attention item); the
     // forked turn starts fresh, so a stranded "allow?" would never resolve.
     this.drainPendingPermissions(session, "Session forked.");
+    session.startToken = undefined;
     session.activity.dispose(this.now());
     if (session.started && session.harnessSession) {
       const live = session.harnessSession;
@@ -2666,7 +2656,7 @@ export class SessionBroker {
     if (!session.started) {
       // Before `startQuery`, which awaits first: a message in that gap started a second process.
       session.started = true;
-      void this.startQuery(session);
+      void this.startQuery(session, (session.startToken = {}));
     } else {
       // Alive but idle → begin a fresh turn on the existing subprocess.
       this.flushOutbox(session);
@@ -2675,19 +2665,25 @@ export class SessionBroker {
     this.setStatus(session, "running", { state: "thinking", label: "thinking…" });
   }
 
-  private async startQuery(session: LiveSession): Promise<void> {
-    if (!(await this.withinOverallContextBudget(session))) return;
+  /** Asked by a start after each wait: has the session been stopped or forked since? */
+  private calledOff(session: LiveSession, start: object): boolean {
+    if (session.startToken === start) return false;
+    // `stop` cleaned up before this start copied its skills in. A newer start shares them.
+    if (!session.startToken) this.cleanupSkills(session);
+    return true;
+  }
+
+  private async startQuery(session: LiveSession, start: object): Promise<void> {
+    if (!(await this.withinOverallContextBudget(session, start)) || this.calledOff(session, start)) return;
     // Checked for EVERY provider, Claude included. Claude used to skip it
     // because it was the fallback and so was assumed always present; nothing
     // is assumed present now. `sendMessage` refused already if the provider
     // was gone then — this catches a provider that went away while the start
     // sat in the admission queue.
     const resolved = await this.resolveHarness(session);
-    if (!resolved.ok) {
-      this.onProviderUnavailable(session, resolved.unavailable);
-      return;
-    }
-    await this.startHarnessSession(session, resolved.harness);
+    if (this.calledOff(session, start)) return;
+    if (!resolved.ok) return this.onProviderUnavailable(session, resolved.unavailable);
+    await this.startHarnessSession(session, resolved.harness, start);
   }
 
   private flushOutbox(session: LiveSession): void {
@@ -2818,12 +2814,11 @@ export class SessionBroker {
   }
 
   /** Start a chat's runtime through its provider's harness adapter. */
-  private async startHarnessSession(session: LiveSession, harness: Harness): Promise<void> {
+  private async startHarnessSession(session: LiveSession, harness: Harness, start: object): Promise<void> {
     session.abortController = new AbortController();
-    session.started = true;
-
     try {
       const setup = await this.buildOptions(session);
+      if (this.calledOff(session, start)) return;
 
       // Dispatch's own servers travel to the harness in their own field, so the
       // adapter can attach them the way its runtime wants (in-process object vs
@@ -2978,6 +2973,7 @@ export class SessionBroker {
                 "runs and see which MCP tool the call is for."),
         );
       }
+      if (this.calledOff(session, start)) return;
       session.harnessSession = harness.createSession(spec);
       log.info("session started", { chatId: session.chatId, harness: harness.kind,
         resumed: session.resumeSessionId ? true : undefined, fork: session.fork || undefined });
@@ -2987,6 +2983,7 @@ export class SessionBroker {
       this.flushOutbox(session);
       session.runLoop = this.consumeHarness(session);
     } catch (err) {
+      if (this.calledOff(session, start)) return log.debug("a start that was called off failed", { chatId: session.chatId, err });
       session.managerGrant?.revoke();
       session.managerGrant = undefined;
       this.onError(session, err);
@@ -3217,8 +3214,9 @@ export class SessionBroker {
    * subprocess and will be spent in full the moment CI answers. Letting it off
    * the token budget would admit turns against memory that is already committed.
    */
-  private async withinOverallContextBudget(session: LiveSession): Promise<boolean> {
+  private async withinOverallContextBudget(session: LiveSession, start: object): Promise<boolean> {
     const settings = await this.store.settingsOrNull();
+    if (this.calledOff(session, start)) return false;
     const limit = settings?.harness?.contextLimits?.overallTokens;
     if (!limit) return true;
     const perChatLimit = settings?.harness?.contextLimits?.perChatTokens;
