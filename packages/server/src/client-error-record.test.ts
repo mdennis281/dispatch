@@ -60,6 +60,51 @@ describe("scrubMessage", () => {
     expect(scrubMessage("TypeError", "Converting circular structure to JSON")).toBe("Converting circular structure to JSON");
   });
 
+  it("withholds what an engine says when it prints a value with nothing around it", () => {
+    const t = "buy milk and call the bank";
+    const thrown = (run: () => unknown): Error => {
+      try { run(); } catch (e) { return e as Error; }
+      throw new Error("expected it to throw");
+    };
+    const any = t as never;
+    // Run and not quoted: the words are the engine's, and change with it.
+    for (const run of [
+      () => "status" in any, () => t in any, () => BigInt(t), () => new Map([any]), () => Map.prototype.get.call(any, 1),
+      () => class extends (any as new () => object) {}, () => new Promise(any), () => Object.create(any), () => Object.setPrototypeOf({}, any),
+      () => new Intl.DateTimeFormat("en", { timeZone: t }), () => new Intl.NumberFormat(t),
+      () => new Intl.NumberFormat("en", { style: "currency", currency: t }), () => new Intl.NumberFormat("en", { style: any }),
+      () => Object.defineProperty({}, "a", any), () => Object.defineProperty(Object.freeze({}), t, { value: 1 }),
+      () => Object.defineProperty({}, "a", { get: any }), () => Reflect.construct(any, []), () => new RegExp("a", t),
+      () => [1, 2].sort(any), () => [1].forEach(any), () => new Request(t), () => new Headers({ a: `\u0100\n${t}` }),
+    ]) {
+      const { name, message } = thrown(run);
+      expect(scrubMessage(name, message)).not.toMatch(/milk|bank/);
+    }
+    expect(scrubMessage("TypeError", "Failed to execute 'fetch' on 'Window': Failed to parse URL from buy milk")).not.toContain("milk");
+  });
+
+  it("keeps the engine's words for the crashes that matter", () => {
+    const o = {} as { a: { b: number; c: () => void }; list: number[]; x: () => void };
+    for (const [run, want] of [
+      [() => o.a.c(), "Cannot read properties of undefined (reading 'c')"],
+      [() => { o.a.b = 1; }, "Cannot set properties of undefined (setting 'b')"],
+      [() => o.x(), "o.x is not a function"],
+      [() => [...o.list], /^o\.list is not iterable|^Spread syntax/],
+      [() => new Array(-1), "Invalid array length"],
+      [() => new Date(NaN).toISOString(), "Invalid time value"],
+      [() => { const loop: { me?: unknown } = {}; loop.me = loop; JSON.stringify(loop); }, "Converting circular structure to JSON"],
+      [() => { (Object.freeze({ a: 1 }) as { a: number }).a = 2; }, "Cannot assign to read only property 'a' of object '#<Object>'"],
+    ] as Array<[() => unknown, string | RegExp]>) {
+      let kept = "";
+      try { run(); } catch (e) { kept = scrubMessage((e as Error).name, (e as Error).message); }
+      if (typeof want === "string") expect(kept).toBe(want);
+      else expect(kept).toMatch(want);
+    }
+    for (const safari of [
+      "undefined is not an object (evaluating 'a.b.c')", "o.x is not a function. (In 'o.x()', 'o.x' is undefined)", "Load failed", "Maximum call stack size exceeded.",
+    ]) expect(scrubMessage("TypeError", safari)).not.toContain("withheld");
+  });
+
   it("cuts an address at its query, drops inlined data, and keeps one short line", () => {
     expect(scrubMessage("Error", "Minified React error #31; visit https://react.dev/errors/31?args[]=buy%20milk for the full message"))
       .toBe("Minified React error #31; visit https://react.dev/errors/31 for the full message");

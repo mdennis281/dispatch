@@ -21,8 +21,10 @@ const MAX_MESSAGE = 300;
 const MAX_LINE = 500;
 const MAX_COMPONENTS = 6;
 
-/** What may stay between quotation marks: a name in the code, or nothing. */
-const quotable = (text: string) => text === "" || IDENTIFIER.test(text);
+/** What may stay between quotation marks: a name in the code, the kind of an object, or nothing. */
+const quotable = (text: string) => text === "" || IDENTIFIER.test(text) || OBJECT_KIND.test(text);
+/** How V8 names an object it will not print. */
+const OBJECT_KIND = /^(?:#<[\w$]{1,40}>|\[object [\w$]{1,40}\])$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]{0,39}(?:[.-][A-Za-z_$][\w$]{0,39}){0,4}$/;
 const QUOTES = ['"', "'", "`"];
 const wordy = (c: string | undefined) => c !== undefined && /\w/.test(c);
@@ -59,6 +61,36 @@ function inputFault(name: string, message: string): string | null {
   return where ? `Invalid JSON at ${where}` : "Invalid JSON";
 }
 
+/** The errors the language itself throws, with messages filled in from templates. */
+const ENGINE_ERRORS = new Set(["TypeError", "RangeError", "SyntaxError"]);
+/** A piece of source as an engine prints it, `a.b.c` or `(intermediate value).d`. No spaces, so no sentence. */
+const CODE = String.raw`(?:\(intermediate value\)|[\w$.[\]()]){1,80}`;
+/**
+ * The templates that hold no value, or hold one between quotes, where {@link unquote}
+ * has been already. All others are withheld. Listing the bad ones instead is a losing
+ * game: `Iterator value <text> is not an entry object` and some 25 more print what they
+ * were given with nothing around it.
+ */
+const VALUE_FREE = [
+  new RegExp(`^${CODE} is (?:null|undefined|not (?:a function|a constructor|iterable|defined|an object|an Object))`
+    + String.raw`(?: or its return value is not iterable)?\.?(?: \((?:In|evaluating|near|cannot read property) [^\n]{1,200}\))?$`),
+  new RegExp(`^can't access property "[^"]*", ${CODE} is (?:null|undefined)$`),
+  /^Cannot (?:read|set) properties of (?:undefined|null)(?: \((?:reading|setting) '[^']*'\))?$/,
+  /^Cannot destructure (?:property )?'[^']*'(?: of '[^']*')? as it is (?:undefined|null)\.$/,
+  /^Cannot convert (?:undefined or null to object|a Symbol value to a \w+|object to primitive value)$/,
+  /^Cannot (?:assign to read only|delete|create) property '[^']*' (?:of|on) [\w#<>]{1,40}(?: '[^']*')?$/,
+  /^Class constructor \w{1,60} cannot be invoked without 'new'$/,
+  /^(?:Maximum call stack size exceeded|too much recursion|Invalid (?:array|string) length|Invalid time value)\.?$/,
+  /^(?:Assignment to constant variable|Illegal (?:invocation|constructor)|Reduce of empty array with no initial value)\.?$/,
+  /^(?:Converting circular structure to JSON|cyclic object value)$/,
+  /^Failed to (?:execute '[^']*' on|construct|read the '[^']*' property from) '[^']*': (?!Failed to parse URL)/,
+  /^(?:Failed to fetch|error loading)(?: dynamically imported module: \S+)?$/,
+  /^(?:Load failed|Importing a module script failed\.|NetworkError when attempting to fetch resource\.)$/,
+  /^Unexpected (?:end of input|(?:token|identifier) '[^']*')$/,
+  /^The requested module '[^']*' does not provide an export named '[^']*'$/,
+];
+const WITHHELD = "message withheld, it may hold a value";
+
 export function scrubMessage(name: string, message: string): string {
   const fault = inputFault(name, message);
   if (fault) return fault;
@@ -67,6 +99,7 @@ export function scrubMessage(name: string, message: string): string {
     .replace(/\b(data|blob):[^\s"'`)]+/g, "$1:…")
     .replace(/[?#][^\s"'`)=]{1,80}=[^\s"'`)]*/g, "");
   for (const quote of QUOTES) out = unquote(out, quote);
+  if (ENGINE_ERRORS.has(name) && !VALUE_FREE.some((known) => known.test(out))) return WITHHELD;
   return out.length > MAX_MESSAGE ? `${out.slice(0, MAX_MESSAGE - 1)}…` : out;
 }
 
