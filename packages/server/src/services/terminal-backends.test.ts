@@ -139,7 +139,7 @@ function setup(
     },
   });
   registry.onDetach((id) => svc.detachBackend(id));
-  // As container.ts wires it.
+  // As wiring/terminals.ts wires it.
   registry.onChange((id, change) => svc.backendChanged(id, change));
   services.push(svc);
   return { registry, svc, local, chats, projectDefaults, allowed, branchAsked };
