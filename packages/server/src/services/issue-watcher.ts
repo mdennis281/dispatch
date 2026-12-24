@@ -303,6 +303,7 @@ export class IssueWatcher {
     // Settle BEFORE counting: an issue the last chat closed or parked is a slot
     // this poll can use, not one it should wait a full interval to notice.
     await this.settle(tracker, policy, claims, open, now);
+    if (this.disposed) return result;
     // Anything this instance took and is not finished with, whose chat is
     // still around. A chat that vanished without a `chat-deleted` (a crash, a
     // hand-deleted file) drops out of the count here rather than holding a
@@ -370,7 +371,7 @@ export class IssueWatcher {
     adjective: "new" | "",
   ): Promise<Omit<IssueTakeResult, "projectId">> {
     const out: Omit<IssueTakeResult, "projectId"> = { taken: [], refused: [] };
-    if (!candidates.length) return out;
+    if (!candidates.length || this.disposed) return out;
     // Claim in the store first: a second poll landing right now gets the rest.
     const taken = await this.store.claimIssues(
       candidates.map((issue) => ({
@@ -404,6 +405,14 @@ export class IssueWatcher {
         await this.store.updateIssueClaim(key, { state: "failed", note: `label: ${msg(err)}`, updatedAt: now });
         out.refused.push({ number: issue.number, reason: `could not label: ${msg(err)}` });
       }
+      if (this.disposed) break;
+    }
+    // `drain` waits 5 s, and one label write may take longer. No chat may start on
+    // a server that is closing, so the claims are left at `claimed` with no chat:
+    // what a crash leaves, and what `reapInterrupted` undoes on the next boot.
+    if (this.disposed) {
+      out.refused.push(...batch.map((i) => ({ number: i.number, reason: "the server is shutting down" })));
+      return out;
     }
     if (!batch.length) return out;
 
@@ -618,7 +627,12 @@ export class IssueWatcher {
     const label = policy.claimLabel.toLowerCase();
     for (const c of claims) {
       if (c.state !== "working" && c.state !== "parked") continue;
-      const issue = openByNumber.get(c.number) ?? (await tracker.get(c.number).catch(() => null));
+      // `undefined` is a read that FAILED and says nothing about the issue. Taken
+      // for "no longer open", a single timed-out `gh` marked live work as done.
+      const issue = openByNumber.get(c.number) ?? (await tracker.get(c.number).catch(log.swallow(
+        "issue unreadable; its claim is left as it is", { projectId: c.projectId, number: c.number }, { every: 10 * 60_000 })));
+      if (this.disposed) return;
+      if (issue === undefined) continue;
       let next: IssueClaim["state"] | null = null;
       const labelled = issue?.labels.some((l) => l.toLowerCase() === label) ?? false;
       if (!issue || issue.state !== "open") next = "done";

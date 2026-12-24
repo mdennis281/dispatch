@@ -67,7 +67,7 @@ export interface ExecResult {
 export type ExecaLike = (
   file: string,
   args?: readonly string[],
-  options?: { cwd?: string; reject?: boolean; env?: NodeJS.ProcessEnv },
+  options?: { cwd?: string; reject?: boolean; env?: NodeJS.ProcessEnv; timeout?: number },
 ) => Promise<ExecResult>;
 
 /* --------------------------------------------------------------------- consts */
@@ -2688,7 +2688,7 @@ export class GitHubService {
     const parts = cmdline.trim().split(/\s+/);
     const [cmd, ...args] = parts;
     if (!cmd) throw new Error("runCommand: empty command");
-    const res = await this.exec(cmd, args, { cwd, reject: false });
+    const res = await this.exec(cmd, args, { cwd, reject: false, timeout: 0 }); // 0: see gh-exec.ts
     if (res.exitCode !== 0) {
       const detail = (res.stderr || res.stdout || "").trim().slice(0, 500);
       throw new Error(`command \`${cmdline}\` failed (exit ${res.exitCode}): ${detail}`);

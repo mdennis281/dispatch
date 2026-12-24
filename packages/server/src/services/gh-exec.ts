@@ -22,16 +22,23 @@ export const GH_SLOW_TIMEOUT_MS = 120_000;
 /** A push runs the repo's pre-push hook, and that may be its whole test suite. */
 export const GIT_PUSH_TIMEOUT_MS = 10 * 60_000;
 
-export function ghTimeoutFor(file: string, args: readonly string[]): number {
+/** The deadline for one call, or undefined for a program this file knows nothing about. */
+export function ghTimeoutFor(file: string, args: readonly string[]): number | undefined {
+  if (file !== "gh" && file !== "git") return undefined;
   if (file === "git" && args.includes("push")) return GIT_PUSH_TIMEOUT_MS;
   if (args.some((a) => a.endsWith("/logs"))) return GH_SLOW_TIMEOUT_MS;
   return isCoalescibleRead(file, args) ? GH_READ_TIMEOUT_MS : GH_SLOW_TIMEOUT_MS;
 }
 
+/**
+ * An explicit `timeout` wins, and 0 means none. That is what a project's own ship
+ * command passes: `pnpm ship` may build, test and push, and killing it partway
+ * could leave a push half done.
+ */
 export const ghExec: ExecaLike = (file, args = [], options) =>
   execBinary(file, args as string[], {
     cwd: options?.cwd,
     reject: options?.reject,
     env: options?.env,
-    timeout: ghTimeoutFor(file, args),
+    timeout: options?.timeout ?? ghTimeoutFor(file, args),
   }) as unknown as ReturnType<ExecaLike>;

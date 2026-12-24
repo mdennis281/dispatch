@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { execBinary, resetSpawnGate, setSpawnImplForTest } from "./exec-binary.js";
 import { withDeadline } from "./exec-deadline.js";
 import { GH_READ_TIMEOUT_MS, GH_SLOW_TIMEOUT_MS, GIT_PUSH_TIMEOUT_MS, ghExec, ghTimeoutFor } from "./gh-exec.js";
@@ -92,6 +92,26 @@ describe("ghExec", () => {
     expect(ghTimeoutFor("gh", ["api", "repos/o/r/actions/jobs/1/logs"])).toBe(GH_SLOW_TIMEOUT_MS);
     // A pre-push hook may be a whole test suite.
     expect(ghTimeoutFor("git", ["push", "--set-upstream", "origin", "b"])).toBe(GIT_PUSH_TIMEOUT_MS);
+  });
+
+  it("puts no deadline on a project's own ship command, however it is spelled", async () => {
+    // `GitHubService.ship` runs `pnpm ship` through here: build, test, push. Two
+    // minutes in, a deadline would have killed it partway, maybe mid-push.
+    expect(ghTimeoutFor("pnpm", ["ship"])).toBeUndefined();
+    const c = child();
+    setSpawnImplForTest(() => c);
+    vi.useFakeTimers();
+    try {
+      const run = ghExec("git", ["ship"], { reject: false, timeout: 0 });
+      let settled = false;
+      void run.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+      expect(settled).toBe(false);
+      c.end({ exitCode: 0, stdout: "shipped" });
+      expect((await run).stdout).toBe("shipped");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("still runs the command", async () => {

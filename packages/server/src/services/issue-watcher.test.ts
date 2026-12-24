@@ -487,3 +487,58 @@ describe("IssueWatcher", () => {
     });
   });
 });
+
+describe("IssueWatcher — a tracker that is slow or failing", () => {
+  /** One new issue waiting for a watcher that is past its baseline. */
+  async function withNewIssue() {
+    const open: Issue[] = [];
+    const t = watcher({ open });
+    await t.enrol();
+    open.push(issue(50, { createdAt: new Date(T0 + 1).toISOString() }));
+    t.clock.now = T0 + HOUR;
+    return { ...t, open };
+  }
+  const KEY = "github:acme/api#50";
+
+  it("starts no chat when shutdown lands during the label write, and leaves what the next boot reaps", async () => {
+    const t = await withNewIssue();
+    const real = t.update.getMockImplementation()!;
+    t.update.mockImplementationOnce(async (n, patch) => {
+      t.w.dispose(); // `drain` gives up after 5 s; this write can take far longer
+      return real(n, patch);
+    });
+    const r = await t.w.pollNow("p1");
+    expect(t.spawns).toEqual([]);
+    expect(r.taken).toEqual([]);
+    const claim = t.claims.get(KEY)!;
+    expect(claim.state).toBe("claimed");
+    expect(claim.chatId).toBeUndefined();
+  });
+
+  it("claims nothing when shutdown lands while the open issues are being read", async () => {
+    const t = await withNewIssue();
+    vi.mocked(t.tracker.list).mockImplementationOnce(async () => {
+      t.w.dispose();
+      return t.open;
+    });
+    await t.w.pollNow("p1");
+    expect(t.claims.size).toBe(0);
+    expect(t.update).not.toHaveBeenCalled();
+  });
+
+  it("leaves live work alone when its issue cannot be read", async () => {
+    const t = await withNewIssue();
+    expect((await t.w.pollNow("p1")).taken).toEqual([50]);
+    // Off the open list, so `settle` asks for it by number; the first ask times out.
+    const [closed] = t.open.splice(0);
+    vi.mocked(t.tracker.get).mockRejectedValueOnce(new Error("gh issue view timed out after 60000ms"));
+    t.clock.now = T0 + 2 * HOUR;
+    await t.w.pollNow("p1");
+    expect(t.claims.get(KEY)!.state).toBe("working");
+    // A read that answers does settle it.
+    vi.mocked(t.tracker.get).mockResolvedValueOnce({ ...closed!, state: "closed" });
+    t.clock.now = T0 + 3 * HOUR;
+    await t.w.pollNow("p1");
+    expect(t.claims.get(KEY)!.state).toBe("done");
+  });
+});
