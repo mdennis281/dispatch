@@ -22,10 +22,12 @@
  * client that wants to show or open a config file must read it from here rather
  * than composing `<repoPath>/.dispatch` for itself.
  */
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import * as z from "zod";
 import {
+  HttpError,
   isGlobalProject,
   ProjectAgentContextSchema,
   ProjectConfigLocationSchema,
@@ -43,32 +45,47 @@ import {
   type ProjectSettingSaveResult,
 } from "../services/workflow-writer.js";
 import { safeArchivePath } from "../services/project-config-archive.js";
+import { ProjectConfigError } from "../services/project-config-errors.js";
+import { fileFault } from "../services/git-errors.js";
+import { projectOr404 } from "../http/lookups.js";
+import { parseBody, parseQuery, requiredText, ValidationError } from "../http/validate.js";
 import { requestRole } from "./role-gate.js";
 import { redactConfigSecrets } from "../viewer-policy.js";
 
+const ShellFilterBody = z.object({ shellFilter: ShellTranscriptFilterSchema.nullable() });
+const ItemQuery = z.object({ rel: requiredText });
+const ScaffoldBody = z.object({ force: z.boolean().optional() });
+const LocationBody = z.object({ location: ProjectConfigLocationSchema });
+const ImportBody = z.object({ data: requiredText });
+
 /**
- * Run one project-setting writer and answer the way every `PUT …/config/<block>`
- * route does: 404 for an unknown project, a `project-update` on the bus so every
- * open client re-renders the saved state, and the save result.
+ * Run one project-setting writer the way every `PUT …/config/<block>` route
+ * does: 404 for an unknown project, a `project-update` on the bus so every open
+ * client re-renders the saved state, and the save result.
  *
- * A writer that throws is a 400 with the real reason rather than a 500: the
- * usual cause is a hand-broken `project.yaml` or a project with no config dir
- * yet, and both are things the user can fix and then save again.
+ * What a writer refuses is a `ProjectConfigError`, a 400 with the reason.
  */
-export async function replySettingSave(
+export async function saveSetting(
   app: FastifyInstance,
-  reply: FastifyReply,
   save: () => Promise<ProjectSettingSaveResult | null>,
-): Promise<ProjectSettingSaveResult | FastifyReply> {
-  try {
-    const out = await save();
-    if (!out) return reply.code(404).send({ error: "project not found" });
-    app.services.bus.publish({ type: "project-update", project: out.project });
-    return out;
-  } catch (err) {
-    return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
-  }
+): Promise<ProjectSettingSaveResult> {
+  const out = found(await save());
+  app.services.bus.publish({ type: "project-update", project: out.project });
+  return out;
 }
+
+/** What a service hands back for a project that exists. */
+function found<T>(out: T | null): T {
+  if (out === null) throw new HttpError(404, "project not found");
+  return out;
+}
+
+/** A whole block to store, or null to remove it: what a `null` body, or none, means. */
+function blockOrNull<S extends z.ZodType>(req: { body: unknown }, schema: S): z.output<S> | null {
+  return req.body == null ? null : parseBody(req, schema);
+}
+
+type ProjectParams = { Params: { id: string } };
 
 export function registerProjectConfigRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
@@ -96,223 +113,114 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
    * has no config surface in the UI to break, and `GET /api/projects/:id`
    * still answers for chat rendering.
    */
-  app.addHook("preHandler", async (req, reply) => {
+  app.addHook("preHandler", async (req) => {
     const pattern = req.routeOptions?.url;
     if (!pattern?.startsWith("/api/projects/:id/config")) return;
     const id = (req.params as { id?: string } | undefined)?.id;
-    if (!isGlobalProject(id)) return;
-    return reply
-      .code(400)
-      .send({ error: `"${id}" is the global chat and has no project config` });
+    if (isGlobalProject(id)) throw new HttpError(400, `"${id}" is the global chat and has no project config`);
   });
 
-  app.get<{ Params: { id: string } }>(
-    "/api/projects/:id/config",
-    async (req, reply) => {
-      const project = await store.projectOrNull(req.params.id);
-      if (!project) return reply.code(404).send({ error: "project not found" });
-      const result = projectConfig.get(req.params.id) ?? (await projectConfig.reload(req.params.id));
-      // Served redacted rather than refused to a viewer: the chat view reads it
-      // (sub-apps, posture, injected context), but MCP `env`/`headers` and
-      // sub-app `env` are where a literal API key ends up.
-      return requestRole(req.authIdentity) === "viewer" ? redactConfigSecrets(result) : result;
-    },
-  );
+  app.get<ProjectParams>("/api/projects/:id/config", async (req) => {
+    await projectOr404(store, req.params.id);
+    const result = projectConfig.get(req.params.id) ?? (await projectConfig.reload(req.params.id));
+    // Served redacted rather than refused to a viewer: the chat view reads it
+    // (sub-apps, posture, injected context), but MCP `env`/`headers` and
+    // sub-app `env` are where a literal API key ends up.
+    return requestRole(req.authIdentity) === "viewer" ? redactConfigSecrets(result) : result;
+  });
 
   // Save the project's workflow block. Routed to the manifest when the repo has
   // one (else `.data`) — see workflow-writer: writing a manifest-backed project
   // to `.data` reverts on the next config reload, which reads as "it didn't save".
-  app.put<{ Params: { id: string } }>(
-    "/api/projects/:id/config/workflow",
-    async (req, reply) => {
-      const parsed = WorkflowConfigSchema.safeParse(req.body ?? {});
-      if (!parsed.success) {
-        return reply.code(400).send({ error: parsed.error.message });
-      }
-      return replySettingSave(app, reply, () =>
-        saveProjectWorkflow({ store, projectConfig }, req.params.id, parsed.data),
-      );
-    },
-  );
+  app.put<ProjectParams>("/api/projects/:id/config/workflow", async (req) => {
+    const workflow = parseBody(req, WorkflowConfigSchema);
+    return saveSetting(app, () => saveProjectWorkflow({ store, projectConfig }, req.params.id, workflow));
+  });
 
-  app.put<{ Params: { id: string } }>(
-    "/api/projects/:id/config/shell-filter",
-    async (req, reply) => {
-      const body = req.body as { shellFilter?: unknown } | undefined;
-      if (!body || !Object.prototype.hasOwnProperty.call(body, "shellFilter")) {
-        return reply.code(400).send({ error: "shellFilter is required (use null to inherit)" });
-      }
-      const raw = body.shellFilter;
-      const parsed = raw === null
-        ? { success: true as const, data: undefined }
-        : ShellTranscriptFilterSchema.safeParse(raw);
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      return replySettingSave(app, reply, () =>
-        saveProjectShellFilter({ store, projectConfig }, req.params.id, parsed.data),
-      );
-    },
-  );
+  // `shellFilter` has to be there: null means inherit, and leaving it out means nothing.
+  app.put<ProjectParams>("/api/projects/:id/config/shell-filter", async (req) => {
+    const { shellFilter } = parseBody(req, ShellFilterBody);
+    return saveSetting(app, () =>
+      saveProjectShellFilter({ store, projectConfig }, req.params.id, shellFilter ?? undefined));
+  });
 
   // The project layer of every layered setting — `defaults.{harness,mode,effort,
   // model,showInjectedContext,shellFilter}` and `spawnChat.autoApprove` — as one
   // patch. `null` per key removes it (inherit from the app). Manifest-only: see
   // `saveProjectDefaults` for why there is no `.data` fallback here.
-  app.put<{ Params: { id: string } }>(
-    "/api/projects/:id/config/defaults",
-    async (req, reply) => {
-      const parsed = ProjectDefaultsPatchSchema.safeParse(req.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      return replySettingSave(app, reply, () =>
-        saveProjectDefaults({ store, projectConfig }, req.params.id, parsed.data),
-      );
-    },
-  );
+  app.put<ProjectParams>("/api/projects/:id/config/defaults", async (req) => {
+    const patch = parseBody(req, ProjectDefaultsPatchSchema);
+    return saveSetting(app, () => saveProjectDefaults({ store, projectConfig }, req.params.id, patch));
+  });
 
   // This repo's overrides for what rides on every turn — the house-rules cap and
   // mode, and the memory-surfacing budget. Whole-block replace; a `null` body
   // removes the block (inherit the app settings for everything).
-  app.put<{ Params: { id: string } }>(
-    "/api/projects/:id/config/agent-context",
-    async (req, reply) => {
-      const body = req.body == null ? null : ProjectAgentContextSchema.safeParse(req.body);
-      if (body && !body.success) return reply.code(400).send({ error: body.error.message });
-      return replySettingSave(app, reply, () =>
-        saveProjectAgentContext({ store, projectConfig }, req.params.id, body ? body.data : null),
-      );
-    },
-  );
+  app.put<ProjectParams>("/api/projects/:id/config/agent-context", async (req) => {
+    const block = blockOrNull(req, ProjectAgentContextSchema);
+    return saveSetting(app, () => saveProjectAgentContext({ store, projectConfig }, req.params.id, block));
+  });
 
   // This repo's load cap and browser artifact-cache budgets. Whole-block
   // replace; a `null` body removes the block (inherit the app values).
-  app.put<{ Params: { id: string } }>(
-    "/api/projects/:id/config/retention",
-    async (req, reply) => {
-      const body = req.body == null ? null : ProjectRetentionSchema.safeParse(req.body);
-      if (body && !body.success) return reply.code(400).send({ error: body.error.message });
-      return replySettingSave(app, reply, () =>
-        saveProjectRetention({ store, projectConfig }, req.params.id, body ? body.data : null),
-      );
-    },
-  );
+  app.put<ProjectParams>("/api/projects/:id/config/retention", async (req) => {
+    const block = blockOrNull(req, ProjectRetentionSchema);
+    return saveSetting(app, () => saveProjectRetention({ store, projectConfig }, req.params.id, block));
+  });
 
   // Delete one file (or skill directory) from the project's config dir. `rel` is
   // relative to that dir and traversal-guarded, so this endpoint can only ever
   // reach inside `.dispatch/` — never the rest of the repo.
-  app.delete<{ Params: { id: string }; Querystring: { rel?: string } }>(
-    "/api/projects/:id/config/item",
-    async (req, reply) => {
-      const project = await store.projectOrNull(req.params.id);
-      if (!project) return reply.code(404).send({ error: "project not found" });
-      const sourceDir = projectConfig.get(req.params.id)?.sourceDir;
-      if (!sourceDir) return reply.code(400).send({ error: "project has no config dir" });
+  app.delete<ProjectParams>("/api/projects/:id/config/item", async (req) => {
+    const rel = safeArchivePath(parseQuery(req, ItemQuery).rel);
+    if (!rel) throw new ValidationError("invalid path");
+    await projectOr404(store, req.params.id);
+    const sourceDir = projectConfig.get(req.params.id)?.sourceDir;
+    if (!sourceDir) throw new ProjectConfigError("project has no config dir");
+    // The manifest is the config — deleting it orphans everything else. Edit it
+    // (or remove the whole dir) instead.
+    if (rel === "project.yaml") throw new ProjectConfigError("refusing to delete project.yaml");
+    await rm(join(sourceDir, rel), { recursive: true, force: true }).catch((err: unknown) => {
+      throw fileFault("delete", rel, err);
+    });
+    return projectConfig.reload(req.params.id);
+  });
 
-      const rel = safeArchivePath(req.query.rel ?? "");
-      if (!rel) return reply.code(400).send({ error: "invalid path" });
-      // The manifest is the config — deleting it orphans everything else. Edit it
-      // (or remove the whole dir) instead.
-      if (rel === "project.yaml") {
-        return reply.code(400).send({ error: "refusing to delete project.yaml" });
-      }
-      try {
-        await rm(join(sourceDir, rel), { recursive: true, force: true });
-      } catch (err) {
-        return reply
-          .code(400)
-          .send({ error: err instanceof Error ? err.message : String(err) });
-      }
-      return projectConfig.reload(req.params.id);
-    },
-  );
-
-  app.post<{ Params: { id: string } }>(
-    "/api/projects/:id/config/reload",
-    async (req, reply) => {
-      const project = await store.projectOrNull(req.params.id);
-      if (!project) return reply.code(404).send({ error: "project not found" });
-      return projectConfig.reload(req.params.id);
-    },
-  );
+  app.post<ProjectParams>("/api/projects/:id/config/reload", async (req) => {
+    await projectOr404(store, req.params.id);
+    return projectConfig.reload(req.params.id);
+  });
 
   // Scaffold a `.dispatch/` from the project's `.data` record. `force`
   // rewrites an existing one; otherwise an existing dir is left untouched
   // (`created: false`) and just reloaded.
-  app.post<{ Params: { id: string }; Body?: { force?: boolean } }>(
-    "/api/projects/:id/config/scaffold",
-    async (req, reply) => {
-      const force = !!(req.body as { force?: boolean } | undefined)?.force;
-      const out = await projectConfigArchive.scaffold(req.params.id, { force });
-      if (!out) return reply.code(404).send({ error: "project not found" });
-      return out;
-    },
-  );
+  app.post<ProjectParams>("/api/projects/:id/config/scaffold", async (req) => {
+    const { force } = parseBody(req, ScaffoldBody);
+    return found(await projectConfigArchive.scaffold(req.params.id, { force: force === true }));
+  });
 
   // Move the config dir between the repo and the install's own config root,
   // copying the tree across so nothing is stranded. Idempotent: asking for the
   // location a project is already pinned to just reloads.
-  app.post<{ Params: { id: string }; Body?: { location?: string } }>(
-    "/api/projects/:id/config/location",
-    async (req, reply) => {
-      const parsed = ProjectConfigLocationSchema.safeParse(
-        (req.body as { location?: string } | undefined)?.location,
-      );
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'location must be "repo" or "external"' });
-      }
-      try {
-        const out = await projectConfigArchive.relocate(req.params.id, parsed.data);
-        if (!out) return reply.code(404).send({ error: "project not found" });
-        return out;
-      } catch (err) {
-        // A refused move (no repo to move INTO) is the caller's problem to see,
-        // not a 500 — the UI shows the reason on the button they pressed.
-        return reply
-          .code(400)
-          .send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.post<ProjectParams>("/api/projects/:id/config/location", async (req) => {
+    const { location } = parseBody(req, LocationBody);
+    return found(await projectConfigArchive.relocate(req.params.id, location));
+  });
 
   // Export the project's `.dispatch/` as a `.dispatch` zip (binary download).
-  app.get<{ Params: { id: string } }>(
-    "/api/projects/:id/config/export",
-    async (req, reply) => {
-      const out = await projectConfigArchive.exportArchive(req.params.id);
-      if (!out) return reply.code(404).send({ error: "project not found" });
-      reply.header("content-type", "application/zip");
-      reply.header(
-        "content-disposition",
-        `attachment; filename="${out.filename}"`,
-      );
-      return reply.send(out.buffer);
-    },
-  );
+  app.get<ProjectParams>("/api/projects/:id/config/export", async (req, reply) => {
+    const out = found(await projectConfigArchive.exportArchive(req.params.id));
+    reply.header("content-type", "application/zip");
+    reply.header("content-disposition", `attachment; filename="${out.filename}"`);
+    return reply.send(out.buffer);
+  });
 
   // Import an archive (base64 in the JSON body) into the project's
   // `.dispatch/`, then reload. Overlays existing files; path-guarded.
-  app.post<{ Params: { id: string }; Body?: { data?: string } }>(
-    "/api/projects/:id/config/import",
-    async (req, reply) => {
-      const data = (req.body as { data?: string } | undefined)?.data;
-      if (typeof data !== "string" || !data) {
-        return reply.code(400).send({ error: "data (base64 archive) required" });
-      }
-      const b64 = /^data:[^;,]*;base64,(.*)$/s.exec(data)?.[1] ?? data;
-      let buffer: Buffer;
-      try {
-        buffer = Buffer.from(b64, "base64");
-      } catch {
-        return reply.code(400).send({ error: "invalid base64 payload" });
-      }
-      if (!buffer.length) return reply.code(400).send({ error: "empty archive" });
-      try {
-        const out = await projectConfigArchive.importArchive(req.params.id, buffer);
-        if (!out) return reply.code(404).send({ error: "project not found" });
-        return out;
-      } catch (err) {
-        return reply
-          .code(400)
-          .send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.post<ProjectParams>("/api/projects/:id/config/import", async (req) => {
+    const { data } = parseBody(req, ImportBody);
+    const buffer = Buffer.from(/^data:[^;,]*;base64,(.*)$/s.exec(data)?.[1] ?? data, "base64");
+    if (!buffer.length) throw new ValidationError("empty archive");
+    return found(await projectConfigArchive.importArchive(req.params.id, buffer));
+  });
 }

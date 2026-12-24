@@ -82,17 +82,17 @@ describe("projects", () => {
       "DELETE /api/projects/nope",
       `DELETE /api/projects/${GLOBAL_PROJECT_ID}`,
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/projects | [ { "expected": "string", "code": "invalid_type", "path": [ "name" ], "message": "Invalid input: expected string, received undefined" }, { "expected": "string",…
-      400 POST /api/projects {"name":"x","repoPath":5,"worktreeRoot":"wt"} | [ { "expected": "string", "code": "invalid_type", "path": [ "repoPath" ], "message": "Invalid input: expected string, received number" } ]
+      "400 POST /api/projects | name, repoPath and worktreeRoot required
+      400 POST /api/projects {"name":"x","repoPath":5,"worktreeRoot":"wt"} | repoPath must be text
       400 POST /api/projects {"name":"x","repoPath":"relative/path","worktreeRoot":"wt"} | could not create relative/path: repo path must be absolute
       400 POST /api/projects {"id":"__global__","name":"x","repoPath":"<dir>/g","worktreeRoot":"wt"} | "__global__" is reserved for the global chat
       400 POST /api/projects {"id":"../x","name":"x","repoPath":"<dir>/g","worktreeRoot":"wt"} | invalid project id
-      404 GET /api/projects/nope | not found
+      404 GET /api/projects/nope | project not found
       400 GET /api/projects/..%2Fx | invalid project id
-      404 GET /api/projects/nope/worktrees | not found
-      400 PUT /api/projects/new {"name":"x"} | [ { "expected": "string", "code": "invalid_type", "path": [ "repoPath" ], "message": "Invalid input: expected string, received undefined" }, { "expected": "stri…
-      400 PUT /api/projects/good {"name":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "name" ], "message": "Invalid input: expected string, received number" } ]
-      400 PUT /api/projects/good {"subApps":"none"} | [ { "expected": "array", "code": "invalid_type", "path": [ "subApps" ], "message": "Invalid input: expected array, received string" } ]
+      404 GET /api/projects/nope/worktrees | project not found
+      400 PUT /api/projects/new {"name":"x"} | repoPath and worktreeRoot required
+      400 PUT /api/projects/good {"name":5} | name must be text
+      400 PUT /api/projects/good {"subApps":"none"} | subApps must be a list
       400 PUT /api/projects/__global__ {"name":"x","repoPath":"<dir>","worktreeRoot":"wt"} | "__global__" is reserved and cannot be created, edited or deleted
       204 DELETE /api/projects/nope | ok
       400 DELETE /api/projects/__global__ | "__global__" is reserved and cannot be created, edited or deleted"
@@ -104,7 +104,7 @@ describe("projects", () => {
     vi.spyOn(app.services.worktrees, "list").mockRejectedValue(bug());
     expect([first, await ask(["GET /api/projects/plain/worktrees"])].join("\n")).toMatchInlineSnapshot(`
       "502 GET /api/projects/plain/worktrees | git worktree list --porcelain failed (exit 128): fatal: not a git repository (or any of the parent directories): .git
-      502 GET /api/projects/plain/worktrees | Cannot read properties of undefined (reading 'secret')"
+      500 GET /api/projects/plain/worktrees | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
 });
@@ -131,17 +131,19 @@ describe("project config", () => {
       ["PUT /api/projects/good/config/agent-context", { houseRules: 5, fullLimit: "x" }],
       ["PUT /api/projects/good/config/retention", { artifactCacheMb: "big" }],
       ["PUT /api/projects/good/config/issues", { mode: 5, enabled: "yes" }],
+      "PUT /api/projects/good/config/issues",
     ])).toMatchInlineSnapshot(`
-      "400 PUT /api/projects/good/config/workflow {"profile":5} | [ { "code": "invalid_value", "values": [ "none", "commit", "review" ], "path": [ "profile" ], "message": "Invalid option: expected one of \\"none\\"|\\"commit\\"|\\"…
-      400 PUT /api/projects/good/config/workflow {"profile":"no-such-profile"} | [ { "code": "invalid_value", "values": [ "none", "commit", "review" ], "path": [ "profile" ], "message": "Invalid option: expected one of \\"none\\"|\\"commit\\"|\\"…
-      400 PUT /api/projects/good/config/shell-filter | shellFilter is required (use null to inherit)
-      400 PUT /api/projects/good/config/shell-filter {} | shellFilter is required (use null to inherit)
-      400 PUT /api/projects/good/config/shell-filter {"shellFilter":"loud"} | [ { "expected": "array", "code": "invalid_type", "path": [], "message": "Invalid input: expected array, received string" } ]
-      400 PUT /api/projects/good/config/defaults {"defaults":{"effort":"heroic"}} | [ { "code": "invalid_value", "values": [ "low", "medium", "high", "xhigh", "max" ], "path": [ "defaults", "effort" ], "message": "Invalid option: expected one o…
-      400 PUT /api/projects/good/config/defaults {"defaults":"none"} | [ { "expected": "object", "code": "invalid_type", "path": [ "defaults" ], "message": "Invalid input: expected object, received string" } ]
+      "400 PUT /api/projects/good/config/workflow {"profile":5} | profile must be none, commit or review
+      400 PUT /api/projects/good/config/workflow {"profile":"no-such-profile"} | profile must be none, commit or review
+      400 PUT /api/projects/good/config/shell-filter | shellFilter required
+      400 PUT /api/projects/good/config/shell-filter {} | shellFilter required
+      400 PUT /api/projects/good/config/shell-filter {"shellFilter":"loud"} | shellFilter must be a list
+      400 PUT /api/projects/good/config/defaults {"defaults":{"effort":"heroic"}} | defaults.effort must be low, medium, high, xhigh or max
+      400 PUT /api/projects/good/config/defaults {"defaults":"none"} | defaults must be an object
       200 PUT /api/projects/good/config/agent-context {"houseRules":5,"fullLimit":"x"} | ok
-      400 PUT /api/projects/good/config/retention {"artifactCacheMb":"big"} | [ { "expected": "number", "code": "invalid_type", "path": [ "artifactCacheMb" ], "message": "Invalid input: expected number, received string" } ]
-      400 PUT /api/projects/good/config/issues {"mode":5,"enabled":"yes"} | [ { "expected": "boolean", "code": "invalid_type", "path": [ "enabled" ], "message": "Invalid input: expected boolean, received string" }, { "code": "invalid_va…"
+      400 PUT /api/projects/good/config/retention {"artifactCacheMb":"big"} | artifactCacheMb must be a number
+      400 PUT /api/projects/good/config/issues {"mode":5,"enabled":"yes"} | enabled must be true or false; mode must be triage or implement
+      200 PUT /api/projects/good/config/issues | ok"
     `);
   });
 
@@ -170,9 +172,9 @@ describe("project config", () => {
         400 PUT /api/projects/wrong/config/workflow {"profile":"review"} | <dir>/wrong/.dispatch/project.yaml is not a valid project manifest: subApps: Invalid input: expected array, received number
         400 PUT /api/projects/wrong/config/shell-filter {"shellFilter":null} | <dir>/wrong/.dispatch/project.yaml is not a valid project manifest: subApps: Invalid input: expected array, received number
         400 PUT /api/projects/wrong/config/defaults {"defaults":{"model":"opus"}} | <dir>/wrong/.dispatch/project.yaml is not a valid project manifest: subApps: Invalid input: expected array, received number
-        400 PUT /api/projects/folder/config/workflow {"profile":"review"} | EISDIR: illegal operation on a directory, read
-        400 PUT /api/projects/folder/config/shell-filter {"shellFilter":null} | EISDIR: illegal operation on a directory, read
-        400 PUT /api/projects/folder/config/defaults {"defaults":{"model":"opus"}} | EISDIR: illegal operation on a directory, read"
+        400 PUT /api/projects/folder/config/workflow {"profile":"review"} | project.yaml is a folder
+        400 PUT /api/projects/folder/config/shell-filter {"shellFilter":null} | project.yaml is a folder
+        400 PUT /api/projects/folder/config/defaults {"defaults":{"model":"opus"}} | project.yaml is a folder"
       `);
   });
 
@@ -182,9 +184,16 @@ describe("project config", () => {
       ["PUT /api/projects/good/config/defaults", { defaults: { model: "opus" } }],
       ["POST /api/projects/good/config/location", { location: "external" }],
     ])).toMatchInlineSnapshot(`
-      "400 PUT /api/projects/good/config/defaults {"defaults":{"model":"opus"}} | Cannot read properties of undefined (reading 'secret')
-      400 POST /api/projects/good/config/location {"location":"external"} | Cannot read properties of undefined (reading 'secret')"
+      "500 PUT /api/projects/good/config/defaults {"defaults":{"model":"opus"}} | Something went wrong inside Dispatch. The server log has the details.
+      500 POST /api/projects/good/config/location {"location":"external"} | Something went wrong inside Dispatch. The server log has the details."
     `);
+  });
+
+  it("names the file a move could not write", async () => {
+    await withManifest("held", "name: Held\n");
+    // A folder where the file has to go: the one refusal every platform makes.
+    await mkdir(join(store.projectConfigDir("held"), "project.yaml"), { recursive: true });
+    expect(await ask([["POST /api/projects/held/config/location", { location: "external" }]])).toMatchInlineSnapshot(`"400 POST /api/projects/held/config/location {"location":"external"} | project.yaml is a folder"`);
   });
 
   it("answers a file, a move or an archive it cannot take", async () => {
@@ -224,24 +233,24 @@ describe("project config", () => {
       [`PUT /api/projects/${GLOBAL_PROJECT_ID}/config/workflow`, {}],
     ])).toMatchInlineSnapshot(`
       "404 GET /api/projects/nope/config | project not found
-      404 GET /api/projects/..%2Fx/config | project not found
+      400 GET /api/projects/..%2Fx/config | invalid project id
       404 POST /api/projects/nope/config/reload | project not found
       404 POST /api/projects/nope/config/scaffold | project not found
-      200 POST /api/projects/good/config/scaffold {"force":"yes"} | ok
+      400 POST /api/projects/good/config/scaffold {"force":"yes"} | force must be true or false
       404 GET /api/projects/nope/config/export | project not found
       404 DELETE /api/projects/nope/config/item?rel=a.md | project not found
       400 DELETE /api/projects/plain/config/item?rel=a.md | project has no config dir
       200 POST /api/projects/good/config/reload | ok
-      400 DELETE /api/projects/good/config/item | invalid path
+      400 DELETE /api/projects/good/config/item | rel required
       400 DELETE /api/projects/good/config/item?rel=..%2Fsecret | invalid path
       400 DELETE /api/projects/good/config/item?rel=project.yaml | refusing to delete project.yaml
       200 DELETE /api/projects/good/config/item?rel=never-there.md | ok
-      400 POST /api/projects/good/config/location | location must be "repo" or "external"
-      400 POST /api/projects/good/config/location {"location":"moon"} | location must be "repo" or "external"
+      400 POST /api/projects/good/config/location | location required
+      400 POST /api/projects/good/config/location {"location":"moon"} | location must be repo or external
       404 POST /api/projects/nope/config/location {"location":"repo"} | project not found
       400 POST /api/projects/lost/config/location {"location":"repo"} | cannot move config into the repo: <dir>/not-there does not exist
-      400 POST /api/projects/good/config/import | data (base64 archive) required
-      400 POST /api/projects/good/config/import {"data":5} | data (base64 archive) required
+      400 POST /api/projects/good/config/import | data required
+      400 POST /api/projects/good/config/import {"data":5} | data must be text
       400 POST /api/projects/good/config/import {"data":"%%%"} | empty archive
       400 POST /api/projects/good/config/import {"data":"aGVsbG8="} | not a zip archive (no EOCD record)
       400 POST /api/projects/good/config/import {"data":"UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="} | archive is empty

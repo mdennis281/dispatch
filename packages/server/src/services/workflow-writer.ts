@@ -18,7 +18,8 @@
  * changed are rewritten. It is validated against `ProjectManifestSchema` and
  * written atomically before this returns.
  */
-import { loadManifest, saveManifest, type LoadedManifest } from "@dispatch/cli/core";
+import { loadManifest, saveManifest, type LoadedManifest, type ProjectPaths } from "@dispatch/cli/core";
+import { manifestFault, ProjectConfigError } from "./project-config-errors.js";
 import * as z from "zod";
 import { isMap } from "yaml";
 import {
@@ -211,7 +212,7 @@ export async function saveProjectWorkflow(
     const saved = await deps.store.saveProject({ ...project, workflow: merged });
     return { target: "store", project: saved };
   }
-  const loaded = await loadManifest(paths);
+  const loaded = await loadForEdit(paths);
   // Key-by-key (rather than replacing the whole `workflow` node) so comments
   // attached to the keys we aren't touching survive the write.
   for (const key of WORKFLOW_KEYS) applyAuthored(loaded.doc, ["workflow", key], incoming[key]);
@@ -219,6 +220,11 @@ export async function saveProjectWorkflow(
 }
 
 type WriterDeps = { store: Store; projectConfig: ProjectConfigService };
+
+const loadForEdit = (paths: ProjectPaths): Promise<LoadedManifest> =>
+  loadManifest(paths).catch((err: unknown) => {
+    throw manifestFault("read", err);
+  });
 
 /**
  * Write an edited manifest and re-sync from it — the tail of every manifest save.
@@ -232,7 +238,9 @@ async function commitManifest(
   project: Project,
   loaded: LoadedManifest,
 ): Promise<ProjectSettingSaveResult> {
-  const manifestPath = await saveManifest(loaded);
+  const manifestPath = await saveManifest(loaded).catch((err: unknown) => {
+    throw manifestFault("save", err);
+  });
   await deps.projectConfig.reload(projectId);
   const project2 = (await deps.store.projectOrNull(projectId)) ?? project;
   return { target: "manifest", project: project2, manifestPath };
@@ -261,12 +269,12 @@ async function editManifestOnly(
   const externalDir = deps.store.projectConfigDir(projectId);
   const paths = isManifestBacked(project, externalDir) ? configPathsFor(project, externalDir) : null;
   if (!paths) {
-    throw new Error(
+    throw new ProjectConfigError(
       "This project has no config dir yet. Create one (Project settings → Create config) " +
         `and ${what} will be written to its project.yaml.`,
     );
   }
-  const loaded = await loadManifest(paths);
+  const loaded = await loadForEdit(paths);
   edit(loaded.doc);
   return commitManifest(deps, projectId, project, loaded);
 }
@@ -309,7 +317,7 @@ export async function saveProjectShellFilter(
     const saved = await deps.store.saveProject(next);
     return { target: "store", project: saved };
   }
-  const loaded = await loadManifest(paths);
+  const loaded = await loadForEdit(paths);
   if (shellFilter === undefined) loaded.doc.deleteIn(["defaults", "shellFilter"]);
   else loaded.doc.setIn(["defaults", "shellFilter"], shellFilter);
   return commitManifest(deps, projectId, project, loaded);
