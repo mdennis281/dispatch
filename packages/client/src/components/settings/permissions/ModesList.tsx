@@ -3,30 +3,28 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Lock, Plus } from "lucide-react";
 import { isEditableHome, type ModeCatalogEntry } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
-import { reloadModes, usePermissions } from "../../../stores/permissions.js";
-import { InlineError } from "../../sidebar/Modal.js";
+import { reloadModes, usePermissionsData } from "../../../stores/permissions.js";
 import { Button } from "../../ui/Button.js";
 import { Chip } from "../../ui/Chip.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { ModeEditor, type EditorTarget } from "./ModeEditor.js";
+import { NotLoaded } from "./NotLoaded.js";
 import { isDefaultMode, modeInUse, modeKey, modeSections, modeSummary, modeTitle } from "./modesModel.js";
 
 export function ModesList() {
-  const { modes, defaultModeId, error, focus, load, taken } = usePermissions();
+  const { modes, defaultModeId, error, loading, focus, taken } = usePermissionsData();
   const [target, setTarget] = useState<EditorTarget | null>(null);
-  // Every visit: an agent or a hand edit may have changed a mode since the last.
-  useEffect(() => void load(), [load]);
 
   useEffect(() => {
-    if (focus?.kind !== "mode" || !modes) return;
+    // Not from the last visit's list, which can lack the mode or hold its old rules.
+    if (focus?.kind !== "mode" || !modes || loading) return;
     const { modeId, projectId } = focus;
     const entry = projectId ? modes.find((e) => e.mode.id === modeId && e.mode.projectId === projectId) : modeInUse(modes, modeId);
     if (entry) setTarget({ entry });
     taken();
-  }, [focus, modes, taken]);
+  }, [focus, modes, loading, taken]);
 
-  if (error && !modes) return <InlineError message={error} />;
-  if (!modes) return <p className="text-xs text-faint">Loading…</p>;
+  if (!modes) return <NotLoaded error={error} />;
 
   const row = (e: ModeCatalogEntry) => (
     <li key={modeKey(e)}>

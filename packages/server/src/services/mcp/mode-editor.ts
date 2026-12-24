@@ -234,12 +234,14 @@ export function createModeEditor(deps: ModeEditorDeps): ManagerMcpModes {
         // id is a `duplicate mode id` config error on every reload, with the
         // alphabetical loser silently ignored.
         const yml = join(dir, `${id}.yml`);
-        const byId = existsSync(yml) && !existsSync(join(dir, `${id}.yaml`)) ? yml : join(dir, `${id}.yaml`);
         // The id comes from the `name:` inside, so a mode's file can be called
         // anything. Writing `<id>.yaml` beside a hand-named one is the same two
-        // files for one id, and which one is enforced is then alphabetical.
-        const path = (await modeFile(dir, id)) ?? byId;
-        if (path !== yml && existsSync(yml)) await rm(yml, { force: true });
+        // files for one id, and which one is enforced is then alphabetical. And
+        // an `<id>.yaml` can be some OTHER mode's: writing there erased it, and
+        // chats on it went on with nothing blocked.
+        const own = await modeFilesFor(dir, id);
+        const path = own[0] ?? freeModeFile(dir, id);
+        if (path !== yml && own.includes(yml)) await rm(yml, { force: true });
         // Key order is the order a human reads the file in: what it's called,
         // when to use it, what it permits, then the overlay.
         const doc: Record<string, unknown> = { name };
@@ -285,14 +287,10 @@ export function createModeEditor(deps: ModeEditorDeps): ManagerMcpModes {
         // Either extension: the loader accepts both, so a hand-authored `.yml`
         // is a real mode this must be able to remove. And whatever file holds
         // the id, which need not be named after it.
-        let removed = false;
-        const named = await modeFile(dir, id);
-        for (const path of new Set([...(named ? [named] : []), join(dir, `${id}.yaml`), join(dir, `${id}.yml`)])) {
-          if (!existsSync(path)) continue;
-          await rm(path, { force: true });
-          removed = true;
-        }
-        return removed;
+        const own = await modeFilesFor(dir, id);
+        const byName = [join(dir, `${id}.yaml`), join(dir, `${id}.yml`)];
+        for (const path of own.filter((p, i) => i === 0 || byName.includes(p))) await rm(path, { force: true });
+        return own.length > 0;
       }
       const existing = await store.getMode(id).catch(readFault("mode", { modeId: id }));
       if (!existing || existing.scope === "project") return false;
@@ -321,6 +319,39 @@ function fromStore(m: ModeConfig): ModeRecord {
 /** The file the loader takes this id from, or undefined. */
 async function modeFile(dir: string, id: string): Promise<string | undefined> {
   return (await readModesDir(dir)).find((m) => m.id === id)?.path;
+}
+
+/**
+ * Every file that is this id's, the one the loader takes first. Includes files
+ * the loader skips (a typo in `permissionMode`), which are still someone's
+ * rules. One that can't be parsed says nothing, so it goes by its filename.
+ */
+async function modeFilesFor(dir: string, id: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const file of await yamlFiles(dir)) {
+    let name: unknown;
+    try {
+      name = (parseYaml(await readFile(join(dir, file), "utf8")) as Record<string, unknown> | null)?.name;
+    } catch {
+      /* by its filename */
+    }
+    if (slugifyConfigName(typeof name === "string" && name.trim() ? name : file.replace(/\.ya?ml$/i, "")) === id) {
+      out.push(join(dir, file));
+    }
+  }
+  const loaded = await modeFile(dir, id);
+  return loaded ? [loaded, ...out.filter((p) => p !== loaded)] : out;
+}
+
+/** {@link modeFilesFor} for a project's config: whether an id is free to create. */
+export async function projectModeFiles(paths: ProjectPaths, id: string): Promise<string[]> {
+  return modeFilesFor(await modesDir(paths), id);
+}
+
+function freeModeFile(dir: string, id: string): string {
+  let path = join(dir, `${id}.yaml`);
+  for (let n = 2; existsSync(path); n++) path = join(dir, `${id}-${n}.yaml`);
+  return path;
 }
 
 /**
@@ -360,6 +391,18 @@ async function modesDir(paths: ProjectPaths): Promise<string> {
   return join(paths.configDir, typeof v === "string" && v.trim() ? v.trim() : DEFAULT_MODES_DIR);
 }
 
+async function yamlFiles(dir: string): Promise<string[]> {
+  if (!existsSync(dir)) return [];
+  try {
+    return (await readdir(dir, { withFileTypes: true }))
+      .filter((e) => e.isFile() && /\.ya?ml$/i.test(e.name))
+      .map((e) => e.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Every mode in one directory. A near-twin of `ProjectConfigService.loadModes`,
  * kept separate for the same reason `readSkillsDir` is separate from
@@ -367,19 +410,9 @@ async function modesDir(paths: ProjectPaths): Promise<string> {
  * project's config-errors list. Here a bad file is one fewer mode.
  */
 export async function readModesDir(dir: string): Promise<ModeRecord[]> {
-  if (!existsSync(dir)) return [];
-  let files: string[];
-  try {
-    files = (await readdir(dir, { withFileTypes: true }))
-      .filter((e) => e.isFile() && /\.ya?ml$/i.test(e.name))
-      .map((e) => e.name)
-      .sort();
-  } catch {
-    return [];
-  }
   const out: ModeRecord[] = [];
   const seen = new Set<string>();
-  for (const file of files) {
+  for (const file of await yamlFiles(dir)) {
     try {
       const data = (parseYaml(await readFile(join(dir, file), "utf8")) ?? {}) as Record<
         string,

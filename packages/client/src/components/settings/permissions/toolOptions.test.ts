@@ -20,7 +20,7 @@ it("finds a tool by what it does, with nobody typing mcp__", () => {
 
 it("offers a whole server only where a pattern works", () => {
   expect(toolOptions(catalog, [], true).map((o) => o.entry)).toContain("mcp__proxmox");
-  expect(toolOptions(catalog, ["mcp__other__*"], false).filter((o) => /\*|^mcp__[^_]+(-[a-z]+)*$/.test(o.entry))).toEqual([]);
+  expect(toolOptions(catalog, ["mcp__other__*", "mcp__proxmox", "mcp__gone"], false).filter((o) => /\*|^mcp__[^_]+(-[a-z]+)*$/.test(o.entry))).toEqual([]);
 });
 
 it("includes tools already on a list that this project's servers don't have", () => {

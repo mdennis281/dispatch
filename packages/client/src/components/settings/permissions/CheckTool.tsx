@@ -5,11 +5,12 @@ import {
   DEFAULT_MODE_ID, describeToolEntry, explainToolCall, listProviders, PERMISSION_LEVELS,
 } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
-import { openPermissions, usePermissions } from "../../../stores/permissions.js";
+import { openPermissions, usePermissionsData } from "../../../stores/permissions.js";
 import { Button } from "../../ui/Button.js";
 import { Select } from "../../ui/Select.js";
 import { settingAnchor } from "../schema/SettingRow.js";
 import { describeAnswer, listedModes, modeInUse, modeTitle } from "./modesModel.js";
+import { NotLoaded } from "./NotLoaded.js";
 import { ToolPicker } from "./ToolPicker.js";
 
 const TONE = {
@@ -20,7 +21,7 @@ const TONE = {
 };
 
 export function CheckTool() {
-  const { modes, appTools, defaultModeId, focus, taken } = usePermissions();
+  const { modes, appTools, defaultModeId, error, focus, taken } = usePermissionsData();
   const [modeId, setModeId] = useState<string | null>(null);
   const [tool, setTool] = useState("Bash");
   const [picking, setPicking] = useState(false);
@@ -44,7 +45,7 @@ export function CheckTool() {
     return shown.map((e) => ({ value: e.mode.id, label: modeTitle(e), hint: PERMISSION_LEVELS[e.mode.permissionMode].label }));
   }, [modes, entry]);
 
-  if (!modes || appTools === null) return <p className="text-xs text-faint">Loading…</p>;
+  if (!modes || appTools === null) return <NotLoaded error={error} />;
 
   const answer = entry && explainToolCall(tool, entry.mode, appTools);
   const via = answer?.outcome === "listed" && answer.by !== "only-list" && answer.entry !== tool ? describeToolEntry(answer.entry).label : undefined;

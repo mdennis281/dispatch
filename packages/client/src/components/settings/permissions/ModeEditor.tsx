@@ -7,7 +7,7 @@
  * three lists make one decision together, and half of it applied ("shell
  * unblocked", level not lowered yet) is a state nobody chose.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Copy, Lock, SlidersHorizontal, Trash2 } from "lucide-react";
 import {
   BUILTIN_MODE_PERMISSION, listProviders, PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS, permissionLevelLabel,
@@ -17,6 +17,7 @@ import { cn } from "../../../lib/cn.js";
 import { modesApi } from "../../../lib/modesApi.js";
 import { useNotices } from "../../../stores/notices.js";
 import { useReadOnly } from "../../../stores/auth.js";
+import { useConfig } from "../../../stores/config.js";
 import { useRealProjects } from "../../../stores/projects.js";
 import { Field, InlineError, Modal, TextArea, TextInput } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
@@ -51,7 +52,7 @@ export function ModeEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"delete" | "discard" | null>(null);
-  const projects = useRealProjects();
+  const projects = useModeHomes(!entry);
 
   // Asked here and not left to the page's disabled fieldset: a dialog is mounted
   // on the body, outside it.
@@ -231,6 +232,17 @@ export function ModeEditor({
       </div>
     </Modal>
   );
+}
+
+/** The projects a new mode can be kept in: one with no config never loads its modes folder. */
+function useModeHomes(wanted: boolean) {
+  const projects = useRealProjects();
+  const configs = useConfig((s) => s.byProject);
+  useEffect(() => {
+    const { byProject, load } = useConfig.getState();
+    if (wanted) for (const p of projects) if (!byProject[p.id]) void load(p.id);
+  }, [wanted, projects]);
+  return projects.filter((p) => configs[p.id]?.config);
 }
 
 /** Deleting a mode does not stop the chats on it; say what they turn into. */

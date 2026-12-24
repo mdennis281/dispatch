@@ -1,9 +1,26 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../lib/api.js";
+import { modesApi } from "../lib/modesApi.js";
 import { useLayout } from "./layout.js";
 import { openPermissions, usePermissions } from "./permissions.js";
 import { useView } from "./view.js";
 
-afterEach(() => usePermissions.getState().taken());
+let server: string[];
+const slowly = <T>(value: () => T) => new Promise<T>((done) => setTimeout(() => done(value()), 5));
+
+beforeEach(() => {
+  server = ["Read"];
+  type Settings = Awaited<ReturnType<typeof api.settings.get>>;
+  vi.spyOn(api.settings, "get").mockImplementation(() => slowly(() => ({ autoAllowTools: server }) as Settings));
+  vi.spyOn(api.settings, "setAutoAllowTools").mockImplementation((tools) =>
+    slowly(() => ({ autoAllowTools: (server = tools ?? []) }) as Settings));
+  vi.spyOn(modesApi, "catalog").mockImplementation(() => slowly(() => []));
+});
+afterEach(async () => {
+  await usePermissions.getState().load();
+  usePermissions.getState().taken();
+  vi.restoreAllMocks();
+});
 
 describe("opening the Permissions page", () => {
   it("comes out from under whatever covered it on a phone", () => {
@@ -21,4 +38,35 @@ describe("opening the Permissions page", () => {
     openPermissions();
     expect(usePermissions.getState().focus).not.toBeNull();
   });
+
+  it("knows the modes it kept from the last visit are old, until they are read again", async () => {
+    await usePermissions.getState().load();
+    expect(usePermissions.getState()).toMatchObject({ modes: [], loading: false });
+    openPermissions({ kind: "mode", modeId: "just-written" });
+    expect(usePermissions.getState().loading).toBe(true);
+  });
+});
+
+it("reads once for the three sections that ask as they mount", async () => {
+  const { load } = usePermissions.getState();
+  await Promise.all([load(), load(), load()]);
+  expect(modesApi.catalog).toHaveBeenCalledTimes(1);
+});
+
+// Both used to read the same list, and the second write dropped the first tool.
+it("keeps both of two tools added faster than the first is saved", async () => {
+  const { changeAppTools } = usePermissions.getState();
+  await Promise.all([changeAppTools((l) => [...l, "Bash"]), changeAppTools((l) => [...l, "Grep"])]);
+  expect(server).toEqual(["Read", "Bash", "Grep"]);
+  expect(usePermissions.getState().appTools).toEqual(server);
+});
+
+it("goes on after a change that failed", async () => {
+  vi.mocked(api.settings.setAutoAllowTools).mockRejectedValueOnce(new Error("offline"));
+  const { changeAppTools } = usePermissions.getState();
+  const failed = changeAppTools((l) => [...l, "Bash"]);
+  const next = changeAppTools((l) => [...l, "Grep"]);
+  await expect(failed).rejects.toThrow("offline");
+  await next;
+  expect(server).toEqual(["Read", "Grep"]);
 });

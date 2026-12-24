@@ -180,6 +180,34 @@ describe("POST and DELETE /api/modes", () => {
     expect((await post({ name: "Global", id: "global", permissionMode: "plan" })).statusCode).toBe(400);
   });
 
+  // `review.yaml` holds "Careful review". "Review" would be that file by name, and
+  // writing it there would take the other mode's blocked tools with it.
+  it("never writes over, or deletes, a file that is another mode's", async () => {
+    const before = await readFile(file("review.yaml"), "utf8");
+    expect((await post({ name: "Review", permissionMode: "plan", scope: "project", projectId: "p1" })).statusCode).toBe(201);
+    expect(projectConfig.getMode("review")).toMatchObject({ permissionMode: "plan" });
+    expect(projectConfig.getMode("careful-review")).toMatchObject(LISTS);
+    expect((await app.inject({ method: "DELETE", url: "/api/modes/review?project=p1" })).statusCode).toBe(204);
+    expect(projectConfig.getMode("review")).toBeNull();
+    expect(await readFile(file("review.yaml"), "utf8")).toBe(before);
+
+    // One with a typo doesn't load, so nothing lists it. It is still someone's rules.
+    const typo = "name: Night\npermissionMode: defualt\ndisallowedTools: [Bash]\n";
+    await writeFile(file("night.yaml"), typo);
+    const res = await post({ name: "Night", permissionMode: "plan", scope: "project", projectId: "p1" });
+    expect([res.statusCode, res.json().error]).toEqual([409, expect.stringContaining("night.yaml")]);
+    expect(await readFile(file("night.yaml"), "utf8")).toBe(typo);
+  });
+
+  it("refuses a project with no config, where the mode would be saved and never load", async () => {
+    const bare = join(root, "bare");
+    await mkdir(bare);
+    await store.saveProject({ id: "p2", name: "Bare", repoPath: bare, worktreeRoot: join(root, "wt2"), subApps: [], createdAt: 1 });
+    const res = await post({ name: "Mine", permissionMode: "default", scope: "project", projectId: "p2" });
+    expect([res.statusCode, res.json().error]).toEqual([409, expect.stringContaining("Bare")]);
+    expect(await readdir(bare)).toEqual([]);
+  });
+
   it("deletes the copy it was asked to, whatever the file is called", async () => {
     await store.saveMode({ id: "careful-review", name: "Careful review", permissionMode: "plan", scope: "global" });
     expect((await app.inject({ method: "DELETE", url: "/api/modes/careful-review?project=p1" })).statusCode).toBe(204);

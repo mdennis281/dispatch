@@ -9,6 +9,7 @@
  * no restriction. The project's file still won, so the edit appeared to do
  * nothing; the row waited, and became the mode if the file was ever removed.
  */
+import { basename } from "node:path";
 import { nanoid } from "nanoid";
 import {
   BUILTIN_MODE_CONFIGS,
@@ -27,7 +28,7 @@ import type { Store } from "../store/index.js";
 import { KeyedMutex } from "../store/fsq.js";
 import type { ProjectPaths } from "@dispatch/cli/core";
 import { configPathsFor, resolveConfigDir } from "./config-location.js";
-import { createModeEditor, modeIdFor, updateModeFile, type ManagerMcpModes } from "./mcp/mode-editor.js";
+import { createModeEditor, modeIdFor, projectModeFiles, updateModeFile, type ManagerMcpModes } from "./mcp/mode-editor.js";
 import type { ProjectConfigService } from "./project-config.js";
 
 export class ModeError extends HttpError {}
@@ -98,14 +99,12 @@ export class ModeCatalog {
     this.refuseProtected(id);
     return this.mutex.run(`${projectId ?? ""}:${id}`, async () => {
       if (projectId !== undefined) {
-        const { editor, project, configPaths } = await this.projectEditor(projectId);
-        const before = await editor.read(id, "project");
+        const { project, configPaths } = await this.projectEditor(projectId);
+        // Read again first. The loaded copy is what the editor was shown, and it
+        // can be behind the file; a refusal must also leave the page the new one.
+        const before = (await this.deps.projectConfig.reload(projectId)).config?.modes.find((m) => m.id === id);
         if (!before) throw new ModeError(404, `${project.name} has no mode "${id}".`);
-        if (changedSince(before, patch, was)) {
-          // Loaded first, so that opening the mode again shows what the file says.
-          await this.deps.projectConfig.reload(projectId);
-          throw changedElsewhere(before.name);
-        }
+        if (changedSince(before, patch, was)) throw changedElsewhere(before.name);
         this.refuseNewPatterns(patch, before);
         // The id IS the name's slug here. A chat pinned to the old id would find
         // no mode, and run with nothing blocked.
@@ -131,12 +130,17 @@ export class ModeCatalog {
   async create(mode: Omit<ModeConfig, "id" | "scope" | "pluginId"> & { id?: string }): Promise<ModeConfig> {
     this.refuseNewPatterns(mode, {});
     if (mode.projectId !== undefined) {
-      const { editor, project } = await this.projectEditor(mode.projectId);
+      const { editor, project, configPaths } = await this.projectEditor(mode.projectId);
       const { projectId } = mode;
       const id = modeIdFor(mode.name);
       this.refuseProtected(id);
       return this.mutex.run(`${projectId}:${id}`, async () => {
-        if (await editor.read(id, "project")) throw new ModeError(409, `${project.name} already has a mode called "${mode.name}".`);
+        const [taken] = await projectModeFiles(configPaths, id);
+        if (taken) {
+          throw new ModeError(409, (await editor.read(id, "project"))
+            ? `${project.name} already has a mode called "${mode.name}".`
+            : `${project.name} has a mode called "${mode.name}" that doesn't load (${basename(taken)}). Fix or delete that file first.`);
+        }
         await editor.write({ ...mode, scope: "project" });
         await this.deps.projectConfig.reload(projectId);
         const { id: _id, ...rest } = mode;
@@ -186,6 +190,11 @@ export class ModeCatalog {
     const project = await this.deps.store.projectOrNull(projectId);
     const configPaths = project && configPathsFor(project, this.deps.store.projectConfigDir(projectId));
     if (!project || !configPaths) throw new ModeError(404, "That project has no config folder to keep a mode in.");
+    // Without a manifest nothing in the folder is loaded: the file would be
+    // written, the page would say "Created", and no chat could ever pick it.
+    if (!resolveConfigDir(project, this.deps.store.projectConfigDir(projectId)).exists) {
+      throw new ModeError(409, `${project.name} has no Dispatch config yet, so a mode kept there would never load. Keep it on this machine instead.`);
+    }
     return { project, configPaths, editor: createModeEditor({ store: this.deps.store, configPaths, builtin: BUILTIN_MODE_PERMISSION }) };
   }
 }

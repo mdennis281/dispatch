@@ -10,18 +10,18 @@
 import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { appAutoAllowTools, SHELL_TOOLS } from "@dispatch/shared";
-import { usePermissions } from "../../../stores/permissions.js";
+import { usePermissionsData } from "../../../stores/permissions.js";
 import { InlineError } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
+import { NotLoaded } from "./NotLoaded.js";
 import { applyToolChange, ToolList } from "./ToolList.js";
 
 export function NeverAskList() {
-  const appTools = usePermissions((s) => s.appTools);
-  const change = usePermissions((s) => s.changeAppTools);
+  const { appTools, changeAppTools: change, error: loadError } = usePermissionsData();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
-  if (appTools === null) return <p className="text-xs text-faint">Loading…</p>;
+  if (appTools === null) return <NotLoaded error={loadError} />;
 
   const run = async (next: Parameters<typeof change>[0]) => {
     setBusy(true);
