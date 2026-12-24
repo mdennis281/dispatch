@@ -31,6 +31,7 @@ import {
   realProjects,
 } from "@dispatch/shared";
 import { enclosingRepoRoot, fwd, FsPathError } from "../services/fs-explorer.js";
+import { readFault } from "../store/read-fault.js";
 
 // Both of these started life here, beside the probe that first needed them, and
 // moved into the explorer service once the browser needed them too — a service
@@ -264,7 +265,7 @@ export function registerFsRoutes(app: FastifyInstance): void {
     const home = homedir();
     // Real repos only: the pseudo-project's dir is an empty scratch folder,
     // which is noise in a file picker and has no worktrees to list.
-    const projects = realProjects(await store.listProjects().catch(() => [] as Project[]));
+    const projects = realProjects(await store.listProjects().catch(readFault("project list", {}, [] as Project[])));
     // Worktrees are best-effort: they cost a `git worktree list` per project,
     // and a picker that fails to open because one repo is mid-rebase would be a
     // bad trade for a few extra shortcuts.

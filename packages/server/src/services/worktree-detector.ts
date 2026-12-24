@@ -103,6 +103,7 @@ import {
   parseEnterWorktreeResult,
   parseWorktreeBranches,
 } from "./worktree-commands.js";
+import { readFault } from "../store/read-fault.js";
 
 const log = logger("worktree-detector");
 
@@ -629,7 +630,7 @@ export class WorktreeDetector {
       }
       projectChats = await this.store
         .listChats(project.id)
-        .catch(() => [] as Chat[]);
+        .catch(readFault("chat list", { projectId: project.id }, [] as Chat[]));
       // Transcripts are evidence only for a tree with no recorded owner (every
       // tier of `buildBranchOwners` below 0), and with none they cannot change
       // the answer. That is the usual case: all 20 registered trees had an owner
@@ -717,7 +718,7 @@ export class WorktreeDetector {
           // with their age chips reset to "now". Reconciling a chat's worktree
           // set is not the chat being active; `...chat` keeps the real value.
         })
-        .catch(() => null);
+        .catch(log.fallback(null, "worktrees not saved to their chat", { chatId: chat.id }, { every: 10 * 60_000 }));
       if (!updated) continue;
       this.bus.publish({ type: "chat-update", chat: updated });
 

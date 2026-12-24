@@ -45,6 +45,7 @@ import {
 import type { Store } from "../store/index.js";
 import { clearSweepTimer, setSweepTimer } from "./sweep-timer.js";
 import { alreadyLogged, logger, traced } from "../log.js";
+import { readFault } from "../store/read-fault.js";
 
 const log = logger("schedules");
 /** The sweep ticks every 30s; a record that stays unreadable is one line per this long. */
@@ -199,8 +200,8 @@ export class ScheduleRunner {
     const schedules = this.opts.schedulesFor(projectId);
     if (!schedules.length) return [];
     const [states, chats] = await Promise.all([
-      this.store.listScheduleStates(projectId).catch(() => []),
-      this.store.listChats(projectId).catch(() => []),
+      this.store.listScheduleStates(projectId).catch(readFault("schedule state list", { projectId }, [])),
+      this.store.listChats(projectId).catch(readFault("chat list", { projectId }, [])),
     ]);
     const stateOf = new Map(states.map((s) => [s.scheduleId, s]));
     const now = this.now();
@@ -220,7 +221,7 @@ export class ScheduleRunner {
   private async runSweep(): Promise<ScheduleOutcome[]> {
     if (this.disposed || !this.active) return [];
     const out: ScheduleOutcome[] = [];
-    for (const project of realProjects(await this.store.listProjects().catch(() => []))) {
+    for (const project of realProjects(await this.store.listProjects().catch(readFault("project list", {}, [])))) {
       const schedules = this.opts.schedulesFor(project.id);
       if (!schedules.length) continue;
       // Skipped on a fault, never read as "no state": that is a first sighting, which
@@ -310,7 +311,7 @@ export class ScheduleRunner {
     const claimed: ScheduleState = slot === undefined ? state : { ...state, lastFireAt: slot };
     if (slot !== undefined) await this.store.saveScheduleState(claimed);
 
-    const all = runsOf(await this.store.listChats(projectId).catch(() => []), schedule.id);
+    const all = runsOf(await this.store.listChats(projectId).catch(readFault("chat list", { projectId }, [])), schedule.id);
     try {
       const { chatId } = await this.opts.spawn({
         projectId,
@@ -324,7 +325,7 @@ export class ScheduleRunner {
       return { chatId };
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      await this.store.saveScheduleState({ ...claimed, lastError: reason, lastTrigger: trigger }).catch(() => {});
+      await this.store.saveScheduleState({ ...claimed, lastError: reason, lastTrigger: trigger }).catch(log.swallow("schedule failure not recorded", { projectId, scheduleId: schedule.id }));
       throw err;
     }
   }

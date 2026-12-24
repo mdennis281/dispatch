@@ -425,7 +425,7 @@ class Attachment {
     if (paused) {
       if (!this.screencasting) return;
       this.screencasting = false;
-      await this.cdp.send("Page.stopScreencast").catch(() => {});
+      await this.cdp.send("Page.stopScreencast").catch(logger("browser-preview").swallow("screencast stop failed", undefined, { level: "debug" }));
     } else {
       await this.startScreencast();
     }
@@ -494,7 +494,7 @@ class Attachment {
     this.closed = true;
     if (this.screencasting && !this.cdp.isClosed) {
       this.screencasting = false;
-      await this.cdp.send("Page.stopScreencast").catch(() => {});
+      await this.cdp.send("Page.stopScreencast").catch(logger("browser-preview").swallow("screencast stop failed", undefined, { level: "debug" }));
     }
     this.cdp.close();
   }

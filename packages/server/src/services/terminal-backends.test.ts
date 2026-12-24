@@ -376,6 +376,62 @@ function mapMemory(): TerminalBackendMemory & { rows: Map<string, KnownTerminalB
   return { rows, remember: (b) => void rows.set(b.id, b), recall: (id) => rows.get(id) };
 }
 
+describe("a chat whose terminal location cannot be read", () => {
+  const broken = (h: Harness) => {
+    const get = h.chats.get.bind(h.chats);
+    let fault = true;
+    h.chats.get = (id) => {
+      if (fault) throw new Error("EBUSY");
+      return get(id);
+    };
+    return () => void (fault = false);
+  };
+
+  it("starts NO shell, says it can be retried, and the retry lands where the chat is pinned", async () => {
+    const h = setup();
+    const box = fakeBackend({ id: "box", label: "Sandbox" });
+    h.registry.register(box, "sandbox");
+    h.chats.set("c1", { terminalBackend: "box" });
+    const fixed = broken(h);
+
+    const res = await h.svc.run({ chatId: "c1", name: "build", command: "say rm -rf dist", cwd: "/w" });
+    expect(h.local).toHaveLength(0);
+    expect(box.spawned).toHaveLength(0);
+    expect(res.exitCode).toBeNull();
+    expect(res.error).toMatch(/did not start: Dispatch could not read which machine .* Nothing ran\. Run the command again to retry\./);
+    expect(h.svc.listChat("c1")[0]!.status).toBe("exited");
+    expect(events.find((e) => e.type === "notice")).toMatchObject({ chatId: "c1", level: "error" });
+
+    fixed();
+    const again = await h.svc.run({ chatId: "c1", name: "build", command: "say hi", cwd: "/w" });
+    expect(again.output).toBe("hi");
+    expect(again.ranOn).toEqual({ id: "box", label: "Sandbox" });
+    expect(h.local).toHaveLength(0);
+  });
+
+  it("refuses a named location the same way, naming it, while `local` still opens a local shell", async () => {
+    const h = setup();
+    h.registry.register(fakeBackend({ id: "box", label: "Sandbox" }), "sandbox");
+    h.projectDefaults.set("p1", "box");
+    h.allowed.app = ["local", "box"];
+    broken(h);
+    const named = await h.svc.run({ chatId: "c1", projectId: "p1", name: "a", command: "say x", cwd: "/w", location: "box" });
+    expect(named.error).toMatch(/did not start on box/);
+    expect(h.local).toHaveLength(0);
+    const local = await h.svc.run({ chatId: "c1", projectId: "p1", name: "b", command: "say x", cwd: "/w", location: "local" });
+    expect(local.output).toBe("x");
+    expect(h.local).toHaveLength(1);
+  });
+
+  it("asks before opening any shell when some chat could not be read at boot", () => {
+    const h = setup();
+    h.registry.seed([{ id: "c1" }]);
+    expect(h.registry.wantsResolve({ chatId: "c2" })).toBe(false);
+    h.registry.seed([{ id: "c1" }], false);
+    expect(h.registry.wantsResolve({ chatId: "c2" })).toBe(true);
+  });
+});
+
 describe("fallback: refuse", () => {
   // A backend whose far side is a different OS (a Mac) must never have its
   // commands handed to PowerShell on the Dispatch host.

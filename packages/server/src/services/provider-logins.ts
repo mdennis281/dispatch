@@ -30,6 +30,7 @@ import type { HarnessRegistry } from "../harness/index.js";
 import { probeRuntimeLogins } from "./runtime-login.js";
 import { accountOf } from "./subscriptions.js";
 import { logger } from "../log.js";
+import { readFault } from "../store/read-fault.js";
 
 const log = logger("logins");
 
@@ -116,7 +117,7 @@ export class ProviderLogins {
   async refresh(kind: HarnessKind, account?: HarnessAccount): Promise<RuntimeLoginStatus | undefined> {
     const harness = this.opts.harnesses.find(kind);
     if (!harness) return undefined;
-    const settings = await this.opts.settings().catch(() => null);
+    const settings = await this.opts.settings().catch(readFault("settings"));
     const fallback = accountOf(subscriptionFor(settings, kind));
     this.defaultDirs.set(kind, fallback.configDir);
     const target = account ?? fallback;
@@ -154,7 +155,7 @@ export class ProviderLogins {
 
   /** Record a setup-card probe for a provider's DEFAULT account. */
   async recordDefault(kind: HarnessKind, status: RuntimeLoginStatus): Promise<void> {
-    const settings = await this.opts.settings().catch(() => null);
+    const settings = await this.opts.settings().catch(readFault("settings"));
     const dir = accountOf(subscriptionFor(settings, kind)).configDir;
     this.defaultDirs.set(kind, dir);
     this.record(kind, dir, status);

@@ -19,6 +19,9 @@
 import type { FastifyInstance } from "fastify";
 import { completeSetup, readSetupState } from "../services/setup.js";
 import { probeRuntimeLogins } from "../services/runtime-login.js";
+import { logger } from "../log.js";
+
+const log = logger("logins");
 
 export function registerSetupRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
@@ -34,7 +37,7 @@ export function registerSetupRoutes(app: FastifyInstance): void {
     );
     // A Re-check that just saw a login must clear a "not logged in" banner now,
     // not when the cached probe next expires.
-    for (const s of statuses) await app.services.logins?.recordDefault(s.kind, s.login).catch(() => {});
+    for (const s of statuses) await app.services.logins?.recordDefault(s.kind, s.login).catch(log.swallow("login check not recorded", { harness: s.kind }));
     return statuses;
   });
 

@@ -50,8 +50,8 @@ import {
   resolveWorkflow,
   withSentContextSummary,
 } from "@dispatch/shared";
-
 import type { Store } from "../store/index.js";
+import { readFault } from "../store/read-fault.js";
 
 /* ------------------------------------------------------------------ limits */
 
@@ -797,7 +797,7 @@ export class InspectService {
           "from here. Search without `instance`, or drop `unmerged` and read each chat's prStatus.",
       );
     }
-    const prRecords = new Map((foreign ? [] : await store.listPrRecords().catch(() => [])).map((r) => [r.key, r]));
+    const prRecords = new Map((foreign ? [] : await store.listPrRecords().catch(readFault("PR record list", {}, []))).map((r) => [r.key, r]));
     const summarize = (c: Chat): ChatSummary => this.toSummary(c, nameById.get(c.projectId), prRecords);
 
     let projectId: string | undefined;
@@ -1197,7 +1197,7 @@ export class InspectService {
     // reads the whole chats directory and filters afterwards, so the per-
     // project form makes this overview O(projects × chats) — and this is the
     // call a cross-project chat reaches for first, on a cold cache.
-    const allChats = (await store.listChats().catch(() => [])).filter((c) => !c.archived);
+    const allChats = (await store.listChats().catch(readFault("chat list", {}, []))).filter((c) => !c.archived);
     const chatsByProject = new Map<string, number>();
     const lastActiveByProject = new Map<string, number>();
     for (const c of allChats) {

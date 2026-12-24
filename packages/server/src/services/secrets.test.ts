@@ -1,8 +1,17 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { statIfExists } from "../store/fsq.js";
 import { SecretsService, expandSecretsInMcpServers, plainKeyProtector, type SecretKey } from "./secrets.js";
+
+// The one seam: a `stat` that fails for a reason other than "not there", which no real file gives
+// on every platform.
+vi.mock("../store/fsq.js", async (original) => {
+  const real = await original<typeof import("../store/fsq.js")>();
+  return { ...real, statIfExists: vi.fn(real.statIfExists) };
+});
+const busy = () => vi.mocked(statIfExists).mockRejectedValueOnce(Object.assign(new Error("EBUSY"), { code: "EBUSY" }));
 
 let dir: string;
 const svc = () => new SecretsService({ configDir: dir, protector: plainKeyProtector });
@@ -51,6 +60,29 @@ describe("SecretsService", () => {
     expect(await s.delete({ name: "A", scope: "global" })).toBe(false);
     expect(s.resolve(undefined, "A")).toBeUndefined();
     expect(seen).toHaveLength(0);
+  });
+
+  it("refuses to save over a file it could not look at, and keeps every secret in it", async () => {
+    await svc().set({ name: "OLD", scope: "global" }, "keep-me");
+    const s = svc();
+    busy();
+    await expect(s.set({ name: "NEW", scope: "global" }, "x")).rejects.toThrow("EBUSY");
+    await s.set({ name: "NEW", scope: "global" }, "x");
+    const fresh = svc();
+    await fresh.start();
+    expect(fresh.resolve(undefined, "OLD")).toBe("keep-me");
+    expect(fresh.resolve(undefined, "NEW")).toBe("x");
+  });
+
+  it("does not tell sessions their secrets are gone when the file is busy for a moment", async () => {
+    const s = svc();
+    await s.set({ name: "A", scope: "global" }, "x");
+    const seen: SecretKey[][] = [];
+    s.onExternalChange((c) => void seen.push(c));
+    busy();
+    await expect(s.list()).rejects.toThrow("EBUSY");
+    expect(s.resolve(undefined, "A")).toBe("x");
+    expect(seen).toEqual([]);
   });
 
   it("refuses a project secret with no project and a malformed name", async () => {

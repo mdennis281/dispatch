@@ -167,7 +167,7 @@ export class Notifier {
       // bus listener with no caller. Catch first so the derived `.finally`
       // promise can't become an unhandled rejection and kill the server.
       const p = this.handle(evt.item)
-        .catch(() => {})
+        .catch(logger("notifier").swallow("notification not sent", { chatId: evt.item.chatId }))
         .finally(() => this.pending.delete(p));
       this.pending.add(p);
     });

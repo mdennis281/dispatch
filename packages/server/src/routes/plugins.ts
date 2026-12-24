@@ -72,7 +72,7 @@ const INSTALL_REFUSALS = {
  */
 const MANAGE_REFUSALS = {
   token: "Integration tokens cannot manage plugins.",
-  insufficient: "Only the owner can turn plugins on or off, or change their settings.",
+  insufficient: "Only the owner can manage plugins.",
 };
 
 const ownerInstalls = (req: FastifyRequest): void => requireRole(req, "owner", INSTALL_REFUSALS);

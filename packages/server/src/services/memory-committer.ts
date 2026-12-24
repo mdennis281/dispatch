@@ -29,6 +29,10 @@ import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { KeyedMutex } from "../store/fsq.js";
 import { readCurrentBranch } from "./workflow.js";
+import { readFault } from "../store/read-fault.js";
+import { logger } from "../log.js";
+
+const log = logger("memory-committer");
 
 /* --------------------------------------------------------------- exec seam */
 
@@ -141,7 +145,7 @@ export class MemoryCommitter {
     // manager was down) are sitting dirty in the checkout right now, and nothing
     // else will ever come along to commit them — a stale-dirty memory dir is
     // exactly what blocks `sync-main` and strands the trunk.
-    const sweep = this.sweep().catch(() => undefined);
+    const sweep = this.sweep().catch(log.swallow("memory commit sweep failed"));
     this.inFlight.add(sweep);
     void sweep.finally(() => this.inFlight.delete(sweep));
   }
@@ -150,10 +154,10 @@ export class MemoryCommitter {
   async sweep(): Promise<MemoryCommitResult[]> {
     // The pseudo-project's memory dir is not in a git repo, so there is
     // nothing here to commit.
-    const projects = realProjects(await this.store.listProjects().catch(() => []));
+    const projects = realProjects(await this.store.listProjects().catch(readFault("project list", {}, [])));
     const out: MemoryCommitResult[] = [];
     for (const p of projects) {
-      out.push(await this.flush(p.id).catch(() => ({ status: "failed" as const, files: [] })));
+      out.push(await this.flush(p.id).catch(log.fallback({ status: "failed" as const, files: [] }, "memory commit failed", { projectId: p.id })));
     }
     return out;
   }
@@ -179,7 +183,7 @@ export class MemoryCommitter {
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.timers.delete(projectId);
-      const p = this.flush(projectId).catch(() => undefined);
+      const p = this.flush(projectId).catch(log.swallow("memory commit failed", { projectId }));
       this.inFlight.add(p);
       void p.finally(() => this.inFlight.delete(p));
     }, this.debounceMs);
@@ -232,7 +236,7 @@ export class MemoryCommitter {
     // sit behind origin — and then our push is a non-fast-forward and the memory
     // commit strands locally forever. Cheap, and it's the one place that runs
     // often enough to keep the checkout honest. Best-effort by construction.
-    await this.trunkSync?.syncForProject(projectId, "merge").catch(() => undefined);
+    await this.trunkSync?.syncForProject(projectId, "merge").catch(log.swallow("trunk not synced before a memory commit", { projectId }));
 
     const git = (...args: string[]) => this.exec("git", args, { cwd: project.repoPath });
 

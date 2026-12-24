@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureLogs, resetLoggingForTest, type LogCapture } from "../log.js";
 import { Store } from "./index.js";
-import { READ_FAULT_EVERY_MS } from "./read-fault.js";
+import { READ_FAULT_EVERY_MS, readFault } from "./read-fault.js";
 
 let dir: string;
 let store: Store;
@@ -88,5 +88,11 @@ describe("lenient store reads", () => {
   it("does not call a caller's bad id a store fault", async () => {
     expect(await store.chatOrNull("../../etc")).toBeNull();
     expect(faults().map((r) => r.level)).toEqual(["debug"]);
+  });
+
+  it("answers an empty list for a list read, naming what could not be listed", async () => {
+    await writeChat("c1", "x");
+    expect(await store.listChats().catch(readFault("chat list", {}, []))).toEqual([]);
+    expect(faults()).toMatchObject([{ level: "warn", msg: "chat list read failed" }]);
   });
 });

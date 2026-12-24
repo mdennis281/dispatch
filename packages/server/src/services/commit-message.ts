@@ -34,6 +34,7 @@ import {
 import type { HarnessRegistry } from "../harness/index.js";
 import type { GitService } from "./git.js";
 import { accountOf } from "./subscriptions.js";
+import { readFault } from "../store/read-fault.js";
 
 /** Max wall-clock for one generation before we give up. */
 const TIMEOUT_MS = 45_000;
@@ -132,7 +133,7 @@ export class CommitMessageService {
   }
 
   private async resolve(): Promise<{ availability: CommitMessageAvailability; settings: CommitSettings | null }> {
-    const settings = await this.settings().catch(() => null);
+    const settings = await this.settings().catch(readFault("settings"));
     const kind = settings?.harness?.defaultHarness ?? undefined;
     if (!kind) {
       return {

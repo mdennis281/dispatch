@@ -103,6 +103,7 @@ import { logger } from "../log.js";
 import { IDLE_PARTIAL_CHARS, RunOutput, takeLines } from "./run-output.js";
 
 const flushLog = logger("terminals");
+const UNREADABLE_SELECTION = "Dispatch could not read which machine this chat's terminals run on";
 
 /* ------------------------------------------------------------------ spawn seam */
 
@@ -1127,13 +1128,14 @@ export class TerminalService {
     };
     let res: TerminalBackendResolution;
     try {
-      res = location
-        ? await this.backends!.resolve(ident, location)
-        : await this.backends!.resolve(ident);
-    } catch {
-      // The selection could not even be read (a corrupt chat row). That is not
-      // a backend failing, and there is no backend to name — plain local.
-      res = { requested: location ?? LOCAL_TERMINAL_BACKEND };
+      res = await this.backends!.resolve(ident, location);
+    } catch (err) {
+      // The selection could not be read (a locked or corrupt chat row), so this chat may be
+      // pinned to a sandbox or another OS. Opening a local shell, as this used to, ran the
+      // agent's commands on the host. `location: "local"` never gets here and still works.
+      flushLog.warn("terminal location unreadable, no shell started", { chatId: term.chatId, err });
+      if (!abandoned()) this.cannotStart(term, cwd, "refuse", location, location ?? "", UNREADABLE_SELECTION);
+      return;
     }
     if (abandoned()) return;
     term.placement = res.requested;
@@ -1238,11 +1240,11 @@ export class TerminalService {
     term: Terminal,
     cwd: string,
     policy: TerminalBackendFallback | undefined,
-    backendId: string,
+    backendId: string | undefined,
     label: string,
     reason: string,
   ): void {
-    if (policy === "refuse") this.refuse(term, backendId, label, reason);
+    if (policy === "refuse" || !backendId) this.refuse(term, backendId, label, reason);
     else this.fallBack(term, cwd, backendId, label, reason);
   }
 
@@ -1253,19 +1255,16 @@ export class TerminalService {
    * it prevents; a refused run costs only a retry. The terminal ends EXITED, so
    * the next command on its name opens a fresh one and asks the backend again.
    */
-  private refuse(term: Terminal, backendId: string, label: string, reason: string): void {
-    const text = `${capitalize(reason)}. Nothing was run: ${label} never falls back to a shell on the Dispatch host.`;
-    term.location = { backend: backendId, label, state: "failed", error: reason };
-    term.failure =
-      `Terminal '${term.name}' did not start on ${label} (\`${backendId}\`): ${reason}. Nothing ran — ` +
-      `${label} does not fall back to a local shell. Run the command again to retry ${label}.`;
+  private refuse(term: Terminal, backendId: string | undefined, label: string, reason: string): void {
+    const why = backendId ? `${label} never falls back to a shell on the Dispatch host` : "the Dispatch host may be the wrong machine";
+    const text = `${capitalize(reason)}. Nothing was run: ${why}.`;
+    if (backendId) term.location = { backend: backendId, label, state: "failed", error: reason };
+    term.failure = backendId
+      ? `Terminal '${term.name}' did not start on ${label} (\`${backendId}\`): ${reason}. Nothing ran — ` +
+        `${label} does not fall back to a local shell. Run the command again to retry ${label}.`
+      : `Terminal '${term.name}' did not start: ${reason}. Nothing ran. Run the command again to retry.`;
     this.record(term, "stderr", `[dispatch] ${text}`);
-    this.bus.publish({
-      type: "notice",
-      chatId: term.chatId,
-      level: "error",
-      text: `Terminal '${term.name}': ${text}`,
-    });
+    this.bus.publish({ type: "notice", chatId: term.chatId, level: "error", text: `Terminal '${term.name}': ${text}` });
     this.onExit(term);
   }
 
@@ -2001,7 +2000,7 @@ export class TerminalService {
     for (const rec of records) {
       const live = this.terminals.get(rec.id);
       if (!live && rec.lastActivityAt < cutoff) {
-        await this.store.deleteTerminalRecord(rec.id).catch(() => null);
+        await this.store.deleteTerminalRecord(rec.id).catch(flushLog.fallback(null, "expired terminal not deleted", { chatId: rec.chatId, terminalId: rec.id }));
         this.archived.delete(rec.id);
         this.bus.publish({
           type: "terminal-closed",
@@ -2013,7 +2012,7 @@ export class TerminalService {
       }
       const { lines, bytes } = await this.store
         .pruneTerminalLog(rec.logId, cutoff)
-        .catch(() => ({ lines: rec.lines, bytes: rec.bytes }));
+        .catch(flushLog.fallback({ lines: rec.lines, bytes: rec.bytes }, "terminal transcript not pruned", { chatId: rec.chatId, terminalId: rec.id }));
       if (lines === rec.lines) continue;
       pruned += rec.lines - lines;
       if (live) {
@@ -2023,7 +2022,7 @@ export class TerminalService {
       } else {
         const next = { ...rec, lines, bytes };
         this.archived.set(rec.id, next);
-        await this.store.saveTerminalRecord(next).catch(() => null);
+        await this.store.saveTerminalRecord(next).catch(flushLog.fallback(null, "terminal record not saved", { chatId: rec.chatId, terminalId: rec.id }));
       }
     }
     return { pruned, dropped };
@@ -2194,7 +2193,7 @@ export class TerminalService {
   async purge(terminalId: string): Promise<void> {
     this.kill(terminalId);
     this.archived.delete(terminalId);
-    await this.store?.deleteTerminalRecord(terminalId).catch(() => null);
+    await this.store?.deleteTerminalRecord(terminalId).catch(flushLog.fallback(null, "terminal record not deleted", { terminalId }));
   }
 
   /**
@@ -2257,7 +2256,7 @@ export class TerminalService {
     // BEFORE the kills: a killed shell's stdout never arrives, so anything not
     // yet buffered is gone either way — but everything already buffered has to
     // get out while there is still a process to write it.
-    await this.flush().catch(() => {});
+    await this.flush().catch(flushLog.swallow("terminal output flush failed"));
     const ids = [...this.terminals.keys()];
     for (const id of ids) this.kill(id);
     // Wait for the tree walks to COMPLETE. `taskkill /T` is a spawned process,
@@ -2269,7 +2268,7 @@ export class TerminalService {
     }
     // The kills queued their own archive writes. Wait for those too, or the
     // process can exit between "row archived in memory" and "row on disk".
-    await this.flush().catch(() => {});
+    await this.flush().catch(flushLog.swallow("terminal output flush failed"));
     return ids.length;
   }
 

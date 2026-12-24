@@ -21,6 +21,7 @@ import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { reviewerStatus } from "@dispatch/shared";
 import { verifyReviewer } from "../services/reviewer.js";
+import { readFault } from "../store/read-fault.js";
 
 const PutSchema = z.object({
   // No `login`: the account's name is read back from GitHub with the token, not
@@ -70,7 +71,7 @@ export function registerReviewerRoutes(app: FastifyInstance): void {
       return reply.code(400).send({ error: verified.checks[0]?.detail ?? "token rejected", verify: verified });
     }
 
-    const existing = await store.getReviewer().catch(() => null);
+    const existing = await store.getReviewer().catch(readFault("reviewer credential"));
     const saved = await store.saveReviewer({
       login: verified.login,
       token,

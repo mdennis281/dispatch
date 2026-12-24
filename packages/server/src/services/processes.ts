@@ -32,6 +32,7 @@ import { execBinary } from "./exec-binary.js";
 import treeKill from "tree-kill";
 import type { Store } from "../store/index.js";
 import { PORT_SCAN_RANGE } from "./runner.js";
+import { readFault } from "../store/read-fault.js";
 
 /** A port and the pid LISTENING on it (as reported by the OS). */
 export interface PortListener {
@@ -558,7 +559,7 @@ export class ProcessService {
     // per project, so it is shown in every project's view rather than none.
     // An ADOPTED record describes a process the other instance spawned; its
     // port is still a port this instance must account for.
-    const runners = (await this.store.listRunners().catch(() => []))
+    const runners = (await this.store.listRunners().catch(readFault("runner list", { projectId }, [])))
       .filter((r) => (r.projectId === projectId || !!r.owner) && ACTIVE_STATUSES.has(r.status));
     const shells = await this.shellsForProject(projectId);
 
