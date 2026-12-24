@@ -31,7 +31,7 @@
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { isScalar, isSeq, parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
 import { loadManifest, type ProjectPaths } from "@dispatch/cli/core";
 import {
   migrateToolList,
@@ -40,6 +40,7 @@ import {
   DEFAULT_MODES_DIR,
   PermissionModeSchema,
   type ModeConfig,
+  type ModePatch,
   type PermissionMode,
 } from "@dispatch/shared";
 import { slugifyConfigName } from "../project-config.js";
@@ -233,7 +234,11 @@ export function createModeEditor(deps: ModeEditorDeps): ManagerMcpModes {
         // id is a `duplicate mode id` config error on every reload, with the
         // alphabetical loser silently ignored.
         const yml = join(dir, `${id}.yml`);
-        const path = existsSync(yml) && !existsSync(join(dir, `${id}.yaml`)) ? yml : join(dir, `${id}.yaml`);
+        const byId = existsSync(yml) && !existsSync(join(dir, `${id}.yaml`)) ? yml : join(dir, `${id}.yaml`);
+        // The id comes from the `name:` inside, so a mode's file can be called
+        // anything. Writing `<id>.yaml` beside a hand-named one is the same two
+        // files for one id, and which one is enforced is then alphabetical.
+        const path = (await modeFile(dir, id)) ?? byId;
         if (path !== yml && existsSync(yml)) await rm(yml, { force: true });
         // Key order is the order a human reads the file in: what it's called,
         // when to use it, what it permits, then the overlay.
@@ -278,9 +283,11 @@ export function createModeEditor(deps: ModeEditorDeps): ManagerMcpModes {
         if (!configPaths) throw new Error("this session has no project to delete a mode from");
         const dir = await modesDir(configPaths);
         // Either extension: the loader accepts both, so a hand-authored `.yml`
-        // is a real mode this must be able to remove.
+        // is a real mode this must be able to remove. And whatever file holds
+        // the id, which need not be named after it.
         let removed = false;
-        for (const path of [join(dir, `${id}.yaml`), join(dir, `${id}.yml`)]) {
+        const named = await modeFile(dir, id);
+        for (const path of new Set([...(named ? [named] : []), join(dir, `${id}.yaml`), join(dir, `${id}.yml`)])) {
           if (!existsSync(path)) continue;
           await rm(path, { force: true });
           removed = true;
@@ -309,6 +316,41 @@ function fromStore(m: ModeConfig): ModeRecord {
     autoAllowTools: m.autoAllowTools,
     instructions: m.instructions,
   };
+}
+
+/** The file the loader takes this id from, or undefined. */
+async function modeFile(dir: string, id: string): Promise<string | undefined> {
+  return (await readModesDir(dir)).find((m) => m.id === id)?.path;
+}
+
+/**
+ * Change some fields of one project mode, in place. False when there is no such
+ * mode.
+ *
+ * Not `write`, which replaces the file: a person's edit to one list has no
+ * business dropping the comments explaining the others, or a key this version
+ * doesn't know. Only what the patch names is touched, and within a list only
+ * the entries that came or went.
+ */
+export async function updateModeFile(paths: ProjectPaths, id: string, patch: ModePatch): Promise<boolean> {
+  const path = await modeFile(await modesDir(paths), id);
+  if (!path) return false;
+  const raw = await readFile(path, "utf8");
+  const doc = parseDocument(raw.replace(/\r\n/g, "\n"));
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    const current = doc.get(key, true);
+    if (value === null) doc.delete(key);
+    else if (Array.isArray(value) && isSeq(current) && value.length > 0) {
+      const nameOf = (item: unknown) => String(isScalar(item) ? item.value : item);
+      current.items = current.items.filter((item) => value.includes(nameOf(item)));
+      const kept = current.items.map(nameOf);
+      for (const tool of value) if (!kept.includes(tool)) current.items.push(doc.createNode(tool));
+    } else doc.set(key, value);
+  }
+  const text = doc.toString({ lineWidth: 0 });
+  await writeFile(path, raw.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text, "utf8");
+  return true;
 }
 
 /** `<configDir>/<modes:>` — honouring the manifest's dir override. */

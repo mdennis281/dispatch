@@ -47,8 +47,10 @@ describe("settings registry", () => {
       ({ def }) => def.viewerEditable ?? def.scope === "browser",
     );
     expect(new Set(editable.map((x) => x.section))).toEqual(
-      new Set(["appearance", "keybinds", "storage", "auth"]),
+      new Set(["appearance", "keybinds", "storage", "auth", "permissions"]),
     );
     expect(editable.filter((x) => x.section === "storage").map((x) => x.def.id)).toEqual(["storage.survey"]);
+    // The explanation and the check write nothing, and a viewer asks why too.
+    expect(editable.filter((x) => x.section === "permissions").map((x) => x.def.id)).toEqual(["permissions.how", "permissions.check"]);
   });
 });

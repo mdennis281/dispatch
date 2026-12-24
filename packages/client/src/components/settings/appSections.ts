@@ -95,10 +95,10 @@ export const APP_SECTIONS: AppSectionDef[] = [
     id: "permissions",
     icon: ShieldOff,
     label: "Permissions",
-    blurb: "Tools that never ask first",
+    blurb: "What agents may do, and when they ask",
     explainer:
-      "Tools every chat may use without asking. Saved immediately.",
-    keywords: "allow tools always allow auto-allow prompt approve bash",
+      "What agents may do on their own, what they ask you about, and what they can't do at all.",
+    keywords: "allow tools always allow auto-allow prompt approve bash modes mode level blocked only bypass plan ask why",
   },
   {
     id: "accounts",

@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { exactToolNameFault } from "./mode-catalog.js";
+import { explainToolCall } from "./permission-check.js";
+import { PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS } from "./permission-levels.js";
+import { PermissionModeSchema } from "./common.js";
+import { describeToolEntry } from "./tool-labels.js";
+
+const FIND = "mcp__dispatch-chat__chat_find";
+
+describe("explainToolCall", () => {
+  it("names the rule responsible, in the order the call meets them", () => {
+    const ask = { permissionMode: "default" } as const;
+    expect(explainToolCall("Bash", { ...ask, disallowedTools: ["Bash"], autoAllowTools: ["Bash"] }, ["Bash"])).toEqual({ outcome: "blocked", by: "blocked" });
+    expect(explainToolCall("Bash", { ...ask, allowedTools: ["Read"] }, ["Bash"])).toEqual({ outcome: "blocked", by: "not-on-only-list" });
+    expect(explainToolCall(FIND, ask, undefined)).toEqual({ outcome: "listed", by: "app", entry: FIND });
+    expect(explainToolCall(FIND, { ...ask, autoAllowTools: ["mcp__dispatch-chat"] }, [])).toEqual({ outcome: "listed", by: "mode", entry: "mcp__dispatch-chat" });
+    expect(explainToolCall("Bash", ask, [])).toEqual({ outcome: "level", level: "default", answer: "asks" });
+    expect(explainToolCall("mcp__dispatch-confirm__ask_user", ask, ["*"])).toEqual({ outcome: "own-card" });
+    expect(explainToolCall("ExitPlanMode", ask, ["*"])).toEqual({ outcome: "decision" });
+  });
+
+  // Each measured against a real Claude session on 2026-12-24.
+  it("doesn't credit a never-ask list at the levels that never consult one", () => {
+    expect(explainToolCall(FIND, { permissionMode: "dontAsk" }, [FIND])).toMatchObject({ outcome: "level", answer: "refuses" });
+    expect(explainToolCall(FIND, { permissionMode: "auto" }, [FIND])).toMatchObject({ outcome: "level", answer: "judged" });
+    expect(explainToolCall(FIND, { permissionMode: "bypassPermissions" }, [FIND])).toMatchObject({ outcome: "level", answer: "runs" });
+  });
+
+  it("says that an 'only these tools' list also stops the asking, even where asking means refusing", () => {
+    for (const permissionMode of ["default", "acceptEdits", "dontAsk"] as const) {
+      expect(explainToolCall("Bash", { permissionMode, allowedTools: ["Bash"] }, [])).toEqual({ outcome: "listed", by: "only-list" });
+    }
+  });
+
+  it("doesn't call plan mode a lock", () => {
+    expect(explainToolCall("Bash", { permissionMode: "plan", autoAllowTools: ["Bash"] }, ["Bash"])).toMatchObject({ outcome: "level", answer: "told-not-to" });
+  });
+});
+
+it("describes every level once, and calls none of them Auto", () => {
+  expect([...PERMISSION_LEVEL_ORDER].sort()).toEqual([...PermissionModeSchema.options].sort());
+  const labels = Object.values(PERMISSION_LEVELS).map((l) => l.label);
+  expect(new Set(labels).size).toBe(labels.length);
+  expect(labels.join(" ")).not.toMatch(/auto/i);
+});
+
+it("reads a list entry back as words", () => {
+  const label = (e: string) => describeToolEntry(e).label;
+  expect(describeToolEntry(FIND)).toEqual({ label: "Find chats", group: "Chats" });
+  expect(label("mcp__proxmox__pve_guests")).toBe("Pve guests");
+  expect(label("mcp__proxmox")).toBe("Every tool under proxmox");
+  expect(label("mcp__proxmox__*")).toBe("Every tool under proxmox");
+  // Not one server: it covers `github-enterprise` too.
+  expect(label("mcp__git*")).toBe("Everything starting with mcp__git");
+  expect(label("Custom")).toBe("Custom");
+});
+
+it("knows which entries block nothing", () => {
+  expect(["Bash", "mcp__a__b", "mcp__a__*", "mcp__a", "Ba*"].map((e) => exactToolNameFault(e) !== null)).toEqual([false, false, true, true, true]);
+});

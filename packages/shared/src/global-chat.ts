@@ -379,8 +379,11 @@ export function deniedToolRefusal(tool: string, modeName: string, modeId?: strin
   );
 }
 
+/** Why a mode's tool policy refuses a tool. */
+export type ToolGateRule = "blocked" | "not-on-only-list";
+
 /**
- * The tool policy a mode imposes, resolved to a yes/no for one tool name.
+ * The tool policy a mode imposes on one tool name: why it is refused, or null.
  *
  * An allowlist is "only these", a denylist is "not these", and the denylist
  * wins — the same precedence `AgentConfig` has always had. An allowlist that
@@ -388,13 +391,22 @@ export function deniedToolRefusal(tool: string, modeName: string, modeId?: strin
  * and must not be confused with an absent one; `[]` and `undefined` differ
  * here on purpose, so neither this nor its callers may test it with `.length`.
  */
+export function toolGateRule(
+  tool: string,
+  policy: { allowedTools?: readonly string[]; disallowedTools?: readonly string[] } | undefined,
+): ToolGateRule | null {
+  if (!policy) return null;
+  if (isToolDenied(tool, policy.disallowedTools)) return "blocked";
+  if (policy.allowedTools !== undefined && !policy.allowedTools.includes(tool)) return "not-on-only-list";
+  return null;
+}
+
+/** {@link toolGateRule} as a yes/no: may the mode's chats call this tool at all? */
 export function isToolAllowed(
   tool: string,
   policy: { allowedTools?: readonly string[]; disallowedTools?: readonly string[] } | undefined,
 ): boolean {
-  if (!policy) return true;
-  if (policy.allowedTools !== undefined && !policy.allowedTools.includes(tool)) return false;
-  return !isToolDenied(tool, policy.disallowedTools);
+  return toolGateRule(tool, policy) === null;
 }
 
 /**

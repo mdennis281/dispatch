@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { PERMISSION_LEVELS } from "@dispatch/shared";
 import {
   toAcpMode,
   pickPermissionOption,
@@ -254,4 +255,19 @@ describe("gooseAutoCompactThreshold", () => {
     expect(gooseAutoCompactThreshold(16_384, 32_768, false)).toBe("0");
     expect(gooseAutoCompactThreshold(undefined, undefined, false)).toBe("0");
   });
+});
+
+// As in the Codex plugin: the Permissions page's words, held to this mapping.
+it("does what the Permissions page says each level does on goose", () => {
+  const says = (level: keyof typeof PERMISSION_LEVELS) => PERMISSION_LEVELS[level].elsewhere.goose;
+  for (const level of ["default", "acceptEdits", "auto"] as const) {
+    expect(says(level)).toMatch(/judges sensitive/);
+    expect(toAcpMode(level)).toBe("smart_approve");
+  }
+  expect(says("plan")).toMatch(/only chat/);
+  expect(toAcpMode("plan")).toBe("chat");
+  for (const level of ["dontAsk", "bypassPermissions"] as const) {
+    expect(says(level)).toMatch(/runs everything without asking/i);
+    expect(toAcpMode(level)).toBe("auto");
+  }
 });

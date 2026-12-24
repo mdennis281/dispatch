@@ -157,12 +157,31 @@ export interface AutoAllowLayers {
   planning?: boolean;
 }
 
+/** Which entry answers for a tool, and on which list. */
+export interface AutoAllowRule {
+  layer: "app" | "mode";
+  /** As written on the list: a name, a `prefix*` or an MCP server. */
+  entry: string;
+}
+
+/**
+ * The entry that lets this tool run without a prompt, or null when none does.
+ * {@link isAutoAllowed} is this function's yes/no, so the Permissions page's
+ * "check a tool" names the rule the broker actually applied.
+ */
+export function autoAllowRule(tool: string, layers: AutoAllowLayers): AutoAllowRule | null {
+  if (NEVER_AUTO_ALLOW.includes(tool)) return null;
+  if (layers.planning && PLAN_MODE_WRITE_TOOLS.includes(tool)) return null;
+  const covers = (entry: string) => autoAllowEntryMatches(entry, tool);
+  const app = appAutoAllowTools(layers.app).find(covers);
+  if (app !== undefined) return { layer: "app", entry: app };
+  const mode = layers.mode?.find(covers);
+  return mode === undefined ? null : { layer: "mode", entry: mode };
+}
+
 /** May this tool run without a prompt? */
 export function isAutoAllowed(tool: string, layers: AutoAllowLayers): boolean {
-  if (NEVER_AUTO_ALLOW.includes(tool)) return false;
-  if (layers.planning && PLAN_MODE_WRITE_TOOLS.includes(tool)) return false;
-  const entries = [...appAutoAllowTools(layers.app), ...(layers.mode ?? [])];
-  return entries.some((entry) => autoAllowEntryMatches(entry, tool));
+  return autoAllowRule(tool, layers) !== null;
 }
 
 /**

@@ -11,11 +11,8 @@ import {
   readHumanReview,
   readBrowserTakeover,
   isManagerServer,
-  managerToolQualifiedName,
-  type ManagerToolName,
 } from "@dispatch/shared";
 import type { PermissionDecision, PermissionRequest } from "@dispatch/shared";
-import { SSH_SELF_GATED_TOOLS } from "../ssh-keys/service.js";
 import type { HarnessQuestion, HarnessSession } from "../../harness/types.js";
 
 /**
@@ -76,32 +73,8 @@ export function questionSummary(input: Record<string, unknown>): string {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-/**
- * Tools that run their OWN human gate and must therefore not be prompted for at
- * the `canUseTool` layer as well (see {@link SessionBroker.handlePermission}).
- */
-export const SELF_GATED_TOOLS: ReadonlySet<string> = new Set(
-  (
-    [
-      "ask_user",
-      "spawn_chat",
-      // Its gate is UNCONDITIONAL — every call puts the exemption card in front of
-      // the human and waits — so a generic canUseTool prompt would just be a second
-      // dialog asking a weaker version of the same question, and the reflex it
-      // trains ("approve the tool call, then read the real one") is the last habit
-      // this particular gate can afford. Unlike `approve_pr`'s conditional override,
-      // there is no path through this tool that DOESN'T ask.
-      "request_exemption",
-      // Every call raises the review card and waits on it; a tool-call prompt in
-      // front of that would ask "may the agent ask for your review?" first.
-      "request_human_review",
-      // Same: the whole call is the takeover card.
-      "request_browser_takeover",
-      // Same: the whole call is the grant (or create-and-grant) card.
-      ...SSH_SELF_GATED_TOOLS,
-    ] as const satisfies readonly ManagerToolName[]
-  ).map(managerToolQualifiedName),
-);
+/** Which tools skip the generic prompt because their whole call is a card; shared, so the Permissions page explains the same set. */
+export { SELF_GATED_TOOLS } from "@dispatch/shared";
 
 /** Shorten text for a prompt card, marking that it was cut. */
 export function truncate(text: string, max: number): string {

@@ -18,6 +18,7 @@
 import { Container, Cpu, MessagesSquare, Monitor, TerminalSquare, Unplug } from "lucide-react";
 import {
   listProviders,
+  permissionLevelLabel,
   projectHarnessOf,
   providerFor,
   resolveChatPosture,
@@ -123,7 +124,7 @@ export function ChatDefaultsSection({
   const modeOptions: SelectOption<string>[] = modes.map((m) => ({
     value: m.id,
     label: m.name,
-    hint: m.permissionMode,
+    hint: permissionLevelLabel(m.permissionMode),
   }));
   // A mode the list doesn't carry (a built-in posture like `auto`, or an id
   // from a hand-edited manifest) is still the answer — render it rather than a

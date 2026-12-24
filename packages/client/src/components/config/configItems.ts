@@ -10,7 +10,7 @@
  * means deleting the wrong thing, so each is resolved explicitly from what the
  * loader reported rather than reconstructed from a naming convention.
  */
-import type { ConfigSection, ProjectConfig, ProjectMemory } from "@dispatch/shared";
+import { permissionLevelLabel, type ConfigSection, type ProjectConfig, type ProjectMemory } from "@dispatch/shared";
 
 /** One listed config item, resolved to the file that defines it. */
 export interface SectionItem {
@@ -66,7 +66,7 @@ export function sectionItems(
       return config.modes.map((m) => ({
         key: m.id,
         title: m.name,
-        sub: [m.permissionMode, m.description].filter(Boolean).join(" · "),
+        sub: [permissionLevelLabel(m.permissionMode), m.description].filter(Boolean).join(" · "),
         rel: m.file ? `${dirName(config.modesDir, "modes")}/${m.file}` : undefined,
         deletable: !!m.file,
       }));

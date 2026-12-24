@@ -10,14 +10,16 @@ import {
   Check,
   ChevronsUpDown,
   RotateCcw,
+  ShieldQuestion,
 } from "lucide-react";
 import type { ModeConfig } from "@dispatch/shared";
-import { BUILTIN_MODE_CONFIGS } from "@dispatch/shared";
+import { BUILTIN_MODE_CONFIGS, BUILTIN_MODE_PERMISSION, permissionLevelLabel } from "@dispatch/shared";
 import { Popover, MenuItem } from "../ui/Popover.js";
 import type { SelectInherit } from "../ui/Select.js";
 import { Tooltip } from "../ui/Tooltip.js";
 import { cn } from "../../lib/cn.js";
 import { useLayoutMode } from "../../stores/layout.js";
+import { openPermissions } from "../../stores/permissions.js";
 
 /**
  * Mode and permission posture, as ONE control.
@@ -69,28 +71,18 @@ const MODE_ICONS: Record<string, ReactNode> = {
  * fallback map even without a stored ModeConfig.
  */
 const BUILTIN_POSTURES: { id: string; name: string; icon: ReactNode; hint: string }[] = [
-  { id: "dontAsk", name: "Don't ask", icon: <BellOff />, hint: "no prompts" },
-  { id: "bypass", name: "Bypass", icon: <ShieldOff />, hint: "yolo" },
+  { id: "dontAsk", name: "Don't ask", icon: <BellOff />, hint: permissionLevelLabel("dontAsk") },
+  { id: "bypass", name: "Bypass", icon: <ShieldOff />, hint: permissionLevelLabel("bypassPermissions") },
 ];
 
-/**
- * Ids the broker resolves with no `ModeConfig` behind them — the keys of its
- * `BUILTIN_MODE_PERMISSION` (session-broker.ts). Mirrored rather than shared
- * because that map is server-side; the only reader here is
- * {@link isKnownModeId}, whose job is to agree with the broker's fail-closed
- * fallback for a dangling `globalChatModeId`.
- */
-const BROKER_BUILTIN_MODE_IDS = [
-  "default", "ask", "plan", "edit", "acceptEdits", "auto",
-  "yolo", "bypass", "bypassPermissions", "dontAsk",
-];
+/** The built-in ids the pickers offer. The broker knows more spellings (`yolo`, `ask`). */
+export const OFFERED_BUILTIN_IDS = [...PRIMARY_MODE_IDS, ...BUILTIN_POSTURES.map((b) => b.id)];
 
 /** Would the broker resolve this mode id to anything? */
 export function isKnownModeId(modes: ModeConfig[], modeId: string): boolean {
   return (
     modes.some((m) => m.id === modeId) ||
-    BROKER_BUILTIN_MODE_IDS.includes(modeId) ||
-    modeId in BUILTIN_MODE_CONFIGS
+    modeId in BUILTIN_MODE_PERMISSION
   );
 }
 
@@ -121,11 +113,17 @@ function posturesOf(modes: ModeConfig[]) {
         id: m.id,
         name: m.name,
         icon: <SlidersHorizontal /> as ReactNode,
-        hint: m.permissionMode,
+        hint: permissionLevelLabel(m.permissionMode),
       })),
     ...BUILTIN_POSTURES.filter((b) => !modes.some((m) => m.id === b.id)),
   ];
   return out;
+}
+
+/** What a mode id asks about, in a word or three. */
+function levelHint(modes: ModeConfig[], id: string): string | undefined {
+  const level = modes.find((m) => m.id === id)?.permissionMode ?? BUILTIN_MODE_PERMISSION[id];
+  return level && permissionLevelLabel(level);
 }
 
 /**
@@ -201,6 +199,8 @@ export function ModeMenu({
           id,
           name: modes.find((m) => m.id === id)?.name ?? PRIMARY_MODE_LABEL[id]!,
           icon: MODE_ICONS[id],
+          // The level behind the name: an install's "Auto" can be anything.
+          hint: levelHint(modes, id),
         }),
       )}
       {postures.length > 0 && (
@@ -212,6 +212,17 @@ export function ModeMenu({
           {postures.map(row)}
         </>
       )}
+      <div className="my-1 h-px bg-line" />
+      <MenuItem
+        icon={<ShieldQuestion />}
+        dense={dense}
+        onClick={() => {
+          close();
+          openPermissions({ kind: "check", modeId: value });
+        }}
+      >
+        What each mode allows…
+      </MenuItem>
     </div>
   );
 }

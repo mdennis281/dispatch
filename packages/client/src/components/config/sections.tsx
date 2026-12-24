@@ -213,7 +213,7 @@ export const SECTIONS: SectionDef[] = [
     label: "Modes",
     blurb: "Permission postures you pick per chat",
     explainer:
-      "How much an agent may do without asking. Use when a kind of session needs a different leash.",
+      "The modes this project defines: what an agent may do in each, and what it asks about. Every mode, here or not, is in Settings → Permissions.",
     noun: "mode",
     group: "Capabilities",
   },

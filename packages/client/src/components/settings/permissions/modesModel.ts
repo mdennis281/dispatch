@@ -1,0 +1,143 @@
+/** Reading and editing one mode, without the React. */
+import {
+  DEFAULT_MODE_ID, GLOBAL_MODE_ID, isEditableHome, permissionLevelLabel,
+  type ModeCatalogEntry, type ModeConfig, type ModePatch, type PermissionMode, type ToolAnswer,
+} from "@dispatch/shared";
+import { modeLabel, OFFERED_BUILTIN_IDS } from "../../chat/ModeControl.js";
+
+export const modeKey = (e: ModeCatalogEntry) => `${e.home}:${e.mode.projectId ?? ""}:${e.mode.id}`;
+
+/** A bare built-in's record is named after its id; the picker's name is the one people know. */
+export const modeTitle = (e: ModeCatalogEntry) => (e.home === "builtin" ? modeLabel([], e.mode.id) : e.mode.name);
+
+/**
+ * The modes worth listing. The built-ins include spellings nobody is offered
+ * (`yolo`, `ask`) and ones a stored mode replaced; a replaced mode of the
+ * user's own stays, because "why does editing this do nothing" is the question.
+ */
+export const listedModes = (all: ModeCatalogEntry[]) =>
+  all.filter((e) => e.home !== "builtin" || (!e.shadowed && [...OFFERED_BUILTIN_IDS, GLOBAL_MODE_ID].includes(e.mode.id)));
+
+/** The definition a chat pinned to this id runs under. */
+export const modeInUse = (all: ModeCatalogEntry[], id: string) => all.find((e) => e.mode.id === id && !e.shadowed);
+
+/** What a new chat starts in, by the same fallback `resolveChatPosture` uses. */
+export const isDefaultMode = (e: ModeCatalogEntry, defaultModeId: string | undefined) =>
+  !e.shadowed && e.mode.id === (defaultModeId || DEFAULT_MODE_ID);
+
+export function modeSections(all: ModeCatalogEntry[]): { title: string; entries: ModeCatalogEntry[] }[] {
+  const listed = listedModes(all);
+  const sections = [
+    { title: "On this machine", entries: listed.filter((e) => e.home === "machine") },
+    ...[...new Set(listed.flatMap((e) => (e.home === "project" ? [e.projectName ?? ""] : [])))].map((name) => ({
+      title: `From ${name}'s config`,
+      entries: listed.filter((e) => e.home === "project" && e.projectName === name),
+    })),
+    { title: "From plugins", entries: listed.filter((e) => e.home === "plugin") },
+    { title: "Built in", entries: listed.filter((e) => e.home === "builtin") },
+  ];
+  return sections.filter((s) => s.entries.length > 0);
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The row's second line: the level, then only the lists that say something. */
+export function modeSummary(m: ModeConfig): string {
+  return [
+    permissionLevelLabel(m.permissionMode),
+    m.disallowedTools?.length ? `${count(m.disallowedTools.length, "tool")} blocked` : "",
+    m.allowedTools ? (m.allowedTools.length ? `only ${count(m.allowedTools.length, "tool")} allowed` : "no tools allowed") : "",
+    m.autoAllowTools?.length ? `${m.autoAllowTools.length} more never ask` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+export function readOnlyReason(e: ModeCatalogEntry): string | null {
+  if (isEditableHome(e.home)) return null;
+  if (e.home === "plugin") return `This mode comes from the ${e.mode.pluginId ?? "installed"} plugin, which would overwrite a change. Make a copy to change it.`;
+  return e.mode.id === GLOBAL_MODE_ID
+    ? "The global chat's own mode is built in and locked, so no project can loosen it. You can make a copy, and choose what the global chat uses in Settings → Chat."
+    : "This mode is built into Dispatch. Make a copy to change it.";
+}
+
+/** Whether the never-ask lists are consulted at this level at all. */
+export const NEVER_ASK_MOOT: Partial<Record<PermissionMode, string>> = {
+  bypassPermissions: "Nothing asks at this level, so this list has no effect.",
+  dontAsk: "This level refuses instead of asking, so this list has no effect on Claude.",
+  auto: "A second AI decides at this level, so this list rarely has an effect.",
+};
+
+const FIELDS = ["name", "description", "permissionMode", "allowedTools", "disallowedTools", "autoAllowTools", "instructions"] as const;
+/** On the restriction, `[]` is "no tools" and must reach the server as `[]`. On the others it says nothing. */
+const blank = (key: (typeof FIELDS)[number], v: unknown) =>
+  v === undefined || v === "" || (key !== "allowedTools" && Array.isArray(v) && v.length === 0);
+
+/**
+ * Only what changed, with `null` for what was cleared. The save sends this and
+ * never the whole form, so a list the editor doesn't show can't be emptied by it.
+ */
+export function modePatch(before: ModeConfig, after: ModeConfig): ModePatch {
+  const patch: Record<string, unknown> = {};
+  for (const key of FIELDS) {
+    const [a, b] = [before[key], after[key]];
+    if ((blank(key, a) && blank(key, b)) || JSON.stringify(a) === JSON.stringify(b)) continue;
+    patch[key] = blank(key, b) ? null : b;
+  }
+  return patch as ModePatch;
+}
+
+/** Tools that can change files whatever else is blocked. */
+const SHELLS = ["Bash", "PowerShell", "mcp__dispatch-workspace__terminal"];
+
+/** Blocking the edit tools and leaving a shell is no protection, and looks like some. */
+export function shellGap(m: ModeConfig): string[] {
+  const blocked = m.disallowedTools ?? [];
+  if (!blocked.includes("Edit") && !blocked.includes("Write")) return [];
+  return SHELLS.filter((s) => !blocked.includes(s) && (!m.allowedTools || m.allowedTools.includes(s)));
+}
+
+export interface CheckResult {
+  tone: "danger" | "success" | "warn" | "muted";
+  headline: string;
+  why: string;
+  /** Where to change it. */
+  fix: "mode" | "app" | null;
+}
+
+/** A {@link ToolAnswer} in words. `via` names the list entry when it isn't the tool itself. */
+export function describeAnswer(a: ToolAnswer, mode: string, via?: string): CheckResult {
+  const through = via ? `, through “${via}”` : "";
+  switch (a.outcome) {
+    case "blocked":
+      return {
+        tone: "danger", headline: "Blocked", fix: "mode",
+        why: a.by === "blocked" ? `${mode} blocks this tool. Nothing else can let it through.` : `${mode} only allows certain tools, and this isn't one of them.`,
+      };
+    case "own-card":
+      return { tone: "muted", headline: "Shows you its own card", why: "Asking you is all this tool does, so it always asks.", fix: null };
+    case "decision":
+      return { tone: "warn", headline: "Always asks you", why: "This is a question or a plan for you to decide. No list can answer it for you.", fix: null };
+    case "listed":
+      if (a.by === "app") return { tone: "success", headline: "Runs without asking", why: `It's on the never-ask list for every chat${through}.`, fix: "app" };
+      if (a.by === "mode") return { tone: "success", headline: "Runs without asking", why: `It's on ${mode}'s own never-ask list${through}.`, fix: "mode" };
+      return { tone: "success", headline: "Runs without asking", why: `It's on ${mode}'s “only these tools” list, which Claude also takes as permission to run.`, fix: "mode" };
+    case "level": {
+      const set = `${mode} is set to “${permissionLevelLabel(a.level)}”`;
+      switch (a.answer) {
+        case "runs":
+          return { tone: "success", headline: "Runs without asking", why: `${set}, which doesn't ask about this.`, fix: "mode" };
+        case "asks":
+          return { tone: "warn", headline: "Asks you", why: `${set}, and this tool isn't on a never-ask list.`, fix: "mode" };
+        case "asks-outside":
+          return { tone: "warn", headline: "Runs inside the project, asks outside it", why: `${set}, and this tool isn't on a never-ask list.`, fix: "mode" };
+        case "refuses":
+          return { tone: "danger", headline: "Refused, without asking you", why: `${set}. That applies even to tools on a never-ask list.`, fix: "mode" };
+        case "refuses-outside":
+          return { tone: "warn", headline: "Runs inside the project, refused outside it", why: `${set}. That applies even to tools on a never-ask list.`, fix: "mode" };
+        case "judged":
+          return { tone: "muted", headline: "A second AI decides", why: `${set}. You are rarely asked, and the never-ask lists don't settle it.`, fix: "mode" };
+        case "told-not-to":
+          return { tone: "warn", headline: "Told not to, but not stopped", why: `${set}. The agent is told only to look and plan. If it tries this anyway, it may run without asking.`, fix: "mode" };
+      }
+    }
+  }
+}

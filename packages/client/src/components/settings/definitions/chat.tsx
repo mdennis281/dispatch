@@ -8,6 +8,7 @@
 import { useMemo } from "react";
 import { TriangleAlert } from "lucide-react";
 import {
+  permissionLevelLabel,
   DEFAULT_EFFORT,
   DEFAULT_MODE_ID,
   GLOBAL_MODE,
@@ -181,7 +182,7 @@ export function chatSettings(providers: ProviderDescriptor[]): SectionSettings {
               ...field,
               options: [
                 { value: "", label: `Built-in (${modeLabel(modes, DEFAULT_MODE_ID)})`, hint: "unpinned" },
-                ...modes.map((m) => ({ value: m.id, label: m.name, hint: m.permissionMode })),
+                ...modes.map((m) => ({ value: m.id, label: m.name, hint: permissionLevelLabel(m.permissionMode) })),
               ],
             };
           },
@@ -204,7 +205,7 @@ export function chatSettings(providers: ProviderDescriptor[]): SectionSettings {
             if (!field) return null;
             const options: SelectOption<string>[] = [
               { value: "", label: GLOBAL_MODE.name, hint: "spawn & observe only" },
-              ...modes.map((m) => ({ value: m.id, label: m.name, hint: m.permissionMode })),
+              ...modes.map((m) => ({ value: m.id, label: m.name, hint: permissionLevelLabel(m.permissionMode) })),
             ];
             // A saved id whose mode was since deleted: the broker falls back to
             // Global for it (fail closed), so say so instead of a blank chip.

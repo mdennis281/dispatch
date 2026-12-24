@@ -22,7 +22,7 @@ import { SecretsPane } from "./SecretsPane.js";
 import { IssuesPane } from "./IssuesPane.js";
 import { SchedulesPane } from "./SchedulesPane.js";
 import { useState } from "react";
-import { FileCog, Plus, SquarePen, Trash2 } from "lucide-react";
+import { FileCog, Plus, ShieldQuestion, SquarePen, Trash2 } from "lucide-react";
 import {
   AGENT_TASKS,
   configTaskId,
@@ -32,9 +32,11 @@ import {
 import { Button } from "../ui/Button.js";
 import { TaskLauncherDialog } from "../tasks/TaskLauncherDialog.js";
 import { taskIcon } from "../../lib/taskIcons.js";
+import { openPermissions } from "../../stores/permissions.js";
 import type { SectionDef } from "./sections.js";
 import { deleteTarget, sectionItems } from "./configItems.js";
 import { SectionHeader } from "./SectionHeader.js";
+import { cn } from "../../lib/cn.js";
 
 export function ConfigSectionPane({
   section,
@@ -156,14 +158,29 @@ export function ConfigSectionPane({
                     </Button>
                   </>
                 ) : (
-                  <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                  <div
+                    className={cn(
+                      "flex shrink-0 items-center gap-1",
+                      // What a mode permits is the reason to open one, and a
+                      // phone has no hover to find it with.
+                      section.id !== "modes" && "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100",
+                    )}
+                  >
+                    {section.id === "modes" && projectId && (
+                      <Button
+                        leftIcon={<ShieldQuestion />}
+                        onClick={() => openPermissions({ kind: "mode", modeId: item.key, projectId })}
+                      >
+                        Permissions
+                      </Button>
+                    )}
                     {item.rel && (
                       <Button
                         variant="ghost"
                         leftIcon={<SquarePen />}
                         onClick={() => onOpenFile(item.rel!)}
                       >
-                        Edit
+                        {section.id === "modes" ? "File" : "Edit"}
                       </Button>
                     )}
                     {target && (
