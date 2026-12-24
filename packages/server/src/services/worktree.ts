@@ -183,6 +183,8 @@ export interface WorktreeServiceDeps {
   store?: Store;
   /** Injectable runner for tests. Defaults to a real execa runner. */
   exec?: ExecFn;
+  /** Checkpoint cleanup for a removed worktree. Unset in standalone/tests. */
+  checkpoints?: { forgetWorktree(path: string, repoCwd: string): Promise<unknown> };
 }
 
 export interface CreateWorktreeOptions {
@@ -219,6 +221,7 @@ export class WorktreeService {
   private readonly bus?: EventBus;
   private readonly store?: Store;
   private readonly exec: ExecFn;
+  private readonly checkpoints: WorktreeServiceDeps["checkpoints"];
 
   /** Per-project merged-branch answers, and the app-wide PR half. See {@link mergedBranches}. */
   private readonly mergedByProject = new Map<string, { at: number; branches: Set<string> }>();
@@ -240,12 +243,6 @@ export class WorktreeService {
    */
   mcpPorts?: { releaseCheckout(path: string): Promise<void> };
 
-  /**
-   * Checkpoint cleanup for a removed worktree. Settable after construction for
-   * the same reason as {@link mcpPorts}; unset in standalone/tests.
-   */
-  checkpoints?: { forgetWorktree(path: string, repoCwd: string): Promise<unknown> };
-
   /** Boots each MCP server's `prewarm` command in a newly created worktree.
    *  Settable after construction for the same reason as {@link mcpPorts}. */
   mcpPrewarm?: {
@@ -259,6 +256,7 @@ export class WorktreeService {
     this.bus = deps.bus;
     this.store = deps.store;
     this.exec = deps.exec ?? realExec;
+    this.checkpoints = deps.checkpoints;
   }
 
   /** Absolute directory this project's worktrees are cut into. */

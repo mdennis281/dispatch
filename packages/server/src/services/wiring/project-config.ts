@@ -104,7 +104,7 @@ export function wireProjectConfig(
       authored,
       projectSkillsDir: (projectId) => projectConfig.getConfig(projectId)?.skillsDir,
     });
-  // `trunkSync` is constructed later (it needs the broker's chat wiring),
+  // `trunkSync` is constructed later (it reads this project config),
   // but the memory committer needs to reach it. A tiny forwarder keeps the
   // construction order readable instead of shuffling half the container around.
   const lazyTrunkSync = {

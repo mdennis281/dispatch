@@ -319,11 +319,14 @@ describe("WorktreeService on a real temp repo", () => {
     // from the primary checkout: the worktree it would otherwise run git in is
     // exactly the directory that was just deleted.
     const calls: Array<{ path: string; repoCwd: string; existed: boolean }> = [];
-    svc.checkpoints = {
-      forgetWorktree: async (path, repoCwd) => {
-        calls.push({ path, repoCwd, existed: existsSync(path) });
+    svc = new WorktreeService({
+      bus,
+      checkpoints: {
+        forgetWorktree: async (path, repoCwd) => {
+          calls.push({ path, repoCwd, existed: existsSync(path) });
+        },
       },
-    };
+    });
     const info = await svc.create(project(), "feat/checkpointed", { base: "main", noFetch: true });
 
     await svc.remove(info.path, true);
@@ -338,7 +341,7 @@ describe("WorktreeService on a real temp repo", () => {
 
   it("keeps a tree's checkpoints when git refuses to remove it", async () => {
     const calls: string[] = [];
-    svc.checkpoints = { forgetWorktree: async (path) => void calls.push(path) };
+    svc = new WorktreeService({ bus, checkpoints: { forgetWorktree: async (path) => void calls.push(path) } });
     const info = await svc.create(project(), "feat/dirty", { base: "main", noFetch: true });
     await writeFile(join(info.path, "keep.txt"), "uncommitted\n");
 

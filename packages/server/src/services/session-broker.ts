@@ -66,7 +66,6 @@ import type {
   SendMode,
   McpServerConfig,
   ContextUsage,
-  ResolvedReviewAgent,
   WorkflowExemption,
   WorkflowExemptionScope,
   PRRef,
@@ -102,7 +101,7 @@ import type { MemoryService } from "./memory.js";
 import { classifyTool } from "./metrics-classify.js";
 import { ActivityTracker, MAIN_ACTOR } from "./metrics-activity.js";
 import type { MemoryHistoryService } from "./memory-history.js";
-import type { GitHubService, PrPollSnapshot } from "./github.js";
+import type { GitHubService } from "./github.js";
 import type { RunnerService } from "./runner.js";
 import type { WorktreeService } from "./worktree.js";
 import {
@@ -226,7 +225,6 @@ import { ToolGuards } from "./broker/tool-guards.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
-import { type SessionPrRegistry } from "./broker/pr-bindings.js";
 import {
   outboxText,
   splitAttachments,
@@ -354,36 +352,11 @@ export class SessionBroker {
    * Absent → the sweep picks it up, as it always did.
    */
   onReviewRequested?: (chatId: string, repo: string, number: number) => void;
-  /**
-   * This project's reviewer identity — the committed policy joined to the
-   * app-wide credential. Settable after construction for the same reason as
-   * `armPrWatch`.
-   *
-   * A function rather than a field on the resolved workflow because the token is
-   * a SECRET living outside the repo: `resolveWorkflow` is pure and runs in a
-   * package with no filesystem, so the join has to happen somewhere that can
-   * read the config dir. Absent → `post_review` posts as whoever `gh` is.
-   */
-  resolveReviewer?: (
-    projectId: string | undefined,
-  ) => Promise<{ policy: ResolvedReviewAgent; token?: string } | null>;
-  /**
-   * Hand every `watch_pr` poll to the PR catalog. Settable after construction
-   * for the same reason as `armPrWatch`: the registry is built after the broker.
-   *
-   * This is what makes ONE poll body worth having. An agent watching its own PR
-   * is already asking GitHub the exact question the background sweep asks, at a
-   * far tighter interval; before this, that answer was read once and thrown
-   * away, and the app went on believing whatever the last sweep had seen.
-   */
-  onPrSnapshot?: (chatId: string, snapshot: PrPollSnapshot) => void;
-  /**
-   * The tracked-PR catalog, for the PR tools' cards. Settable after
-   * construction for the same reason as `armPrWatch`: the registry is built
-   * after the broker. Absent → the tools answer in prose and the transcript
-   * renders them the way it always did.
-   */
-  prRegistry?: SessionPrRegistry;
+  // What each of these four is for is on `SessionBrokerOptions`.
+  readonly resolveReviewer: SessionBrokerOptions["resolveReviewer"];
+  readonly onPrSnapshot: SessionBrokerOptions["onPrSnapshot"];
+  readonly prRegistry: SessionBrokerOptions["prRegistry"];
+  readonly chatNestingDepth: SessionBrokerOptions["chatNestingDepth"];
   /**
    * Create + start a chat on the agent's behalf, once the human has approved it
    * (see `mcp__dispatch-chat__spawn_chat`). Settable after construction for the same
@@ -398,16 +371,6 @@ export class SessionBroker {
     /** The chat that asked, so the new one can be traced back to it. */
     parentChatId: string;
   }) => Promise<SpawnedChat>;
-  /**
-   * How deep a chat already sits in the sidebar's tree (see `chat-nesting.ts`).
-   *
-   * Settable after construction for the same reason as `spawnChat`, and for a
-   * more specific one: the walk follows the REVIEWER edge as well as the direct
-   * one, so it needs the PR record store the container owns and the broker does
-   * not. Absent → every chat reads as depth 0 and the cap never bites, which is
-   * the right failure for a policy whose whole job is to be soft.
-   */
-  chatNestingDepth?: (chatId: string) => Promise<number>;
   /**
    * Chat-to-chat messaging (`chat_send` / `chat_ask` / `chat_reply` /
    * `chat_state`). Settable after construction for the same reason as
@@ -525,6 +488,10 @@ export class SessionBroker {
     this.managerMcp = opts.managerMcp;
     this.inspect = opts.inspect;
     this.createProject = opts.createProject;
+    this.resolveReviewer = opts.resolveReviewer;
+    this.onPrSnapshot = opts.onPrSnapshot;
+    this.prRegistry = opts.prRegistry;
+    this.chatNestingDepth = opts.chatNestingDepth;
     this.onTurnError = opts.onTurnError;
     this.genId = opts.deps?.genId ?? (() => nanoid());
     this.now = opts.deps?.now ?? (() => Date.now());

@@ -875,6 +875,8 @@ export interface GitHubServiceDeps {
   store?: Store;
   /** Injectable execa (tests). Defaults to the real execa. */
   exec?: ExecaLike;
+  /** Fires whenever a PR is known to have merged. See {@link GitHubService.notePrMerged}. */
+  onMerged?: (evt: { chatId?: string }) => void;
 }
 
 export class GitHubService {
@@ -884,7 +886,7 @@ export class GitHubService {
   /** cwd → its owner/repo lookup (settled or in flight). See {@link resolveRepo}. */
   private readonly repoByCwd = new Map<string, { at: number; repo: Promise<string> }>();
 
-  constructor(deps: GitHubServiceDeps) {
+  constructor(private readonly deps: GitHubServiceDeps) {
     this.bus = deps.bus;
     this.store = deps.store;
     this.exec = deps.exec ?? ghExec;
@@ -2516,11 +2518,8 @@ export class GitHubService {
    * the trunk regardless of who clicked merge.
    */
   notePrMerged(chatId?: string): void {
-    this.onMerged?.({ chatId });
+    this.deps.onMerged?.({ chatId });
   }
-
-  /** Set by the container; fires whenever a PR is known to have merged. */
-  onMerged?: (evt: { chatId?: string }) => void;
 
   /** Add or remove a label. Emits the refreshed PR. */
   async setLabel(
