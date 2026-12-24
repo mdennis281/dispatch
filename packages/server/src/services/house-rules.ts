@@ -29,6 +29,7 @@ import { join, dirname } from "node:path";
 import { readFile, writeFile, mkdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import {
+  HttpError,
   DEFAULT_HOUSE_RULES_MODE,
   resolveAgentContext,
   type HouseRules,
@@ -70,7 +71,11 @@ export interface HouseRulesOptions {
   agentContext?: (projectId?: string) => ResolvedAgentContext | Promise<ResolvedAgentContext>;
 }
 
-export class HouseRulesError extends Error {}
+export class HouseRulesError extends HttpError {
+  constructor(message: string) {
+    super(400, message);
+  }
+}
 
 function normalize(text: string): string {
   return text.replace(/\r\n/g, "\n").trim();

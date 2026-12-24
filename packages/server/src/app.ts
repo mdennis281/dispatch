@@ -28,6 +28,7 @@ import { isBrowserPreviewStreamPath } from "./routes/browser-preview.js";
 import { healthReport } from "./health.js";
 import { startPerfMonitor } from "./perf.js";
 import { registerRequestLog } from "./request-log.js";
+import { frameworkErrorReply, newRequestId, registerErrorPath } from "./http/error-path.js";
 import { logger } from "./log.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 import { describeTrustProxy, parseTrustProxy, trustProxyError } from "./trust-proxy.js";
@@ -45,7 +46,7 @@ import { isWithin, viewerPathParams, viewerRefusal } from "./viewer-policy.js";
 import { canonicalRequestPath } from "./request-path.js";
 import { AuthService, type AnyRequestIdentity } from "./services/auth.js";
 import { OAuthServer } from "./services/oauth-server.js";
-import { INTEGRATION_TOKEN_PREFIX } from "@dispatch/shared";
+import { HttpError, INTEGRATION_TOKEN_PREFIX } from "@dispatch/shared";
 import { realProjects } from "@dispatch/shared";
 import { readFault } from "./store/read-fault.js";
 
@@ -184,6 +185,8 @@ export async function buildApp(
     // update as `error`. A request that is still in flight while we shut down
     // has no answer worth waiting for.
     forceCloseConnections: true,
+    genReqId: newRequestId,
+    frameworkErrors: frameworkErrorReply,
   };
   const app = Fastify(options);
   // Fastify's stock JSON parser answers a bodyless POST that still carries
@@ -196,7 +199,7 @@ export async function buildApp(
     // trimming would copy every byte of a 16 MiB base64 image upload.
     if (body.length === 0) return done(null, undefined);
     try { done(null, JSON.parse(body) as unknown); }
-    catch { done(Object.assign(new Error("Invalid JSON body."), { statusCode: 400 })); }
+    catch { done(new HttpError(400, "Invalid JSON body.")); }
   });
   // RFC 6749 mandates form encoding at the token and revocation endpoints, and
   // every OAuth client library sends it. Fastify has no parser for it out of
@@ -212,11 +215,19 @@ export async function buildApp(
   // parsed anywhere else. Nothing in the SPA posts a native form.
   app.addContentTypeParser<string>("application/x-www-form-urlencoded", { parseAs: "string" }, (req, body, done) => {
     if (!isOAuthExchangePath(canonicalRequestPath(req.url))) {
-      return done(Object.assign(new Error("Unsupported Media Type: application/x-www-form-urlencoded"), { statusCode: 415 }));
+      return done(new HttpError(415, "Unsupported Media Type: application/x-www-form-urlencoded"));
     }
     done(null, Object.fromEntries(new URLSearchParams(body)));
   });
 
+  // First, so its request id is on every reply, the gate's refusals included.
+  registerErrorPath(app, {
+    isContractPath: (url) => {
+      const path = canonicalRequestPath(url);
+      return isIntegrationApiPath(path) || isOAuthExchangePath(path);
+    },
+    ownsNotFound: !opts.dev,
+  });
   // Before the routes, so the hooks see every one of them. The companion to
   // `perf.log`: that one says the loop stalled, this one says which request it
   // cost. Neither writes a byte while the server is healthy.

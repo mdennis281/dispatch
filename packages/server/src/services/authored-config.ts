@@ -32,6 +32,7 @@ import { stringify as stringifyYaml } from "yaml";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  HttpError,
   SkillConfigSchema,
   AUTHORED_NAME_RE,
   isWritableScope,
@@ -519,7 +520,11 @@ export function renderSkill(
 }
 
 /** A write/customize that would clobber an existing item — a 409, not a 400. */
-export class AuthoredConflictError extends Error {}
+export class AuthoredConflictError extends HttpError {
+  constructor(message: string) {
+    super(409, message);
+  }
+}
 
 /**
  * The frontmatter of a skill file about to be overwritten, so a save from an

@@ -21,6 +21,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
+  HttpError,
   OAUTH_PLUGIN_STATE_MS,
   PLUGIN_OAUTH_CLIENT_NAME_PATTERN,
   pluginSecretAllowed,
@@ -88,15 +89,7 @@ const PROVIDER_TIMEOUT_MS = 20_000;
 
 const SECRET_REF = /^\$\{secret:([A-Za-z_][A-Za-z0-9_]{0,63})\}$/;
 
-export class PluginOAuthError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = "PluginOAuthError";
-  }
-}
+export class PluginOAuthError extends HttpError {}
 
 function pluginManifestView(manifest: PluginManifest): PluginOAuthManifestView | undefined {
   if (!grantedPluginCapabilities(manifest).includes("oauth")) return undefined;

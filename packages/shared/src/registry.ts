@@ -12,6 +12,7 @@
  * programmatic ones (REST query string, MCP tool args) from drifting into two
  * subtly different answers to the same question.
  */
+import { HttpError } from "./http-error.js";
 import * as z from "zod";
 
 /**
@@ -123,10 +124,9 @@ interface QueryLike {
  * — which, called inline in a route handler, surfaces as a 500 for what is
  * plainly a client error. Routes use this and answer 400.
  */
-export class RegistryQueryError extends Error {
+export class RegistryQueryError extends HttpError {
   constructor(message: string) {
-    super(message);
-    this.name = "RegistryQueryError";
+    super(400, message);
   }
 }
 

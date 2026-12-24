@@ -12,7 +12,7 @@
 import { mkdir } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { nanoid } from "nanoid";
-import { ProjectSchema, isGlobalProject, type Project } from "@dispatch/shared";
+import { HttpError, ProjectSchema, isGlobalProject, type Project } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { enclosingRepoRoot } from "./fs-explorer.js";
@@ -21,7 +21,11 @@ import { logger } from "../log.js";
 const log = logger("project-config");
 
 /** A create the caller got wrong — the route answers 400, the tool an error result. */
-export class ProjectCreateError extends Error {}
+export class ProjectCreateError extends HttpError {
+  constructor(message: string) {
+    super(400, message);
+  }
+}
 
 export interface ProjectCreateDeps {
   store: Pick<Store, "saveProject" | "listProjects">;

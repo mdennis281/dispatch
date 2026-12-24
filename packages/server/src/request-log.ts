@@ -18,6 +18,10 @@
  * `store/fsq.ts`), but the general lesson is the one worth keeping: a failure
  * nothing writes down is a failure nobody can fix.
  *
+ * The failure itself arrives from the error handler (http/error-path.ts), which
+ * hands it over through {@link noteRequestError}: by the time a request has
+ * finished, all that is left of it is a status.
+ *
  * Output: `<dataDir>/requests.log`, ONE line per 5xx and per request slower
  * than {@link SLOW_REQUEST_MS} — one per REQUEST, not one per hook that saw
  * it. Rotated past {@link REQUEST_LOG_MAX_BYTES}.
@@ -28,7 +32,8 @@
 import { appendFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { logger } from "./log.js";
+import type { LogError } from "@dispatch/shared";
+import { logger, serializeError } from "./log.js";
 
 /** The unified log's copy of every line this module writes — see log.ts. */
 const httpLog = logger("http");
@@ -57,6 +62,30 @@ export const REQUEST_LOG_NAME = "requests.log";
  * growth walk would file itself as a problem and train the reader to skim.
  */
 const SLOW_EXEMPT = ["/api/metrics/growth"];
+
+/** A repeat of the same failure inside this window is logged without its stack. */
+const REPEAT_MS = 60_000;
+
+/**
+ * Probes, not people: their 503 body is a report, not an error envelope, so no
+ * one is holding an id to look up, and HAProxy asks every few seconds.
+ */
+const PROBES = new Set(["/api/health"]);
+
+/**
+ * What each request threw, for the line written when it finishes.
+ *
+ * STASHED rather than written on the spot, because nothing is known yet: the
+ * status is still 200 and the elapsed time 0. A WeakMap rather than a property
+ * on the request: no module augmentation, and an aborted request that never
+ * reaches `onResponse` is collected rather than retained.
+ */
+const thrown = new WeakMap<FastifyRequest, unknown>();
+
+/** Record what a request threw. Called by the error handler, once per failure. */
+export function noteRequestError(req: FastifyRequest, err: unknown): void {
+  thrown.set(req, err);
+}
 
 /** What {@link registerRequestLog} installs: a writer bound to one app. */
 interface RequestLog {
@@ -140,10 +169,50 @@ function stamp(): string {
  * Node's errno messages already BEGIN with the code, so prefixing unconditionally
  * produced `EPERM: EPERM: operation not permitted`. Still prefix the ones that
  * don't (a plain `Error`, where the name is the only classification there is).
+ *
+ * Takes the SERIALISED error, so this file keeps to the same rules as
+ * server.log. It used to print `err.message`, which for a failed git command is
+ * the whole command line: `git commit -m <the message>`.
+ *
+ * With its causes. An error thrown in place of another has fixed words ("The
+ * plugin "x" failed to answer"), so on its own it says the same thing about two
+ * unrelated faults.
  */
-function describe(err: Error): string {
-  const code = (err as NodeJS.ErrnoException).code ?? err.name;
-  return err.message.startsWith(code) ? err.message : `${code}: ${err.message}`;
+function describe(err: LogError): string {
+  const code = String(err.code ?? err.name);
+  const own = err.message.startsWith(code) ? err.message : `${code}: ${err.message}`;
+  return err.cause ? `${own} <- ${describe(err.cause)}` : own;
+}
+
+/** The same error and causes without their stacks. */
+function withoutStacks(err: LogError): LogError {
+  return { name: err.name, message: err.message, ...(err.code === undefined ? {} : { code: err.code }),
+    ...(err.cause ? { cause: withoutStacks(err.cause) } : {}) };
+}
+
+/** Where it actually broke: the stack of the innermost cause that has one. */
+function rootStack(err: LogError): string {
+  return (err.cause && rootStack(err.cause)) || (err.stack ?? "");
+}
+
+/**
+ * A 4xx, in server.log only: the request was answered, and nothing is broken.
+ *
+ * At `info` for something a person or an agent tried to DO, so the id beside
+ * "that branch is not merged" leads somewhere. At `debug` for the rest: reads
+ * are polled, and a 401 is how a client learns its access token ran out. An unmatched
+ * path is debug too, or a port scanner would write our log for us.
+ *
+ * The class name and never the message. The person already has the message in
+ * front of them, and it can quote what they typed.
+ */
+function logRefusal(req: FastifyRequest, status: number, ms: number, err: unknown): void {
+  const pattern = req.routeOptions?.url;
+  const action = pattern !== undefined && status !== 401 && req.method !== "GET" && req.method !== "HEAD";
+  const route = routeOf(req.method, pattern, req.url);
+  httpLog.log(action ? "info" : "debug", "request refused",
+    { status, ms, route, reqId: req.id, ...(err instanceof Error ? { error: err.name } : {}) },
+    { key: `${req.method} ${pattern ?? "unmatched"}|${status}` });
 }
 
 /**
@@ -166,37 +235,25 @@ export function registerRequestLog(
     await log.flush();
   });
 
-  // The thrown error, STASHED rather than written.
-  //
-  // Both hooks fire for one request when a handler throws: the default error
-  // handler sets the status and completes the reply, so `onResponse` runs
-  // after `onError`. Writing in both logged every thrown failure twice —
-  // exactly the failures this file exists for, so `requests.log` filled and
-  // rotated at double rate under the overload it is meant to diagnose.
-  //
-  // The write therefore happens in `onResponse` alone, because `onError` has
-  // nothing to report yet: measured against this repo's fastify, `elapsedTime`
-  // is 0 and `statusCode` is still 200 inside it. This hook only carries the
-  // stack forward — "500" without it is barely more useful than silence, being
-  // the difference between knowing a transcript read failed and knowing it
-  // failed on EBUSY opening `messages.jsonl`.
-  //
-  // A WeakMap rather than a property on the request: no module augmentation,
-  // and an aborted request that never reaches `onResponse` is collected rather
-  // than retained.
-  const thrown = new WeakMap<FastifyRequest, Error>();
-  app.addHook("onError", async (req, _reply, err) => {
-    thrown.set(req, err);
-  });
+  /** When each distinct failure was last logged WITH its stack. */
+  const lastFull = new Map<string, number>();
+  const isRepeat = (key: string): boolean => {
+    const now = Date.now();
+    if (now - (lastFull.get(key) ?? -Infinity) < REPEAT_MS) return true;
+    if (lastFull.size > 500) lastFull.clear();
+    lastFull.set(key, now);
+    return false;
+  };
 
-  // Every outcome, exactly once: a thrown 5xx (with the stack from above), a
-  // REPLIED 5xx (`reply.code(500).send`, which never reaches `onError`), and a
-  // slow success, which reaches neither any other way.
+  // Every outcome, exactly once: a thrown 5xx (with the stack the error handler
+  // left in `thrown`), a REPLIED 5xx (`reply.code(500).send`, which threw
+  // nothing), a slow success, and a refusal.
   app.addHook("onResponse", async (req, reply) => {
     const ms = Math.round(reply.elapsedTime);
     const slow = ms >= SLOW_REQUEST_MS && !SLOW_EXEMPT.some((p) => req.url.startsWith(p));
+    if (reply.statusCode >= 400 && reply.statusCode < 500) logRefusal(req, reply.statusCode, ms, thrown.get(req));
     if (reply.statusCode < 500 && !slow) return;
-    const err = thrown.get(req);
+    const err = thrown.has(req) ? serializeError(thrown.get(req)) : undefined;
     const what = reply.statusCode >= 500 ? "failed" : "slow";
     // ASCII only, including the separator. This file is read with whatever the
     // operator's console defaults to — `Get-Content` on Windows PowerShell is
@@ -205,20 +262,30 @@ export function registerRequestLog(
     const route = routeOf(req.method, req.routeOptions?.url, req.url);
     // Same request, as fields, with the stack — `route` is the redacted form
     // (pattern, query KEYS only), never the interpolated URL.
-    const fields = { status: reply.statusCode, ms, route, reqId: req.id, ...(err ? { err } : {}) };
-    // Once a minute per route, status and error. A degraded `/api/health`
-    // answers 503 to every probe — HAProxy's every few seconds — and that is
-    // one fact, not hundreds; requests.log above still keeps every one.
-    // Distinct errors on one route are distinct keys, so none of them is lost.
-    const key = `${route}|${reply.statusCode}|${err?.message ?? ""}`;
-    httpLog.log(what === "failed" ? "error" : "warn", what === "failed" ? "request failed" : "request slow",
-      fields, { every: 60_000, key });
+    const fields = { status: reply.statusCode, ms, route, reqId: req.id, ...(err ? { err: thrown.get(req) } : {}) };
+    const key = `${route}|${reply.statusCode}|${err ? describe(err) : ""}`;
+    if (what === "slow" || PROBES.has(req.routeOptions?.url ?? "")) {
+      // Once a minute. A degraded `/api/health` answers 503 to every probe,
+      // and that is one fact, not hundreds; requests.log keeps every one.
+      httpLog.log(what === "failed" ? "error" : "warn", what === "failed" ? "request failed" : "request slow",
+        fields, { every: REPEAT_MS, key });
+    } else if (isRepeat(key)) {
+      // Every OTHER failure keeps its line, because each one handed somebody an
+      // id. Throttled like the probes, pressing a failing button twice in a
+      // minute showed an id that was nowhere in the log. Only the stack is
+      // dropped: the one from the first time is seconds above. The logger's own
+      // flood guard (60 a minute per key) still bounds a view that polls.
+      httpLog.log("error", "request failed",
+        { ...fields, repeat: true, ...(err ? { err: withoutStacks(err) } : {}) }, { key });
+    } else {
+      httpLog.log("error", "request failed", fields, { key });
+    }
     log.write(
       `${stamp()} ${what} ${reply.statusCode} ${ms}ms ` +
         route +
         (err
           ? ` - ${describe(err)}\n    ` +
-            (err.stack ?? "").split("\n").slice(1).join("\n    ").trimEnd()
+            rootStack(err).split("\n").join("\n    ").trimEnd()
           : ""),
     );
   });

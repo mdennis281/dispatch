@@ -14,20 +14,13 @@
  * cannot aim Dispatch at `http://127.0.0.1:4318/api/...` and turn it into a
  * request proxy for the network it is not on.
  */
+import { HttpError } from "@dispatch/shared";
 import { isIP } from "node:net";
 import { lookup } from "node:dns/promises";
 import type { WebhookFilter, WebhookSubscription } from "@dispatch/shared";
 
 /** Thrown by the policy and the service; the route maps `status` to the reply. */
-export class WebhookError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = "WebhookError";
-  }
-}
+export class WebhookError extends HttpError {}
 
 /**
  * The caller, as the webhook layer sees it.

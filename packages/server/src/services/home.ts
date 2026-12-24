@@ -49,6 +49,7 @@ import {
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { MetricsService } from "./metrics.js";
+import { lastEventAt } from "./lastEventAt.js";
 import type { AttentionQueue } from "./attention.js";
 import { logger } from "../log.js";
 
@@ -270,13 +271,21 @@ export class HomeService {
         // a project whose last act was a human sending a message has no ledger
         // row for it, and reading "3 days ago" on a chat you typed in this
         // morning is the kind of wrong that makes the whole page suspect.
-        lastActivityAt: Math.max(ledger?.lastAt ?? 0, lastChatActivity.get(p.id) ?? 0),
+        //
+        // The ledger half must not stop at the window: a project whose chats are
+        // all archived has only the ledger, so on 24h it read "never" and sank
+        // to the bottom, then jumped back up on 7d.
+        lastActivityAt: Math.max(
+          ledger?.lastAt ?? lastEventAt(this.store.stateDb, p.id),
+          lastChatActivity.get(p.id) ?? 0,
+        ),
       };
     });
 
-    // Busiest first, then by recency so a brand-new project with no rows yet
-    // still lands above a year-dormant one.
-    rows.sort((a, b) => b.events - a.events || b.lastActivityAt - a.lastActivityAt);
+    // Most recently active first: the row's right-hand column is its last-touched
+    // stamp, and ranking by event count instead left those stamps reading as
+    // shuffled, with a project you were just in sitting below a busier stale one.
+    rows.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.events - a.events);
 
     // Built from the UNFILTERED list: the tail names a row's origin rather
     // than offering it as a destination, so a line from the global chat should

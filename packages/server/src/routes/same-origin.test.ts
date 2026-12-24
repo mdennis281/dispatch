@@ -60,7 +60,7 @@ describe("Origin: a foreign page is refused", () => {
       for (const url of ["/ws", STREAM]) {
         const response = await instance.inject({ url, headers: { ...upgrade, host: HOST, origin } });
         expect(response.statusCode, `${origin} ${url}`).toBe(403);
-        expect(response.json()).toEqual({ error: FOREIGN_ORIGIN_MESSAGE });
+        expect(response.json()).toMatchObject({ error: FOREIGN_ORIGIN_MESSAGE });
       }
     }
     await instance.close();
@@ -126,7 +126,7 @@ describe("Origin: Dispatch's own pages and non-browser callers are unaffected", 
     expect((await instance.inject({ url: "/api/auth/status", headers: { host: HOST, origin: EVIL } })).statusCode).toBe(200);
     const token = await instance.inject({ method: "POST", url: "/api/oauth/token",
       headers: { host: HOST, origin: EVIL, "content-type": "application/x-www-form-urlencoded" }, payload: "grant_type=refresh_token" });
-    expect(token.json()).not.toEqual({ error: FOREIGN_ORIGIN_MESSAGE });
+    expect(token.json()).not.toMatchObject({ error: FOREIGN_ORIGIN_MESSAGE });
     await instance.close();
   });
 });
@@ -138,7 +138,7 @@ describe("Host: a DNS-rebound page is refused while sign-in is off", () => {
       // Same-origin with itself — the rebinding case. Origin cannot catch it.
       const post = await dismiss(instance, { host, origin: `http://${host}` });
       expect(post.statusCode, host).toBe(403);
-      expect(post.json()).toEqual({ error: FOREIGN_HOST_MESSAGE });
+      expect(post.json()).toMatchObject({ error: FOREIGN_HOST_MESSAGE });
       expect((await instance.inject({ url: "/api/projects", headers: { host } })).statusCode, host).toBe(403);
       expect((await instance.inject({ url: "/ws", headers: { ...upgrade, host } })).statusCode, host).toBe(403);
       const page = await instance.inject({ url: "/", headers: { host } });

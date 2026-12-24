@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { EventBus } from "./bus.js";
+import { Store } from "./store/index.js";
 
 /** A temp dir holding a built-SPA-shaped `index.html`, for the healthy case. */
 async function fakeClientDist(): Promise<string> {
@@ -41,6 +42,34 @@ describe("buildApp", () => {
       await app.close();
       await rm(dir, { recursive: true, force: true });
       await rm(clientDist, { recursive: true, force: true });
+    }
+  });
+
+  it("answers every failure in one envelope, with the request's id, whoever raised it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cm-app-"));
+    // Its own config dir too: the default is this machine's, where sign-in may be on.
+    const store = new Store(dir);
+    const app = await buildApp({ config: { ...loadConfig(), dataDir: dir }, store, bus: new EventBus(), clientDist: dir });
+    try {
+      // The body parser, the store's id check and the router: each used to
+      // answer in Fastify's envelope, whose `error` is only "Bad Request".
+      const json = { "content-type": "application/json" };
+      const parser = await app.inject({ method: "POST", url: "/api/projects", headers: json, payload: "{nope" });
+      const badId = await app.inject({ method: "GET", url: "/api/chats/..%2f..%2fx" });
+      const router = await app.inject({ method: "GET", url: "/api/no-such-thing" });
+      expect([parser, badId, router].map((r) => [r.statusCode, r.json()])).toEqual([
+        [400, { error: "Invalid JSON body.", requestId: parser.headers["x-request-id"] }],
+        [400, { error: "invalid chat id", requestId: badId.headers["x-request-id"] }],
+        [404, { error: "Not found", requestId: router.headers["x-request-id"] }],
+      ]);
+      // The integration API's body is a published contract: header only.
+      const api = await app.inject({ method: "GET", url: "/api/integration/chats/nope" });
+      expect(api.statusCode).toBe(404);
+      expect(Object.keys(api.json())).toEqual(["error"]);
+      expect(api.headers["x-request-id"]).toMatch(/^[0-9a-f]{10}$/);
+    } finally {
+      await app.close();
+      await rm(dir, { recursive: true, force: true });
     }
   });
 

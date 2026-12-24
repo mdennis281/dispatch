@@ -133,7 +133,7 @@ describe("Store refuses an id that would leave its root", () => {
     // The message is echoed to clients, so it must not confirm what is on disk.
     const err = await store.getChat("../../secret-dir/thing").catch((e) => e);
     expect(err).toBeInstanceOf(InvalidEntityIdError);
-    expect(err.statusCode).toBe(400);
+    expect(err.status).toBe(400);
     expect(err.message).toBe("invalid chat id");
     expect(err.message).not.toContain("secret-dir");
     expect(err.message).not.toContain(dir);

@@ -15,6 +15,7 @@
  * sequentially, which is fine for the side panel's handful but would put the
  * whole page behind the slowest of ten round-trips.
  */
+import { HttpError } from "@dispatch/shared";
 import type {
   CiArtifact,
   CiDispatchInfo,
@@ -47,10 +48,18 @@ const REPO_TTL_MS = 5 * 60_000;
 export const LOG_CAP_BYTES = 2 * 1024 * 1024;
 
 /** A request the provider refused as "not found" — mapped to a 404, not a 502. */
-export class CiNotFoundError extends Error {}
+export class CiNotFoundError extends HttpError {
+  constructor(message: string) {
+    super(404, message);
+  }
+}
 
 /** The project has no repository the provider knows about (no GitHub remote). */
-export class CiUnavailableError extends Error {}
+export class CiUnavailableError extends HttpError {
+  constructor(message: string) {
+    super(409, message);
+  }
+}
 
 export interface CiServiceDeps {
   /** owner/name for a project's checkout. */
@@ -437,7 +446,7 @@ export class CiService {
     const res = await this.exec("gh", args, { reject: false });
     if (res.exitCode !== 0) {
       const detail = (res.stderr || res.stdout || "").trim();
-      if (/HTTP 404|Not Found/i.test(detail)) throw new CiNotFoundError(detail.split("\n")[0]);
+      if (/HTTP 404|Not Found/i.test(detail)) throw new CiNotFoundError(detail.split("\n")[0] ?? "not found");
       // gh prints the API's own message ("Cannot cancel a workflow run that is
       // completed.") — that, not the argv, is what the human needs to read.
       const msg = /^gh: (.*)$/m.exec(detail)?.[1] ?? detail.split("\n")[0];

@@ -31,6 +31,7 @@ import { spawn } from "node:child_process";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import * as z from "zod";
 import {
+  HttpError,
   PluginAutoUpdateRequestSchema,
   PluginInspectRequestSchema,
   PluginInstallRequestSchema,
@@ -75,6 +76,21 @@ function inspectFailure(reply: FastifyReply, err: unknown): FastifyReply {
   }
   if (err instanceof PluginNotFound) return reply.code(404).send({ error: err.message });
   throw err;
+}
+
+/**
+ * What a plugin's own route threw, as an answer. A plugin is handed Fastify's
+ * request and reply and has no access to `HttpError`, so a refusal it throws the
+ * Fastify way (`statusCode` on an Error) keeps its 4xx and its words. Anything
+ * else is a fault in the plugin, and the answer says whose.
+ */
+function pluginRouteFailure(id: string, err: unknown): HttpError {
+  if (err instanceof HttpError) return err;
+  const { statusCode, status = statusCode } = (err ?? {}) as { statusCode?: unknown; status?: unknown };
+  if (err instanceof Error && typeof status === "number" && status >= 400 && status <= 499) {
+    return new HttpError(status, err.message, { cause: err });
+  }
+  return new HttpError(500, `The plugin "${id}" failed to answer. The server log has the details.`, { cause: err });
 }
 
 /**
@@ -261,7 +277,12 @@ export function registerPluginRoutes(app: FastifyInstance): void {
     }
   });
 
-  app.all<{ Params: { id: string; "*": string } }>("/api/plugins/:id/*", async (req, reply) =>
-    plugins.handle(req.params.id, req.params["*"] ?? "", req, reply),
-  );
+  app.all<{ Params: { id: string; "*": string } }>("/api/plugins/:id/*", async (req, reply) => {
+    const { id } = req.params;
+    try {
+      return await plugins.handle(id, req.params["*"] ?? "", req, reply);
+    } catch (err) {
+      throw pluginRouteFailure(id, err);
+    }
+  });
 }

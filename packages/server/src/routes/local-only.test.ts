@@ -61,7 +61,7 @@ describe("sign-in off: other devices are refused", () => {
     for (const request of requests) {
       const response = await instance.inject({ ...request, remoteAddress: LAN });
       expect(response.statusCode, `${request.method} ${request.url}`).toBe(403);
-      expect(response.json()).toEqual({ error: LOCAL_ONLY_MESSAGE });
+      expect(response.json()).toMatchObject({ error: LOCAL_ONLY_MESSAGE });
     }
     // The one that matters most on a fresh install: nobody on the network gets
     // to be its owner, and the refused attempt left no account behind.

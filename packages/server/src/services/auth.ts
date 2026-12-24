@@ -24,7 +24,7 @@ import type {
   SessionNetwork,
   UserRole,
 } from "@dispatch/shared";
-import { describeUserAgent, isUserRole } from "@dispatch/shared";
+import { HttpError, describeUserAgent, isUserRole } from "@dispatch/shared";
 import { IpGeo } from "./ip-geo.js";
 import { describeTrustProxy, trustProxyError } from "../trust-proxy.js";
 import type { Store } from "../store/index.js";
@@ -161,11 +161,7 @@ interface Challenge {
   expiresAt: number;
 }
 
-export class AuthFailure extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
+export class AuthFailure extends HttpError {}
 
 /**
  * A browser session's identity. `kind` is the discriminant against

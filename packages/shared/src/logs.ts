@@ -75,7 +75,7 @@ export interface LogRecord {
   pid: number;
   chatId?: string;
   projectId?: string;
-  /** Fastify's per-process request id, where the line came from a request. */
+  /** The request's id, where the line came from one: the `x-request-id` its reply carried. */
   reqId?: string;
   err?: LogError;
   [field: string]: unknown;
