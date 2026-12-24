@@ -5563,11 +5563,9 @@ export class SessionBroker {
         project: this.projectConfig.getMcpEnabled?.(projectId),
         // Also on the LIVE-RELOAD path, or a manifest edit would hand a
         // running session back a server its model pin had switched off.
-        ...harnessEnablementLayers(
-          appSettings?.mcpEnabledFor,
-          session.harnessKind,
-          session.model,
-        ),
+        // The PICKED model, as in `buildOptions`: `session.model` is the id the
+        // runtime resolved it to, which a pin on "opus" does not match.
+        ...harnessEnablementLayers(appSettings?.mcpEnabledFor, session.harnessKind, session.modelOverride ?? session.model),
       };
       // The SAME merge as `buildOptions`, restricted to the names that changed:
       // a plugin server whose secret rotated is refreshed too, and a project
