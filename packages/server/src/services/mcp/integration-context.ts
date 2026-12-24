@@ -74,7 +74,7 @@ import { externalToolPolicy, type ManagerMcpBroker, type ManagerMcpContext } fro
 
 export interface IntegrationContextDeps {
   bus: EventBus;
-  store: Pick<Store, "getChat" | "listChats"> & Parameters<typeof createModeEditor>[0]["store"];
+  store: Pick<Store, "getChat" | "chatOrNull" | "listChats"> & Parameters<typeof createModeEditor>[0]["store"];
   broker: Pick<SessionBroker, "has" | "getStatus" | "getContextUsage"> &
     Partial<Pick<SessionBroker, "pendingPermissionSnapshot">>;
   inspect?: InspectService;
@@ -379,7 +379,7 @@ export async function createIntegrationContext(
                       .filter((i) => !chatId || i.chatId === chatId);
                     return buildAttentionEntries(items, {
                       pending: deps.broker.pendingPermissionSnapshot?.() ?? [],
-                      chatTitle: async (id) => (await store.getChat(id).catch(() => null))?.title,
+                      chatTitle: async (id) => (await store.chatOrNull(id))?.title,
                     });
                   },
                 }

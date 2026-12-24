@@ -203,7 +203,7 @@ export class MemoryCommitter {
       ...(detail ? { detail } : {}),
     });
 
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     if (!project) return none("skipped-policy", "no such project");
 
     const workflow = resolveWorkflow(project);

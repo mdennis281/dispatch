@@ -35,7 +35,7 @@ function harness(opts: { schedules?: Schedule[]; now: number; active?: boolean; 
   const store: ScheduleRunnerOptions["store"] = {
     listProjects: async () => [project],
     listChats: async () => [...chats.values()],
-    getChat: async (id: string) => chats.get(id) ?? null,
+    chatOrNull: async (id: string) => chats.get(id) ?? null,
     listScheduleStates: async () => [...states.values()],
     getScheduleState: async (_p: string, sid: string) => states.get(sid) ?? null,
     saveScheduleState: async (s: ScheduleState) => {

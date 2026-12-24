@@ -257,7 +257,7 @@ export class ResumeScheduler {
     if (this.disposed) return;
     // Re-read rather than trust the closure: the user may have cancelled, or
     // sent their own message, while the timer was pending.
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     const plan = chat?.resume;
     if (!chat || !plan || plan.cancelledAt || plan.firedAt) return;
     // A clamped long sleep wakes early on purpose — go back to sleep.

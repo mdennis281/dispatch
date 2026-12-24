@@ -37,7 +37,7 @@ export function registerScheduleRoutes(app: FastifyInstance): void {
 
   /** The project's config paths, or the status code that says why there are none. */
   const pathsOf = async (projectId: string) => {
-    const project = await app.cm.store.getProject(projectId).catch(() => null);
+    const project = await app.cm.store.projectOrNull(projectId);
     if (!project) return { code: 404 as const, error: "Project not found" };
     const paths = configPathsFor(project, app.cm.store.projectConfigDir(project.id));
     return paths
@@ -46,7 +46,7 @@ export function registerScheduleRoutes(app: FastifyInstance): void {
   };
 
   app.get<{ Params: { id: string } }>("/api/projects/:id/schedules", async (req, reply) => {
-    if (!(await app.cm.store.getProject(req.params.id).catch(() => null))) {
+    if (!(await app.cm.store.projectOrNull(req.params.id))) {
       return reply.code(404).send({ error: "Project not found" });
     }
     return list(req.params.id);

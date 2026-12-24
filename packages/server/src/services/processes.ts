@@ -552,7 +552,7 @@ export class ProcessService {
    * an orphan.
    */
   async listForProject(projectId: string): Promise<ProjectProcess[]> {
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     // This project's runners, plus every plugin-owned one. A plugin process
     // belongs to no project — plugins are global — and "Ports & processes" is
     // per project, so it is shown in every project's view rather than none.
@@ -641,7 +641,7 @@ export class ProcessService {
     const chats = new Map<string, { projectId?: string; title?: string } | null>();
     for (const s of live) {
       if (!chats.has(s.chatId)) {
-        chats.set(s.chatId, await this.store.getChat(s.chatId).catch(() => null));
+        chats.set(s.chatId, await this.store.chatOrNull(s.chatId));
       }
       const chat = chats.get(s.chatId);
       if (chat?.projectId !== projectId) continue;

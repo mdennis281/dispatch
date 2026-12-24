@@ -411,8 +411,8 @@ export class PluginService implements PluginContributionSource {
   }
 
   private async discover(): Promise<void> {
-    const settings = await this.store.getSettings().catch(() => ({}) as { plugins?: undefined });
-    const map = settings.plugins ?? {};
+    const settings = await this.store.settingsOrNull();
+    const map = settings?.plugins ?? {};
     this.records.clear();
     const shipped = this.shippedRoot ? await discoverPluginsAt(this.shippedRoot) : [];
     const builtinIds = new Set(shipped.map((p) => p.id));
@@ -1595,8 +1595,8 @@ export class PluginService implements PluginContributionSource {
    */
   async noteInstalled(id: string): Promise<PluginInfo | undefined> {
     const existing = this.records.get(id);
-    const settings = await this.store.getSettings().catch(() => ({}) as { plugins?: undefined });
-    const entry = settings.plugins?.[id];
+    const settings = await this.store.settingsOrNull();
+    const entry = settings?.plugins?.[id];
     if (existing) {
       existing.filesReplaced = true;
       const onDisk = (await discoverPlugins(this.configDir)).find((p) => p.id === id);

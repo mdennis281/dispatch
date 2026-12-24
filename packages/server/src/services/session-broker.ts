@@ -3837,7 +3837,7 @@ export class SessionBroker {
       this.sessions.delete(chatId);
     }
 
-    const settings = await this.store.getSettings().catch(() => undefined);
+    const settings = await this.store.settingsOrNull();
     const efforts =
       this.harnesses?.find(harness)?.capabilities.efforts ?? providerFor(harness).efforts;
     const updated: Chat = {
@@ -3866,7 +3866,7 @@ export class SessionBroker {
       updatedAt: this.now(),
     };
     const saved = await this.store.saveChat(updated);
-    const project = await this.store.getProject(saved.projectId).catch(() => null);
+    const project = await this.store.projectOrNull(saved.projectId);
     this.create(saved, project, saved.worktrees[0]);
     this.bus.publish({ type: "chat-update", chat: saved });
     this.bus.publish({
@@ -3894,7 +3894,7 @@ export class SessionBroker {
   async setSubscription(chatId: string, subscriptionId: string): Promise<void> {
     const chat = await this.store.getChat(chatId);
     if (!chat) throw new Error(`chat "${chatId}" not found`);
-    const settings = await this.store.getSettings().catch(() => undefined);
+    const settings = await this.store.settingsOrNull();
     const target = findSubscription(settings, subscriptionId);
     if (!target) throw new Error(`subscription "${subscriptionId}" not found`);
     const provider = chat.harness;
@@ -3957,7 +3957,7 @@ export class SessionBroker {
           updatedAt: this.now(),
         };
     const saved = await this.store.saveChat(updated);
-    const project = await this.store.getProject(saved.projectId).catch(() => null);
+    const project = await this.store.projectOrNull(saved.projectId);
     // `resume`, not `create`, when the session came across: `create` arms no
     // resume id, so the next turn would open a FRESH session on the new account
     // and the copied transcript would sit there unread — caught on a live run,
@@ -4067,7 +4067,7 @@ export class SessionBroker {
 
   /** The standing compaction focus from settings, or undefined when none is set. */
   private async defaultCompactFocus(): Promise<string | undefined> {
-    const settings = await this.store.getSettings().catch(() => undefined);
+    const settings = await this.store.settingsOrNull();
     return normalizeCompactFocus(settings?.autoCompact?.instructions);
   }
 
@@ -4080,7 +4080,7 @@ export class SessionBroker {
    */
   private compactThreshold(
     session: LiveSession,
-    settings: AppSettings | undefined,
+    settings: AppSettings | null,
   ): number | undefined {
     if ((settings?.autoCompact?.enabled ?? true) === false) return undefined;
     const perModel = settings?.autoCompact?.perModel ?? {};
@@ -4107,7 +4107,7 @@ export class SessionBroker {
     if (!session.started || session.turnOpen) return;
     if (!session.harnessSession) return;
     if (!RETIRABLE_STATUS.has(session.status) || session.outbox.length > 0) return;
-    const settings = await this.store.getSettings().catch(() => undefined);
+    const settings = await this.store.settingsOrNull();
     const limit = this.compactThreshold(session, settings);
     // The window hint moves the trigger as surely as the limit does — but only
     // on a runtime that reads it, and the one sign of that is a session that
@@ -4174,7 +4174,7 @@ export class SessionBroker {
   private async compactIfPastThreshold(session: LiveSession, ok: boolean): Promise<void> {
     // A compaction is a turn like any other; a pause holds it too.
     if (!ok || this.pauseFor(session)) return;
-    const settings = await this.store.getSettings().catch(() => undefined);
+    const settings = await this.store.settingsOrNull();
     const limit = this.compactThreshold(session, settings);
     if (!limit || (session.lastContextTokens ?? 0) < limit) return;
     // Already tried at this exact reading — see `autoCompactedAt`.
@@ -4461,7 +4461,7 @@ export class SessionBroker {
     this.dequeue(chatId);
     // Tear down the chat's persistent shells alongside its session — a deleted
     // chat must not leak live powershell processes.
-    this.terminals?.killChat(chatId);
+    void this.terminals?.killChat(chatId).catch(log.swallow("shell kill for a deleted chat failed", { chatId }));
     this.lastSentContext.delete(chatId);
     return this.sessions.delete(chatId);
   }
@@ -5104,9 +5104,8 @@ export class SessionBroker {
         this.setCap(s.maxActiveSessions);
         this.setReviewersSkipCap(s.reviewersSkipCap);
       })
-      .catch(() => {
-        /* unreadable config → keep the cap in force; never fall back silently */
-      });
+      // Unreadable config: keep the cap in force.
+      .catch(log.swallow("session cap refresh failed", undefined, { every: 10 * 60_000 }));
   }
 
   /** Count of sessions holding one of the cap's slots — see {@link holdsSlot}, {@link uncapped}. */
@@ -5376,7 +5375,7 @@ export class SessionBroker {
     if (!this.logins || !session.harnessKind) return this.harnesses.resolve(session.harnessKind);
     // The account THIS chat runs under, worked out the way the session build
     // does — a second login must be judged by its own probe, not the default's.
-    const settings = await this.store.getSettings().catch(() => undefined);
+    const settings = await this.store.settingsOrNull();
     const account = accountOf(
       chatSubscription(settings, { harness: session.harnessKind, subscriptionId: session.subscriptionId }),
     );
@@ -5485,7 +5484,7 @@ export class SessionBroker {
           pending.sections = pending.sections.filter((s) => s.id !== "agent");
         }
       }
-      const appSettings = await this.store.getSettings().catch(() => undefined);
+      const appSettings = await this.store.settingsOrNull();
       const contextTokenLimit = this.compactThreshold(session, appSettings);
       // What this spawn enforces — see `refreshContextLimit` and `meterWindow`.
       session.compactLimit = contextTokenLimit;
@@ -5963,7 +5962,7 @@ export class SessionBroker {
    * the token budget would admit turns against memory that is already committed.
    */
   private async withinOverallContextBudget(session: LiveSession): Promise<boolean> {
-    const settings = await this.store.getSettings().catch(() => undefined);
+    const settings = await this.store.settingsOrNull();
     const limit = settings?.harness?.contextLimits?.overallTokens;
     if (!limit) return true;
     const perChatLimit = settings?.harness?.contextLimits?.perChatTokens;
@@ -7323,10 +7322,7 @@ export class SessionBroker {
     target: SpawnChatTarget,
   ): Promise<SpawnChatConsent> {
     const projectPolicy = this.projectConfig?.getSpawnAutoApprove?.(target.id) ?? undefined;
-    const appPolicy = await this.store
-      .getSettings()
-      .then((s) => s.spawnChat?.autoApprove)
-      .catch(() => undefined);
+    const appPolicy = (await this.store.settingsOrNull())?.spawnChat?.autoApprove;
     const auto = resolveLayered({ project: projectPolicy, app: appPolicy }, false).effective;
     if (auto) return { approved: true, auto: true };
     // A chat the issue watcher started has nobody watching it: a consent card
@@ -7334,7 +7330,7 @@ export class SessionBroker {
     // delegation the briefing recommends could never happen. Enrolling the
     // project in unattended issue handling IS the consent — for children in
     // that same project only, so the grant is exactly as wide as the switch.
-    const spawner = await this.store.getChat(chatId).catch(() => null);
+    const spawner = await this.store.chatOrNull(chatId);
     if (spawner?.purpose?.kind === ISSUE_HANDLE_KIND && spawner.projectId === target.id) {
       return { approved: true, auto: true };
     }
@@ -7387,7 +7383,7 @@ export class SessionBroker {
     const maxDepth =
       this.projectConfig?.getSpawnMaxDepth?.(target.id) ?? DEFAULT_SPAWN_MAX_DEPTH;
     if (maxDepth <= 0) return { allowed: false, depth: 0, maxDepth: 0 };
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (request.detached || !chat || chat.projectId !== target.id) {
       return { allowed: true, depth: 0, maxDepth };
     }
@@ -7726,8 +7722,8 @@ export class SessionBroker {
   ): Promise<{ refreshed: string[]; nextSession: string[] }> {
     const out = { refreshed: [] as string[], nextSession: [] as string[] };
     if (!serverNames.length || !this.projectConfig) return out;
-    const project = await this.store.getProject(projectId).catch(() => null);
-    const appSettings = await this.store.getSettings().catch(() => undefined);
+    const project = await this.store.projectOrNull(projectId);
+    const appSettings = await this.store.settingsOrNull();
     const fresh = this.projectConfig.getMcpServers(projectId);
     const pick = <T>(all: Record<string, T>): Record<string, T> =>
       Object.fromEntries(serverNames.filter((n) => all[n]).map((n) => [n, all[n]!]));
@@ -7862,7 +7858,7 @@ export class SessionBroker {
         ? { name: input.name, scope: "project", projectId: session.projectId }
         : { name: input.name, scope: "global" };
     const existing = await secrets.get(key);
-    const project = session.projectId ? await this.store.getProject(session.projectId).catch(() => null) : null;
+    const project = session.projectId ? await this.store.projectOrNull(session.projectId) : null;
     const payload: SecretRequestPayload = {
       name: key.name,
       scope: key.scope,
@@ -8731,9 +8727,9 @@ export class SessionBroker {
 
   /** The project owning a chat (for the run_subapp MCP binding). Null on any miss. */
   private async projectForChat(chatId: string): Promise<Project | null> {
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (!chat) return null;
-    return this.store.getProject(chat.projectId).catch(() => null);
+    return this.store.projectOrNull(chat.projectId);
   }
 
   /**
@@ -8743,7 +8739,7 @@ export class SessionBroker {
    * so a chat starts as, and runs as, one answer.
    */
   private async resolvePosture(session: LiveSession): Promise<ChatPosture> {
-    let settings = await this.store.getSettings().catch(() => undefined);
+    let settings = await this.store.settingsOrNull();
     // Fail CLOSED on a dangling global-chat default. `globalChatModeId` is a
     // free-form id: pick a custom mode in Settings, delete that mode later,
     // and `resolveMode` returns null — `stampModeGate(session, null)` then
@@ -8814,7 +8810,7 @@ export class SessionBroker {
    * that motivated it.
    */
   private async autoAllows(session: LiveSession, toolName: string): Promise<boolean> {
-    const settings = await this.store.getSettings().catch(() => undefined);
+    const settings = await this.store.settingsOrNull();
     return isAutoAllowed(toolName, {
       app: settings?.autoAllowTools,
       mode: session.modeAutoAllow,
@@ -8856,7 +8852,7 @@ export class SessionBroker {
     const backends = this.terminalBackends;
     if (!placement) return undefined;
     try {
-      const chat = await this.store.getChat(session.chatId).catch(() => null);
+      const chat = await this.store.chatOrNull(session.chatId);
       return placeSessionMcpServers({
         ...mcp,
         chatId: session.chatId,
@@ -8887,7 +8883,7 @@ export class SessionBroker {
     const project =
       session.project ??
       (session.projectId
-        ? await this.store.getProject(session.projectId).catch(() => null)
+        ? await this.store.projectOrNull(session.projectId)
         : null);
     const cwd = session.worktreeCwd ?? project?.repoPath;
     // What the GitHub tools resolve git against. `cwd` is the session's real
@@ -8902,7 +8898,7 @@ export class SessionBroker {
     // `requireRoot` per entry rather than one rule for the list.
     const dirs: SessionDirs = {
       candidates: async () => {
-        const chat = await this.store.getChat(session.chatId).catch(() => null);
+        const chat = await this.store.chatOrNull(session.chatId);
         const repoPath = project?.repoPath;
         return [
           // The bound worktree first. Only when it IS a worktree: with no
@@ -8923,7 +8919,7 @@ export class SessionBroker {
 
     // The login account. Resolved per build, not snapshotted at creation, so an
     // edited config dir applies from the next session start.
-    const accountSettings = await this.store.getSettings().catch(() => undefined);
+    const accountSettings = await this.store.settingsOrNull();
     // No provider, no account. `startQuery` refuses such a session before it is
     // built; this keeps a stray build from inventing one.
     session.account = session.harnessKind
@@ -8939,7 +8935,7 @@ export class SessionBroker {
     // REPORTS and would feed a "[1m]" display id back in as a request.
     const model = session.modelOverride ?? session.model;
 
-    const appSettings = await this.store.getSettings().catch(() => undefined);
+    const appSettings = await this.store.settingsOrNull();
     const ac = appSettings?.autoCompact;
 
     // Config-sourced agents/modes (the `.dispatch/` source of truth) win
@@ -9430,7 +9426,7 @@ ${placedNote}`);
             // Where a `path` may point: the trees this chat already works in.
             // Read per call, so a worktree created mid-session counts.
             roots: async () => {
-              const chat = await this.store.getChat(session.chatId).catch(() => null);
+              const chat = await this.store.chatOrNull(session.chatId);
               return [cwd, project?.repoPath, ...(chat?.worktrees ?? [])].filter(
                 (p): p is string => typeof p === "string" && p.length > 0,
               );
@@ -9442,7 +9438,7 @@ ${placedNote}`);
           ? this.sshKeys.bind({
               chatId: session.chatId,
               projectId: session.projectId,
-              projectName: async () => (await this.store.getProject(session.projectId!).catch(() => null))?.name,
+              projectName: async () => (await this.store.projectOrNull(session.projectId!))?.name,
               ask: (payload, question, signal) => this.askSshKey(session.chatId, payload, question, signal),
             })
           : undefined,
@@ -9700,7 +9696,7 @@ ${placedNote}`);
             resolveProject: async (id) => {
               const target = id || projectId;
               if (!target) return null;
-              const proj = await this.store.getProject(target).catch(() => null);
+              const proj = await this.store.projectOrNull(target);
               return proj ? { id: proj.id, name: proj.name } : null;
             },
             listProjects: async () =>
@@ -9980,7 +9976,7 @@ ${placedNote}`);
 
   /** Build the portable context used when a chat changes native runtimes. */
   private async buildHarnessHandoff(chatId: string): Promise<string | undefined> {
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (!chat?.harnessHandoff) return undefined;
     const rows = await this.store.readMessages(chatId, { limit: 240 }).catch(() => []);
     const rendered = rows
@@ -10095,7 +10091,7 @@ ${placedNote}`);
     if (this.sessions.has(chatId)) return;
     const chat = await this.store.getChat(chatId);
     if (!chat) throw new Error(`No chat "${chatId}" exists. Find the right id with chat_find.`);
-    const project = await this.store.getProject(chat.projectId).catch(() => null);
+    const project = await this.store.projectOrNull(chat.projectId);
     const cwd = chat.worktrees[0];
     if (chat.sessionId) this.resume(chat, project, cwd);
     else this.create(chat, project, cwd);

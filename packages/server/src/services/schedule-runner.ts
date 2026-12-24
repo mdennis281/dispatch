@@ -70,7 +70,7 @@ export interface ScheduleSpawn {
 export interface ScheduleRunnerOptions {
   store: Pick<
     Store,
-    "listProjects" | "listChats" | "getChat" | "listScheduleStates" | "getScheduleState" | "saveScheduleState"
+    "listProjects" | "listChats" | "chatOrNull" | "listScheduleStates" | "getScheduleState" | "saveScheduleState"
   >;
   /** The project's loaded schedules. */
   schedulesFor: (projectId: string) => Schedule[];
@@ -255,7 +255,7 @@ export class ScheduleRunner {
       const n = due.missed >= MISSED_COUNT_CAP ? `${MISSED_COUNT_CAP}+` : String(due.missed);
       return pass(`missed ${n} run${due.missed === 1 ? "" : "s"} while Dispatch was not running (catch-up is off)`);
     }
-    const last = state.lastChatId ? await this.store.getChat(state.lastChatId).catch(() => null) : null;
+    const last = state.lastChatId ? await this.store.chatOrNull(state.lastChatId) : null;
     if (stillGoing(last)) return pass("the previous run was still going");
 
     try {

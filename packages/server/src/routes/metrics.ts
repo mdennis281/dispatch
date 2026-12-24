@@ -196,7 +196,7 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
   app.post<{ Body: unknown }>("/api/metrics/limits", async (req, reply) => {
     const parsed = LimitQuerySchema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const settings = await store.getSettings().catch(() => null);
+    const settings = await store.settingsOrNull();
     // The held-back readings live in THIS thread's ledger, not the table the
     // worker reads, and the lines would stop short of now without them.
     const part = await read(req, reply, "limits", {
@@ -225,7 +225,7 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
     // The settings travel with the query: the labeller built from them is a
     // function, and a function can't cross to the worker.
-    const settings = await store.getSettings().catch(() => null);
+    const settings = await store.settingsOrNull();
     return answer(req, reply, "tokens", { query: parsed.data, settings });
   });
 
