@@ -29,6 +29,7 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { TRANSCRIPT_CLAIMS_DDL } from "./transcript-claims.js";
 
 /** The database file, inside the STATE root. WAL adds `-wal` / `-shm` beside it. */
 export const STATE_DB_FILENAME = "state.db";
@@ -64,8 +65,7 @@ export function stateDbPath(dataDir: string): string {
  */
 export const SPAN_LONG_MS = 6 * 60 * 60 * 1000;
 
-/** The partial-index predicate for {@link SPAN_LONG_MS}, shared by migration 20
- * and every query that needs the planner to pick that index. */
+/** The {@link SPAN_LONG_MS} index's predicate, for migration 20 and every query that needs that index. */
 export const SPAN_LONG_SQL = `end_ts - start_ts > ${SPAN_LONG_MS}`;
 
 /**
@@ -803,6 +803,7 @@ const MIGRATIONS: ReadonlyArray<string> = [
      WHERE NEW.end_ts IS NOT NULL;
   END;
   `,
+  TRANSCRIPT_CLAIMS_DDL, // 22 — see store/transcript-claims.ts
 ];
 
 /** Schema version a database must be at for this build to use it. */
@@ -1160,8 +1161,7 @@ function migrationFinished(dbFile: string): boolean {
   } finally {
     try {
       db?.close();
-    } catch {
-      // Nothing useful to do with a close failure on a read-only probe.
+    } catch { /* nothing useful to do with a close failure on a read-only probe */
     }
   }
 }
