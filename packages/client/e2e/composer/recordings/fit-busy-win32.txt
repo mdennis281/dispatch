@@ -14,7 +14,7 @@
       - text: Careful reviewer
     - button "effort · High": High
     - button "Model"
-      - text: Sonnet
+      - text: Opus
     - 'button "Persona: Product owner"':
       - text: Product owner
     - button "Composer options"
@@ -27,8 +27,6 @@
 
 ## down to 1280
   screen:
-    - - button "effort · High": High
-    + - button "effort · High"
     - - 'button "Persona: Product owner"':
     -   - text: Product owner
     + - button "Persona — Product owner"
@@ -37,7 +35,7 @@
 
 ## down to 1180
   screen:
-    - - button "effort · High"
+    - - button "effort · High": High
     + - button "effort High"
     +   - text: effort High
     - - button "Persona — Product owner"
@@ -86,8 +84,8 @@
     +   - button "Mode & posture Careful reviewer"
     +     - text: Mode & posture Careful reviewer
     +   - button "Effort High"
-    +   - button "Model Sonnet"
-    +     - text: Model Sonnet
+    +   - button "Model Opus"
+    +     - text: Model Opus
     +   - button "Persona Product owner"
     +     - text: Persona Product owner
     +   - button "Context —"
@@ -105,14 +103,14 @@
 
 ## down to 620
   screen:
-    - - button "effort · High": High
-    + - button "effort · High"
     - - button "Context window": —
     + - button "Context window"
 
 ## down to 560
   screen:
-    -   - text: Sonnet
+    - - button "effort · High": High
+    + - button "effort · High"
+    -   - text: Opus
 
 ## down to 500
   screen:
@@ -162,12 +160,12 @@
 
 ## up to 620
   screen:
-    +   - text: Sonnet
+    - - button "effort · High"
+    + - button "effort · High": High
+    +   - text: Opus
 
 ## up to 700
   screen:
-    - - button "effort · High"
-    + - button "effort · High": High
     - - button "Context window"
     + - button "Context window": —
 
@@ -198,8 +196,8 @@
     -   - button "Mode & posture Careful reviewer"
     -     - text: Mode & posture Careful reviewer
     -   - button "Effort High"
-    -   - button "Model Sonnet"
-    -     - text: Model Sonnet
+    -   - button "Model Opus"
+    -     - text: Model Opus
     -   - button "Persona Product owner"
     -     - text: Persona Product owner
     -   - button "Context —"
@@ -232,7 +230,7 @@
   screen:
     - - button "effort High"
     -   - text: effort High
-    + - button "effort · High"
+    + - button "effort · High": High
     - - 'button "Persona: Product owner"':
     -   - text: Product owner
     + - button "Persona — Product owner"
@@ -241,8 +239,6 @@
 
 ## up to 1440
   screen:
-    - - button "effort · High"
-    + - button "effort · High": High
     - - button "Persona — Product owner"
     + - 'button "Persona: Product owner"':
     +   - text: Product owner
