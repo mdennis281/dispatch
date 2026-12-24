@@ -484,7 +484,7 @@ export class Rig {
       const inner = document.querySelector('[data-shell-piece="composer"]')!;
       // Not every dialog: the shell's drawers are always mounted, off-canvas, and
       // taking them in would put the sidebar's clocks in the picture.
-      const open = '[role=menu], [role=dialog][aria-label="Composer options"]:not([inert])';
+      const open = '[role=menu], [role=listbox], [role=dialog][aria-label="Composer options"]:not([inert])';
       const boxes = [inner.parentElement!, ...document.querySelectorAll(open)]
         .map((el) => el.getBoundingClientRect())
         .filter((b) => b.width > 0 && b.height > 0);

@@ -1,12 +1,12 @@
 ## done
   editor:
-    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+    <p>/</p>
   focus:
-    composer: Composer options
+    the box
   drafts:
-    (none)
+    chat_alpha {"html":"<p>/</p>","images":[]}
   screen:
-    - paragraph: Message agent — Ctrl+↵ to send
+    - paragraph: /
     - status
     - button "Attach"
     - button "Dictate — tap to toggle, hold to talk (F9)"
@@ -19,5 +19,5 @@
     - button "Persona — off"
     - button "Composer options"
     - button "Context window": —
-    - button "Send" [disabled]
+    - button "Send"
       - text: Send

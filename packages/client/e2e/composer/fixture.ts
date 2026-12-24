@@ -287,8 +287,10 @@ const entry = (name: string, kind: "file" | "directory") => ({
   path: `${WORKTREE}/${name}`,
   kind,
   size: kind === "file" ? 1200 : null,
-  modifiedAt: ROW_TS,
-  createdAt: ROW_TS,
+  // Never this year: the picker drops the year from a date in the current one, so a
+  // recording made with it would stop matching in January.
+  modifiedAt: Date.UTC(2020, 0, 5, 12),
+  createdAt: Date.UTC(2020, 0, 5, 12),
   accessedAt: null,
   ext: kind === "file" ? name.slice(name.lastIndexOf(".") + 1) : "",
   hidden: false,

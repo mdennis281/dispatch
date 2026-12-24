@@ -99,12 +99,12 @@
     +   - button "worktrees"
     +   - button "alpha"
     +   - listbox "Files and folders":
-    +     - option "src Jan 5":
-    +       - text: src Jan 5
-    +     - option "notes.md 1.2 KB Jan 5":
-    +       - text: notes.md 1.2 KB Jan 5
-    +     - option "todo.txt 1.2 KB Jan 5":
-    +       - text: todo.txt 1.2 KB Jan 5
+    +     - option "src Jan 5, 2020":
+    +       - text: src Jan 5, 2020
+    +     - option "notes.md 1.2 KB Jan 5, 2020":
+    +       - text: notes.md 1.2 KB Jan 5, 2020
+    +     - option "todo.txt 1.2 KB Jan 5, 2020":
+    +       - text: todo.txt 1.2 KB Jan 5, 2020
     +   - contentinfo:
     +     - text: open / choose
     +     - button "Cancel"
@@ -139,12 +139,12 @@
     -   - button "worktrees"
     -   - button "alpha"
     -   - listbox "Files and folders":
-    -     - option "src Jan 5":
-    -       - text: src Jan 5
-    -     - option "notes.md 1.2 KB Jan 5":
-    -       - text: notes.md 1.2 KB Jan 5
-    -     - option "todo.txt 1.2 KB Jan 5":
-    -       - text: todo.txt 1.2 KB Jan 5
+    -     - option "src Jan 5, 2020":
+    -       - text: src Jan 5, 2020
+    -     - option "notes.md 1.2 KB Jan 5, 2020":
+    -       - text: notes.md 1.2 KB Jan 5, 2020
+    -     - option "todo.txt 1.2 KB Jan 5, 2020":
+    -       - text: todo.txt 1.2 KB Jan 5, 2020
     -   - contentinfo:
     -     - text: open / choose
     -     - button "Cancel"

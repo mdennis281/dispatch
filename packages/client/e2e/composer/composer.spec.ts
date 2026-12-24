@@ -928,10 +928,20 @@ for (const theme of ["dark", "light"] as const) {
       ["model", () => rig.tool("Model").click()],
       ["persona", () => rig.tool("Persona — off").click()],
       ["options", () => rig.tool(/^Composer options/).click()],
-      ["slash", () => page.keyboard.type("/")],
+      [
+        "slash",
+        async () => {
+          // Escape leaves the keyboard on the control whose menu it closed.
+          await rig.editor.click();
+          await page.keyboard.type("/");
+        },
+      ],
     ] as const) {
       await open();
       await rig.shot(`menu-${name}`);
+      // Or a picture of no menu passes, and keeps passing. After the shot, which waits
+      // for the last menu to finish closing.
+      await expect(page.locator("[role=menu], [role=listbox]").first()).toBeVisible();
       await page.keyboard.press("Escape");
     }
     await rig.step("done");
