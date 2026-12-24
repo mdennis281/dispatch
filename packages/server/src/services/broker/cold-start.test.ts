@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_UNAVAILABLE, providerFor, type Chat, type HarnessKind } from "@dispatch/shared";
 import { HarnessRegistry } from "../../harness/index.js";
 import { skillsTargetDir } from "../skill-materializer.js";
+import type { LiveSession } from "./live-session.js";
 import type { SessionBrokerOptions } from "./options.js";
 import { scriptedBroker, type ScriptedBroker } from "./scripted-harness.testkit.js";
 
@@ -111,9 +112,11 @@ class Hold {
   private taken = false;
   /** Holds the first caller once the chat is starting; everyone else goes straight through. */
   readonly wait = async (): Promise<void> => {
-    if (this.taken || t.broker.getStatus("c1") !== "running") return;
+    if (!this.taken && t.broker.getStatus("c1") === "running") await this.take();
+  };
+  readonly take = (): Promise<void> => {
     this.taken = true;
-    await this.gate;
+    return this.gate;
   };
   /** Send "one" and wait until its start is held here. */
   async start(): Promise<void> {
@@ -139,13 +142,15 @@ async function startHeldAtSettings(): Promise<() => void> {
 /** Long enough for a start that was let go to finish, had it not been called off. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
+/** What a start waits for after its settings read, and how to hold it there. */
+const waits: [string, (h: Hold) => Partial<SessionBrokerOptions>, ((h: Hold) => void)?][] = [
+  ["the provider's login", (h) => ({ logins: { current: () => h.wait() } as never })],
+  // The setup looks up the chat's mode, and is the first to do so for a chat with everything pinned.
+  ["the session's setup", () => ({}), (h) => vi.spyOn(t.store, "getMode").mockImplementation(() => h.wait().then(() => null))],
+  ["the chat's SSH agent", (h) => ({ sshKeys: { envFor: () => h.wait(), bind: () => ({}) } as never })],
+];
+
 describe("ending a session whose process is still starting", () => {
-  const waits: [string, (h: Hold) => Partial<SessionBrokerOptions>, ((h: Hold) => void)?][] = [
-    ["the provider's login", (h) => ({ logins: { current: () => h.wait() } as never })],
-    // The setup looks up the chat's mode, and is the first to do so for a chat with everything pinned.
-    ["the session's setup", () => ({}), (h) => vi.spyOn(t.store, "getMode").mockImplementation(() => h.wait().then(() => null))],
-    ["the chat's SSH agent", (h) => ({ sshKeys: { envFor: () => h.wait(), bind: () => ({}) } as never })],
-  ];
   it.each(waits)("calls the start off while it waits for %s", async (_what, options, after) => {
     const held = new Hold();
     t = await scriptedBroker(options(held));
@@ -273,5 +278,171 @@ describe("ending a session whose process is still starting", () => {
     await settle();
     expect(t.specs).toHaveLength(0);
     expect((await t.store.getChat("c1"))?.harness).toBe("claude");
+  });
+});
+
+describe("Stop while the chat's process is still starting", () => {
+  /** A start's first wait comes before `running` is published, so this holds the one read outright. */
+  const settings: (typeof waits)[number] = ["its settings", () => ({}), (h) => {
+    const read = t.store.settingsOrNull.bind(t.store);
+    vi.spyOn(t.store, "settingsOrNull").mockImplementationOnce(() => h.take().then(read));
+  }];
+  const turnRows = async (chatId: string) =>
+    (await t.rows(chatId)).map((r) => [r.kind, r.turn, "subtype" in r ? r.subtype : undefined, "isError" in r ? r.isError : undefined]);
+  /** What the person is told: the notice, the status dot, the attention list. */
+  const shown = (chatId: string, from: number): unknown[][] =>
+    t.events.slice(from).flatMap((e): unknown[][] => {
+      if (e.type === "notice" && e.chatId === chatId) return [[e.type, e.level, e.text]];
+      if (e.type === "chat-status" && e.chatId === chatId) return [[e.type, e.status, e.queued]];
+      if (e.type === "attention-add" && e.item.chatId === chatId) return [[e.type, e.item.kind, e.item.summary]];
+      return e.type === "error" ? [[e.type, e.message]] : [];
+    });
+  async function heldAt([, options, after]: (typeof waits)[number], over: Partial<SessionBrokerOptions> = {}): Promise<Hold> {
+    const held = new Hold();
+    t = await scriptedBroker({ ...options(held), ...over });
+    after?.(held);
+    await coldChat();
+    await held.start();
+    return held;
+  }
+  async function secondChat(): Promise<void> {
+    t.broker.create(await t.store.saveChat({
+      id: "c2", projectId: "p1", title: "Next", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+      worktrees: [], prs: [], createdAt: 1,
+    } as unknown as Chat));
+  }
+
+  it.each([settings, ...waits])("ends the turn while it waits for %s, and the message is never answered", async (...wait) => {
+    const held = await heldAt(wait);
+    expect(await t.broker.interrupt("c1")).toBe(true);
+    expect(t.broker.getSession("c1")).toMatchObject({ status: "idle", started: false });
+    held.release();
+    await settle();
+    expect(t.specs).toHaveLength(0);
+    expect(t.broker.getStatus("c1")).toBe("idle");
+    expect(await turnRows("c1")).toEqual([["user", 0, undefined, undefined], ["result", 0, "interrupted", false]]);
+    await expect.poll(() => readdir(skillsTargetDir(t.repo, providerFor("codex").skillsDir)).catch(() => [])).toEqual([]);
+
+    // Nothing is left over: a second Stop has nothing to stop, and the next message is a turn like any other.
+    expect(await t.broker.interrupt("c1")).toBe(false);
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(sent).toEqual(["two"]);
+    await t.finish("c1");
+    expect((await turnRows("c1")).slice(2)).toEqual([["user", 1, undefined, undefined], ["result", 1, "success", false]]);
+    expect(t.specs).toHaveLength(1);
+  });
+
+  it("looks to the person like stopping a turn that has a process", async () => {
+    const held = await heldAt(settings);
+    let from = t.events.length;
+    await t.broker.interrupt("c1");
+    const starting = shown("c1", from);
+    held.release();
+    await settle();
+
+    await t.start({ id: "c2" });
+    from = t.events.length;
+    await t.broker.interrupt("c2");
+    await t.finish("c2", { type: "turn-end", ok: false, subtype: "interrupted" });
+    expect(starting).toEqual(shown("c2", from));
+    expect(starting).toContainEqual(["notice", "info", "Interrupted."]);
+    expect(await turnRows("c1")).toEqual(await turnRows("c2"));
+  });
+
+  it("hands the slot to the chat waiting for it", async () => {
+    const held = await heldAt(settings, { maxActiveSessions: 1 });
+    await secondChat();
+    await t.broker.sendMessage("c2", "my turn");
+    expect(t.broker.getStatus("c2")).toBe("queued");
+    await t.broker.interrupt("c1");
+    await expect.poll(() => t.broker.getStatus("c2")).toBe("running");
+    held.release();
+    await settle();
+    expect(t.specs).toHaveLength(1);
+    expect(sent()).toEqual(["my turn"]);
+  });
+
+  it("drops every message that had joined the start, and sends the one queued for after the turn", async () => {
+    const held = await heldAt(settings);
+    await t.broker.sendMessage("c1", "steer");
+    await t.broker.sendMessage("c1", "after", { sendMode: "queue" });
+    await t.broker.interrupt("c1");
+    await expect.poll(() => t.specs.length).toBe(1);
+    held.release();
+    await settle();
+    expect(t.specs).toHaveLength(1);
+    expect(sent()).toEqual(["after"]);
+    await t.finish("c1");
+    expect(t.broker.getStatus("c1")).toBe("idle");
+  });
+
+  it("takes back the credentials the start had already been given", async () => {
+    const revoked: string[] = [];
+    const held = await heldAt(waits[2]!, {
+      managerMcp: {
+        mint: () => ({ token: "t", tokenEnvVar: "T", urlFor: (name: string) => name, revoke: () => revoked.push("t") }),
+      } as never,
+    });
+    await t.broker.interrupt("c1");
+    expect(revoked).toEqual(["t"]);
+    held.release();
+    await settle();
+    expect(t.specs).toHaveLength(0);
+  });
+
+  it("a pause holds the message instead, and resuming sends it", async () => {
+    const held = await heldAt(settings);
+    expect((await t.broker.pauseAll()).interrupted).toEqual(["c1"]);
+    held.release();
+    await settle();
+    expect(t.specs).toHaveLength(0);
+    expect(t.broker.getStatus("c1")).toBe("queued");
+    expect(t.broker.interruptionSnapshot()).toMatchObject([{ chatId: "c1", pending: [{ text: "one" }] }]);
+    t.broker.resumeAll(["c1"]);
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(sent).toEqual(["one"]);
+    await t.finish("c1");
+    expect(t.specs).toHaveLength(1);
+  });
+
+  it("a message that cuts in is not a Stop: the one before it is still delivered", async () => {
+    const held = await heldAt(settings);
+    await t.broker.sendMessage("c1", "two", { sendMode: "interrupt" });
+    held.release();
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(sent).toEqual(["one"]);
+    t.runtime().emit({ type: "turn-end", ok: true, subtype: "success" });
+    await expect.poll(sent).toEqual(["one", "two"]);
+    await t.finish("c1");
+    expect(t.specs).toHaveLength(1);
+  });
+
+  it("leaves no clock running and no restart owed", async () => {
+    const held = await heldAt(settings);
+    vi.spyOn(t.store, "getMode").mockResolvedValue({ id: "strict", permissionMode: "default", disallowedTools: ["Bash"] } as never);
+    await t.broker.setMode("c1", "strict");
+    await t.broker.interrupt("c1");
+    const { activity } = (t.broker as unknown as { sessions: Map<string, LiveSession> }).sessions.get("c1")!;
+    expect(activity.occupied).toBe(false);
+    held.release();
+    await settle();
+    // Owed by the start that was called off. The next one is built with the new tool list, and has nothing to restart for.
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(1);
+    await t.finish("c1");
+    await settle();
+    expect(t.broker.getSession("c1")).toMatchObject({ status: "idle", started: true });
+  });
+
+  it("does nothing for a chat parked on the context budget, which is queued and not starting", async () => {
+    t = await scriptedBroker();
+    await t.store.updateSettings((s) => ({ ...s, harness: { ...s.harness, contextLimits: { overallTokens: 1_000 } } }) as typeof s);
+    await t.start({ id: "busy" });
+    await coldChat();
+    await t.broker.sendMessage("c1", "one");
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("queued");
+    expect(await t.broker.interrupt("c1")).toBe(false);
+    expect(t.broker.getStatus("c1")).toBe("queued");
   });
 });

@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { providerFor, type SentContextSkill } from "@dispatch/shared";
 import { bundledSkills } from "../bundled-skills.js";
-import { materializeSkills, skillsTargetDir } from "../skill-materializer.js";
+import { cleanupMaterializedSkills, materializeSkills, skillsTargetDir } from "../skill-materializer.js";
 import type { LiveSession } from "./live-session.js";
 import type { SessionServices } from "./options.js";
 
@@ -66,4 +66,12 @@ export async function exposeSkills(input: SessionSkillsInput): Promise<SentConte
     }
   }
   return sentSkills;
+}
+
+/** Remove ONLY the skill dirs we materialized for this session's query (never a
+ *  repo-owned skill). Idempotent — clears the tracked list so it runs once. */
+export function cleanupSkills(session: LiveSession): void {
+  const dirs = session.materializedSkillDirs;
+  session.materializedSkillDirs = undefined;
+  if (dirs?.length) void cleanupMaterializedSkills(dirs);
 }
