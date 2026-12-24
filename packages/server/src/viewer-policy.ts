@@ -7,7 +7,8 @@
  * gains more every week; a viewer check added route by route is one forgotten
  * `if` away from a viewer with a shell. So every non-GET request is refused
  * here unless it is on {@link SELF_SERVICE} — the handful a person needs to
- * look after their OWN account — and every socket action is refused unless
+ * look after their OWN account, and the report of a crash in their own browser —
+ * and every socket action is refused unless
  * {@link WS_ACTION_ACCESS} marks it a read. A new route or action is therefore
  * closed to viewers until somebody decides otherwise.
  *
@@ -29,6 +30,10 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * session — the service layer scopes each to `identity.user.id` — so none can
  * touch anybody else's. `ws-ticket` is here because without it a viewer can
  * never open `/ws` and would see nothing live at all.
+ *
+ * `client-errors` acts on no account. It is here because a viewer's crash is worth
+ * as much as anyone's, and theirs is the one nobody else can look at. All it can do
+ * is add a line to the owner's log, and routes/client-errors.ts limits how many.
  */
 const SELF_SERVICE: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "POST", path: /^\/api\/auth\/logout$/ },
@@ -40,6 +45,7 @@ const SELF_SERVICE: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "POST", path: /^\/api\/auth\/passkeys\/register\/(?:options|verify)$/ },
   { method: "DELETE", path: /^\/api\/auth\/passkeys\/[^/]+$/ },
   { method: "DELETE", path: /^\/api\/auth\/sessions\/[^/]+$/ },
+  { method: "POST", path: /^\/api\/client-errors$/ },
 ];
 
 /**

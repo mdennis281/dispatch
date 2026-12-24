@@ -8,6 +8,7 @@ import {
   useConnection,
   useChats,
 } from "./stores/index.js";
+import { installClientErrorReporting } from "./lib/clientErrors.js";
 import { ws } from "./lib/ws.js";
 import { TraceViewer } from "./components/debug/TraceViewer.js";
 import { RunnerLogWindow } from "./components/panels/RunnerLogWindow.js";
@@ -29,7 +30,7 @@ import { lockPageZoom } from "./lib/pageZoom.js";
 import { dismissBootSplashNow, startBootSplash } from "./lib/bootSplash.js";
 import { replayShellEntrance } from "./stores/shellEntrance.js";
 import { parseOAuthHash, useOAuthConsent } from "./stores/oauthConsent.js";
-import { openAppSettings } from "./stores/view.js";
+import { openAppSettings, useView } from "./stores/view.js";
 import { APP_SECTIONS } from "./components/settings/appSections.js";
 import { useNotices } from "./stores/notices.js";
 import { WindowStrip } from "./components/layout/WindowStrip.js";
@@ -96,6 +97,24 @@ const isMissionPreview =
 // log popup only ever wanted the PWA half skipped — it has always needed the
 // socket.
 const isShell = !isLogWindow && !isMissionPreview && !isTraceViewer && !isArtifactWindow && !isBrowserWindow;
+
+// From here on, what breaks in this page is in the server log (scope `client`).
+// As early as the mode is known, so the boot below is covered too; every window
+// that has a server behind it, popups included.
+if (!isMissionPreview) {
+  installClientErrorReporting(() => {
+    const build = typeof __BUILD_VERSION__ === "string" ? __BUILD_VERSION__ : "dev";
+    if (!isShell) {
+      return { build, view: isLogWindow ? "window:log" : isArtifactWindow ? "window:artifact"
+        : isBrowserWindow ? "window:browser" : "window:trace" };
+    }
+    const { status, user } = useAuth.getState();
+    if (status?.enabled && !user) return { build, view: "sign-in" };
+    const { view, appSection } = useView.getState();
+    if (view === "chat") return { build, view, chatId: useChats.getState().activeChatId ?? undefined };
+    return { build, view: view === "app-settings" ? `${view}:${appSection}` : view };
+  });
+}
 
 // Find artifacts already popped out into windows of their own BEFORE the first
 // render: one that outlived this tab's reload must come back as a placeholder,

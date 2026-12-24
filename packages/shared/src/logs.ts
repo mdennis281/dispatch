@@ -75,7 +75,10 @@ export interface LogRecord {
   pid: number;
   chatId?: string;
   projectId?: string;
-  /** The request's id, where the line came from one: the `x-request-id` its reply carried. */
+  /**
+   * The request's id, where the line came from one: the `x-request-id` its reply carried.
+   * On a `client` line, the request whose failure the browser is reporting.
+   */
   reqId?: string;
   err?: LogError;
   [field: string]: unknown;
