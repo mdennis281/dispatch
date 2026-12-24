@@ -176,4 +176,33 @@ export default defineConfig(
     files: ["packages/server/src/**", "packages/client/src/**"],
     rules: { "no-console": "error" },
   },
+
+  // `getChat`/`getProject` already answer null for a missing record, so a bare
+  // `.catch(() => null)` on one only hides a FAULT (a locked file, a corrupt
+  // record) as "does not exist". 154 sites did, and in a few of them that null
+  // released an issue claim or deleted at the wrong retention window. All are
+  // converted; packages/server/src/store/read-fault.ts says which read to call.
+  // Matches only a handler that ignores its error, so `.catch(log.fallback(…))`
+  // and `.catch((err) => …)` stay allowed. The second half is for a `.then()`
+  // between the read and the catch, which is how two sites got past the first draft.
+  {
+    files: ["packages/server/src/**/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.property.name='catch']" +
+            "[arguments.0.type='ArrowFunctionExpression'][arguments.0.params.length=0]" +
+            ":matches([callee.object.callee.property.name=/^get(Chat|Project|Settings)$/], " +
+            "[callee.object.callee.property.name='then']" +
+            "[callee.object.callee.object.callee.property.name=/^get(Chat|Project|Settings)$/])",
+          message:
+            "This hides a store fault as \"not found\". Use store.chatOrNull / projectOrNull / " +
+            "settingsOrNull (they log it), or let it throw if absence decides something.",
+        },
+      ],
+    },
+  },
 );

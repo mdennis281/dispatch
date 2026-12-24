@@ -312,7 +312,7 @@ export class WorktreeDetector {
    */
   refreshProject(projectId: string): Promise<WorktreeDetectionResult[]> {
     return this.enqueue(async () => {
-      const project = await this.store.getProject(projectId).catch(() => null);
+      const project = await this.store.projectOrNull(projectId);
       if (!project) return [];
       const results = await this.reconcileProject(project);
       return [...results.values()];
@@ -471,11 +471,11 @@ export class WorktreeDetector {
   private async pollActiveProjects(): Promise<void> {
     const projectIds = new Set<string>();
     for (const chatId of this.activeChats) {
-      const chat = await this.store.getChat(chatId).catch(() => null);
+      const chat = await this.store.chatOrNull(chatId);
       if (chat) projectIds.add(chat.projectId);
     }
     for (const projectId of projectIds) {
-      const project = await this.store.getProject(projectId).catch(() => null);
+      const project = await this.store.projectOrNull(projectId);
       // Guarded per project, exactly like `healAll` — this was the ONE
       // `reconcileProject` call site with no catch. It is also the only loop in
       // the server whose iteration count is the number of DISTINCT projects with
@@ -522,9 +522,9 @@ export class WorktreeDetector {
   }
 
   private async ensureSeededForChat(chatId: string): Promise<void> {
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (!chat || this.seeded.has(chat.projectId)) return;
-    const project = await this.store.getProject(chat.projectId).catch(() => null);
+    const project = await this.store.projectOrNull(chat.projectId);
     if (project) await this.seedProject(project);
   }
 
@@ -580,11 +580,9 @@ export class WorktreeDetector {
    */
   async detectForChat(chatId: string): Promise<WorktreeDetectionResult> {
     const empty: WorktreeDetectionResult = { chatId, attached: [], removed: [] };
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (!chat) return empty;
-    const project = await this.store
-      .getProject(chat.projectId)
-      .catch(() => null);
+    const project = await this.store.projectOrNull(chat.projectId);
     if (!project) return empty;
     const results = await this.reconcileProject(project);
     return results.get(chatId) ?? empty;

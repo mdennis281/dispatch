@@ -70,14 +70,14 @@ export class TrunkSyncService {
   /** Sync the project owning a chat. No chat / no project → a no-op. */
   async syncForChat(chatId: string | undefined, trigger: WorkflowSyncMain): Promise<TrunkSyncResult> {
     if (!chatId) return { status: "skipped-policy", detail: "no chat" };
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (!chat?.projectId) return { status: "skipped-policy", detail: "chat has no project" };
     return this.syncForProject(chat.projectId, trigger);
   }
 
   /** Sync one project by id. */
   async syncForProject(projectId: string, trigger: WorkflowSyncMain): Promise<TrunkSyncResult> {
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     if (!project) return { status: "skipped-policy", detail: "no such project" };
     return this.sync(project, trigger);
   }

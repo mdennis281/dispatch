@@ -531,6 +531,9 @@ function services(
   const sent: { chatId: string; text: string; parts?: unknown }[] = [];
   const store = {
     getProject: async () => over.project ?? { id: "p1", repoPath: "/repo" },
+    projectOrNull: async () => store.getProject(),
+    settingsOrNull: async () => store.getSettings(),
+    chatOrNull: async () => store.getChat(),
     // An app-default provider, as setup leaves one: with none, `createChat`
     // refuses the chat — there is no implicit Claude any more (#426).
     getSettings: async () => ({
@@ -541,7 +544,7 @@ function services(
       saved.push(c);
       return c;
     },
-    getChat: async () => saved[saved.length - 1] ?? null,
+    getChat: async (): Promise<Chat | null> => saved[saved.length - 1] ?? null,
   };
   const svc = {
     store,

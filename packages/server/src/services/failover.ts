@@ -135,7 +135,7 @@ export class FailoverService {
    * account has to be logged in (same), and it must not be out of budget.
    */
   async pick(from: ResolvedSubscription): Promise<ResolvedSubscription | null> {
-    const settings = await this.store.getSettings().catch(() => null);
+    const settings = await this.store.settingsOrNull();
     const candidates = fallbackChain(settings, from.id);
     if (candidates.length === 0) return null;
     const installed = new Set<HarnessKind>(
@@ -176,14 +176,14 @@ export class FailoverService {
     reason: string,
     resetsAt: number | undefined,
   ): Promise<FailoverResult | null> {
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (!chat) return null;
     // The same limit, reported a second time. Nothing to do and real harm
     // available if we try — see MOVE_COOLDOWN_MS.
     const lastMove = this.moved.get(chatId);
     if (lastMove !== undefined && this.now() - lastMove < MOVE_COOLDOWN_MS) return null;
     if (!chat.harness) return null;
-    const settings = await this.store.getSettings().catch(() => null);
+    const settings = await this.store.settingsOrNull();
     const from = chatSubscription(settings, {
       harness: chat.harness,
       subscriptionId: chat.subscriptionId,

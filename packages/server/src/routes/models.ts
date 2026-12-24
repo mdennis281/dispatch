@@ -47,7 +47,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   app.get<{ Querystring: { refresh?: string; harness?: string; subscription?: string } }>(
     "/api/models",
     async (req) => {
-      const settings = await store.getSettings().catch(() => null);
+      const settings = await store.settingsOrNull();
       const kind = req.query.harness;
       // No runtime, no catalogue — and no provider asked for, no catalogue
       // either. Answering either with the default's list put Claude ids in a
@@ -68,7 +68,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
   app.get<{ Querystring: { refresh?: string; harness?: string } }>(
     "/api/models/context-windows",
     async (req) => {
-      const settings = await store.getSettings().catch(() => null);
+      const settings = await store.settingsOrNull();
       const kind = req.query.harness;
       const harness = kind ? app.services.harnesses.find(kind) : undefined;
       if (!kind || !harness) return {};
@@ -107,7 +107,7 @@ export function registerModelRoutes(app: FastifyInstance): void {
     });
 
   app.get("/api/subscriptions", async () => {
-    const settings = await store.getSettings().catch(() => null);
+    const settings = await store.settingsOrNull();
     return decorate(subscriptionStatuses(settings));
   });
 

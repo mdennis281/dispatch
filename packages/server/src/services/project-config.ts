@@ -1001,7 +1001,7 @@ export class ProjectConfigService {
    * back-compat result when the project has no `.dispatch/`). Never throws.
    */
   async reload(projectId: string): Promise<ProjectConfigResult> {
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     if (!project) {
       const empty = ProjectConfigResultSchema.parse({ sourceDir: null, config: null, errors: [] });
       this.cache.delete(projectId);

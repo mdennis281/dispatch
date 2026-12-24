@@ -7,6 +7,7 @@ import { Store } from "../store/index.js";
 import { claudeOnlyRegistry } from "../harness/registry.testkit.js";
 import { TokenLedger } from "./metrics-tokens.js";
 import { EventBus } from "../bus.js";
+import { captureLogs } from "../log.js";
 import type { WsServerEvent, Chat, Project } from "@dispatch/shared";
 import { EMPTY_REFRESH_REPORT, HUMAN_REVIEW_ANSWERS, SECRET_ANSWERS, SSH_KEY_ANSWERS, isPrSettledIdle, readSentContext } from "@dispatch/shared";
 import { SecretsService, plainKeyProtector } from "./secrets.js";
@@ -951,6 +952,28 @@ describe("SessionBroker — turn lifecycle", () => {
     expect(broker.has("c1")).toBe(false);
     expect(broker.getSession("c1")).toBeUndefined();
     expect(broker.drop("c1")).toBe(false); // idempotent
+  });
+
+  it("drop() records a shell kill that failed, instead of leaving an unhandled rejection", async () => {
+    const { fn } = makeFakeQuery((t) => [assistantText(t), resultMsg()]);
+    const killChat = vi.fn(async () => {
+      throw new Error("taskkill refused");
+    });
+    const broker = makeBroker(fn, 6, { terminals: { killChat } as never });
+    broker.create(chatFor("c1"));
+    const logs = captureLogs();
+    try {
+      expect(broker.drop("c1")).toBe(true);
+      await vi.waitFor(() => expect(logs.records).toHaveLength(1));
+      expect(logs.records[0]).toMatchObject({
+        level: "warn",
+        msg: "shell kill for a deleted chat failed",
+        chatId: "c1",
+        err: { message: "taskkill refused" },
+      });
+    } finally {
+      logs.restore();
+    }
   });
 });
 

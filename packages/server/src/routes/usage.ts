@@ -37,7 +37,7 @@ interface UsageQuery {
 
 /** The account a usage request is about. */
 async function accountFor(app: FastifyInstance, query: UsageQuery) {
-  const settings = await app.cm.store.getSettings().catch(() => null);
+  const settings = await app.cm.store.settingsOrNull();
   const named = findSubscription(settings, query.subscription);
   if (named) return named;
   // An unknown or absent provider has no account — it is not Claude's. This
@@ -103,7 +103,7 @@ async function usageRow(
  * app-server that won't answer must not cost the Claude rows their numbers.
  */
 async function overview(app: FastifyInstance, refresh: boolean): Promise<UsageOverview> {
-  const settings = await app.cm.store.getSettings().catch(() => null);
+  const settings = await app.cm.store.settingsOrNull();
   const installed = new Set(
     app.services.harnesses
       .list()
@@ -138,7 +138,7 @@ export function registerUsageRoutes(app: FastifyInstance): void {
    * not the guard. The row is re-read fresh so the card shows the refill.
    */
   app.post<{ Querystring: { subscription?: string } }>("/api/usage/reset", async (req, reply) => {
-    const settings = await app.cm.store.getSettings().catch(() => null);
+    const settings = await app.cm.store.settingsOrNull();
     const sub = findSubscription(settings, req.query.subscription);
     if (!req.query.subscription || !sub) return reply.code(404).send({ error: "unknown account" });
     const harness = app.services.harnesses.find(sub.provider);

@@ -108,7 +108,7 @@ export function registerBrowserPreviewRoutes(app: FastifyInstance): void {
       });
 
       void (async () => {
-        const chat = isBrowserMcpServer(server) ? await app.services.store.getChat(chatId).catch(() => null) : null;
+        const chat = isBrowserMcpServer(server) ? await app.services.store.chatOrNull(chatId) : null;
         const attached =
           chat && isBrowserMcpServer(server)
             ? await app.services.browserPreview

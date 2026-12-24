@@ -39,7 +39,7 @@ export function registerMemoryRoutes(app: FastifyInstance): void {
 
   /** 404 unless the project entity exists (also guards a stray projectId). */
   async function ensureProject(projectId: string): Promise<boolean> {
-    const project = await store.getProject(projectId).catch(() => null);
+    const project = await store.projectOrNull(projectId);
     return !!project;
   }
 
@@ -177,7 +177,7 @@ export function registerMemoryRoutes(app: FastifyInstance): void {
   /* ----------------------------------------------------- Claude Code memory */
 
   async function repoPathOf(projectId: string): Promise<string | null> {
-    const project = await store.getProject(projectId).catch(() => null);
+    const project = await store.projectOrNull(projectId);
     return project?.repoPath ?? null;
   }
 

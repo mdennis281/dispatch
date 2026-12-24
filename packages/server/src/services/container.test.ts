@@ -520,10 +520,12 @@ describe("broker.spawnChat attribution", () => {
         config: { maxActiveSessions: 4 } as unknown as ServerConfig,
         store: stub<Store>({
           getProject: async () => ({ id: "p1", name: "Hivebreak" }),
+          projectOrNull: async () => ({ id: "p1", name: "Hivebreak" }),
           projectConfigDir: () => join(tmpdir(), "dispatch-no-personas-spawn-config"),
           // A default provider, as setup leaves one — `createChat` refuses a
           // chat nothing names a provider for (#426).
           getSettings: async () => ({ harness: { defaultHarness: "claude", defaults: {} } }),
+          settingsOrNull: async () => ({ harness: { defaultHarness: "claude", defaults: {} } }),
           saveChat: async (c: Chat) => {
             saved.push(c);
             return c;
@@ -531,6 +533,8 @@ describe("broker.spawnChat attribution", () => {
           // Two callers with different needs: `ensureSession` looks up the chat
           // just created, the peer stamp looks up its parent.
           getChat: async (id: string) =>
+            id === PARENT ? parent : (saved.find((c) => c.id === id) ?? null),
+          chatOrNull: async (id: string) =>
             id === PARENT ? parent : (saved.find((c) => c.id === id) ?? null),
         }),
         bus: new EventBus(),

@@ -455,7 +455,7 @@ export function createServices(
       memory: stateDbBackendMemory(store.stateDb),
       bus,
       chat: async (chatId) => {
-        const chat = await store.getChat(chatId).catch(() => null);
+        const chat = await store.chatOrNull(chatId);
         return chat
           ? { terminalBackend: chat.terminalBackend, projectId: chat.projectId, worktreePath: chat.worktrees[0] }
           : null;
@@ -464,9 +464,9 @@ export function createServices(
       // Both layers raw; `resolveTerminalLocations` decides which one speaks.
       allowedLocations: async (projectId) => ({
         project: projectId ? projectConfig.getDefaults(projectId)?.terminalLocations : undefined,
-        app: (await store.getSettings().catch(() => null))?.terminalLocations,
+        app: (await store.settingsOrNull())?.terminalLocations,
       }),
-      repoPath: async (projectId) => (await store.getProject(projectId).catch(() => null))?.repoPath,
+      repoPath: async (projectId) => (await store.projectOrNull(projectId))?.repoPath,
       // `git` is assigned further down; only called once a backend shell opens.
       branchOf: async (dir) => git.currentBranch(dir),
       log: (message, err) => logger("terminals").warn(message, err === undefined ? undefined : { err }),
@@ -563,7 +563,7 @@ export function createServices(
    * refusing writes the human had already allowed.
    */
   const agentContextFor = async (projectId?: string) => {
-    const settings = await store.getSettings().catch(() => null);
+    const settings = await store.settingsOrNull();
     return resolveAgentContext(
       settings?.agentContext,
       projectId ? projectConfig.getAgentContext(projectId) : null,
@@ -575,7 +575,7 @@ export function createServices(
       globalRoot: store.globalConfigDir(),
       projectDir: async (projectId) =>
         houseRulesDirFor(
-          await store.getProject(projectId).catch(() => null),
+          await store.projectOrNull(projectId),
           store.projectConfigDir(projectId),
         ),
       agentContext: agentContextFor,
@@ -637,7 +637,7 @@ export function createServices(
   const issues =
     overrides.issues ??
     new IssueService({
-      getProject: (id) => store.getProject(id),
+      getProject: (id) => store.projectOrNull(id),
       getConfig: (id) => projectConfig.getIssues(id),
     });
   const artifacts = new ArtifactService({
@@ -648,9 +648,9 @@ export function createServices(
     // must not do a chat lookup per event — and the expiry its cache honours.
     onWrite: (chatId, meta) => {
       void (async () => {
-        const chat = await store.getChat(chatId).catch(() => null);
+        const chat = await store.chatOrNull(chatId);
         if (!chat) return;
-        const settings = await store.getSettings().catch(() => null);
+        const settings = await store.settingsOrNull();
         bus.publish({
           type: "artifact-updated",
           chatId,
@@ -1171,7 +1171,7 @@ export function createServices(
       reviewAgent: {
         policyFor: async (projectId) => {
           if (!projectId) return null;
-          const project = await store.getProject(projectId).catch(() => null);
+          const project = await store.projectOrNull(projectId);
           if (!project) return null;
           // Through `resolveReviewer` rather than `resolveWorkflow` directly, so
           // a project asking for a dedicated account it has no credential for
@@ -1191,7 +1191,7 @@ export function createServices(
           // is never empty (it bottoms out at the profile's "high"), so passing it
           // would shadow the app's per-provider reviewer default every time.
           // Unpinned, `launchAgentTask` walks provider default → task default.
-          const project = await store.getProject(projectId).catch(() => null);
+          const project = await store.projectOrNull(projectId);
           const out = await launchAgentTask(services, {
             projectId,
             taskId: "pr:review",
@@ -1227,7 +1227,7 @@ export function createServices(
       bus,
       configFor: (projectId) => projectConfig.getIssues(projectId),
       trackerFor: (projectId) => issues.forProject(projectId),
-      chatExists: async (chatId) => !!(await store.getChat(chatId).catch(() => null)),
+      chatExists: async (chatId) => !!(await store.chatOrNull(chatId)),
       // Only the INSTALLED app polls. Stable and dev share config/ (both would
       // see a project enrolled) but not data/ (neither sees the other's
       // claims), so a dev checkout polling too would race stable for every
@@ -1314,9 +1314,9 @@ export function createServices(
     // `request_review` makes on later rounds — without it, the first round is
     // the only one nobody asks for, which is precisely the round that matters.
     void (async () => {
-      const chat = await store.getChat(chatId).catch(() => null);
+      const chat = await store.chatOrNull(chatId);
       if (!chat?.projectId || !ref.repo) return;
-      const project = await store.getProject(chat.projectId).catch(() => null);
+      const project = await store.projectOrNull(chat.projectId);
       if (!project) return;
       const { policy } = await resolveReviewer(store, project);
       if (!policy.enabled) return;
@@ -1340,7 +1340,7 @@ export function createServices(
   // after a fix push does not sit waiting for the sweep either.
   broker.onReviewRequested = (chatId, repo, number) => {
     void (async () => {
-      const chat = await store.getChat(chatId).catch(() => null);
+      const chat = await store.chatOrNull(chatId);
       if (!chat?.projectId) return;
       await prReviewWatcher.nudgeReview(repo, number, { chatId, projectId: chat.projectId });
     })().catch(() => {});
@@ -1357,7 +1357,7 @@ export function createServices(
   // broker keeps knowing nothing about where credentials are kept.
   broker.resolveReviewer = async (projectId) => {
     if (!projectId) return null;
-    const project = await store.getProject(projectId).catch(() => null);
+    const project = await store.projectOrNull(projectId);
     return project ? resolveReviewer(store, project) : null;
   };
   // Chat-to-chat messaging (`chat_send`/`chat_ask`/`chat_reply`/`chat_state`),
@@ -1368,7 +1368,7 @@ export function createServices(
   // container.
   // The sidebar's two parent edges, as data — chat_tree and chat_state's family.
   const chatTreeDeps: ChatTreeDeps = {
-    getChat: (chatId) => store.getChat(chatId).catch(() => null),
+    getChat: (chatId) => store.chatOrNull(chatId),
     // Memoized: chat_state is polled, and every call needs the project's listing.
     listChats: memoizedChatLister((projectId) => store.listChats(projectId)),
     getPrRecord: (key) => store.getPrRecord(key),
@@ -1377,7 +1377,7 @@ export function createServices(
     overrides.chatMessenger ??
     new ChatMessenger({
       bus,
-      getChat: (chatId) => store.getChat(chatId).catch(() => null),
+      getChat: (chatId) => store.chatOrNull(chatId),
       ensureSession: async (chatId) => {
         await ensureSession(services, chatId);
       },
@@ -1403,12 +1403,12 @@ export function createServices(
   // Late-bound through `services` like `broker.spawnChat`: `createChat` needs
   // the whole container, which is assembled below.
   const channelChats = new ChannelChatService({
-    getProject: (id) => store.getProject(id).catch(() => null),
+    getProject: (id) => store.projectOrNull(id),
     createChat: (input) => createChat(services, input),
     ensureSession: (chatId) => ensureSession(services, chatId),
     permissionModeOf: (modeId) => broker.permissionModeOf(modeId),
     send: (input) => chatMessenger.send(input),
-    getChat: (id) => store.getChat(id).catch(() => null),
+    getChat: (id) => store.chatOrNull(id),
     interrupt: (chatId) => broker.interrupt(chatId),
     // The sidebar reap (`POST /api/chats/processes/kill`): `broker.stop` owns
     // only the provider's subtree — shells are separate roots, and Codex
@@ -1436,7 +1436,7 @@ export function createServices(
         authored,
         channelChats,
         summaries: chatSummaries,
-        getProject: (id) => store.getProject(id).catch(() => null),
+        getProject: (id) => store.projectOrNull(id),
         listProjects: () => store.listProjects(),
         listPersonas: (projectId) => personasFor(store, authored, projectId),
         events: eventFeed,
@@ -1636,11 +1636,8 @@ export function createServices(
     new ChatCompletionNotices({
       bus,
       gate: noticeGate,
-      getTarget: (chatId) =>
-        store
-          .getChat(chatId)
-          .then((c) => c?.notifyChatId)
-          .catch(() => undefined),
+      // Strict: `lookup` caches "reports to nobody" but asks again after a rejection.
+      getTarget: async (chatId) => (await store.getChat(chatId))?.notifyChatId,
       // A parent parked in wait_for_chat / chat_ask on the child is handed the
       // outcome by that call; the notice would be the same news twice.
       isWaitingOn: (waiter, chatId) => broker.isWaitingOn(waiter, chatId),
@@ -1653,11 +1650,7 @@ export function createServices(
       // a turn about to open under an `idle` status.
       hasPendingWork: (chatId) =>
         broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId),
-      getTitle: (chatId) =>
-        store
-          .getChat(chatId)
-          .then((c) => c?.title)
-          .catch(() => undefined),
+      getTitle: async (chatId) => (await store.chatOrNull(chatId))?.title,
       send: ({ from, to, message }) =>
         // `queue`, never `interrupt`: a parent mid-turn on something else must
         // not have that turn derailed by news it did not ask for right now.
@@ -1698,7 +1691,7 @@ export function createServices(
   // is, for the same reason `spawnChat` below is.
   broker.chatNestingDepth = (chatId) =>
     chatNestingDepth(chatId, {
-      getChat: (id) => store.getChat(id).catch(() => null),
+      getChat: (id) => store.chatOrNull(id),
       prAuthorChatId: (key) =>
         store
           .getPrRecord(key)
@@ -1714,12 +1707,12 @@ export function createServices(
     // parent came up `auto`/`medium`.) Project/app defaults are for chats
     // started from the UI, not for a child silently changing runtimes
     // underneath its parent.
-    const parent = await store.getChat(parentChatId).catch(() => null);
+    const parent = await store.chatOrNull(parentChatId);
     // A parent that names no provider hands none down; the child then needs
     // the request, the project or the app to name one, and `createChat` says
     // so clearly when none does.
     const parentProvider = parent?.harness;
-    const settings = await store.getSettings().catch(() => null);
+    const settings = await store.settingsOrNull();
     const named = findSubscription(settings, request.subscription);
     if (request.subscription && !named) {
       throw new Error(`No subscription "${request.subscription}".`);
@@ -2013,9 +2006,8 @@ export function createServices(
           // it over on every save, and this is where it starts out.
           push.setQueueFilter(s.attentionQueue);
         })
-        .catch(() => {
-          /* best-effort: an unreadable config leaves the env/default cap in force */
-        });
+        // Best-effort: an unreadable config leaves the env/default cap in force.
+        .catch(log.swallow("boot settings not applied"));
 
       // After the idle window is applied: the tracker's first sweeps run the
       // idle-shell reaper, which reads it.

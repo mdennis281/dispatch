@@ -225,7 +225,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
   app.get<{ Params: { id: string } }>("/api/integration/chats/:id", (req, reply) =>
     withScope(reply, async () => {
       requireScope(req, "chats:read");
-      const chat = await store.getChat(req.params.id).catch(() => null);
+      const chat = await store.chatOrNull(req.params.id);
       if (!chat || !projectAllowed(req, chat.projectId)) {
         return reply.code(404).send({ error: "No such chat." });
       }
@@ -238,7 +238,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
       requireScope(req, "chats:read");
       const parsed = MessagesQuery.safeParse(req.query ?? {});
       if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.getChat(req.params.id).catch(() => null);
+      const chat = await store.chatOrNull(req.params.id);
       if (!chat || !projectAllowed(req, chat.projectId)) {
         return reply.code(404).send({ error: "No such chat." });
       }
@@ -267,7 +267,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
       requireScope(req, "chats:write");
       const parsed = SendBody.safeParse(req.body ?? {});
       if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.getChat(req.params.id).catch(() => null);
+      const chat = await store.chatOrNull(req.params.id);
       if (!chat || !projectAllowed(req, chat.projectId)) {
         return reply.code(404).send({ error: "No such chat." });
       }
@@ -346,7 +346,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
       requireScope(req, "chats:write");
       const parsed = StopBody.safeParse(req.body ?? {});
       if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.getChat(req.params.id).catch(() => null);
+      const chat = await store.chatOrNull(req.params.id);
       if (!chat || !projectAllowed(req, chat.projectId)) {
         return reply.code(404).send({ error: "No such chat." });
       }
@@ -375,7 +375,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
       requireScope(req, "chats:write");
       const parsed = ArchiveBody.safeParse(req.body ?? {});
       if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.getChat(req.params.id).catch(() => null);
+      const chat = await store.chatOrNull(req.params.id);
       if (!chat || !projectAllowed(req, chat.projectId)) return reply.code(404).send({ error: "No such chat." });
       const identity = req.authIdentity;
       const channel =
@@ -399,7 +399,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
       requireScope(req, "chats:read");
       const parsed = SummaryQuery.safeParse(req.query ?? {});
       if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.getChat(req.params.id).catch(() => null);
+      const chat = await store.chatOrNull(req.params.id);
       if (!chat || !projectAllowed(req, chat.projectId)) {
         return reply.code(404).send({ error: "No such chat." });
       }
@@ -435,7 +435,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
       return {
         items: await buildAttentionEntries(items, {
           pending: broker.pendingPermissionSnapshot(),
-          chatTitle: async (id) => (await store.getChat(id).catch(() => null))?.title,
+          chatTitle: async (id) => (await store.chatOrNull(id))?.title,
         }),
       };
     }),
@@ -518,7 +518,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
     }
     if (q.projectId && !projectAllowed(req, q.projectId)) return reply.code(404).send({ error: `No project "${q.projectId}".` });
     if (q.chatId) {
-      const chat = await store.getChat(q.chatId).catch(() => null);
+      const chat = await store.chatOrNull(q.chatId);
       if (!chat || !projectAllowed(req, chat.projectId)) return reply.code(404).send({ error: "No such chat." });
     }
     try {
@@ -555,7 +555,7 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
   app.get<{ Params: { id: string } }>("/api/integration/projects/:id/personas", (req, reply) =>
     withScope(reply, async () => {
       requireScope(req, "projects:read");
-      const project = await store.getProject(req.params.id).catch(() => null);
+      const project = await store.projectOrNull(req.params.id);
       if (!project || !projectAllowed(req, project.id)) return reply.code(404).send({ error: "No such project." });
       const personas = await personasFor(store, app.services.authored, project.id);
       return { personas: personas.map((p) => ({ id: p.id, name: p.name, scope: p.scope })) };

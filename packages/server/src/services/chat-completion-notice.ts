@@ -34,6 +34,9 @@ import { isChatWorking } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import { AT_REST, ChatSettleWatcher } from "./chat-settle.js";
 import { admitNotice, type NoticeGate } from "./queued-notice.js";
+import { logger } from "../log.js";
+
+const log = logger("chat-notices");
 
 
 export { AT_REST, NOTICE_QUIESCE_TRIES, NOTICE_SETTLE_MS } from "./chat-settle.js";
@@ -226,7 +229,7 @@ export class ChatCompletionNotices {
       })
       // Not cached: a store hiccup must not end a child's reporting for the
       // life of the process. The next status event asks again.
-      .catch(() => {})
+      .catch(log.swallow("chat's parent unreadable, asking again", { chatId }, { every: 10 * 60_000 }))
       .finally(() => this.lookups.delete(chatId));
   }
 

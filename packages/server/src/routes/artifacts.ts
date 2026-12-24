@@ -48,7 +48,7 @@ function sendError(reply: FastifyReply, err: unknown) {
 export function registerArtifactRoutes(app: FastifyInstance): void {
   const { artifacts, store } = app.services;
 
-  const chatExists = async (id: string) => !!(await store.getChat(id).catch(() => null));
+  const chatExists = async (id: string) => !!(await store.chatOrNull(id));
 
   app.get<{ Params: { id: string } }>("/api/chats/:id/artifacts", async (req, reply) => {
     if (!(await chatExists(req.params.id))) return reply.code(404).send({ error: "chat not found" });
@@ -80,7 +80,7 @@ export function registerArtifactRoutes(app: FastifyInstance): void {
   app.get<{ Params: { id: string; aid: string }; Querystring: { version?: string } }>(
     "/api/chats/:id/artifacts/:aid/head",
     async (req, reply) => {
-      const chat = await store.getChat(req.params.id).catch(() => null);
+      const chat = await store.chatOrNull(req.params.id);
       if (!chat) return reply.code(404).send({ error: "chat not found" });
       const v = req.query.version !== undefined ? Number(req.query.version) : undefined;
       if (v !== undefined && !(Number.isInteger(v) && v > 0)) {
@@ -92,7 +92,7 @@ export function registerArtifactRoutes(app: FastifyInstance): void {
         // 410 exactly like the content route, so the cache evicts on the cheap
         // call too — otherwise an expired artifact would keep rendering from IDB.
         if (meta.expiredAt !== undefined) return reply.code(410).send({ error: "expired", expiredAt: meta.expiredAt });
-        const settings = await store.getSettings().catch(() => null);
+        const settings = await store.settingsOrNull();
         const head: ArtifactHead = {
           meta,
           version: latestArtifactVersion(meta),

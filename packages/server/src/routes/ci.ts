@@ -52,7 +52,7 @@ export function registerCiRoutes(app: FastifyInstance): void {
     reply: FastifyReply,
     fn: (project: Project) => Promise<T>,
   ): Promise<T | FastifyReply> {
-    const project = await store.getProject(projectId).catch(() => null);
+    const project = await store.projectOrNull(projectId);
     if (!project) return reply.code(404).send({ error: "project not found" });
     try {
       return await fn(project);

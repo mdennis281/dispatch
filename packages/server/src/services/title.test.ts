@@ -42,7 +42,8 @@ function makeStore(initial: Chat | null, messages: ChatMessage[]) {
   const saves: Chat[] = [];
   const store = {
     getChat: async () => current,
-    getSettings: async () => ({ theme: "dark" }),
+    chatOrNull: async () => current,
+    settingsOrNull: async () => ({ theme: "dark" }),
     readMessages: async () => messages,
     saveChat: async (c: Chat) => {
       current = c;
@@ -270,7 +271,7 @@ describe("TitleService — races", () => {
     // so a slow generation can't stomp the name the user just typed.
     let reads = 0;
     const store = {
-      getChat: async () => (++reads === 1 ? chat(DEFAULT_CHAT_TITLE) : chat("I Named It Myself")),
+      chatOrNull: async () => (++reads === 1 ? chat(DEFAULT_CHAT_TITLE) : chat("I Named It Myself")),
       readMessages: async () => [user("name this chat")],
       saveChat: async (c: Chat) => c,
     } as unknown as Store;
@@ -306,7 +307,7 @@ describe("TitleService — contention", () => {
     // nothing here, which is exactly the case that produced the abort storm.
     const bus = new EventBus();
     const store = {
-      getChat: async (id: string) => ({ ...chat(DEFAULT_CHAT_TITLE), id }) as Chat,
+      chatOrNull: async (id: string) => ({ ...chat(DEFAULT_CHAT_TITLE), id }) as Chat,
       readMessages: async () => [user("do the thing")],
       saveChat: async (c: Chat) => c,
     } as unknown as Store;

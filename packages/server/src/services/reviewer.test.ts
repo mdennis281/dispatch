@@ -9,7 +9,7 @@ import type { AppSettings } from "../store/index.js";
  */
 const storeWith = (cred: ReviewerCredential | null, settings: AppSettings = { theme: "dark" }) => ({
   getReviewer: async () => cred,
-  getSettings: async () => settings,
+  settingsOrNull: async () => settings,
 });
 
 const CRED: ReviewerCredential = {
@@ -155,7 +155,7 @@ describe("resolveReviewer — joining the policy to the credential", () => {
           reads += 1;
           return CRED;
         },
-        getSettings: async (): Promise<AppSettings> => ({ theme: "dark" }),
+        settingsOrNull: async (): Promise<AppSettings> => ({ theme: "dark" }),
       },
       project(REVIEW({ enabled: false, identity: "dedicated" })),
     );
