@@ -345,7 +345,7 @@ export class WebhookService {
         if ("chatId" in evt && typeof evt.chatId === "string") scope.chatId = evt.chatId;
     }
     if (scope.chatId && !scope.projectId) {
-      const chat = await this.store.getChat(scope.chatId).catch(() => null);
+      const chat = await this.store.chatOrNull(scope.chatId);
       if (chat) scope.projectId = chat.projectId;
     }
     return scope;
@@ -363,7 +363,7 @@ export class WebhookService {
   }
 
   private async fireSettled(chatId: string, status: ChatStatus): Promise<void> {
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     const payload: ChatSettledPayload = {
       chatId,
       projectId: chat?.projectId ?? "",

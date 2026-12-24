@@ -44,7 +44,7 @@ export function registerSshKeyRoutes(app: FastifyInstance): void {
     const chatTitles: Record<string, string> = {};
     for (const g of listing.grants) {
       if (!g.chatId || g.chatId in chatTitles) continue;
-      const chat = await store.getChat(g.chatId).catch(() => null);
+      const chat = await store.chatOrNull(g.chatId);
       if (chat) chatTitles[g.chatId] = chat.title || "Untitled chat";
     }
     // Every installed plugin GRANTED the `ssh` capability (declared, or
@@ -104,7 +104,7 @@ export function registerSshKeyRoutes(app: FastifyInstance): void {
         return fail(reply, err);
       }
     }
-    const project = await store.getProject(body.projectId).catch(() => null);
+    const project = await store.projectOrNull(body.projectId);
     if (!project) return reply.code(404).send({ error: "No such project." });
     try {
       const grant = await sshKeys.store.grant({

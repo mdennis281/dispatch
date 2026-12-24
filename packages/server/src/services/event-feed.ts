@@ -60,7 +60,7 @@ export class EventCursorError extends Error {
 export interface EventFeedDeps {
   bus: EventBus;
   db: StateDb;
-  store: Pick<Store, "getChat" | "listPrRecords" | "readMessages">;
+  store: Pick<Store, "chatOrNull" | "listPrRecords" | "readMessages">;
   getStatus?(chatId: string): ChatStatus | undefined;
   hasPendingWork?(chatId: string): boolean;
   now?: () => number;
@@ -319,7 +319,7 @@ export class EventFeedService {
 
   private async onSettled(chatId: string, status: ChatStatus): Promise<void> {
     if (this.disposed) return;
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     const text = await lastAssistantText(this.store, chatId);
     this.append(
       "chat.settled",

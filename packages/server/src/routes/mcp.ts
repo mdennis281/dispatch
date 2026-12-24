@@ -140,7 +140,7 @@ export function registerMcpRoutes(app: FastifyInstance): void {
     projectId: string,
     runtime?: { harness?: string; model?: string },
   ): Promise<McpEnablementLayers> {
-    const settings = await store.getSettings().catch(() => undefined);
+    const settings = await store.settingsOrNull();
     return {
       app: settings?.mcpEnabled,
       project: services.projectConfig?.getMcpEnabled?.(projectId),
@@ -154,7 +154,7 @@ export function registerMcpRoutes(app: FastifyInstance): void {
     projectId: string,
     runtime?: { harness?: string; model?: string },
   ): Promise<McpCatalog | null> {
-    const project = await store.getProject(projectId).catch(() => null);
+    const project = await store.projectOrNull(projectId);
     if (!project) return null;
 
     // The effective set a session gets: the `.data` record layered with the
@@ -340,7 +340,7 @@ export function registerMcpRoutes(app: FastifyInstance): void {
     Body: { scope?: string; enabled?: boolean | null; harness?: string; model?: string };
   }>("/api/projects/:projectId/mcp/:name/enabled", async (req, reply) => {
     const { projectId, name } = req.params;
-    const project = await store.getProject(projectId).catch(() => null);
+    const project = await store.projectOrNull(projectId);
     if (!project) return reply.code(404).send({ error: "project not found" });
 
     const scope = req.body?.scope;

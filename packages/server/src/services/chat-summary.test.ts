@@ -22,7 +22,7 @@ function fixture(opts: { limitPerHour?: number } = {}) {
     store: {
       getChat: async (id: string) => (id === "c1" ? ({ id, title: "Build", harness: "claude" } as never) : null),
       readMessages: async () => rows,
-      getSettings: async () => null as never,
+      settingsOrNull: async () => null as never,
     } as never,
     generate: async ({ prompt }) => {
       prompts.push(prompt);
@@ -98,7 +98,7 @@ describe("ChatSummaryService", () => {
       store: {
         getChat: async () => ({ id: "c1", title: "t", harness: "claude" }) as never,
         readMessages: async () => [user("r1", "hi")],
-        getSettings: async () => null as never,
+        settingsOrNull: async () => null as never,
       } as never,
       generate: async () => { throw new Error("timed out"); },
       limitPerHour: 1,

@@ -23,7 +23,7 @@ export function registerIssueRoutes(app: FastifyInstance): void {
   const { issues, issueWatcher, store, projectConfig } = app.services;
 
   app.get<{ Params: { id: string } }>("/api/projects/:id/issues/source", async (req, reply) => {
-    const project = await store.getProject(req.params.id).catch(() => null);
+    const project = await store.projectOrNull(req.params.id);
     if (!project) return reply.code(404).send({ error: "project not found" });
     const configured = projectConfig.getIssues(project.id)?.source ?? null;
     const { remote, source: detected } = await issues.detect(project.repoPath);
@@ -36,11 +36,11 @@ export function registerIssueRoutes(app: FastifyInstance): void {
   });
 
   app.get<{ Params: { id: string } }>("/api/projects/:id/issues/status", async (req, reply) => {
-    const project = await store.getProject(req.params.id).catch(() => null);
+    const project = await store.projectOrNull(req.params.id);
     if (!project) return reply.code(404).send({ error: "project not found" });
     const [status, settings] = await Promise.all([
       issueWatcher.status(project.id),
-      store.getSettings().catch(() => null),
+      store.settingsOrNull(),
     ]);
     return {
       config: projectConfig.getIssues(project.id),
@@ -51,13 +51,13 @@ export function registerIssueRoutes(app: FastifyInstance): void {
   });
 
   app.post<{ Params: { id: string } }>("/api/projects/:id/issues/poll", async (req, reply) => {
-    const project = await store.getProject(req.params.id).catch(() => null);
+    const project = await store.projectOrNull(req.params.id);
     if (!project) return reply.code(404).send({ error: "project not found" });
     return issueWatcher.pollNow(project.id);
   });
 
   app.get<{ Params: { id: string } }>("/api/projects/:id/issues/open", async (req, reply) => {
-    const project = await store.getProject(req.params.id).catch(() => null);
+    const project = await store.projectOrNull(req.params.id);
     if (!project) return reply.code(404).send({ error: "project not found" });
     try {
       return { issues: await issueWatcher.listOpen(project.id) };
@@ -72,7 +72,7 @@ export function registerIssueRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string }; Body: { numbers?: unknown } }>(
     "/api/projects/:id/issues/take",
     async (req, reply) => {
-      const project = await store.getProject(req.params.id).catch(() => null);
+      const project = await store.projectOrNull(req.params.id);
       if (!project) return reply.code(404).send({ error: "project not found" });
       const parsed = z.array(z.number().int().positive()).min(1).max(20).safeParse(req.body?.numbers);
       if (!parsed.success) return reply.code(400).send({ error: "numbers: 1–20 issue numbers" });

@@ -30,11 +30,11 @@ export async function listPersonas(authored: AuthoredConfigService, configDir?: 
  * project (or an unknown one): the shared set only.
  */
 export async function personasFor(
-  store: Pick<Store, "getProject" | "projectConfigDir">,
+  store: Pick<Store, "projectOrNull" | "projectConfigDir">,
   authored: AuthoredConfigService,
   projectId?: string,
 ): Promise<Persona[]> {
-  const project = projectId ? await store.getProject(projectId).catch(() => null) : null;
+  const project = projectId ? await store.projectOrNull(projectId) : null;
   const paths = project ? configPathsFor(project, store.projectConfigDir(project.id)) : null;
   return listPersonas(authored, paths?.configDir);
 }

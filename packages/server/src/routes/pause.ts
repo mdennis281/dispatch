@@ -36,7 +36,7 @@ export function registerPauseRoutes(app: FastifyInstance): void {
   app.post("/api/pause/scoped/resume-all", async () => pause.resumeAllScoped());
 
   app.post<{ Params: { chatId: string } }>("/api/pause/chats/:chatId", async (req, reply) => {
-    const chat = await app.cm.store.getChat(req.params.chatId).catch(() => null);
+    const chat = await app.cm.store.chatOrNull(req.params.chatId);
     if (!chat) return reply.code(404).send({ error: "No such chat." });
     return { paused: await pause.pauseChat(chat.id) };
   });
@@ -46,7 +46,7 @@ export function registerPauseRoutes(app: FastifyInstance): void {
   );
 
   app.post<{ Params: { projectId: string } }>("/api/pause/projects/:projectId", async (req, reply) => {
-    const project = await app.cm.store.getProject(req.params.projectId).catch(() => null);
+    const project = await app.cm.store.projectOrNull(req.params.projectId);
     if (!project) return reply.code(404).send({ error: "No such project." });
     return { paused: await pause.pauseProject(project.id) };
   });

@@ -203,7 +203,7 @@ export class MetricsBackfill {
   private async rowsForChat(chatId: string): Promise<MetricInput[]> {
     const path = this.store.chatTranscriptPath(chatId);
     if (!existsSync(path)) return [];
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     const out: MetricInput[] = [];
     const lines = createInterface({
       input: createReadStream(path, { encoding: "utf8" }),

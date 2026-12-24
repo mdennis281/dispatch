@@ -109,7 +109,7 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
   app.get<{ Params: { id: string } }>(
     "/api/projects/:id/config",
     async (req, reply) => {
-      const project = await store.getProject(req.params.id).catch(() => null);
+      const project = await store.projectOrNull(req.params.id);
       if (!project) return reply.code(404).send({ error: "project not found" });
       const result = projectConfig.get(req.params.id) ?? (await projectConfig.reload(req.params.id));
       // Served redacted rather than refused to a viewer: the chat view reads it
@@ -201,7 +201,7 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
   app.delete<{ Params: { id: string }; Querystring: { rel?: string } }>(
     "/api/projects/:id/config/item",
     async (req, reply) => {
-      const project = await store.getProject(req.params.id).catch(() => null);
+      const project = await store.projectOrNull(req.params.id);
       if (!project) return reply.code(404).send({ error: "project not found" });
       const sourceDir = projectConfig.get(req.params.id)?.sourceDir;
       if (!sourceDir) return reply.code(400).send({ error: "project has no config dir" });
@@ -227,7 +227,7 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>(
     "/api/projects/:id/config/reload",
     async (req, reply) => {
-      const project = await store.getProject(req.params.id).catch(() => null);
+      const project = await store.projectOrNull(req.params.id);
       if (!project) return reply.code(404).send({ error: "project not found" });
       return projectConfig.reload(req.params.id);
     },

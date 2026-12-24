@@ -147,7 +147,7 @@ export async function createChat(
     const paths = configPathsFor(project, store.projectConfigDir(project.id));
     await resolvePersona(services.authored, input.personaId, paths?.configDir);
   }
-  const settings = await store.getSettings().catch(() => null);
+  const settings = await store.settingsOrNull();
   const resolve = (chat: {
     harness?: HarnessKind;
     subscriptionId?: string;
@@ -252,7 +252,7 @@ export async function ensureSession(services: Services, chatId: string): Promise
   const chat = await store.getChat(chatId);
   if (!chat) throw new Error(`chat "${chatId}" not found`);
   if (!broker.has(chatId)) {
-    const project = await store.getProject(chat.projectId).catch(() => null);
+    const project = await store.projectOrNull(chat.projectId);
     const cwd = chat.worktrees[0];
     if (chat.sessionId) broker.resume(chat, project, cwd);
     else broker.create(chat, project, cwd);

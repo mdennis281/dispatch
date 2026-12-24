@@ -183,7 +183,7 @@ export async function saveProjectWorkflow(
   projectId: string,
   workflow: WorkflowConfig,
 ): Promise<WorkflowSaveResult | null> {
-  const project = await deps.store.getProject(projectId).catch(() => null);
+  const project = await deps.store.projectOrNull(projectId);
   if (!project) return null;
 
   // Validating the PAYLOAD, not just the result: the manifest write used to
@@ -234,7 +234,7 @@ async function commitManifest(
 ): Promise<ProjectSettingSaveResult> {
   const manifestPath = await saveManifest(loaded);
   await deps.projectConfig.reload(projectId);
-  const project2 = (await deps.store.getProject(projectId).catch(() => null)) ?? project;
+  const project2 = (await deps.store.projectOrNull(projectId)) ?? project;
   return { target: "manifest", project: project2, manifestPath };
 }
 
@@ -256,7 +256,7 @@ async function editManifestOnly(
   what: string,
   edit: (doc: LoadedManifest["doc"]) => void,
 ): Promise<ProjectSettingSaveResult | null> {
-  const project = await deps.store.getProject(projectId).catch(() => null);
+  const project = await deps.store.projectOrNull(projectId);
   if (!project) return null;
   const externalDir = deps.store.projectConfigDir(projectId);
   const paths = isManifestBacked(project, externalDir) ? configPathsFor(project, externalDir) : null;
@@ -291,7 +291,7 @@ export async function saveProjectShellFilter(
   projectId: string,
   shellFilter: ShellTranscriptFilter | undefined,
 ): Promise<ProjectSettingSaveResult | null> {
-  const project = await deps.store.getProject(projectId).catch(() => null);
+  const project = await deps.store.projectOrNull(projectId);
   if (!project) return null;
 
   const externalDir = deps.store.projectConfigDir(projectId);
