@@ -190,7 +190,7 @@ export function HomeView() {
                 tabs={WINDOWS.map((w) => ({ id: w, label: HOME_WINDOW_LABELS[w] }))}
               />
             }
-            note={overview ? "busiest project first" : undefined}
+            note={overview ? "most recent first" : undefined}
           >
             {/* FOUR figures on one line, not four boxes. Runtime still leads —
                 it is the only one that is a RESOURCE rather than a count — but
