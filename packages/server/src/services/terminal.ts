@@ -1819,13 +1819,13 @@ export class TerminalService {
   /** Buffer a stream chunk into whole lines; the marker line resolves the run. */
   private onData(term: Terminal, stream: "stdout" | "stderr", chunk: string): void {
     const bufKey = stream === "stdout" ? "stdoutBuf" : "stderrBuf";
-    const run = term.pending;
-    const { lines, rest } = takeLines(term[bufKey] + chunk, run?.output.partialChars ?? IDLE_PARTIAL_CHARS, run?.marker);
+    const { lines, cut, rest } = takeLines(term[bufKey] + chunk, term.pending?.output.partialChars ?? IDLE_PARTIAL_CHARS, term.pending?.marker);
     term[bufKey] = rest;
     for (const line of lines) this.onLine(term, stream, line);
+    if (cut !== undefined) this.onLine(term, stream, cut, false); // a line still going: the result rejoins it
   }
 
-  private onLine(term: Terminal, stream: "stdout" | "stderr", line: string): void {
+  private onLine(term: Terminal, stream: "stdout" | "stderr", line: string, ended = true): void {
     const pending = term.pending;
     if (pending && stream === "stdout") {
       const at = line.indexOf(pending.marker);
@@ -1849,7 +1849,7 @@ export class TerminalService {
         });
         return;
       }
-      pending.output.push(line);
+      pending.output.push(line, ended);
     }
     this.record(term, stream, line);
   }

@@ -37,6 +37,7 @@ describe("RunOutput — foreground", () => {
 
     const at = text.findIndex((l) => l.startsWith("[…"));
     const missing = Number(/\[… (\d+) lines/.exec(text[at]!)![1]);
+    expect(text[at]).not.toContain("PARTWAY"); // short lines are kept or dropped whole
     // Nothing lost silently: what is there plus what is owned up to is everything.
     expect(text.length - 1 + missing).toBe(total);
     const before = Number(/^line (\d+)/.exec(text[at - 1]!)![1]);
@@ -44,13 +45,46 @@ describe("RunOutput — foreground", () => {
     expect(after - before - 1).toBe(missing);
   });
 
-  it("keeps the last line even when that one line is over the cap", () => {
+  /** Feed `text` the way a pipe does: in 64K chunks, through the splitter. */
+  function stream(text: string): RunOutput {
     const o = RunOutput.foreground();
-    o.push("start");
-    o.push("z".repeat(RUN_TAIL_CHARS * 2));
-    expect(o.text().endsWith("zzz")).toBe(true);
-    expect(o.text().startsWith("start\n")).toBe(true);
-  });
+    let rest = "";
+    for (let i = 0; i < text.length; i += 65_536) {
+      const r = takeLines(rest + text.slice(i, i + 65_536), o.partialChars);
+      for (const l of r.lines) o.push(l);
+      if (r.cut !== undefined) o.push(r.cut, false);
+      rest = r.rest;
+    }
+    if (rest) o.push(rest);
+    return o;
+  }
+  /** One line with no newline and no repetition, so a lost or doubled piece shows. */
+  const oneLine = (chars: number): string =>
+    Array.from({ length: Math.ceil(chars / 8) }, (_, i) => String(i).padStart(8, "0")).join("").slice(0, chars);
+
+  it.each([1_200_000, 1_300_000])(
+    "gives back one %i-character line unbroken, though it was cut on the way in",
+    (chars) => {
+      const line = oneLine(chars);
+      expect(stream(line).text()).toBe(line);
+    },
+  );
+
+  it.each([1_400_000, 2_000_000, 5_000_000])(
+    "keeps the start and the end of one %i-character line, and says it resumes mid-line",
+    (chars) => {
+      const line = oneLine(chars);
+      const [start, gap, end, ...more] = stream(line).text().split("\n");
+      expect(more).toEqual([]);
+      expect(line.startsWith(start!)).toBe(true);
+      expect(line.endsWith(end!)).toBe(true);
+      expect(start!.length).toBeGreaterThan(RUN_HEAD_CHARS - 10);
+      expect(end!.length).toBeGreaterThan(RUN_TAIL_CHARS - 10);
+      expect(gap).toContain("PARTWAY THROUGH A LINE");
+      const missing = Number(/\[… (\d+) characters/.exec(gap!)![1]);
+      expect(start!.length + missing + end!.length).toBe(chars);
+    },
+  );
 });
 
 describe("RunOutput — background", () => {
@@ -86,14 +120,14 @@ describe("takeLines", () => {
 
   it("bounds a stream that never sends a newline (a progress bar redrawing with CR)", () => {
     let rest = "";
-    let lines = 0;
+    let pieces = 0;
     for (let i = 0; i < 40_000; i++) {
       const r = takeLines(`${rest}\r 42% [=====>      ] eta 3s`, IDLE_PARTIAL_CHARS);
       rest = r.rest;
-      lines += r.lines.length;
+      if (r.cut !== undefined) pieces += 1;
       expect(rest.length).toBeLessThanOrEqual(IDLE_PARTIAL_CHARS);
     }
-    expect(lines).toBeGreaterThan(0);
+    expect(pieces).toBeGreaterThan(0);
   });
 
   it("never cuts a sentinel in half, whichever chunk it is split across", () => {
@@ -101,8 +135,9 @@ describe("takeLines", () => {
     for (let split = 1; split < marker.length; split++) {
       const first = takeLines("x".repeat(50) + marker.slice(0, split), 40, marker);
       const second = takeLines(`${first.rest}${marker.slice(split)}|0|True|/r\n`, 40, marker);
-      expect([...first.lines, ...second.lines].filter((l) => l.includes(marker))).toHaveLength(1);
-      expect([...first.lines, ...second.lines].join("")).toBe(`${"x".repeat(50)}${marker}|0|True|/r`);
+      expect(second.lines).toHaveLength(1);
+      expect(second.lines[0]).toContain(`${marker}|0|True|/r`);
+      expect((first.cut ?? "") + second.lines[0]).toBe(`${"x".repeat(50)}${marker}|0|True|/r`);
     }
     // Whole marker here, newline still to come: left alone.
     const held = "y".repeat(80) + marker;
@@ -110,8 +145,8 @@ describe("takeLines", () => {
   });
 
   it("does not split a surrogate pair", () => {
-    const { lines, rest } = takeLines("😀".repeat(30), 20, "m");
-    expect(lines[0]! + rest).toBe("😀".repeat(30));
-    expect(lines[0]!.length % 2).toBe(0);
+    const { cut, rest } = takeLines("😀".repeat(30), 20, "m");
+    expect(cut! + rest).toBe("😀".repeat(30));
+    expect(cut!.length % 2).toBe(0);
   });
 });

@@ -572,7 +572,7 @@ describe("TerminalService — background commands", () => {
     const res = await run;
     expect(res.exitCode).toBe(0);
     expect(res.output.length).toBeLessThan(1_400_000);
-    expect(res.output).toMatch(/\n\[… \d+ lines \(\d+ characters\) left out here/);
+    expect(res.output).toMatch(/\n\[… \d+ lines, \d+ characters left out here/);
     expect(res.output.endsWith("the end")).toBe(true);
   });
 });
