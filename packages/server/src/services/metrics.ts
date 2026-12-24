@@ -1018,6 +1018,18 @@ export class MetricsService {
   }
 
   /**
+   * A project's newest ledger row whatever its age, 0 when it has none. One seek
+   * on `metric_project`, for callers whose window may not reach back that far.
+   */
+  lastEventAt(projectId: string): number {
+    this.flush();
+    const row = this.db
+      .prepare("SELECT MAX(ts) AS last FROM metric WHERE project_id = ?")
+      .get(projectId) as { last: number | null } | undefined;
+    return row?.last ?? 0;
+  }
+
+  /**
    * Per-project event counts, attributed runtime and a daily spark, for ONE
    * window — the homepage's whole read of the ledger, in two statements.
    *

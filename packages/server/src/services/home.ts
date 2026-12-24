@@ -270,7 +270,14 @@ export class HomeService {
         // a project whose last act was a human sending a message has no ledger
         // row for it, and reading "3 days ago" on a chat you typed in this
         // morning is the kind of wrong that makes the whole page suspect.
-        lastActivityAt: Math.max(ledger?.lastAt ?? 0, lastChatActivity.get(p.id) ?? 0),
+        //
+        // The ledger half must not stop at the window: a project whose chats are
+        // all archived has only the ledger, so on 24h it read "never" and sank
+        // to the bottom, then jumped back up on 7d.
+        lastActivityAt: Math.max(
+          ledger?.lastAt ?? this.metrics.lastEventAt(p.id),
+          lastChatActivity.get(p.id) ?? 0,
+        ),
       };
     });
 

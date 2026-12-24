@@ -165,6 +165,23 @@ describe("HomeService.overview", () => {
     expect(out.projects.map((p) => p.id)).toEqual(["p2", "p1", "p3"]);
   });
 
+  it("orders the same in every window, even with only archived chats", async () => {
+    await store.saveProject(project("p1", "Older"));
+    await store.saveProject(project("p2", "Archived after work"));
+    await store.saveChat(chat("c2", "p2", { archived: true }));
+    metrics.recordMany([
+      event({ ts: NOW - 20 * DAY }),
+      event({ ts: NOW - 3 * DAY, projectId: "p2", chatId: "c2" }),
+    ]);
+
+    const home = makeHome();
+    for (const window of ["24h", "7d", "30d"] as const) {
+      const { projects } = await home.overview(window);
+      expect(projects.map((p) => p.id)).toEqual(["p2", "p1"]);
+      expect(projects[0]!.lastActivityAt).toBe(NOW - 3 * DAY);
+    }
+  });
+
   it("keeps the global chat's pseudo-project out of the grid", async () => {
     // `store.listProjects()` synthesizes it, and it is not a repo — no
     // checkout, no workflow, nothing a project card could say. Without
