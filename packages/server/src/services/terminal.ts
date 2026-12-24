@@ -100,6 +100,7 @@ import {
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { logger } from "../log.js";
+import { IDLE_PARTIAL_CHARS, RunOutput, takeLines } from "./run-output.js";
 
 const flushLog = logger("terminals");
 
@@ -673,7 +674,7 @@ interface Terminal {
   pending?: {
     marker: string;
     resolve: (r: { exitCode: number | null; cwd: string; exited?: boolean }) => void;
-    output: string[];
+    output: RunOutput;
     /** Stop / restart the command's deadline while the transport is stalled. */
     pause?: () => void;
     resume?: () => void;
@@ -1667,7 +1668,7 @@ export class TerminalService {
         resolve(end);
       };
 
-      const output: string[] = [];
+      const output = args.background ? RunOutput.background(BACKGROUND_TAIL_LINES) : RunOutput.foreground();
       term.pending = {
         marker,
         output,
@@ -1679,7 +1680,7 @@ export class TerminalService {
           const reason = exited ? term.exitReason : undefined;
           finish(
             {
-              output: output.join("\n"),
+              output: output.text(),
               exitCode,
               cwd: term.cwd,
               ...(reason ? { shellExit: reason } : {}),
@@ -1734,7 +1735,7 @@ export class TerminalService {
           timer = undefined;
           finish(
             {
-              output: output.join("\n"),
+              output: output.text(),
               exitCode: null,
               cwd: term.cwd,
               timedOut: true,
@@ -1762,7 +1763,7 @@ export class TerminalService {
       const sig = args.background ? undefined : args.signal;
       if (sig) {
         const cancelled = (): RunTerminalResult => ({
-          output: output.join("\n"),
+          output: output.text(),
           exitCode: null,
           cwd: term.cwd,
           error: "Cancelled (session interrupted).",
@@ -1787,7 +1788,7 @@ export class TerminalService {
       } catch (err) {
         finish(
           {
-            output: output.join("\n"),
+            output: output.text(),
             exitCode: null,
             cwd: term.cwd,
             error: err instanceof Error ? err.message : String(err),
@@ -1818,15 +1819,10 @@ export class TerminalService {
   /** Buffer a stream chunk into whole lines; the marker line resolves the run. */
   private onData(term: Terminal, stream: "stdout" | "stderr", chunk: string): void {
     const bufKey = stream === "stdout" ? "stdoutBuf" : "stderrBuf";
-    let buf = term[bufKey] + chunk;
-    let nl = buf.indexOf("\n");
-    while (nl >= 0) {
-      const line = buf.slice(0, nl).replace(/\r$/, "");
-      buf = buf.slice(nl + 1);
-      this.onLine(term, stream, line);
-      nl = buf.indexOf("\n");
-    }
-    term[bufKey] = buf;
+    const run = term.pending;
+    const { lines, rest } = takeLines(term[bufKey] + chunk, run?.output.partialChars ?? IDLE_PARTIAL_CHARS, run?.marker);
+    term[bufKey] = rest;
+    for (const line of lines) this.onLine(term, stream, line);
   }
 
   private onLine(term: Terminal, stream: "stdout" | "stderr", line: string): void {
@@ -2622,7 +2618,7 @@ export class TerminalService {
     term: Terminal,
     bg: NonNullable<Terminal["background"]>,
     end: RunEnd,
-    output: readonly string[],
+    output: RunOutput,
   ): void {
     // Off the map means closed ON PURPOSE (`killAndWait` removes it before the
     // kill lands) — the human's Close, or the chat's own teardown. A wake about
@@ -2639,7 +2635,7 @@ export class TerminalService {
       exitCode: end.result.exitCode,
       outcome: closed ? "closed" : end.outcome === "shell-exited" ? "shell-exited" : "finished",
       durationMs: this.now() - bg.since,
-      tail: output.slice(-BACKGROUND_TAIL_LINES).join("\n"),
+      tail: output.last(BACKGROUND_TAIL_LINES).join("\n"),
       notify: bg.notify,
       claimed: Boolean(waiters?.size),
     };

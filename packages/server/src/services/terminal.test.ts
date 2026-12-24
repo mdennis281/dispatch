@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import {
   type ShellProcess,
   type SpawnShell,
 } from "./terminal.js";
+import type { RunOutput } from "./run-output.js";
 import { unwrapCommandWrite } from "./terminal.testkit.js";
 
 /* ------------------------------------------------------------------ fixtures */
@@ -544,6 +545,35 @@ describe("TerminalService — background commands", () => {
     });
     expect(res.backgrounded).toBeUndefined();
     expect(res.output).toBe("hello");
+  });
+
+  it("does not hoard what a long-running background command prints", async () => {
+    // It kept every line for the command's whole life, for a 12-line goodbye.
+    const { svc, shells } = makeService();
+    await svc.run({ chatId: "c1", name: "server", command: "serve up", cwd: "C:\\repo", background: true });
+    const ended: BackgroundEnd[] = [];
+    svc.onBackgroundEnd((e) => ended.push(e));
+    const pending = (svc as unknown as { terminals: Map<string, { pending: { output: RunOutput } }> })
+      .terminals.values().next().value!.pending;
+    for (let i = 0; i < 5_000; i++) shells[0].stdout.emit("data", Buffer.from(`req ${i}\n`));
+    expect(pending.output.last(Infinity)).toHaveLength(12);
+    shells[0].stdout.emit("data", Buffer.from(`${shells[0].lastMarker()}|0|True|C:\\repo\n`));
+    expect(ended).toHaveLength(1);
+    expect(ended[0].tail.split("\n")).toEqual(Array.from({ length: 12 }, (_, i) => `req ${4_988 + i}`));
+  });
+
+  it("caps a foreground result, and marks where", async () => {
+    const { svc, shells } = makeService();
+    const run = svc.run({ chatId: "c1", name: "main", command: "hang", cwd: "C:\\repo" });
+    await vi.waitFor(() => expect(shells[0]?.lastMarker()).toBeTruthy());
+    const chunk = Array.from({ length: 1_000 }, () => "z".repeat(99)).join("\n") + "\n";
+    for (let i = 0; i < 30; i++) shells[0].stdout.emit("data", Buffer.from(chunk));
+    shells[0].stdout.emit("data", Buffer.from(`the end\n${shells[0].lastMarker()}|0|True|C:\\repo\n`));
+    const res = await run;
+    expect(res.exitCode).toBe(0);
+    expect(res.output.length).toBeLessThan(1_400_000);
+    expect(res.output).toMatch(/\n\[… \d+ lines \(\d+ characters\) left out here/);
+    expect(res.output.endsWith("the end")).toBe(true);
   });
 });
 
