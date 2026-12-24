@@ -127,7 +127,11 @@ export function serializeError(err: unknown, depth = 0): LogError {
       if (typeof e.exitCode === "number") out.exitCode = e.exitCode;
       if (e.timedOut) out.timedOut = true;
     } else if (typeof e.message === "string") {
-      message = e.message;
+      // V8 quotes the text around a JSON fault: `Unexpected token 'x', ..."tle":"Fix x"... is
+      // not valid JSON`. For a corrupt chat.json that text is the chat, so only the fault is kept.
+      message = name === "SyntaxError"
+        ? e.message.replace(/, (?:\.\.\.)?"[\s\S]*(?= is not valid JSON$)/, ", the input")
+        : e.message;
     } else {
       let shown: string;
       try {

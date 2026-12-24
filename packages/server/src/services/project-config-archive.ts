@@ -230,7 +230,7 @@ export class ProjectConfigArchive {
    * exportable. Returns null when the project doesn't exist.
    */
   async exportArchive(projectId: string): Promise<ExportResult | null> {
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     if (!project) return null;
     const dir = this.configDir(project);
     let entries: ZipEntry[];
@@ -275,9 +275,9 @@ export class ProjectConfigArchive {
     projectId: string,
     opts: { force?: boolean } = {},
   ): Promise<ScaffoldResult | null> {
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     if (!project) return null;
-    const settings = await this.store.getSettings().catch(() => null);
+    const settings = await this.store.settingsOrNull();
     const target = resolvePlacementDir(
       project,
       this.store.projectConfigDir(project.id),
@@ -337,7 +337,7 @@ export class ProjectConfigArchive {
     projectId: string,
     to: ProjectConfigLocation,
   ): Promise<RelocateResult | null> {
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     if (!project) return null;
 
     const externalDir = this.store.projectConfigDir(project.id);
@@ -391,11 +391,11 @@ export class ProjectConfigArchive {
    * whole life keeping Dispatch out of the working tree.
    */
   async importArchive(projectId: string, buffer: Buffer): Promise<ImportResult | null> {
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     if (!project) return null;
     const entries = unzipSync(buffer);
     if (!entries.length) throw new Error("archive is empty");
-    const settings = await this.store.getSettings().catch(() => null);
+    const settings = await this.store.settingsOrNull();
     const target = resolvePlacementDir(
       project,
       this.store.projectConfigDir(project.id),

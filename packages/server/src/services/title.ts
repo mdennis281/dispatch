@@ -188,7 +188,7 @@ export class TitleService {
         const { harness } = resolved;
         // Spent on the chat's OWN account: a title for a chat on a second
         // subscription must not draw down the first one's budget.
-        const settings = await opts.store.getSettings().catch(() => null);
+        const settings = await opts.store.settingsOrNull();
         const account = accountOf(
           chatSubscription(settings, { harness: harness.kind, subscriptionId: chat.subscriptionId }),
         );
@@ -207,7 +207,7 @@ export class TitleService {
    * Called after the first turn completes. Best-effort + idempotent.
    */
   async maybeGenerateInitialTitle(chatId: string): Promise<void> {
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (!chat || chat.title.trim() !== DEFAULT_CHAT_TITLE) return;
     const messages = await this.store.readMessages(chatId).catch(() => []);
     const seed = firstUserText(messages);
@@ -220,7 +220,7 @@ export class TitleService {
    * gate (the `regenerate-title` action). Best-effort.
    */
   async regenerate(chatId: string): Promise<void> {
-    const chat = await this.store.getChat(chatId).catch(() => null);
+    const chat = await this.store.chatOrNull(chatId);
     if (!chat) return;
     const messages = await this.store.readMessages(chatId, { limit: 12 }).catch(() => []);
     // Recent user turns only — a regenerate means "the current title is stale,
@@ -306,7 +306,7 @@ export class TitleService {
         // to patch onto the freshest chat record. The window is wide now —
         // retries can span minutes — so the automatic path re-checks the gate it
         // was admitted through rather than trusting the read from before.
-        const chat = await this.store.getChat(chatId).catch(() => null);
+        const chat = await this.store.chatOrNull(chatId);
         if (!chat) return;
         if (guard.requireDefaultTitle && chat.title.trim() !== DEFAULT_CHAT_TITLE) return;
         const updated: Chat = { ...chat, title, updatedAt: this.now() };

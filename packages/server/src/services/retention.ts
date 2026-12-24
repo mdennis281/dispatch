@@ -189,7 +189,7 @@ export class RetentionService {
     // Resolved ONCE per pass, not per rule: a settings write landing between two
     // rules would otherwise have one pass enforcing two different policies, and
     // the log line would name neither.
-    const settings = await this.store.getSettings().catch(() => null);
+    const settings = await this.store.settingsOrNull();
     const policy = resolveRetention(settings?.retention);
     const chats = await this.store.listChats();
     const projects = await this.store.listProjects().catch(() => []);

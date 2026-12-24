@@ -76,7 +76,7 @@ export class IssueService {
   async sourceFor(projectId: string): Promise<ResolvedIssueSource | null> {
     const authored = this.deps.getConfig(projectId)?.source;
     if (authored) return { source: authored, from: "config" };
-    const project = await this.deps.getProject(projectId).catch(() => null);
+    const project = await this.deps.getProject(projectId);
     if (!project) return null;
     const { source } = await this.detect(project.repoPath);
     return source ? { source, from: "origin" } : null;

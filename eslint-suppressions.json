@@ -187,9 +187,6 @@
   "packages/server/src/services/exec-binary.ts": {
     "@typescript-eslint/no-empty-object-type": {
       "count": 1
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     }
   },
   "packages/server/src/services/github.ts": {
@@ -254,9 +251,6 @@
     }
   },
   "packages/server/src/services/session-broker.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "no-case-declarations": {
       "count": 7
     },

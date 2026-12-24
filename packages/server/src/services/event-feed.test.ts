@@ -59,7 +59,7 @@ async function feed(over: Partial<EventFeedDeps> = {}, prs: PrRecord[] = []): Pr
     bus,
     db,
     store: {
-      getChat: async (id: string) => ({ id, projectId: "p1", title: `Chat ${id}` }) as never,
+      chatOrNull: async (id: string) => ({ id, projectId: "p1", title: `Chat ${id}` }) as never,
       listPrRecords: async () => prs,
       readMessages: async () => [{ kind: "assistant", text: "All done — merged #12.", id: "m1" }] as never,
     },

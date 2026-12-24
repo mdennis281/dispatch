@@ -63,7 +63,7 @@ export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<vo
   // its work merged, every path its rows name is already gone. Refs are
   // shared repo-wide, so the primary checkout can always delete them.
   const owner = existing?.projectId
-    ? await store.getProject(existing.projectId).catch(() => null)
+    ? await store.projectOrNull(existing.projectId)
     : null;
   await checkpoints.forget(id, owner?.repoPath).catch(() => {});
   await store.deleteChat(id);
