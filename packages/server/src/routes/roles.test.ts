@@ -12,13 +12,12 @@ import { tmpdir } from "node:os";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
+import { bearer, bootstrap, invite, password, sessionHeaders } from "../http/accounts.testkit.js";
 
 type App = Awaited<ReturnType<typeof buildApp>>;
 
 const dirs: string[] = [];
 const apps: App[] = [];
-const sessionHeaders = { "x-dispatch-session": "refresh" } as const;
-const password = "correct horse battery staple";
 
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close()));
@@ -34,27 +33,6 @@ async function app() {
   }});
   apps.push(instance);
   return { instance, store, dir };
-}
-
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
-
-async function bootstrap(instance: App): Promise<string> {
-  const res = await instance.inject({ method: "POST", url: "/api/auth/bootstrap", headers: sessionHeaders,
-    payload: { username: "owner", password, canonicalUrl: "http://localhost" } });
-  expect(res.statusCode).toBe(200);
-  return (res.json() as { accessToken: string }).accessToken;
-}
-
-/** Invite and redeem an account; `role` omitted sends the pre-roles bodyless POST. */
-async function invite(instance: App, ownerToken: string, username: string, role?: string) {
-  const code = await instance.inject({ method: "POST", url: "/api/auth/setup-codes", headers: bearer(ownerToken),
-    ...(role ? { payload: { role } } : {}) });
-  expect(code.statusCode).toBe(200);
-  const redeemed = await instance.inject({ method: "POST", url: "/api/auth/setup/redeem", headers: sessionHeaders,
-    payload: { code: (code.json() as { code: string }).code, username, password } });
-  expect(redeemed.statusCode).toBe(200);
-  const body = redeemed.json() as { accessToken: string; user: { id: string; role: string; owner: boolean } };
-  return { token: body.accessToken, user: body.user };
 }
 
 async function ownerAndViewer() {

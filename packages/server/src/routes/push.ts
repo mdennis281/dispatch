@@ -17,8 +17,9 @@
  */
 import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { NotificationPrefsSchema } from "@dispatch/shared";
+import { HttpError, NotificationPrefsSchema } from "@dispatch/shared";
 import { z } from "zod";
+import { parseBody } from "../http/validate.js";
 import { PushSubscriptionSchema } from "../services/push.js";
 
 const SubscribeBody = z.object({
@@ -59,54 +60,48 @@ export function registerPushRoutes(app: FastifyInstance): void {
   // only ever sees the hash. This is how a stale registration gets removed from a
   // device that can't name it: after a reinstall the phone has a new id and no
   // memory of its old endpoint, so the server can't tell the two apart on its own.
-  app.delete<{ Params: { id: string } }>("/api/push/devices/:id", async (req, reply) => {
+  app.delete<{ Params: { id: string } }>("/api/push/devices/:id", async (req) => {
     const target = (await push.list()).find((s) => fingerprint(s.subscription.endpoint) === req.params.id);
-    if (!target) return reply.code(404).send({ error: "unknown device" });
+    if (!target) throw new HttpError(404, "unknown device");
     return { removed: await push.unsubscribe(target.subscription.endpoint) };
   });
 
-  app.post("/api/push/subscribe", async (req, reply) => {
-    const parsed = SubscribeBody.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid subscription" });
-    const { subscription, prefs, label, deviceId, replaces } = parsed.data;
+  app.post("/api/push/subscribe", async (req) => {
+    const { subscription, prefs, label, deviceId, replaces } = parseBody(req, SubscribeBody);
     const entry = await push.subscribe(subscription, prefs, label, { deviceId, replaces });
     return { id: fingerprint(entry.subscription.endpoint), prefs: entry.prefs };
   });
 
-  app.put("/api/push/prefs", async (req, reply) => {
-    const parsed = PrefsBody.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid prefs" });
-    const ok = await push.setPrefs(parsed.data.endpoint, parsed.data.prefs);
+  app.put("/api/push/prefs", async (req) => {
+    const { endpoint, prefs } = parseBody(req, PrefsBody);
+    const ok = await push.setPrefs(endpoint, prefs);
     // 404 is the signal the client uses to re-subscribe: a registry that was
     // wiped (or a dev instance that never saw this device) must not leave the
     // phone believing it is registered when nothing will ever be sent to it.
-    if (!ok) return reply.code(404).send({ error: "unknown subscription" });
+    if (!ok) throw new HttpError(404, "unknown subscription");
     return { ok: true };
   });
 
-  app.post("/api/push/presence", async (req, reply) => {
-    const parsed = PresenceBody.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid presence" });
-    await push.setPresence(parsed.data.endpoint, parsed.data.inFront);
+  app.post("/api/push/presence", async (req) => {
+    const { endpoint, inFront } = parseBody(req, PresenceBody);
+    await push.setPresence(endpoint, inFront);
     return { ok: true };
   });
 
-  app.post("/api/push/test", async (req, reply) => {
-    const parsed = EndpointBody.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid endpoint" });
-    const result = await push.sendTest(parsed.data.endpoint);
-    if (!result) return reply.code(404).send({ error: "unknown subscription" });
+  app.post("/api/push/test", async (req) => {
+    const result = await push.sendTest(parseBody(req, EndpointBody).endpoint);
+    if (!result) throw new HttpError(404, "unknown subscription");
     // The one push whose outcome somebody is standing there waiting for. A 403
     // from Apple used to come back as `{ ok: true }`, so a device that could
     // never receive anything looked identical to one that just had. 502: the
     // failure is the upstream push service's, not the caller's.
-    if (!result.ok) return reply.code(502).send({ error: result.error, statusCode: result.statusCode });
+    if (!result.ok) {
+      throw new HttpError(502, result.error ?? "The push service refused.", { detail: { statusCode: result.statusCode } });
+    }
     return { ok: true };
   });
 
-  app.post("/api/push/unsubscribe", async (req, reply) => {
-    const parsed = EndpointBody.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid endpoint" });
-    return { removed: await push.unsubscribe(parsed.data.endpoint) };
-  });
+  app.post("/api/push/unsubscribe", async (req) => ({
+    removed: await push.unsubscribe(parseBody(req, EndpointBody).endpoint),
+  }));
 }

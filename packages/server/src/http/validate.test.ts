@@ -63,7 +63,14 @@ describe("the sentence for a refused request", () => {
     const Hook = z.object({ url: z.string().refine((v) => v.startsWith("https:"), { error: "must be an https URL" }) });
     expect(body(Hook, { url: "http://x" })).toBe("url must be an https URL");
     const Sha = z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/, { error: "Give the full 40-character commit." }) });
-    expect(body(Sha, { sha: "abc" })).toBe("sha: Give the full 40-character commit.");
+    expect(body(Sha, { sha: "abc" })).toBe("Give the full 40-character commit.");
+    const Key = z.object({
+      name: z.string().trim().min(1, "Give the key a name.").regex(/^[^\n]+$/, "One line, please."),
+      port: z.number().optional(),
+    });
+    expect(body(Key, { name: " " })).toBe("Give the key a name.");
+    expect(body(Key, { name: " ", port: "x" })).toBe("Give the key a name. port must be a number");
+    expect(body(Key, {})).toBe("name required");
     const Named = z.object({ sha: z.string().regex(/^x$/, { error: "sha must be a full commit hash" }) });
     expect(body(Named, { sha: "abc" })).toBe("sha must be a full commit hash");
   });

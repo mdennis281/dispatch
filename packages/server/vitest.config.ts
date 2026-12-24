@@ -1,6 +1,18 @@
 import { defineConfig } from "vitest/config";
 
 /**
+ * A shell that Dispatch itself opened carries the running instance's environment,
+ * `DISPATCH_CONFIG_DIR` included. Most route tests build their config with
+ * `loadConfig()` and replace only `dataDir`, so under an agent they handed the
+ * REAL config directory to the secret store, the plugin host and the SSH keys.
+ * Dropped here, before any worker starts, because a test that forgets to pin it
+ * looks exactly like one that did.
+ */
+for (const name of Object.keys(process.env)) {
+  if (/^(DISPATCH|CM)_/.test(name)) delete process.env[name];
+}
+
+/**
  * Scope test discovery to the TypeScript SOURCES only.
  *
  * The build compiles `src/**` (including `*.test.ts`) into `dist/`, so Vitest's

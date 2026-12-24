@@ -17,24 +17,21 @@
  * can't mint, import or hand one out. Viewers can't even list them
  * (viewer-policy.ts).
  */
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { SshKeyCreateSchema, SshKeyGrantCreateSchema, SshKeyRenameSchema, type SshKeyPluginOption } from "@dispatch/shared";
-import { SshKeyError } from "../services/ssh-keys/store.js";
-import { refuseBelowRole } from "./role-gate.js";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { HttpError, SshKeyCreateSchema, SshKeyGrantCreateSchema, SshKeyRenameSchema, type SshKeyPluginOption } from "@dispatch/shared";
+import { parseBody } from "../http/validate.js";
+import { requireRole } from "./role-gate.js";
 
 const OWNER_ONLY = {
   token: "SSH keys are managed in Dispatch by its owner, not through a token.",
   insufficient: "Only the owner can add, change or grant SSH keys.",
 };
 
-function fail(reply: FastifyReply, err: unknown): FastifyReply {
-  if (err instanceof SshKeyError) return reply.code(err.status).send({ error: err.message });
-  throw err;
-}
+/** Before the body is read, so a refusal says nothing about what was sent. */
+const ownerOnly = (req: FastifyRequest): void => requireRole(req, "owner", OWNER_ONLY);
 
 export function registerSshKeyRoutes(app: FastifyInstance): void {
   const { sshKeys, store, plugins } = app.services;
-  const owner = (req: FastifyRequest, reply: FastifyReply) => refuseBelowRole(req, reply, "owner", OWNER_ONLY);
 
   app.get("/api/ssh-keys", async () => {
     const listing = await sshKeys.store.list();
@@ -58,69 +55,47 @@ export function registerSshKeyRoutes(app: FastifyInstance): void {
     return { ...listing, chatTitles, plugins: sshPlugins };
   });
 
-  app.post("/api/ssh-keys", async (req, reply) => {
-    if (owner(req, reply)) return reply;
-    const parsed = SshKeyCreateSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "invalid" });
-    try {
-      return { key: await sshKeys.store.create(parsed.data) };
-    } catch (err) {
-      return fail(reply, err);
-    }
+  app.post("/api/ssh-keys", async (req) => {
+    ownerOnly(req);
+    return { key: await sshKeys.store.create(parseBody(req, SshKeyCreateSchema)) };
   });
 
-  app.patch<{ Params: { id: string } }>("/api/ssh-keys/:id", async (req, reply) => {
-    if (owner(req, reply)) return reply;
-    const parsed = SshKeyRenameSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "invalid" });
-    try {
-      return { key: await sshKeys.store.rename(req.params.id, parsed.data.name) };
-    } catch (err) {
-      return fail(reply, err);
-    }
+  app.patch<{ Params: { id: string } }>("/api/ssh-keys/:id", async (req) => {
+    ownerOnly(req);
+    return { key: await sshKeys.store.rename(req.params.id, parseBody(req, SshKeyRenameSchema).name) };
   });
 
-  app.delete<{ Params: { id: string } }>("/api/ssh-keys/:id", async (req, reply) => {
-    if (owner(req, reply)) return reply;
+  app.delete<{ Params: { id: string } }>("/api/ssh-keys/:id", async (req) => {
+    ownerOnly(req);
     return { deleted: await sshKeys.store.delete(req.params.id) };
   });
 
-  app.post<{ Params: { id: string } }>("/api/ssh-keys/:id/grants", async (req, reply) => {
-    if (owner(req, reply)) return reply;
-    const parsed = SshKeyGrantCreateSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: "Name a projectId or a pluginId." });
-    const body = parsed.data;
+  app.post<{ Params: { id: string } }>("/api/ssh-keys/:id/grants", async (req) => {
+    ownerOnly(req);
+    const body = parseBody(req, SshKeyGrantCreateSchema);
     if ("pluginId" in body) {
       const plugin = plugins.list().find((p) => p.id === body.pluginId);
-      if (!plugin) return reply.code(404).send({ error: "No such plugin is installed." });
+      if (!plugin) throw new HttpError(404, "No such plugin is installed.");
       // Refused rather than stored dormant: the owner should not be able to
       // hand a credential to code that never asked for one on its consent card.
       if (!plugin.capabilities.includes("ssh")) {
-        return reply.code(400).send({ error: `${plugin.name} doesn't declare the ssh capability, so it can't use SSH keys.` });
+        throw new HttpError(400, `${plugin.name} doesn't declare the ssh capability, so it can't use SSH keys.`);
       }
-      try {
-        return { grant: await sshKeys.store.grantPlugin(req.params.id, plugin.id) };
-      } catch (err) {
-        return fail(reply, err);
-      }
+      return { grant: await sshKeys.store.grantPlugin(req.params.id, plugin.id) };
     }
     const project = await store.projectOrNull(body.projectId);
-    if (!project) return reply.code(404).send({ error: "No such project." });
-    try {
-      const grant = await sshKeys.store.grant({
-        keyId: req.params.id,
-        scope: "project",
-        projectId: project.id,
-        via: "settings",
-      });
-      return { grant };
-    } catch (err) {
-      return fail(reply, err);
-    }
+    if (!project) throw new HttpError(404, "No such project.");
+    const grant = await sshKeys.store.grant({
+      keyId: req.params.id,
+      scope: "project",
+      projectId: project.id,
+      via: "settings",
+    });
+    return { grant };
   });
 
-  app.delete<{ Params: { grantId: string } }>("/api/ssh-keys/grants/:grantId", async (req, reply) => {
-    if (owner(req, reply)) return reply;
+  app.delete<{ Params: { grantId: string } }>("/api/ssh-keys/grants/:grantId", async (req) => {
+    ownerOnly(req);
     return { revoked: await sshKeys.store.revoke(req.params.grantId) };
   });
 }
