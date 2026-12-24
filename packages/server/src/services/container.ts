@@ -21,19 +21,8 @@ import type { ServerConfig } from "../config.js";
 import { Store } from "../store/index.js";
 import { readFault } from "../store/read-fault.js";
 import {
-  findSubscription,
-  pinnedIdOf,
-  PrSnapshotSchema,
-  prRecordKey,
   resolveAgentContext,
-  spawnedPurposeLabel,
-  type PRRef,
-  type PrRecord,
-  type PrSnapshot,
   expandSecretsOnly,
-  realProjects,
-  composeMessageText,
-  SCHEDULE_RUN_PURPOSE,
   latestArtifactVersion,
   resolveRetention,
   summarizeArtifactMeta,
@@ -43,9 +32,9 @@ import { launchAgentTask } from "./agent-tasks.js";
 import { SecretsService } from "./secrets.js";
 import { SshKeysService } from "./ssh-keys/service.js";
 import { SecretRefresher } from "./secret-refresh.js";
-import { resolveReviewer } from "./reviewer.js";
 import type { EventBus } from "../bus.js";
-import { createChat, ensureSession } from "./chat-creation.js";
+import { createChat, ensureSession, type CreateChatInput } from "./chat-creation.js";
+import { spawnChat } from "./chat-spawn.js";
 import { ChatMessenger } from "./chat-messenger.js";
 import { createIntegrationContext } from "./mcp/integration-context.js";
 import { personasFor } from "./personas.js";
@@ -55,6 +44,7 @@ import { ChatCompletionNotices } from "./chat-completion-notice.js";
 import { TerminalExitNotices } from "./terminal-exit-notice.js";
 import type { NoticeGate } from "./queued-notice.js";
 import { BrowserPreviewService } from "./browser-preview.js";
+import { browserProcessOwner } from "./browser-owner.js";
 import { SessionBroker } from "./session-broker.js";
 import { TerminalService } from "./terminal.js";
 import { TerminalBackendRegistry, stateDbBackendMemory } from "./terminal-backends.js";
@@ -74,7 +64,6 @@ import { dispatchPorts } from "../plugins/runner-view.js";
 import { TitleService, makeFakeTitleGenerator } from "./title.js";
 import { CheckpointService } from "./checkpoint.js";
 import { WorktreeService } from "./worktree.js";
-import { runWarmPass } from "./warm-pass.js";
 import { WorktreeDetector } from "./worktree-detector.js";
 import { WorktreeReaper } from "./worktree-reaper.js";
 import { RetentionService } from "./retention.js";
@@ -94,7 +83,7 @@ import { CiService } from "./ci.js";
 import { IssueService } from "./issues/service.js";
 import { ArtifactService } from "./artifacts.js";
 import { IssueWatcher } from "./issue-watcher.js";
-import { ScheduleRunner, scheduleRunParts, scheduleRunTitle } from "./schedule-runner.js";
+import { ScheduleRunner } from "./schedule-runner.js";
 import { Notifier } from "./notifier.js";
 import { WebhookService } from "./webhooks.js";
 import { EventFeedService } from "./event-feed.js";
@@ -103,7 +92,6 @@ import { PushService } from "./push.js";
 import { AttentionQueue } from "./attention.js";
 import { HomeService } from "./home.js";
 import { snapshotOfLimits } from "./usage-read.js";
-import { chatSubscription } from "./subscriptions.js";
 import { ReleaseService } from "./release.js";
 import { ResumeScheduler } from "./resume-scheduler.js";
 import { FailoverService } from "./failover.js";
@@ -112,7 +100,12 @@ import { RestartResumeService } from "./restart-resume.js";
 import { PauseService } from "./pause.js";
 import { TrunkSyncService } from "./trunk-sync.js";
 import { PrReviewWatcher } from "./pr-review-watcher.js";
-import { catalogFault, PrRegistry } from "./pr-registry.js";
+import { PrRegistry } from "./pr-registry.js";
+import {
+  armPrWatch, brokerPrCatalog, discoverOpenPrs, nudgeRequestedReview, reviewerFor, reviewPolicyFor,
+} from "./pr-review-hooks.js";
+import { spawnIssueChat, spawnReviewer, spawnScheduledRun, type LaunchTask } from "./unattended-chats.js";
+import { createLifecycle } from "./wiring/lifecycle.js";
 import { chatNestingDepth } from "./chat-nesting.js";
 import { chatFamily, memoizedChatLister, chatTree, type ChatTreeDeps } from "./chat-tree.js";
 import { FileIndexService } from "./file-index.js";
@@ -374,31 +367,16 @@ export interface Services extends ServiceBase {
   dispose(): Promise<void>;
 }
 
-/**
- * A hard process exit cannot run broker.dispose(), so any persisted live state
- * on the next boot represents an interrupted agent. Preserve completed/idle
- * colors, but turn orphaned running/waiting/queued records red.
- */
-export async function recoverInterruptedChatStatuses(store: Store): Promise<void> {
-  const chats = (await store.listChats()) ?? [];
-  await Promise.all(
-    chats
-      .filter(
-        (chat) =>
-          chat.status === "running" ||
-          chat.status === "waiting" ||
-          chat.status === "queued" ||
-          chat.status === "awaiting-input",
-      )
-      .map((chat) => store.patchChat(chat.id, { status: "error" })),
-  );
-}
-
 export function createServices(
   base: ServiceBase,
   overrides: ServiceOverrides = {},
 ): Services {
   const { config, store, bus } = base;
+  // Creating a chat and rebuilding a session need the whole container, so these
+  // close over `services`, which is assembled last. Only ever called after that.
+  const startChat = (input: CreateChatInput) => createChat(services, input);
+  const openSession = (chatId: string) => ensureSession(services, chatId);
+  const launchTask: LaunchTask = (input) => launchAgentTask(services, input);
   // Empty until the provider plugins register in `start()`. The
   // `DISPATCH_FAKE_SDK=1` echo the E2E runs on lives in the Claude plugin
   // itself (`createClaudeHarness`), the one place a `ClaudeHarness` is built.
@@ -420,17 +398,6 @@ export function createServices(
   });
   const managerMcp =
     overrides.managerMcp ?? new ManagerMcpBridge(`http://127.0.0.1:${config.port}`);
-  /** Retention sweep handle, armed in `start()` and cleared in `dispose()`. */
-  let terminalSweep: ReturnType<typeof setInterval> | undefined;
-  // How often the terminal retention sweep runs. Hourly: the window it enforces
-  // is measured in days, so anything tighter is just disk churn.
-  const TERMINAL_SWEEP_MS = 60 * 60_000;
-  // How often the unattended worktree sweep runs. Hourly for the same reason,
-  // plus one this timer alone doesn't carry: the chat-idle trigger already
-  // removes a landed tree seconds after its owner stops, so by the time this
-  // fires there is usually nothing left for it to find. It exists for the trees
-  // whose chat never came back.
-  const WORKTREE_SWEEP_MS = 60 * 60_000;
   // Persistent named shells exposed to sessions as `mcp__dispatch-workspace__terminal`.
   // The store makes them durable: the roster and each shell's transcript survive
   // a restart, so "what did that build print?" outlives the process that ran it.
@@ -1089,36 +1056,7 @@ export function createServices(
   broker.onPrSnapshot = (chatId, snapshot) => {
     void prRegistry.record(snapshot, { chatId }).catch(log.swallow("PR snapshot record failed", { chatId }));
   };
-  // Every PR tool reads the catalog to freeze a card into its result, and
-  // `watch_pr` writes back through it to keep the sweep on its fast cadence
-  // while an agent is blocked. Repo-agnostic here; the broker binds each
-  // session's own owner/name in.
-  broker.prRegistry = {
-    snapshot: (repo, number) => prRegistry.snapshot(repo, number),
-    refresh: (repo, number) => prRegistry.refresh(prRecordKey(repo, number)).then(toPrSnapshot),
-    noteWatched: async (repo, number) => {
-      await prRegistry.noteWatched(repo, number);
-    },
-    refreshByThread: async (threadId) => {
-      const row = await prRegistry.findByThread(threadId);
-      if (!row) return null;
-      return toPrSnapshot(await prRegistry.refresh(row.key));
-    },
-    snapshotByThread: async (threadId) => toPrSnapshot(await prRegistry.findByThread(threadId)),
-    reviewAgent: (repo, number) => prRegistry.reviewAgent(repo, number),
-    raiseReviewRoundCap: async (repo, number, extra) => {
-      await prRegistry.raiseReviewRoundCap(repo, number, extra);
-    },
-    // BOUND, not re-wrapped. The hand-written arrow dropped the options
-    // argument the day one was added — and silently, because a function of
-    // fewer parameters is assignable to one of more, so the fresh round cap
-    // `request_review` computes was discarded here while every type checked.
-    // Binding forwards whatever the interface grows next by construction.
-    requestReviewAgent: prRegistry.requestReviewAgent.bind(prRegistry),
-    notePostedReview: (repo, number, by) => prRegistry.notePostedReview(repo, number, by),
-    noteReviewRequestError: (repo, number, error) =>
-      prRegistry.noteReviewRequestError(repo, number, error),
-  };
+  broker.prRegistry = brokerPrCatalog(prRegistry);
   const prReviewWatcher =
     overrides.prReviewWatcher ??
     new PrReviewWatcher({
@@ -1128,32 +1066,7 @@ export function createServices(
         pollPrState: (repo, n) => github.pollPrState(repo, n),
       },
       registry: prRegistry,
-      // Open PRs nobody in Dispatch opened. Resolving project → repo → open PRs
-      // needs the Store and the GitHub service together, so it lives here rather
-      // than widening the watcher's GitHub surface. Best-effort per project: a
-      // repo we can't resolve (no remote, no auth) simply contributes nothing.
-      discover: async () => {
-        const out: Array<{ projectId: string; ref: PRRef }> = [];
-        for (const project of realProjects(await store.listProjects().catch(readFault("project list", {}, [])))) {
-          const repo = await github.repoForProject(project).catch(() => null);
-          if (!repo) continue;
-          const prs = await github.projectOpenPrs(repo).catch(() => []);
-          for (const pr of prs) {
-            out.push({
-              projectId: project.id,
-              ref: {
-                number: pr.number,
-                url: pr.url,
-                branch: pr.branch,
-                repo,
-                title: pr.title,
-                state: pr.state,
-              },
-            });
-          }
-        }
-        return out;
-      },
+      discover: () => discoverOpenPrs({ store, github }),
       // Same lazy-session path the ResumeScheduler uses — by the time a review
       // round lands, the chat's subprocess is long gone.
       resume: async (chatId, text, parts) => {
@@ -1173,55 +1086,8 @@ export function createServices(
       // than widening the watcher — which stays a thing that notices, and hands
       // off what to do about it.
       reviewAgent: {
-        policyFor: async (projectId) => {
-          if (!projectId) return null;
-          const project = await store.projectOrNull(projectId);
-          if (!project) return null;
-          // Through `resolveReviewer` rather than `resolveWorkflow` directly, so
-          // a project asking for a dedicated account it has no credential for
-          // comes back DISABLED instead of quietly reviewing as the human.
-          //
-          // `problem` is handed BACK rather than published as a notice. The
-          // sweep asks this per PR every 90 seconds, so a notice here was a
-          // toast storm for a standing misconfiguration — and a toast is the
-          // wrong shape for it anyway: miss the one you were shown and the
-          // reviewer is silently not running. The watcher records it on the PR
-          // rows it is costing instead, where it survives a reload.
-          const { policy, problem } = await resolveReviewer(store, project);
-          return { policy, problem };
-        },
-        spawn: async ({ projectId, repo, number, round, policy }) => {
-          // The project's OWN effort pin, not `policy.effort`: the resolved value
-          // is never empty (it bottoms out at the profile's "high"), so passing it
-          // would shadow the app's per-provider reviewer default every time.
-          // Unpinned, `launchAgentTask` walks provider default → task default.
-          const project = await store.projectOrNull(projectId);
-          const out = await launchAgentTask(services, {
-            projectId,
-            taskId: "pr:review",
-            // `?? undefined`: the field is nullable on the wire (null = "clear
-            // this pin"), and both spellings mean the same thing here — let
-            // `launchAgentTask` walk provider default → task default.
-            effort: project?.workflow?.pr?.reviewAgent?.effort ?? undefined,
-            harness: policy.harness,
-            model: policy.model,
-            agentId: policy.agentId,
-            params: {
-              repo,
-              number,
-              round,
-              maxRounds: policy.maxRounds,
-              post: policy.post,
-              // The reviewer may block. Which verdicts it can actually reach is
-              // GitHub's call in the end — it refuses REQUEST_CHANGES on your
-              // own PR — and `submitReview` reports the downgrade rather than
-              // hiding it.
-              blocking: true,
-              houseRules: policy.instructions,
-            },
-          }).catch(log.fallback(null, "reviewer chat could not be launched; its round is spent", { projectId, repo, number }, { level: "error" }));
-          return out ? { chatId: out.chat.id } : null;
-        },
+        policyFor: (projectId) => reviewPolicyFor(store, projectId),
+        spawn: (input) => spawnReviewer({ store, launchTask }, input),
       },
     });
   const issueWatcher =
@@ -1244,25 +1110,7 @@ export function createServices(
         if (forced === "0" || forced === "false") return false;
         return release.supported;
       },
-      spawn: async ({ projectId, issues: batch, policy, sourceLabel }) => {
-        const out = await launchAgentTask(services, {
-          projectId,
-          taskId: "issue:handle",
-          effort: policy.effort,
-          harness: policy.harness,
-          model: policy.model,
-          agentId: policy.agentId,
-          personaId: policy.personaId,
-          params: {
-            issues: batch,
-            mode: policy.mode,
-            sourceLabel,
-            claimLabel: policy.claimLabel,
-            houseRules: policy.instructions,
-          },
-        }).catch(log.fallback(null, "issue chat could not be launched", { projectId, issues: batch.map((i) => i.number) }, { level: "error" }));
-        return out ? { chatId: out.chat.id } : null;
-      },
+      spawn: (input) => spawnIssueChat({ launchTask }, input),
     });
   const scheduleRunner =
     overrides.scheduleRunner ??
@@ -1279,90 +1127,12 @@ export function createServices(
         if (forced === "0" || forced === "false") return false;
         return release.supported;
       },
-      spawn: async (input) => {
-        const { schedule } = input;
-        const parts = scheduleRunParts(input);
-        // Pins only what the schedule actually names — anything passed to
-        // createChat is frozen onto the chat and beats the project defaults
-        // (see CreateChatInput), so an unset model must stay unset here.
-        const chat = await createChat(services, {
-          projectId: input.projectId,
-          title: scheduleRunTitle(schedule, Date.now()),
-          personaId: schedule.personaId,
-          model: schedule.model,
-          effort: schedule.effort,
-          harness: schedule.harness,
-          modeId: schedule.modeId,
-          purpose: { kind: SCHEDULE_RUN_PURPOSE, label: `Scheduled: ${schedule.name}` },
-          scheduleId: schedule.id,
-        });
-        await ensureSession(services, chat.id);
-        await services.broker.sendMessage(chat.id, composeMessageText(parts), { parts });
-        return { chatId: chat.id };
-      },
+      spawn: (input) => spawnScheduledRun({ broker, createChat: startChat, ensureSession: openSession }, input),
     });
-  // `create_pr` pre-seeds the watcher so the first sweep after a PR opens can't
-  // badge the chat for activity that predates it.
-  // Fire-and-forget: arming now reads GitHub, and `create_pr` must not wait on
-  // (or fail from) a dedup optimisation. A rejection here is already swallowed
-  // inside `arm`; the `.catch` is belt-and-braces against an unhandled rejection.
-  broker.armPrWatch = (chatId, ref) => {
-    void prReviewWatcher.arm(chatId, ref).catch(log.swallow("PR watch arm failed", { chatId }));
-    // The tracking hook for `create_pr`. Separate from arming because they want
-    // different things: arming reads GitHub to SUPPRESS pre-existing activity,
-    // this records the row so the PR is in the catalog the instant it is opened
-    // — even if that read fails, and even before the first sweep.
-    const tracked = prRegistry.track(ref, { chatId }).catch(catalogFault("track", { chatId, repo: ref.repo, number: ref.number }));
-    // Ask Dispatch's own reviewer, where the project configured one with no
-    // GitHub account to queue. This is `create_pr`'s half of the same request
-    // `request_review` makes on later rounds — without it, the first round is
-    // the only one nobody asks for, which is precisely the round that matters.
-    void (async () => {
-      const chat = await store.chatOrNull(chatId);
-      if (!chat?.projectId || !ref.repo) return;
-      const project = await store.projectOrNull(chat.projectId);
-      if (!project) return;
-      const { policy } = await resolveReviewer(store, project);
-      if (!policy.enabled) return;
-      // Only self-review records a LOCAL request: a dedicated account is put in
-      // GitHub's own reviewer queue by `create_pr`, and recording a second
-      // request here would give the sweep two ways to trigger one review.
-      if (policy.identity === "self") {
-        // Track first: the request refuses on a PR the catalog has no row for,
-        // and the two used to race.
-        await tracked;
-        await prRegistry.requestReviewAgent(ref.repo, ref.number, chatId).catch(catalogFault("reviewer request", { chatId, repo: ref.repo, number: ref.number }));
-      }
-      // Either way a round is now asked for. Spawn it now rather than on the
-      // next 90s sweep (see `nudgeReview`).
-      await prReviewWatcher.nudgeReview(ref.repo, ref.number, { chatId, projectId: chat.projectId })
-        .catch(log.swallow("reviewer nudge failed", { chatId, repo: ref.repo, number: ref.number }));
-    })().catch(log.swallow("reviewer request failed", { chatId }));
-  };
-  // `request_review`'s later rounds: the same nudge as above, so the round
-  // after a fix push does not sit waiting for the sweep either.
-  broker.onReviewRequested = (chatId, repo, number) => {
-    void (async () => {
-      const chat = await store.chatOrNull(chatId);
-      if (!chat?.projectId) return;
-      await prReviewWatcher.nudgeReview(repo, number, { chatId, projectId: chat.projectId });
-    })().catch(log.swallow("reviewer nudge failed", { chatId, repo, number }));
-  };
-  // `mcp__dispatch-chat__spawn_chat`: an agent starting ANOTHER chat, after the human
-  // approved it (the broker asks; this only runs once they said yes). Deliberately
-  // the SAME `createChat` → `ensureSession` → `sendMessage` path a human's "New
-  // chat" takes, so a spawned chat is an ordinary chat in every respect — same
-  // project defaults, worktree isolation, workflow profile and guards. The purpose
-  // tag is the only difference, and it exists so the sidebar can say where the
-  // chat came from.
-  // The reviewer identity for a session — the policy joined to the app-wide
-  // credential. A function on the broker rather than a Store reach-in, so the
-  // broker keeps knowing nothing about where credentials are kept.
-  broker.resolveReviewer = async (projectId) => {
-    if (!projectId) return null;
-    const project = await store.projectOrNull(projectId);
-    return project ? resolveReviewer(store, project) : null;
-  };
+  broker.armPrWatch = (chatId, ref) => armPrWatch({ store, prRegistry, prReviewWatcher }, chatId, ref);
+  broker.onReviewRequested = (chatId, repo, number) =>
+    nudgeRequestedReview({ store, prReviewWatcher }, chatId, repo, number);
+  broker.resolveReviewer = (projectId) => reviewerFor(store, projectId);
   // Chat-to-chat messaging (`chat_send`/`chat_ask`/`chat_reply`/`chat_state`),
   // and the substrate the Mission layer is meant to be built on. Constructed
   // here rather than inside the broker for the same reason `spawnChat` is
@@ -1608,23 +1378,7 @@ export function createServices(
   // viewer connects; started with the other watchers in `start()`.
   const browserPreview = new BrowserPreviewService({
     bus,
-    // Attributes the Chrome on a preview port to the server that launched it
-    // (see `BrowserPreviewService.host`). The tracker's latest table first,
-    // and one fresh read only when that misses — a browser launched since the
-    // last sweep — so a click on the header badge costs a sweep at most.
-    browserProcess: async (d) => {
-      if (!d.pid || !d.port) return "unknown";
-      const flag = `--remote-debugging-port=${d.port}`;
-      const ours = (snap: { children: Map<number, number[]>; byPid: Map<number, { commandLine?: string }> }) =>
-        (snap.children.get(d.pid!) ?? []).some((pid) => snap.byPid.get(pid)?.commandLine?.includes(flag));
-      const latest = processTracker.latest();
-      if (latest && ours(latest)) return "ours";
-      const fresh = await processTracker.read(true).catch(() => undefined);
-      if (!fresh?.rows.length) return "unknown";
-      if (ours(fresh)) return "ours";
-      // No command lines at all means this platform's table can't say.
-      return fresh.rows.some((r) => r.commandLine) ? "absent" : "unknown";
-    },
+    browserProcess: (d) => browserProcessOwner(processTracker, d),
   });
   // What `request_browser_takeover` checks before it puts a card up: a card
   // for a browser nobody can open is a card the human can only dismiss.
@@ -1698,127 +1452,8 @@ export function createServices(
           .then((row) => row?.chatId ?? null)
           .catch(readFault("PR record", { pr: key })),
     });
-  broker.spawnChat = async ({ request, project, parentChatId }) => {
-    // A spawned chat is an extension of the chat that asked for it, so the
-    // parent's posture is the least-surprising default: `resolveChatPosture`
-    // puts the parent layer between the request and the project, for provider,
-    // account, model, effort and mode alike. (Effort and mode used to be left
-    // out and fell straight to the app defaults, so a child of a `plan`/`max`
-    // parent came up `auto`/`medium`.) Project/app defaults are for chats
-    // started from the UI, not for a child silently changing runtimes
-    // underneath its parent.
-    const parent = await store.getChat(parentChatId); // strict: unread, a `plan` parent's child came up `auto`
-    // A parent that names no provider hands none down; the child then needs
-    // the request, the project or the app to name one, and `createChat` says
-    // so clearly when none does.
-    const parentProvider = parent?.harness;
-    const settings = await store.settingsOrNull();
-    const named = findSubscription(settings, request.subscription);
-    if (request.subscription && !named) {
-      throw new Error(`No subscription "${request.subscription}".`);
-    }
-    if (named && request.provider && named.provider !== request.provider) {
-      throw new Error(
-        `Subscription "${named.id}" is a ${named.provider} account, not ${request.provider}.`,
-      );
-    }
-    const chat = await createChat(services, {
-      projectId: project.id,
-      title: request.title,
-      modeId: request.modeId,
-      harness: request.provider,
-      subscriptionId: named?.id,
-      agentId: request.agentId,
-      personaId: request.personaId,
-      effort: request.effort,
-      model: request.model,
-      // The parent's account is RESOLVED rather than copied, so a legacy parent
-      // with no pin hands down the account it actually runs under. The resolver
-      // drops it — and the parent's model — when the child lands on another
-      // provider, since both belong to one provider's catalogue.
-      parent:
-        parent && parentProvider
-          ? {
-              harness: parentProvider,
-              subscriptionId: pinnedIdOf(
-                chatSubscription(settings, {
-                  harness: parentProvider,
-                  subscriptionId: parent.subscriptionId,
-                }),
-              ),
-              modeId: parent.modeId,
-              effort: parent.effort,
-              model: parent.model,
-            }
-          : undefined,
-      // Built in shared, beside the parser that reads it back — the detached form
-      // deliberately does NOT match that parser, and two prose literals in two
-      // packages would only agree by luck. See `spawnedPurposeLabel`.
-      purpose: { kind: "spawned", label: spawnedPurposeLabel(parentChatId, request.detached) },
-      // The DURABLE parent edge, which the purpose label above is not: that
-      // label is a display sentence, and the sidebar reading a parent id back
-      // out of prose is a legacy path, not a design. Omitted when the agent
-      // asked to detach — see `SpawnChatRequest.detached`.
-      ...(request.detached ? {} : { parentChatId }),
-      // Persisted so EVERY run reports back, not only the first and not only
-      // the ones this process happens to see. Detached spawns get it too:
-      // `detached` is about the sidebar, not about whether the caller wanted
-      // to hear back.
-      ...(request.notifyWhenComplete ? { notifyChatId: parentChatId } : {}),
-    });
-    await ensureSession(services, chat.id);
-    // ARMED BEFORE THE BRIEF GOES OUT, and that order is load-bearing: the
-    // persisted `notifyChatId` above would be found by a store lookup on the
-    // child's first status, but a short turn can finish before that lookup
-    // lands, and its working edge is what the first notice is gated on.
-    if (request.notifyWhenComplete) {
-      chatCompletionNotices.arm({
-        chatId: chat.id,
-        parentChatId,
-        // Only the FALLBACK title: the notice re-reads the live one when it
-        // fires, because at this instant an auto-titled chat is still called
-        // whatever `createChat` named it.
-        title: chat.title,
-      });
-    }
-    // Stamped `peer`, exactly like a `chat_send`, because that is what it is: an
-    // AGENT wrote this prompt via `spawn_chat` and the human only approved the
-    // spawn. Unstamped it landed as the new chat's opening speech bubble — the
-    // most prominent row in the transcript, attributed to a person who never
-    // typed a word of it — and the model was told nothing either, so a spawned
-    // chat would answer its briefing as though the human were sitting there
-    // waiting. The `peer` stamp fixes both halves: the row renders as a card
-    // naming the sender, and `peerReminder` tells the model who it heard from.
-    //
-    // Denormalised title, per PeerSenderSchema: the parent may be renamed or
-    // deleted long before anyone reads this row, and a transcript can't be
-    // rewritten. Best-effort — a missing parent must not fail the spawn.
-    try {
-      await broker.sendMessage(chat.id, request.prompt, {
-        peer: { chatId: parentChatId, title: parent?.title, projectId: parent?.projectId },
-      });
-    } catch (err) {
-      // The brief never landed, so this chat was never given the work the notice
-      // would be reporting on — and the tool is about to tell the caller the
-      // spawn failed. Left armed, the next turn somebody starts in this blank
-      // chat is reported to the caller as its delegated work completing. The
-      // persisted field goes too, or a restart would re-arm it.
-      chatCompletionNotices.disarm(chat.id);
-      if (request.notifyWhenComplete) {
-        await store.patchChat(chat.id, { notifyChatId: undefined }).catch(log.swallow("a failed spawn may still report to its parent", { chatId: chat.id }));
-      }
-      throw err;
-    }
-    return {
-      chatId: chat.id,
-      title: chat.title,
-      projectId: chat.projectId,
-      projectName: project.name,
-      // `createChat` refuses a chat with no provider, so this is always set.
-      provider: chat.harness!,
-      model: chat.model,
-    };
-  };
+  broker.spawnChat = (input) =>
+    spawnChat({ store, broker, chatCompletionNotices, createChat: startChat, ensureSession: openSession }, input);
 
   const secretRefresher: SecretRefresher = new SecretRefresher({
     projectConfig,
@@ -1831,55 +1466,15 @@ export function createServices(
   secrets.onExternalChange((keys) =>
     void secretRefresher.refresh(keys).catch(log.swallow("secret refresh failed", { count: keys.length })));
 
-  let offCheckpoint: (() => void) | undefined;
-  let offTitle: (() => void) | undefined;
-  let offReap: (() => void) | undefined;
-  let offMemoryMigrate: (() => void) | undefined;
-  /** Set by `dispose()`. Read between every await in `warm()` — see both. */
-  let disposed = false;
-  /** The in-flight `warm()`, so `dispose()` can wait for it to unwind. */
-  let warming: Promise<void> | undefined;
-
-  // Arms one best-effort background service. A throw in any ONE of them must
-  // not abort boot and silently skip the wiring AFTER it — that ordering once
-  // risked leaving AI titles + auto-checkpoints un-wired with no error at all.
-  // Isolate + LOG each failure so it's visible, never a silent cascade.
-  // Out here rather than inside `start()` because `warm()` needs it too.
-  const safeStart = (label: string, fn: () => void) => {
-    try {
-      fn();
-    } catch (err) {
-      log.error("service start failed (continuing)", { service: label, err });
-    }
-  };
-
-  /**
-   * The body of `services.warm()`. Out here, not in the object literal, so
-   * `warm()` can memoise it into `warming` and `dispose()` can await that.
-   */
-  const warmOnce = (): Promise<void> => runWarmPass({
-    worktreeDetector,
-    resume,
-    terminals,
-    prRegistry,
-    runner,
-    plugins,
-    isDisposed: () => disposed,
-    armTerminalSweep: () => {
-      terminalSweep = setInterval(() => {
-        void terminals.sweep().catch(log.swallow("terminal retention sweep failed"));
-      }, TERMINAL_SWEEP_MS);
-      // So a timer can never be the reason the process won't exit.
-      terminalSweep.unref?.();
-    },
-    // The PR watcher notices review rounds on PRs chats own — the half of the
-    // loop that doesn't require an agent to keep asking — and keeps the catalog current.
-    startWatchers: () => {
-      safeStart("prReviewWatcher", () => prReviewWatcher.start());
-      safeStart("browserPreview", () => browserPreview.start());
-      safeStart("issueWatcher", () => issueWatcher.start());
-      safeStart("scheduleRunner", () => scheduleRunner.start());
-    },
+  const lifecycle = createLifecycle({
+    store, bus, harnesses, accountLogins, broker, secrets, sshKeys, terminals, terminalBackends,
+    memory, memoryCommitter, projectConfig, title, checkpoints, worktreeDetector, worktreeReaper,
+    retention, runner, processTracker, notifier, webhooks, eventFeed, chatStream, push, attention,
+    home, release, resume, restartResume, pause, chatMessenger, chatCompletionNotices,
+    browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
+    limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, prRegistry, mcpPlacement,
+    refreshKnownChats, procTableReader, tokenBackfill, pluginCleanups, pluginShared,
+    terminalExitNotices,
   });
 
   const services: Services = {
@@ -1960,454 +1555,10 @@ export function createServices(
     restartResume,
     pause,
 
-    async start(): Promise<void> {
-      const started = Date.now();
-      // This runs before clients hydrate. Graceful shutdowns have already
-      // persisted `done`; only a killed/crashed process leaves a live status.
-      await recoverInterruptedChatStatuses(store).catch((err) => {
-        log.error("chat status recovery failed (continuing)", { err });
-      });
-
-      // Before the port opens, so before anything can open a shell: which chats are pinned to a
-      // terminal backend, so one whose plugin is off or not up yet waits, falls back loudly or is
-      // refused. Read after `listen`, a chat pinned to a Mac quietly ran in PowerShell instead.
-      try {
-        terminalBackends.seed(await store.listChats());
-      } catch (err) {
-        // Never the boot. An unreadable chat may be pinned, so every shell now asks `resolve`,
-        // which reads its own chat and refuses one it cannot read, instead of coming up local.
-        log.warn("not every chat's terminal location could be read", { err });
-        terminalBackends.seed([], false);
-      }
-      // Before any session is built: a placed server's shim attaches here.
-      // Failing to listen costs placement (every server stays local), never the boot.
-      await mcpPlacement.start().catch((err) => {
-        log.error("MCP placement relay failed to start; every MCP server stays local", { err });
-      });
-
-      // Before anything can send: `restartResume.restore()` (start.ts) and the
-      // usage-limit resumes would otherwise start turns the pause was holding.
-      await pause.restore();
-
-      // The concurrency cap is an app SETTING; `config.maxActiveSessions` (the
-      // env var) is only its default. Applied here rather than in the broker's
-      // constructor because reading it is async and `buildServices` is not —
-      // and `start()` still runs before the server listens, so no turn can be
-      // admitted against the boot default first.
-      await store
-        .getSettings()
-        .then((s) => {
-          broker.setCap(s.maxActiveSessions);
-          broker.setReviewersSkipCap(s.reviewersSkipCap);
-          broker.setIdleTimeout(s.idleSessionMinutes);
-          // Same arrangement for the Attention Queue filter: the push service
-          // holds it (its bus handler is synchronous), `PUT /api/settings` hands
-          // it over on every save, and this is where it starts out.
-          push.setQueueFilter(s.attentionQueue);
-        })
-        // Best-effort: an unreadable config leaves the env/default cap in force.
-        .catch(log.swallow("boot settings not applied"));
-
-      // After the idle window is applied: the tracker's first sweeps run the
-      // idle-shell reaper, which reads it.
-      await refreshKnownChats();
-      processTracker.start();
-
-      // One-time transparent memory migration: when a project has (or gains) a
-      // `.dispatch/` config, copy any legacy `.data` memories into the
-      // repo `memory/` source of truth. Subscribed BEFORE `projectConfig.start()`
-      // so the per-project load events it fires drive migration on boot too.
-      // Idempotent + best-effort.
-      offMemoryMigrate = bus.on("project-config-update", (evt) => {
-        if (evt.config) void memory.migrateProject(evt.projectId)
-          .catch(log.swallow("memory migration failed", { projectId: evt.projectId }));
-      });
-
-      // Discover + sync every project's `.dispatch/` config FIRST so the
-      // store reflects authored overrides before the detector/broker read it.
-      // Best-effort — a bad config surfaces as a structured error, never a block.
-      // Before project config: its first load expands `${secret:NAME}`.
-      await secrets.start({ watch: true });
-      await sshKeys.start().catch((err) => {
-        log.warn("SSH keys failed to start", { err });
-      });
-      await projectConfig.start().catch(log.swallow("project config failed to start", undefined, { level: "error" }));
-
-      // The usage ledger's flush timer. Rows buffer whether or not it is armed,
-      // so nothing is lost before this — it only decides how promptly the buffer
-      // reaches the disk.
-      safeStart("metrics", () => metrics.start());
-      // AFTER metrics.start(): crash recovery has closed the last run's open
-      // spans by now, so the rollup build begins from a settled ledger. The
-      // thread starts the background rollup build straight away; reads fall
-      // back to raw rows for whatever it hasn't reached.
-      safeStart("metrics reader", () => metricsReader.start());
-      // Reconstruct history from the transcripts, ONCE (see MetricsBackfill
-      // for the three guards). Deliberately not awaited: on a long-lived install
-      // this walks every chat that ever existed, and boot must not wait for it.
-      void metricsBackfill.run().then(
-        (r) => {
-          if (r.ran) {
-            log.info("metrics backfill imported rows", { rows: r.rows, chats: r.chats });
-            // The homepage warm-up below starts while this is still importing,
-            // so whatever it cached was taken mid-import — on a fresh install,
-            // of an empty ledger. The page fetches once on arrival and never
-            // polls, so that snapshot is what the first visitor would see and
-            // keep seeing for the whole TTL. Throw it away now that the real
-            // history is in.
-            home.invalidate();
-          }
-        },
-        (err: unknown) => log.error("metrics backfill failed", { err }),
-      );
-      // Same deal for token history, under its own watermark. Not awaited.
-      void tokenBackfill.run().then(
-        (r) => {
-          if (r.ran) {
-            log.info("token backfill imported rows", { rows: r.rows, chats: r.chats });
-          }
-          // After the import, so rows it just wrote are already complete and
-          // only older live rows are left to fill.
-          // Its own catch: the rejection handler below only covers `run()`,
-          // not a promise returned from this one, and an uncaught failure here
-          // would be logged as a crash rather than as a failed backfill.
-          return tokenBackfill
-            .fillDurations()
-            .then((n) => {
-              if (n) log.info("token backfill filled durations", { rows: n });
-            })
-            .catch((err: unknown) => log.error("token duration backfill failed", { err }));
-        },
-        (err: unknown) => log.error("token backfill failed", { err }),
-      );
-
-      safeStart("attention", () => attention.start());
-      // Warms the default window so the first visit to the homepage doesn't
-      // pay for the cold read. Fire-and-forget inside; boot never waits.
-      safeStart("home", () => home.start());
-      safeStart("memoryCommitter", () => memoryCommitter.start());
-      safeStart("notifier", () => notifier.start());
-      // Resumes deliveries a shutdown left pending. Async, but awaited inside
-      // safeStart's try so a corrupt row is logged rather than fatal.
-      safeStart("webhooks", () => void webhooks.start().catch((err: unknown) =>
-        log.error("webhooks failed to start", { err })));
-      // Seeds each tracked PR's last state first, so a boot never announces
-      // every open PR as newly opened.
-      safeStart("eventFeed", () => void eventFeed.start().catch((err: unknown) =>
-        log.error("event feed failed to start", { err })));
-      safeStart("chatStream", () => chatStream.start());
-      safeStart("push", () => push.start());
-      // Ahead of the limit sampler, so its first pass already sees the
-      // built-in providers' accounts.
-      //
-      // Discovery — a readdir and a YAML parse per plugin, so it is bounded
-      // and `GET /api/plugins` can answer from the first request. No
-      // INSTALLED plugin's code runs until `warm()`.
-      await plugins.load().catch((err: unknown) => {
-        log.error("plugin discovery failed (continuing)", { err });
-      });
-      // The other instance shares config/: a plugin setting it stores must
-      // reach this one's `ctx.settings.get()` without a restart.
-      safeStart("pluginSettingsWatch", () => plugins.watchSettings());
-      // The built-in providers (Claude, Codex, goose) register HERE, before listen —
-      // see the header of plugins/service.ts. A failure is the plugin's row,
-      // not the boot's: chats on it show "provider unavailable", the pane says why.
-      await plugins.activateShipped().catch((err: unknown) => {
-        log.error("built-in plugin activation failed (continuing)", { err });
-      });
-      // Every account's limit windows, on one schedule — which is also what
-      // keeps the header meter's usage snapshots fresh (a missing token /
-      // offline just yields an "unavailable" snapshot the meter hides on).
-      safeStart("limitSampler", () => limitSampler.start());
-      // Release polling. A no-op unless this payload came from a release, and
-      // its first check is deferred so an unreachable GitHub delays no boot.
-      // Hydrate the channel FIRST — a check that ran before the subscription
-      // loaded would ask the stable endpoint on behalf of an unstable install.
-      await release.hydrate().catch(log.swallow("release channel could not be loaded"));
-      safeStart("release", () => release.start());
-      // Same shape as release polling: deferred first pass, unref'd interval.
-      safeStart("pluginUpdates", () => pluginUpdates.start());
-      safeStart("pluginCatalogs", () => pluginCatalogs.start());
-      // Backoff retries of failed plugin cleanups. Each plugin's own rows are
-      // also retried right after it activates (see `PluginService.reconcileOne`).
-      safeStart("pluginCleanups", () => pluginCleanups.start());
-      // AI title: generate one from the first user message IFF the chat is still
-      // on its default "New chat" title. We fire as soon as the user's prompt
-      // lands (`user` row) so a new chat is named right after the first send
-      // rather than only once the whole turn finishes; we also retry on `result`
-      // to cover a first prompt that carried no text (image-only). The service
-      // self-gates on the default title + dedupes in-flight runs, so this is
-      // effectively once. Purely best-effort — a failure just leaves the default.
-      offTitle = bus.on("chat-message", (evt) => {
-        if (evt.message.kind !== "user" && evt.message.kind !== "result") return;
-        // Caught, unlike every other `void` in this file, because it wasn't: a
-        // rejection here had no handler, and an unhandled rejection is fatal to
-        // the whole process. Titling is best-effort; it must never be terminal.
-        void title.maybeGenerateInitialTitle(evt.chatId)
-          .catch(log.swallow("initial title failed", { chatId: evt.chatId }));
-      });
-
-      // Auto-checkpoint: after each assistant message, snapshot the owning
-      // chat's worktree (if any) keyed to that message id, anchoring the SDK
-      // fork target to the message uuid. Purely best-effort — no worktree or a
-      // git failure just means no rollback point for that message.
-      offCheckpoint = bus.on("chat-message", (evt) => {
-        const msg = evt.message;
-        if (msg.kind !== "assistant" || !msg.uuid) return;
-        void (async () => {
-          try {
-            const chat = await store.getChat(evt.chatId);
-            const worktreePath = chat?.worktrees[0];
-            if (!worktreePath) return;
-            await checkpoints.snapshot({
-              chatId: evt.chatId,
-              messageId: msg.id,
-              worktreePath,
-              sessionMessageUuid: msg.uuid,
-            });
-          } catch {
-            /* best-effort: rollback simply won't have a point here */
-          }
-        })();
-      });
-
-      // NOTE: everything whose cost scales with the SIZE of this install —
-      // `resume.restore()`, the PR catalog backfill, worktree detection, the
-      // runner and terminal reconciles — has moved to `warm()`, which runs
-      // after `app.listen()`. See the comment on `warm` for the rollback that
-      // forced the split.
-
-      // Data retention: checkpoints on removed worktrees, settled reviewer
-      // chats, old tool-output images. Hourly, and NOT at boot like the terminal
-      // sweep in `warm()` — its first pass on an install with a backlog deletes
-      // thousands of refs and reads transcripts, which has no business racing
-      // startup. See RETENTION_FIRST_SWEEP_MS. Only the timer is armed here, so
-      // this stays on the bounded side of the split.
-      retention.start();
-
-      // Worktree cleanup, on two triggers that share one gate.
-      //
-      // The hourly sweep is the backstop — it catches trees whose owning chat
-      // never came back, and drains a backlog a few at a time (its probe is the
-      // expensive part; see WorktreeReaper's cost model).
-      //
-      // The chat-idle sweep is the one you actually feel: the moment a turn
-      // ends, that chat's own landed worktrees go. It is deliberately NOT
-      // wired to the merge itself — `approve_pr` runs mid-turn with the agent's
-      // cwd inside the very tree that just became disposable, so removing it
-      // there would pull the floor out from under a live session.
-      // Both triggers are armed unconditionally; the reaper's own `policy` hook
-      // decides at fire time whether cleanup is on. Gating the WIRING on the
-      // setting would mean enabling it in Settings did nothing until a restart.
-      worktreeReaper.start(WORKTREE_SWEEP_MS);
-      offReap = bus.on("chat-status", (evt) => {
-        if (evt.status !== "idle" && evt.status !== "done") return;
-        void worktreeReaper.sweepChat(evt.chatId)
-          .catch(log.swallow("worktree cleanup for chat failed", { chatId: evt.chatId }));
-      });
-      log.info("services started", { ms: Date.now() - started });
-    },
-
-    /**
-     * The half of boot whose cost scales with the install, run AFTER the port
-     * is answering.
-     *
-     * This exists because of a specific failure, five times on one machine:
-     * `tools/app/launch.py` gates a start on a port probe with a 60s clock
-     * (`START_TIMEOUT_S`), and `tools/install.mjs` treats that expiry as a bad
-     * payload and rolls the update back. `buildApp()` awaits `start()` before
-     * `start.ts` calls `app.listen()`, so every await in here used to hold the
-     * port shut — and none of these is bounded by anything but how much the
-     * install contains: the PR backfill walks every chat (1618 of them, 4GB of
-     * transcripts, on the install this was diagnosed on), `worktreeDetector`
-     * spawns git per project, `runner.reconcile()` awaits a
-     * `docker compose down` per persisted docker runner (routinely 5-30s).
-     * A perfectly healthy build therefore answered at >60s, got killed, and was
-     * rolled back — reported as "the server printed nothing", because the first
-     * `console.log` is after `listen` too.
-     *
-     * `restartResume.restore()` was moved out for exactly this reason already
-     * (see RESUME_START_DELAY_MS); this generalises it. The rule for deciding
-     * where something belongs: `start()` is for work that is BOUNDED and that
-     * the very first request would be wrong without — chat status recovery, the
-     * session cap, authored config, bus subscriptions. Everything else warms.
-     *
-     * The cost is a brief window after boot where the terminal roster and the PR
-     * catalog read empty and fill in moments later. That is strictly better than
-     * a closed port, which the updater cannot tell apart from a hung build.
-     */
-    warm(): Promise<void> {
-      // Memoised, so a second caller joins the first pass rather than running a
-      // second one — and so `dispose()` has a handle to wait on no matter who
-      // called it.
-      //
-      // The `catch` is the contract, not politeness: `start.ts` calls this as
-      // `void services.warm()`, and a rejection on a floating promise is an
-      // unhandled rejection — which is fatal to the process, taking every live
-      // session with it (see crash-log.ts). Every step below already handles its
-      // own failure; this covers whatever none of them anticipated.
-      warming ??= warmOnce().catch((err: unknown) => {
-        log.error("warm boot pass failed (server stays up)", { err });
-      });
-      return warming;
-    },
-
-    async dispose(): Promise<void> {
-      // Before awaiting anything: every `if (disposed) return` in `warm()` is
-      // reading this, and a warm still in flight would otherwise arm services
-      // (and spawn git) on the far side of the teardown that was meant to stop
-      // them. Then wait for it to actually unwind, so no subprocess outlives
-      // the store it was spawned against — same reasoning as the `drain()`
-      // calls below.
-      disposed = true;
-      const disposing = Date.now();
-      log.info("services disposing");
-      // Resume tickets FIRST, provisionally, before anything below can wait.
-      // The authoritative capture sits just before `broker.dispose()`. Everything
-      // ahead of it is an unbounded drain: the warm pass, PR and issue sweeps,
-      // memory commits, plugin teardown, `runner.stopAll()`. On a box already
-      // taking 18s per `gh` call, those drains outlasted the 20s grace timer, so
-      // the process `exit(1)`ed with no tickets written and every running chat
-      // came back from the update as `error` with nothing to resume it. The
-      // later capture overwrites these records and retracts any chat that
-      // finished in between (see `RestartResumeService.capture`). Disarm our own
-      // boot timer first: a shutdown seconds after boot must not fire a resume
-      // into a server that is going away.
-      restartResume.dispose();
-      await restartResume.capture(broker.interruptionSnapshot()).catch(log.swallow("restart tickets not written"));
-      // Stopped before the wait, not after: a first heal reading a large store
-      // would otherwise hold this shutdown until the grace timer killed it.
-      worktreeDetector.stop();
-      await warming?.catch(() => {});
-      secrets.stop();
-      offCheckpoint?.();
-      offCheckpoint = undefined;
-      offTitle?.();
-      offTitle = undefined;
-      offReap?.();
-      offReap = undefined;
-      worktreeReaper.stop();
-      // Let an in-flight sweep land rather than tearing the store out from
-      // under a removal that is halfway through updating the registry.
-      await worktreeReaper.drain().catch(() => {});
-      // Same shape: disarm, then let an in-flight pass finish deleting rather
-      // than closing the store under a half-retired checkpoint batch.
-      retention.stop();
-      await retention.drain().catch(() => {});
-      offMemoryMigrate?.();
-      offMemoryMigrate = undefined;
-      // Unsubscribe FIRST (so broker teardown's `done` events don't enqueue new
-      // detection), then drain any in-flight pass so no `git` subprocess outlives
-      // the dataDir/worktree it was spawned against.
-      worktreeDetector.stop();
-      await worktreeDetector.drain().catch(() => {});
-      projectConfig.stop();
-      // Unsubscribe first, then let an in-flight memory commit finish so no
-      // `git` subprocess outlives the repo it was spawned against.
-      memoryCommitter.stop();
-      await memoryCommitter.drain().catch(() => {});
-      notifier.stop();
-      // Clears every retry timer; pending rows are resumed by the next boot.
-      webhooks.dispose();
-      eventFeed.dispose();
-      chatStream.dispose();
-      push.stop();
-      attention.stop();
-      // Unsubscribe first, then let an in-flight sweep land rather than yanking
-      // the store out from under it.
-      prReviewWatcher.dispose();
-      await prReviewWatcher.drain().catch(() => {});
-      issueWatcher.dispose();
-      await issueWatcher.drain().catch(() => {});
-      scheduleRunner.dispose();
-      await scheduleRunner.drain().catch(() => {});
-      limitSampler.stop();
-      release.stop();
-      // An auto-update mid-copy finishes rather than leaving a half-renamed slot.
-      pluginUpdates.stop();
-      await pluginUpdates.drain().catch(() => {});
-      pluginCatalogs.stop();
-      await pluginCatalogs.drain().catch(() => {});
-      // Rows not yet retried stay in state.db; the next boot picks them up.
-      pluginCleanups.stop();
-      await pluginCleanups.drain().catch(() => {});
-      // Disarm first so nothing new fires, then let an in-flight resume land
-      // before the broker goes away under it.
-      resume.dispose();
-      await resume.drain().catch(() => {});
-      // Releases every chat blocked in `chat_ask`. Before the broker goes away,
-      // so a waiting session is told the answer is not coming rather than
-      // hanging on a promise nothing is left to resolve.
-      // Plugins go BEFORE the messenger and the broker: a `deactivate` may
-      // still want to send a last message or read a chat, and their bus
-      // listeners should be gone before the broker's teardown floods the bus.
-      // Placed MCP processes first, while the plugins whose transports carry
-      // them are still up to deliver the stdin EOF that lets a browser close.
-      await mcpPlacement.dispose().catch(() => {});
-      await plugins.dispose().catch(() => {});
-      pluginShared?.close();
-      chatMessenger.dispose();
-      chatCompletionNotices.dispose();
-      terminalExitNotices.dispose();
-      await browserPreview.dispose().catch(() => {});
-      // A sign-in CLI left running would hold its account's credentials file
-      // open with nobody to finish it.
-      accountLogins.dispose();
-      await runner.stopAll().catch(log.swallow("sub-apps not all stopped"));
-      // ORDER IS LOAD-BEARING: this must read the broker's live sessions BEFORE
-      // `dispose()` tears them down. Teardown overwrites every status with
-      // `done` and empties every outbox, so one line later there is nothing left
-      // to record and auto-resume is silently a no-op.
-      //
-      // Reaching `dispose()` at all is also the entire proof that the stop was
-      // deliberate — a crash runs none of this and therefore, correctly, resumes
-      // nothing. (The boot timer was disarmed at the top, with the provisional
-      // capture.)
-      await restartResume.drain().catch(() => {});
-      await restartResume.capture(broker.interruptionSnapshot()).catch(log.swallow("restart tickets not written"));
-      await broker.dispose().catch(log.swallow("sessions not all closed"));
-      // After the broker: its sessions' shells were the agents' only clients.
-      await sshKeys.dispose().catch(() => {});
-      await harnesses.dispose().catch(() => {});
-      // AFTER the broker: it is the thing still recording, and disarming the
-      // flush earlier would strand the last turn's rows in the buffer. This only
-      // flushes + disarms — the database handle belongs to `Store`, which closes
-      // it in its own teardown.
-      metrics.dispose();
-      // After the final flush, so nothing is left for it to read; awaited so the
-      // thread and its two connections are gone before `Store` closes the file
-      // (an open handle makes `data/` unmovable on Windows).
-      await metricsReader.dispose().catch(() => {});
-      if (terminalSweep) clearInterval(terminalSweep);
-      terminalSweep = undefined;
-      // Before the shells are reaped below: a sweep landing mid-teardown would
-      // run the idle reaper against a terminal service that is shutting down.
-      processTracker.stop();
-      procTableReader.dispose();
-      // Kill any lingering persistent shells after the broker unwinds — flushing
-      // their queued output first, because the tail of a transcript is usually
-      // the part that explains why anyone is reading it.
-      //
-      // Normally a no-op by the time we get here: `installShutdown` reaps the
-      // shells BEFORE `app.close()` precisely because this position — last,
-      // behind three slower awaits, inside a 20s grace window — is the one that
-      // gets cut off and leaves a dev server holding its port. This stays for
-      // the teardowns that don't come through there (a test's `dispose()`, an
-      // embedded server), and `reap()` is idempotent.
-      await terminals.reap().catch(log.swallow("shells not all reaped"));
-      log.info("services disposed", { ms: Date.now() - disposing });
-    },
+    start: lifecycle.start,
+    warm: lifecycle.warm,
+    dispose: lifecycle.dispose,
   };
 
   return services;
-}
-
-/**
- * A catalog row reduced to the display half a PR tool freezes into its result.
- *
- * Null-tolerant because every caller here is best-effort: a PR the catalog has
- * never seen yields no card, never an error on a tool that otherwise worked.
- */
-function toPrSnapshot(row: PrRecord | null): PrSnapshot | null {
-  return row ? PrSnapshotSchema.parse(row) : null;
 }

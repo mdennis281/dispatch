@@ -8,11 +8,8 @@ import { join } from "node:path";
 import { AuthoredConfigService } from "./authored-config.js";
 import { EventBus } from "../bus.js";
 import type { SpawnChatRequest } from "./mcp/manager-mcp.js";
-import {
-  createServices,
-  recoverInterruptedChatStatuses,
-  type ServiceOverrides,
-} from "./container.js";
+import { createServices, type ServiceOverrides } from "./container.js";
+import { recoverInterruptedChatStatuses } from "./wiring/lifecycle.js";
 import { HarnessRegistry, type Harness } from "../harness/index.js";
 import { CLAUDE_PROVIDER } from "@dispatch/plugin-claude/descriptor";
 import { claudeTestHarness } from "../harness/registry.testkit.js";

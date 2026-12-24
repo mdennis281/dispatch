@@ -1,6 +1,6 @@
 /**
  * The warm pass: the half of boot whose cost scales with the install, run after
- * the port answers. See `Services.warm()` in container.ts for why it is split
+ * the port answers. See `warm()` in wiring/lifecycle.ts for why it is split
  * from `start()`; this file decides only what waits for what.
  *
  * WHY EVERY STEP IS TIMED. On 2026-12-24 a 2,983-chat install logged
