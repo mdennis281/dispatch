@@ -95,4 +95,5 @@ export * from "./local-time.js";
 export * from "./plugin-client-api.js";
 export * from "./app-settings-keys.js";
 export * from "./logs.js";
+export * from "./client-errors.js";
 export * from "./http-error.js";

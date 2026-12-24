@@ -7,6 +7,7 @@ describe("viewerRefusal", () => {
     expect(viewerRefusal("PATCH", "/api/auth/oauth/grants/x")).not.toBeNull();
     expect(viewerRefusal("POST", "/api/auth/logout")).toBeNull();
     expect(viewerRefusal("delete", "/api/auth/passkeys/abc")).toBeNull();
+    expect(viewerRefusal("POST", "/api/client-errors")).toBeNull();
     // The allowlist is exact: a lookalike path or a different verb is refused.
     expect(viewerRefusal("POST", "/api/auth/logout/extra")).not.toBeNull();
     expect(viewerRefusal("DELETE", "/api/auth/users/abc")).not.toBeNull();
