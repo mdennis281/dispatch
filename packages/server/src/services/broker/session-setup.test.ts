@@ -85,7 +85,9 @@ function portable(s: string): string {
     const p = path.replaceAll("\\", "/");
     out = out.replaceAll(p, token).replaceAll(p.toLowerCase(), token);
   }
-  return out;
+  // Names a cache file after a hash of the server's command line, checkout path
+  // included. The command line itself is in the capture, right beside it.
+  return out.replace(/(\/manifests\/[\w-]+)-[0-9a-f]{16}\.json/g, "$1-<ARGV>.json");
 }
 
 /** Any value as plain JSON data: functions by name, live objects by class. */

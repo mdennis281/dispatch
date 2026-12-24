@@ -59,7 +59,7 @@ import {
   type PluginApprovalCard,
   type PluginApprovalDecision,
 } from "@dispatch/shared";
-import type { SentContext, SentContextMcpServer } from "@dispatch/shared";
+import type { SentContext } from "@dispatch/shared";
 import { DISPATCH_INPUT_SUBTYPE, withRuntimeMcpReport } from "@dispatch/shared";
 import { tokenTotal, type TokenFigures } from "@dispatch/shared";
 import {
@@ -107,7 +107,6 @@ import {
   enforceGlobalPosture,
   isAutoAllowed,
   withAutoAllowed,
-  realProjects,
   DEFAULT_MAX_ACTIVE_SESSIONS,
   composeMessageText,
   parseMcpToolName,
@@ -139,7 +138,6 @@ import {
 } from "@dispatch/shared";
 import type { AppSettings, Store } from "../store/index.js";
 import { readFault } from "../store/read-fault.js";
-import { catalogFault } from "./pr-registry.js";
 import { unreadable } from "../store/unreadable.js";
 import type { EventBus } from "../bus.js";
 import type { ChatMessenger } from "./chat-messenger.js";
@@ -160,7 +158,6 @@ import {
   humanReviewVerdictText,
   browserTakeoverQuestion,
   browserTakeoverOutcomeText,
-  overrideConsentPrompt,
   readExemptionAnswer,
   type ManagerAskQuestion,
   type ManagerAskResult,
@@ -181,9 +178,6 @@ import type { IssueService } from "./issues/service.js";
 import type { ArtifactService } from "./artifacts.js";
 import type { SecretRefresher } from "./secret-refresh.js";
 import type { SpawnNestingVerdict } from "./chat-nesting.js";
-import { createMcpConfigEditor } from "./mcp/mcp-config-editor.js";
-import { createAuthoringEditor } from "./mcp/authoring-editor.js";
-import { createModeEditor } from "./mcp/mode-editor.js";
 import { resolvePersona } from "./personas.js";
 import { configPathsFor } from "./config-location.js";
 import type { AuthoredConfigService } from "./authored-config.js";
@@ -218,7 +212,6 @@ import { accountOf, chatSubscription } from "./subscriptions.js";
 import type { ProviderLogins } from "./provider-logins.js";
 import type { ManagerMcpBridge } from "./mcp/manager-http.js";
 import type { ManagerMcpContext } from "./mcp/manager-mcp.js";
-import { projectAtPath } from "./project-create.js";
 import {
   DEFAULT_EFFORT,
   DEFAULT_MODE_ID,
@@ -253,6 +246,7 @@ import type {
   SessionSetup,
   QueueEntry,
   LiveSession,
+  RecordUse,
 } from "./broker/live-session.js";
 import {
   MAX_REVIEW_VIDEO_BYTES,
@@ -274,7 +268,8 @@ import {
   managerCardTool,
   questionTimeoutMessage,
 } from "./broker/cards.js";
-import { assembleMcpServers, pluginMcpServersFor } from "./broker/mcp-servers.js";
+import { buildManagerContext } from "./broker/manager-context.js";
+import { assembleMcpServers, pluginMcpServersFor, sentMcpServers } from "./broker/mcp-servers.js";
 import {
   addCompactFocus,
   addStandingBlocks,
@@ -283,14 +278,8 @@ import {
 } from "./broker/prompt-blocks.js";
 import { sessionDirs } from "./broker/repo-resolver.js";
 import { exposeSkills } from "./broker/session-skills.js";
-import {
-  makeGithubBinding,
-  makePrCreateBinding,
-  type SessionPrRegistry,
-  freshReviewRoundCap,
-  makePrRegistryBinding,
-  makePrApprovalBinding,
-} from "./broker/pr-bindings.js";
+import { terminalChoicesFor } from "./broker/workspace-bindings.js";
+import { type SessionPrRegistry } from "./broker/pr-bindings.js";
 import {
   outboxText,
   splitAttachments,
@@ -302,7 +291,6 @@ import {
   BUILTIN_MODE_PERMISSION,
   statusForTool,
   deriveTarget,
-  mcpTransportOf,
 } from "./broker/session-policy.js";
 
 // Old import path for what moved to ./broker/.
@@ -6658,6 +6646,7 @@ export class SessionBroker {
       terminalBackends: this.terminalBackends,
       mcpPlacement: this.mcpPlacement,
       memory: this.memory,
+      memoryHistory: this.memoryHistory,
       secrets: this.secrets,
       sshKeys: this.sshKeys,
       issues: this.issues,
@@ -6671,6 +6660,7 @@ export class SessionBroker {
       harnesses: this.harnesses,
       inspect: this.inspect,
       createProject: this.createProject,
+      pluginTools: this.pluginTools,
     };
   }
 
@@ -6741,6 +6731,7 @@ export class SessionBroker {
     const canCreatePr = Boolean(this.github) && workflow.requirePr;
 
     const services = this.services();
+    const recordUse: RecordUse = (row) => this.recordUse(session, row);
     const prompt = new PromptBlocks();
     await addStandingBlocks(prompt, {
       session,
@@ -6749,7 +6740,7 @@ export class SessionBroker {
       mode,
       canCreatePr,
       services,
-      recordUse: (row) => this.recordUse(session, row),
+      recordUse,
     });
 
     // An agent pins model/effort the same way: unset ⇒ inherit the chat's. Held
@@ -6768,31 +6759,7 @@ export class SessionBroker {
           effort: agent.effort ?? session.effort,
         }
       : undefined;
-    // Register Dispatch's own in-process MCP servers on EVERY session so the
-    // agent can self-pace (mcp__dispatch-session__wait,
-    // mcp__dispatch-chat__wait_for_chat) and drive persistent named shells
-    // (mcp__dispatch-workspace__terminal). Merged alongside any
-    // project-configured MCP servers; the session's abort signal cancels any
-    // in-flight wait on stop/fork.
-    const terminals = this.terminals;
-    // Where this chat's agent may put each terminal. Read once per session
-    // build, because it decides whether the tool offers `location` at all and a
-    // tool's schema cannot change mid-session — so it is decided on what the
-    // CONFIG allows (`offered`), never on what is up right now (`enabled`): a
-    // host asleep at session build stayed unpickable after it woke. Each pick is
-    // checked against the LIVE registry and config when it is made.
-    const terminalBackends = this.terminalBackends;
-    const terminalChoices = terminals
-      ? await terminalBackends
-          ?.locations?.({ chatId: session.chatId, projectId: session.projectId })
-          .catch(() => undefined)
-      : undefined;
-    const memory = this.memory;
-    const memoryHistory = this.memoryHistory;
-    const github = this.github;
-    const runner = this.runner;
-    const worktrees = this.worktrees;
-    const projectId = session.projectId;
+    const terminalChoices = await terminalChoicesFor(services, session);
     const mcp = await assembleMcpServers({
       session,
       project,
@@ -6803,7 +6770,6 @@ export class SessionBroker {
       plugins: this.plugins,
       services,
     });
-    const { browserMcp, externalMcp, takeoverServers } = mcp;
     const placedNote = placedMcpNote(mcp.placed);
     if (placedNote) {
       prompt.add("mcp-location", "Where your MCP servers run", `# Where your MCP servers run
@@ -6832,536 +6798,34 @@ ${placedNote}`);
     // that collision vanishingly unlikely rather than merely survivable: bare
     // `github` would have silently shadowed the GitHub MCP server a project
     // had every right to configure.
-    this.mountManagerMcp(session, {
-      chatId: session.chatId,
-      bus: this.bus,
-      broker: this,
-      // Don't just refuse what the mode denies — don't HAND IT OVER. For
-      // Dispatch's own tools absence beats a veto: a veto needs the runtime
-      // to report the call under a name the policy recognises, which is a
-      // capability ACP cannot provide, and absence needs nothing. The guard
-      // stays for the harness-native tools nothing here can unregister.
-      toolPolicy: { allowedTools: session.allowedTools, disallowedTools: session.deniedTools },
-      // So `run_subapp` can name the tool that opens the URL it returns.
-      browserServers: Object.keys(browserMcp),
-      ...(takeoverServers.length && this.browserPreviewStatus
-        ? {
-            browserTakeover: {
-              servers: takeoverServers,
-              status: () => this.browserPreviewStatus!(session.chatId),
-            },
-          }
-        : {}),
-      // Bind the terminal runner to this session's chat + default cwd (its
-      // worktree, else the repo root), so the agent just picks a name.
-      terminals: terminals
-        ? {
-            ...(terminalChoices?.offered ? { locations: terminalChoices.allowed } : {}),
-            run: async (a) => {
-              if (a.location) {
-                const ok = await terminalBackends?.checkLocation?.(
-                  { chatId: session.chatId, projectId: session.projectId },
-                  a.location,
-                );
-                if (ok && !ok.ok) return { output: "", exitCode: null, cwd: cwd ?? "", error: ok.error };
-              }
-              const res = await terminals.run({
-                chatId: session.chatId,
-                projectId: session.projectId,
-                origin: "agent",
-                cwd,
-                ...a,
-              });
-              return { ...res, ...this.forwardedPorts(session.chatId) };
-            },
-            tail: async (a) => ({
-              ...(await terminals.tail(session.chatId, a.name, a.lines, {
-                q: a.q,
-                since: a.since,
-                stream: a.stream,
-              })),
-              ...this.forwardedPorts(session.chatId),
-            }),
-            list: (a) =>
-              terminals.catalog({
-                scope: a.scope ?? "chat",
-                chatId: session.chatId,
-                projectId: session.projectId,
-                q: a.q,
-              }),
-            waitForBackground: (name, signal) => terminals.waitForBackground(session.chatId, name, signal),
-            backgroundOf: (name) => terminals.backgroundOf(session.chatId, name),
-          }
-        : undefined,
-      // Bind the worktree catalog to this session's chat + project. `create`
-      // records THIS chat as the owner, which is the whole reason the tool
-      // exists; `list` defaults to this chat and widens on request.
-      worktrees:
-        worktrees && project
-          ? {
-              create: (a) =>
-                worktrees.create(project, a.branch, {
-                  chatId: session.chatId,
-                  base: a.base,
-                  label: a.label,
-                  origin: "tool",
-                }),
-              list: async (a) => {
-                const scope = a.scope ?? "chat";
-                const projects =
-                  scope === "all" ? await this.store.listProjects() : [project];
-                return worktrees.listAll(projects, {
-                  scope,
-                  projectId: project.id,
-                  chatId: session.chatId,
-                  q: a.q,
-                });
-              },
-              remove: (a) =>
-                worktrees.remove(a.path, {
-                  force: a.force,
-                  chatId: session.chatId,
-                }),
-            }
-          : undefined,
-      // Bind the memory runner to this session's project, so remember/recall/
-      // forget just name the fact (scoped to the chat's project).
-      issues:
-        this.issues && projectId
-          ? { tracker: () => this.issues!.forProject(projectId) }
-          : undefined,
-      // Bound to THIS chat: an artifact is published into the pane beside the
-      // conversation that made it, so there is no chat argument to get wrong.
-      artifacts: this.artifacts
-        ? {
-            create: (input) => this.artifacts!.create(session.chatId, input),
-            update: (id, change) => this.artifacts!.update(session.chatId, id, change),
-            read: (id, version) => this.artifacts!.read(session.chatId, id, version),
-            list: () => this.artifacts!.list(session.chatId),
-            ...(cwd ? { cwd } : {}),
-            // Where a `path` may point: the trees this chat already works in.
-            // Read per call, so a worktree created mid-session counts.
-            roots: async () => {
-              const chat = await this.store.chatOrNull(session.chatId);
-              return [cwd, project?.repoPath, ...(chat?.worktrees ?? [])].filter(
-                (p): p is string => typeof p === "string" && p.length > 0,
-              );
-            },
-          }
-        : undefined,
-      ssh:
-        this.sshKeys && session.projectId
-          ? this.sshKeys.bind({
-              chatId: session.chatId,
-              projectId: session.projectId,
-              projectName: async () => (await this.store.projectOrNull(session.projectId!))?.name,
-              ask: (payload, question, signal) => this.askSshKey(session.chatId, payload, question, signal),
-            })
-          : undefined,
-      secrets: this.secrets
-        ? {
-            request: (input, signal) => this.requestSecret(session.chatId, input, signal),
-            list: () => this.listSecrets(session.chatId),
-            remove: (input) => this.deleteSecret(session.chatId, input),
-          }
-        : undefined,
-      memory:
-        memory && projectId
-          ? {
-              remember: (input) => memory.write(projectId, input),
-              // Wrapped rather than passed straight through: the tool call
-              // itself is already counted as a `manager` row, but that only
-              // says "someone searched". What the page is asked is WHICH facts
-              // keep coming back, which is only knowable from the result.
-              recall: async (query, opts) => {
-                const result = await memory.recall(projectId, query, opts);
-                for (const m of result.matches) {
-                  this.recordUse(session, {
-                    category: "memory",
-                    identifier: m.name,
-                    detail: "recalled",
-                  });
-                }
-                return result;
-              },
-              forget: (name) => memory.delete(projectId, name),
-              findSimilar: (candidate, opts) =>
-                memory.findSimilar(projectId, candidate, opts),
-              // The curation half: inventory, exact search, and commit history.
-              // Bound the same way — the agent names the fact, never the project.
-              inventory: (opts) => memory.inventory(projectId, opts),
-              grep: (opts) => memory.grep(projectId, opts),
-              read: (name) => memory.read(projectId, name),
-              history: memoryHistory
-                ? (opts) => memoryHistory.forProject(projectId, opts)
-                : undefined,
-            }
-          : undefined,
-      // Bind the PR watcher to this session's default cwd. The poll is one
-      // GraphQL call and needs an explicit owner/name, so resolve it from cwd
-      // ONCE (cached, and never cached as a failure — see makeRepoResolver).
-      // The agent may still pass an explicit repo override on any call. The
-      // project's reviewer list rides along so `request_review` has a default —
-      // the same list `create_pr` asks on the first round.
-      // The PR catalog, so every PR tool can freeze a card into its result.
-      prRegistry:
-        github && this.prRegistry
-          ? makePrRegistryBinding(
-              this.prRegistry,
-              github,
-              dirs,
-              session.chatId,
-              reviewer?.policy.login,
-              reviewer?.policy,
-            )
-          : undefined,
-      github: github
-        ? makeGithubBinding(
-            github,
-            dirs,
-            session.chatId,
-            workflow.pr.reviewers,
-            this.onPrSnapshot,
-            reviewer?.policy.enabled
-              ? {
-                  post: true,
-                  token: reviewer.token,
-                  login: reviewer.policy.login,
-                  // Only self-review records a LOCAL request. A dedicated
-                  // account sits in GitHub's own reviewer queue, and a second
-                  // request here would give the sweep two ways to trigger one
-                  // review.
-                  requestLocal:
-                    reviewer.policy.identity === "self" && this.prRegistry
-                      ? async (repo, n) => {
-                          // The cap, recomputed from the diff THIS request is
-                          // about. Under a `dynamic` policy the row's copy is
-                          // only as fresh as the last sweep, and the order a
-                          // growing PR arrives in — push, then request — is
-                          // exactly the one that lands inside that window, so
-                          // this confirms a spent cap against GitHub before
-                          // letting it refuse.
-                          const registry = this.prRegistry;
-                          const state = registry ? await registry.reviewAgent(repo, n).catch(catalogFault("reviewer state", { chatId: session.chatId, repo, number: n }))
-                            : null;
-                          // The REASON, not truthiness of the result: the
-                          // registry answers with an object on every path now,
-                          // so `Boolean(result)` called a spent cap a success —
-                          // and a bare `.armed` would call an already-queued
-                          // request a failure. Only the reason tells them apart.
-                          return (
-                            (await registry?.requestReviewAgent(repo, n, session.chatId, {
-                              maxRounds: registry
-                                ? await freshReviewRoundCap(
-                                    registry,
-                                    repo,
-                                    n,
-                                    reviewer.policy,
-                                    (state?.rounds ?? 0) - (state?.extraRounds ?? 0),
-                                    // This one ARMS a round. Worth a poll
-                                    // every time, in both directions.
-                                    { force: true },
-                                  )
-                                : undefined,
-                            })) ?? { armed: false, reason: "unknown-pr" }
-                          );
-                        }
-                      : undefined,
-                }
-              : undefined,
-            // Late-bound: the watcher is wired after this session's tools are.
-            (chatId, repo, n) => this.onReviewRequested?.(chatId, repo, n),
-          )
-        : undefined,
-      // The PR-landing surface — bound ONLY when this project's workflow opted
-      // into auto-merge, which is what makes `approve_pr` absent (not merely
-      // discouraged) everywhere else.
-      prApproval:
-        github && canApprovePr
-          ? makePrApprovalBinding(
-              github,
-              dirs,
-              session.chatId,
-              workflow.mergeMethod,
-              {
-                // The project's declared bar, resolved once and handed over — so
-                // what the human authored is exactly what gets enforced.
-                requireChecks: workflow.pr.requireChecks,
-                requireReview: workflow.pr.requireReview,
-                reviewers: workflow.pr.reviewers,
-              },
-              // An `allowNoReview`/`allowNoChecks` that actually suppresses a
-              // blocker goes to the HUMAN on the ordinary permission channel.
-              // Deliberately NOT routed through SELF_GATED_TOOLS: this gate is
-              // conditional (almost every merge never reaches it), so the
-              // generic canUseTool prompt for approve_pr must stay in place.
-              (input) =>
-                this.requestApproval(session.chatId, {
-                  toolName: "approve_pr_override",
-                  ...overrideConsentPrompt(input, input.blockers),
-                  input: {
-                    number: input.number,
-                    title: input.title,
-                    url: input.url,
-                    overriding: input.blockers.map((b) => b.code),
-                  },
-                }),
-              this.prRegistry
-                ? (repo, n) => this.prRegistry!.reviewAgent(repo, n)
-                : undefined,
-            )
-          : undefined,
-      // The PR-CREATION surface — bound wherever change ships through a PR, so
-      // the guard's refusal of a raw `gh pr create` always has a path to name.
-      prCreate:
-        github && canCreatePr
-          ? makePrCreateBinding(github, dirs, session.chatId, {
-              trunk: session.trunk ?? "main",
-              reviewers: workflow.pr.reviewers,
-              draft: workflow.pr.draft,
-              arm: this.armPrWatch,
-            })
-          : undefined,
-      // Bind the subApp launcher to this session's project so `run_subapp` can
-      // list/start/stop apps and resolve (or create) a worktree per branch.
-      // Re-warm this chat's OWN checkout — the same servers, resolved against
-      // the same cwd and leased ports the session's MCPs use, so what it boots
-      // is what they then adopt.
-      prewarm:
-        this.mcpPrewarm && projectId && cwd
-          ? {
-              run: async () => {
-                const proj = await this.projectForChat(session.chatId);
-                return proj ? this.mcpPrewarm!.prewarm(proj, cwd) : [];
-              },
-            }
-          : undefined,
-      runner:
-        runner && worktrees
-          ? {
-              overview: async (chatId) => {
-                const proj = await this.projectForChat(chatId);
-                if (!proj) return { subApps: [], running: [], branches: [] };
-                const all = await runner.list();
-                const running = all
-                  .filter((r) => r.projectId === proj.id)
-                  .map((r) => ({
-                    subAppId: r.subAppId,
-                    status: r.status,
-                    url: r.url,
-                    branch: r.branch,
-                    port: r.port,
-                  }));
-                const branches = (await worktrees.listBranches(proj)).map((b) => ({
-                  name: b.name,
-                  current: !!b.isCurrent,
-                  hasWorktree: !!b.worktreePath,
-                }));
-                return {
-                  subApps: (proj.subApps ?? []).map((s) => ({
-                    id: s.id,
-                    name: s.name,
-                    ports: s.ports,
-                  })),
-                  running,
-                  branches,
-                };
-              },
-              launch: async ({ chatId, subAppId, branch }) => {
-                const proj = await this.projectForChat(chatId);
-                if (!proj) throw new Error("no project for this chat");
-                const subApp = (proj.subApps ?? []).find((s) => s.id === subAppId);
-                if (!subApp) throw new Error(`subApp "${subAppId}" not found`);
-                const b = branch || proj.defaultBranch || "main";
-                const path = await worktrees.resolveLaunchPath(proj, b);
-                const inst = await runner.start(path, subApp, {
-                  projectId: proj.id,
-                  chatId,
-                  branch: b,
-                });
-                return {
-                  subAppId: inst.subAppId,
-                  status: inst.status,
-                  url: inst.url,
-                  branch: inst.branch,
-                  port: inst.port,
-                };
-              },
-              stop: async ({ chatId, subAppId, branch }) => {
-                const proj = await this.projectForChat(chatId);
-                if (!proj) return false;
-                const all = await runner.list();
-                const match = all.find(
-                  (r) =>
-                    r.projectId === proj.id &&
-                    r.subAppId === subAppId &&
-                    (!branch || r.branch === branch) &&
-                    (r.status === "starting" || r.status === "running"),
-                );
-                if (!match) return false;
-                await runner.stop(match.id);
-                return true;
-              },
-            }
-          : undefined,
-      // Spawning a sibling chat: resolve the target project, ASK THE HUMAN,
-      // then create it. Bound only when the container wired `spawnChat` in.
-      chats: this.spawnChat
-        ? {
-            resolveProject: async (id) => {
-              const target = id || projectId;
-              if (!target) return null;
-              const proj = await this.store.projectOrNull(target);
-              return proj ? { id: proj.id, name: proj.name } : null;
-            },
-            listProjects: async () =>
-              realProjects(await this.store.listProjects()).map((p) => ({ id: p.id, name: p.name })),
-            nesting: async ({ request, project: target }) =>
-              this.checkSpawnNesting(session.chatId, request, target),
-            consent: async ({ request, project: target }) =>
-              this.consentToSpawn(session.chatId, request, target),
-            spawn: async ({ request, project: target }) => {
-              if (!this.spawnChat) throw new Error("chat spawning is not wired in");
-              return this.spawnChat({
-                request,
-                project: target,
-                parentChatId: session.chatId,
-              });
-            },
-          }
-        : undefined,
-      // Bind the MCP-config editor to the project's RESOLVED config dir, NOT
-      // this session's cwd: config a server is added to must land where the
-      // project actually keeps it, or it vanishes with the throwaway worktree.
-      // `configPathsFor` returns null when there is nowhere safe to write, and
-      // an unbound editor is the right answer to that — the agent is told the
-      // tool is unavailable instead of writing under the server's own cwd.
-      mcpConfig: projectConfigPaths ? createMcpConfigEditor(projectConfigPaths) : undefined,
-      // Authoring is offered even without a project: the `global` scope is a
-      // machine-wide dir that exists regardless, and a projectless session
-      // still benefits from reading what's shipped. `hasProject` is what
-      // decides the default scope and refuses a project-scoped write.
-      authoring: this.authored
-        ? createAuthoringEditor({
-            authored: this.authored,
-            configPaths: projectConfigPaths,
-            getConfig: () =>
-              projectId && this.projectConfig?.getConfig
-                ? (this.projectConfig.getConfig(projectId) ?? null)
-                : null,
-          })
-        : undefined,
-      // Modes, bound alongside the prose: a `.dispatch/modes/` file for the
-      // project scope, the `.data` store for global — the same store the
-      // Settings UI and `GET /api/modes` read, so a mode written here is one
-      // the composer's picker can see. The built-in table rides along so
-      // `mode_list` can name the ids the broker falls back to.
-      modes: this.authored
-        ? createModeEditor({
-            store: this.store,
-            configPaths: projectConfigPaths,
-            builtin: BUILTIN_MODE_PERMISSION,
-            // The fourth home: listed read-only, so `mode_list` names what the
-            // picker offers and `mode_write` cannot be talked into "editing" one.
-            pluginModes: () => this.plugins?.modes() ?? [],
-          })
-        : undefined,
-      // The escape hatch for a guard that has stranded this chat. Bound ONLY
-      // where the guard actually refuses things (`guard: "deny"`) — on `warn`
-      // or `off` nothing is blocked, so a tool for un-blocking it would be an
-      // invitation to ask for permission nobody needed to give.
-      exemptions:
-        workflow.guard === "deny"
-          ? {
-              request: (input) => this.requestExemption(session.chatId, input),
-              list: () => session.exemptions,
-            }
-          : undefined,
-      // Read-only inspection of the whole store. Deliberately NOT scoped to
-      // this chat's project — the point is to reach work that happened
-      // somewhere else. Only `project_info`'s default is bound to the caller,
-      // so omitting `project` means "mine" rather than "all of them".
-      inspect: this.inspect
-        ? {
-            findChats: (q) => this.inspect!.findChats(q),
-            readChat: (q) => this.inspect!.readChat(q),
-            projectInfo: (q) => this.inspect!.projectInfo(q, projectId),
-            projectList: (instance) => this.inspect!.projectList(instance),
-          }
-        : undefined,
-      projects: this.createProject
-        ? {
-            create: async (input) => {
-              // One repo, one project — see `projectAtPath`. The UI's form
-              // steers you off a duplicate; an agent has no form.
-              const dupe = projectAtPath(await this.store.listProjects(), input.repoPath);
-              if (dupe) {
-                throw new Error(
-                  `${input.repoPath} is already the project "${dupe.name}" (id ${dupe.id})`,
-                );
-              }
-              const p = await this.createProject!({ ...input });
-              return {
-                id: p.id,
-                name: p.name,
-                repoPath: p.repoPath,
-                worktreeRoot: p.worktreeRoot,
-                ...(p.defaultBranch ? { defaultBranch: p.defaultBranch } : {}),
-              };
-            },
-          }
-        : undefined,
-      // Cross-chat messaging. `from` is CLOSED OVER rather than passed as an
-      // argument, so there is no way for a tool call to send under another
-      // chat's name — attribution is the thing that makes this write path safe
-      // without a consent card, and an argument would make it forgeable.
-      messaging: this.messenger
-        ? {
-            send: ({ to, message, delivery }) =>
-              this.messenger!.send({ from: session.chatId, to, message, delivery }),
-            ask: ({ to, question, timeoutMs, signals, onWaiting }) =>
-              this.messenger!.ask({
-                from: session.chatId,
-                to,
-                question,
-                timeoutMs,
-                signals,
-                onWaiting,
-              }),
-            reply: ({ askId, answer }) =>
-              this.messenger!.reply({ from: session.chatId, askId, answer }),
-            state: (chatId) => this.messenger!.state(chatId),
-            // The posture writes go straight to the broker rather than through
-            // the messenger: nothing lands in the target's transcript, so there
-            // is no row to attribute and no send to rate-limit. What they share
-            // with messaging is the reach — a session touching a chat that
-            // isn't its own — which is why they are gated together.
-            setMode: async (chatId, modeId) => {
-              await this.ensureRegistered(chatId);
-              return { permissionMode: await this.setMode(chatId, modeId) };
-            },
-            setPersona: async (chatId, personaId) => {
-              await this.ensureRegistered(chatId);
-              await this.setPersona(chatId, personaId);
-            },
-          }
-        : undefined,
-      signal: session.abortController?.signal,
-      onSteer: (listener) => {
-        session.steerListeners.add(listener);
-        return () => session.steerListeners.delete(listener);
-      },
-      // Plugins' tools, served beside these under `dispatch-plugin-<id>`. The
-      // SAME policy as Dispatch's own: a tool the mode denies is not listed.
-      pluginTools: this.pluginTools?.bind({
-        chatId: session.chatId,
-        projectId: session.projectId,
-        ...(cwd ? { cwd } : {}),
-        toolPolicy: { allowedTools: session.allowedTools, disallowedTools: session.deniedTools },
-        ...(session.abortController ? { signal: session.abortController.signal } : {}),
+    this.mountManagerMcp(
+      session,
+      buildManagerContext({
+        session,
+        project,
+        cwd,
+        dirs,
+        workflow,
+        reviewer,
+        canApprovePr,
+        canCreatePr,
+        mcp,
+        terminalChoices,
+        projectConfigPaths,
+        services,
+        bus: this.bus,
+        broker: this,
+        own: {
+          recordUse,
+          askSshKey: (payload, question, signal) =>
+            this.askSshKey(session.chatId, payload, question, signal),
+          projectForChat: (chatId) => this.projectForChat(chatId),
+          forwardedPorts: (chatId) => this.forwardedPorts(chatId),
+          ensureRegistered: (chatId) => this.ensureRegistered(chatId),
+        },
+        now: this.now,
       }),
-      now: this.now,
-    });
+    );
     const configuredNames = leadWithToolMap(prompt, {
       session,
       project,
@@ -7378,22 +6842,7 @@ ${placedNote}`);
     }
     session.pendingSentContext = {
       sections: prompt.sections,
-      mcpServers: [
-        ...Object.entries(externalMcp).map(
-          ([name, cfg]): SentContextMcpServer => ({
-            name,
-            origin: name in browserMcp && !configuredNames.has(name) ? "bundled" : "project",
-            // The transport only. Command lines, URLs and headers carry expanded
-            // secrets by this point, and the row is persisted and broadcast.
-            transport: mcpTransportOf(cfg),
-          }),
-        ),
-        // In-process as built; `startHarnessSession` rewrites these to what the
-        // runtime was actually handed (HTTP, or nothing without a grant).
-        ...Object.keys(session.managerMcp?.servers ?? {}).map(
-          (name): SentContextMcpServer => ({ name, origin: "dispatch", transport: "in-process" }),
-        ),
-      ],
+      mcpServers: sentMcpServers(mcp, configuredNames, Object.keys(session.managerMcp?.servers ?? {})),
       skills: sentSkills,
     };
     return {
@@ -7401,7 +6850,7 @@ ${placedNote}`);
       permissionMode,
       append: prompt.text(),
       agent: agentSpec,
-      mcpServers: externalMcp,
+      mcpServers: mcp.externalMcp,
     };
   }
 

@@ -265,6 +265,7 @@ export type SessionServices = Pick<
   | "terminalBackends"
   | "mcpPlacement"
   | "memory"
+  | "memoryHistory"
   | "secrets"
   | "sshKeys"
   | "issues"
@@ -278,4 +279,5 @@ export type SessionServices = Pick<
   | "harnesses"
   | "inspect"
   | "createProject"
+  | "pluginTools"
 >;
