@@ -64,6 +64,8 @@ export interface ExecResult {
   exitCode?: number | null;
   failed?: boolean;
   timedOut?: boolean;
+  signal?: string;
+  code?: string;
 }
 
 /** The execa-shaped function this service calls. Injectable for tests. */

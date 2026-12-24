@@ -22,7 +22,7 @@ let app: FastifyInstance;
 let store: Store;
 
 /** What the next `gh` says, by the first of these its arguments contain. A string is a success. */
-type Said = string | { exitCode?: number; stderr: string; timedOut?: true } | Error;
+type Said = string | { exitCode?: number; stderr: string; timedOut?: true; signal?: string; code?: string } | Error;
 let gh: Record<string, Said>;
 
 const exec: ExecaLike = async (file, args = [], options) => {
@@ -41,9 +41,10 @@ const exec: ExecaLike = async (file, args = [], options) => {
 };
 const REPO = { "repo view": "acme/widgets" };
 const refuses = (stderr: string): Said => ({ exitCode: 1, stderr });
-/** What the runner hands back for a program that hung, and for one that never ran: no exit code. */
+/** What the runner hands back for a program that hung, was killed, or never ran: no exit code. */
 const HUNG: Said = { stderr: "", timedOut: true };
-const NOT_RUN: Said = { stderr: "" };
+const KILLED: Said = { stderr: "", signal: "SIGKILL" };
+const NOT_RUN: Said = { stderr: "", code: "ENOENT" };
 const shown = (answer: Said): string => (answer instanceof Error ? answer.message : JSON.stringify(answer));
 /** Something inside failing that nobody planned for. */
 const bug = () => new TypeError("Cannot read properties of undefined (reading 'secret')");
@@ -197,7 +198,7 @@ describe("ci", () => {
       502 GET /api/projects/p1/ci/runs/5 | gh api did not answer in time
       502 GET /api/projects/p1/ci/runs/5/jobs | gh api did not answer in time
       502 GET /api/projects/p1/ci/jobs/5/logs | gh api did not answer in time
-      -- {"stderr":""}
+      -- {"stderr":"","code":"ENOENT"}
       200 GET /api/projects/p1/ci | ok
       502 GET /api/projects/p1/ci/workflows | gh api could not be started
       502 GET /api/projects/p1/ci/runs | gh api could not be started
@@ -322,7 +323,7 @@ describe("github", () => {
       502 GET /api/github/workflows/status?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state did not answer in time
       200 GET /api/github/workflows/inputs?projectId=p1&workflow=ci.yml | ok
       502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 did not answer in time
-      -- {"stderr":""}
+      -- {"stderr":"","code":"ENOENT"}
       502 GET /api/github/prs?projectId=p1 | gh pr list --repo acme/widgets --state open --json number,url,title,state,headRefName,baseRefName,isDraft,author,body,mergeable,mergeStateStatus,labels,addition…
       502 GET /api/github/project-prs?projectId=p1 | gh pr list --repo acme/widgets --state open --json number,title,headRefName,state,isDraft,statusCheckRollup,reviewDecision,comments,updatedAt,url,labels --limit…
       404 GET /api/github/pr/5?projectId=p1 | PR not found
@@ -387,7 +388,7 @@ describe("github", () => {
       action({ op: "rerun", projectId: "p1", prNumber: 5 }),
     ]);
     const said = [refused];
-    for (const answer of [refuses("GraphQL: Pull request is not mergeable"), HUNG, bug()]) {
+    for (const answer of [refuses("GraphQL: Pull request is not mergeable"), HUNG, KILLED, bug()]) {
       gh = { ...REPO, gh: answer };
       said.push(`-- ${shown(answer)}`, await ask([
         action({ op: "merge", projectId: "p1", prNumber: 5 }),
@@ -433,6 +434,12 @@ describe("github", () => {
       502 POST /api/github/action {"op":"label","projectId":"p1","prNumber":5,"label":"x"} | gh pr edit 5 --repo acme/widgets --add-label x did not answer in time
       502 POST /api/github/action {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | gh api graphql -f query=mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id isResolved pullRequest{number repository{nameWithOwner}} comments(…
       502 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"ci.yml"} | gh workflow run ci.yml --repo acme/widgets --ref main did not answer in time
+      -- {"stderr":"","signal":"SIGKILL"}
+      502 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":5} | gh pr merge 5 --repo acme/widgets --squash --delete-branch was killed (SIGKILL)
+      502 POST /api/github/action {"op":"hold","projectId":"p1","prNumber":5} | gh pr edit 5 --repo acme/widgets --add-label hold was killed (SIGKILL)
+      502 POST /api/github/action {"op":"label","projectId":"p1","prNumber":5,"label":"x"} | gh pr edit 5 --repo acme/widgets --add-label x was killed (SIGKILL)
+      502 POST /api/github/action {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | gh api graphql -f query=mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id isResolved pullRequest{number repository{nameWithOwner}} comments(…
+      502 POST /api/github/action {"op":"dispatch","projectId":"p1","workflow":"ci.yml"} | gh workflow run ci.yml --repo acme/widgets --ref main was killed (SIGKILL)
       -- Cannot read properties of undefined (reading 'secret')
       500 POST /api/github/action {"op":"merge","projectId":"p1","prNumber":5} | Something went wrong inside Dispatch. The server log has the details.
       500 POST /api/github/action {"op":"hold","projectId":"p1","prNumber":5} | Something went wrong inside Dispatch. The server log has the details.

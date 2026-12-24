@@ -29,18 +29,26 @@ export class GhInputError extends HttpError {
   }
 }
 
-/** What a runner hands back. A process that hung or never started has no exit code. */
+/** What a runner hands back. No exit code means it hung, was killed, or never ran. */
 interface Ran {
   stdout?: string;
   stderr?: string;
   exitCode?: number | null;
   timedOut?: boolean;
+  signal?: string;
+  code?: string;
 }
 
-/** The end of "`gh pr list` ...", which used to read "failed (exit undefined)" for a `gh` that hung. */
+/**
+ * The end of "`gh pr list` ...", which used to read "failed (exit undefined)"
+ * for all of those. "Could not be started" is said only of what never ran: a
+ * ship command killed after its push must not read as safe to run again.
+ */
 export function howItFailed(res: Ran): string {
   if (typeof res.exitCode === "number") return `failed (exit ${res.exitCode})`;
-  return res.timedOut ? "did not answer in time" : "could not be started";
+  if (res.timedOut) return "did not answer in time";
+  if (res.signal) return `was killed (${res.signal})`;
+  return res.code === "ENOENT" || res.code === "EACCES" ? "could not be started" : "ended without an exit code";
 }
 
 export function ghFailure(args: readonly string[], res: Ran): GhError {
