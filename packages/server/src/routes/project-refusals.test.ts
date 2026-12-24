@@ -178,6 +178,39 @@ describe("project config", () => {
       `);
   });
 
+  it("keeps what the project has when a merge is sent null", async () => {
+    const kept = { ...project("merged", join(dir, "plain")), defaultBranch: "trunk", subApps: [{ id: "web", name: "Web", path: "web" }] };
+    await store.saveProject(kept);
+    const before = await store.getProject("merged");
+    expect(await ask([
+      ["PUT /api/projects/merged", { subApps: null }],
+      ["PUT /api/projects/merged", { workflow: null }],
+      ["PUT /api/projects/merged", { configLocation: null }],
+      ["PUT /api/projects/merged", { defaultBranch: null, name: "x" }],
+    ])).toMatchInlineSnapshot(`
+      "400 PUT /api/projects/merged {"subApps":null} | subApps must be a list
+      400 PUT /api/projects/merged {"workflow":null} | workflow must be an object
+      400 PUT /api/projects/merged {"configLocation":null} | configLocation must be repo or external
+      400 PUT /api/projects/merged {"defaultBranch":null,"name":"x"} | defaultBranch must be text"
+    `);
+    expect(await store.getProject("merged")).toEqual(before);
+  });
+
+  it("takes inherit where nothing was set", async () => {
+    await withManifest("bare", "name: Bare\n");
+    expect(await ask([
+      ["PUT /api/projects/bare/config/shell-filter", { shellFilter: null }],
+      ["PUT /api/projects/bare/config/defaults", { defaults: { model: null }, spawnChat: { autoApprove: null } }],
+      ["PUT /api/projects/bare/config/workflow", { profile: "review", pr: { reviewAgent: { model: null } } }],
+      ["PUT /api/projects/bare/config/workflow", { profile: null }],
+    ])).toMatchInlineSnapshot(`
+      "200 PUT /api/projects/bare/config/shell-filter {"shellFilter":null} | ok
+      200 PUT /api/projects/bare/config/defaults {"defaults":{"model":null},"spawnChat":{"autoApprove":null}} | ok
+      200 PUT /api/projects/bare/config/workflow {"profile":"review","pr":{"reviewAgent":{"model":null}}} | ok
+      400 PUT /api/projects/bare/config/workflow {"profile":null} | profile required"
+    `);
+  });
+
   it("does not pass a bug off as a save the person got wrong", async () => {
     vi.spyOn(app.services.projectConfig, "reload").mockRejectedValue(bug());
     expect(await ask([

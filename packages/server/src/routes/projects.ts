@@ -8,14 +8,10 @@
  *   GET    /api/projects/:id/worktrees → WorktreeInfo[] (live `git worktree list`)
  */
 import type { FastifyInstance } from "fastify";
-import * as z from "zod";
 import { ProjectSchema } from "@dispatch/shared";
 import { projectOr404 } from "../http/lookups.js";
-import { parseBody } from "../http/validate.js";
+import { AnyFields, parseBody, parseMerged } from "../http/validate.js";
 import { createProject } from "../services/project-create.js";
-
-/** Any object: which fields are right depends on what the project has already, or on defaults. */
-const AnyFields = z.record(z.string(), z.unknown());
 
 type ProjectParams = { Params: { id: string } };
 
@@ -42,13 +38,13 @@ export function registerProjectRoutes(app: FastifyInstance): void {
     const existing = await store.getProject(req.params.id);
     // Checked once merged: the body alone is a patch, and may leave out what
     // the stored record already has.
-    const merged = parseBody({ body: {
+    const merged = parseMerged({
       subApps: [],
       createdAt: existing?.createdAt ?? Date.now(),
       ...existing,
       ...fields,
       id: req.params.id,
-    } }, ProjectSchema);
+    }, ProjectSchema);
     const saved = await store.saveProject(merged);
     bus.publish({ type: "project-update", project: saved });
     return saved;

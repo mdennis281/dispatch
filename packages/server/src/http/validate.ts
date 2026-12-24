@@ -87,6 +87,25 @@ export function parseParams<S extends z.ZodType>(req: { params: unknown }, schem
   return parse(schema, req.params ?? {}, "the path");
 }
 
+/**
+ * A stored record with a request's fields laid over it, checked as a whole:
+ *
+ *     const fields = parseBody(req, AnyFields);
+ *     parseMerged({ ...existing, ...fields, id }, ProjectSchema);
+ *
+ * Here a null is refused and not read as absent. The merge has already put it
+ * over the stored value, so dropping it would not leave that value alone, it
+ * would delete it: `{ subApps: null }` saved a project with no sub-apps.
+ */
+export function parseMerged<S extends z.ZodType>(merged: Record<string, unknown>, schema: S): z.output<S> {
+  const read = schema.safeParse(merged);
+  if (read.success) return read.data;
+  throw new ValidationError(describeIssues(read.error, merged, "the request body"));
+}
+
+/** Any object, for a body whose fields are checked once they are merged. */
+export const AnyFields = z.record(z.string(), z.unknown());
+
 function parse<S extends z.ZodType>(schema: S, input: unknown, whole: string): z.output<S> {
   const first = schema.safeParse(input);
   if (first.success) return first.data;

@@ -123,14 +123,19 @@ function readArchive(buffer: Buffer): ZipEntry[] {
 /** Recursively read a directory into forward-slashed zip entries. */
 async function readDirEntries(dir: string, baseRel = ""): Promise<ZipEntry[]> {
   const out: ZipEntry[] = [];
-  const dirents = await readdir(dir, { withFileTypes: true });
+  const dirents = await readdir(dir, { withFileTypes: true }).catch((err: unknown) => {
+    throw fileFault("read", baseRel || "the config folder", err);
+  });
   for (const d of dirents.sort((a, b) => a.name.localeCompare(b.name))) {
     const abs = join(dir, d.name);
     const rel = baseRel ? `${baseRel}/${d.name}` : d.name;
     if (d.isDirectory()) {
       out.push(...(await readDirEntries(abs, rel)));
     } else if (d.isFile()) {
-      out.push({ path: rel, data: await readFile(abs) });
+      const data = await readFile(abs).catch((err: unknown) => {
+        throw fileFault("read", rel, err);
+      });
+      out.push({ path: rel, data });
     }
   }
   return out;

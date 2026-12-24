@@ -131,7 +131,7 @@ function applyAuthored(doc: LoadedManifest["doc"], path: string[], value: unknow
   if (value === undefined) return;
   // `null` is, and it is the only way a control can say "inherit this again".
   if (value === null) {
-    doc.deleteIn(path);
+    removeIn(doc, path);
     pruneEmpty(doc, path.slice(0, -1));
     return;
   }
@@ -140,6 +140,16 @@ function applyAuthored(doc: LoadedManifest["doc"], path: string[], value: unknow
     return;
   }
   doc.setIn(path, value);
+}
+
+/**
+ * Take a key out of the manifest, where it is there to take out.
+ *
+ * `deleteIn` throws when a block on the way is missing, so asking to inherit
+ * what was never set failed on a `project.yaml` with no `defaults:` at all.
+ */
+function removeIn(doc: LoadedManifest["doc"], path: string[]): void {
+  if (doc.hasIn(path)) doc.deleteIn(path);
 }
 
 /**
@@ -318,7 +328,7 @@ export async function saveProjectShellFilter(
     return { target: "store", project: saved };
   }
   const loaded = await loadForEdit(paths);
-  if (shellFilter === undefined) loaded.doc.deleteIn(["defaults", "shellFilter"]);
+  if (shellFilter === undefined) removeIn(loaded.doc, ["defaults", "shellFilter"]);
   else loaded.doc.setIn(["defaults", "shellFilter"], shellFilter);
   return commitManifest(deps, projectId, project, loaded);
 }
@@ -371,7 +381,7 @@ export async function saveProjectDefaults(
   return editManifestOnly(deps, projectId, "these defaults", (doc) => {
     const apply = (path: string[], value: unknown) => {
       if (value === undefined) return;
-      if (value === null) doc.deleteIn(path);
+      if (value === null) removeIn(doc, path);
       else doc.setIn(path, value);
     };
     for (const [key, value] of Object.entries(patch.defaults ?? {})) apply(["defaults", key], value);
