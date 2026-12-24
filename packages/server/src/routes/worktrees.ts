@@ -15,7 +15,9 @@
  * actions use (publishing `worktree-update` / `chat-update` / `notice`).
  */
 import type { FastifyInstance } from "fastify";
-import { parseRegistryQuery, RegistryQueryError, realProjects} from "@dispatch/shared";
+import * as z from "zod";
+import { HttpError, parseRegistryQuery, realProjects, type Project } from "@dispatch/shared";
+import { optionalText, parseBody, parseQuery, queryFlag, requiredText } from "../http/validate.js";
 import {
   isDenied,
   openFsAsset,
@@ -33,129 +35,65 @@ const IMAGE_DENIAL_STATUS: Record<FsAssetDenial, number> = {
   "not-media": 415,
 };
 
+const ProjectQuery = z.object({ projectId: requiredText });
+const CreateBody = z.object({ projectId: requiredText, branch: requiredText, chatId: optionalText, base: optionalText });
+const RemoveBody = z.object({ worktreePath: requiredText, chatId: optionalText, force: z.boolean().optional() });
+const FileQuery = z.object({
+  worktreePath: requiredText,
+  relPath: requiredText,
+  ref: optionalText,
+  // Opt-in, not the default: this reads the base side of a BRANCH diff, where
+  // the merge-base is what the file list already used, but a caller asking for
+  // an exact rev must still get that exact rev.
+  mergeBase: queryFlag.optional(),
+});
+const ImageQuery = z.object({ worktreePath: requiredText, relPath: requiredText });
+const WriteBody = z.object({ worktreePath: requiredText, relPath: requiredText, content: z.string() });
+const CleanupQuery = z.object({ projectId: optionalText, probe: queryFlag.optional() });
+const CleanupBody = z.object({ paths: z.array(z.string()).min(1), deleteBranch: z.boolean().optional() });
+const DiffQuery = z.object({ worktreePath: requiredText, base: optionalText });
+
 export function registerWorktreeRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
   const { worktrees, worktreeDetector, worktreeReaper } = app.services;
+
+  async function projectOf(projectId: string): Promise<Project> {
+    const project = await store.getProject(projectId);
+    if (!project) throw new HttpError(404, "project not found");
+    return project;
+  }
 
   // The catalog read. `?projectId=` keeps its old meaning (one project's trees);
   // with no projectId it sweeps every project, which is the app-wide scope the
   // Workspace view and the `worktree` MCP tool both ask for. `scope`/`chatId`/`q`
   // narrow it through the same predicate the client filters with.
-  app.get("/api/worktrees", async (req, reply) => {
-    try {
-      // Inside the try: a filter we can't parse is a 400, not the 500 an escaped
-      // zod error would produce.
-      const query = parseRegistryQuery(req.query as Record<string, unknown>);
-      if (query.scope === "project" || query.projectId) {
-        if (!query.projectId) return [];
-        const project = await store.getProject(query.projectId);
-        if (!project) return reply.code(404).send({ error: "project not found" });
-        return await worktrees.listAll([project], query);
-      }
-      return await worktrees.listAll(realProjects(await store.listProjects()), query);
-    } catch (err) {
-      if (err instanceof RegistryQueryError) {
-        return reply.code(400).send({ error: err.message });
-      }
-      return reply
-        .code(502)
-        .send({ error: err instanceof Error ? err.message : String(err) });
+  app.get("/api/worktrees", async (req) => {
+    const query = parseRegistryQuery(req.query as Record<string, unknown>);
+    if (query.scope === "project" || query.projectId) {
+      if (!query.projectId) return [];
+      return worktrees.listAll([await projectOf(query.projectId)], query);
     }
+    return worktrees.listAll(realProjects(await store.listProjects()), query);
   });
 
-  app.get<{ Querystring: { projectId?: string } }>(
-    "/api/branches",
-    async (req, reply) => {
-      if (!req.query.projectId) {
-        return reply.code(400).send({ error: "projectId required" });
-      }
-      const project = await store.getProject(req.query.projectId);
-      if (!project) return reply.code(404).send({ error: "project not found" });
-      try {
-        return await worktrees.listBranches(project);
-      } catch (err) {
-        return reply
-          .code(502)
-          .send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.get("/api/branches", async (req) =>
+    worktrees.listBranches(await projectOf(parseQuery(req, ProjectQuery).projectId)));
 
   app.post("/api/worktrees", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      projectId?: string;
-      branch?: string;
-      chatId?: string;
-      base?: string;
-    };
-    if (!body.projectId || !body.branch) {
-      return reply.code(400).send({ error: "projectId and branch required" });
-    }
-    const project = await store.getProject(body.projectId);
-    if (!project) return reply.code(404).send({ error: "project not found" });
-    try {
-      const info = await worktrees.create(project, body.branch, {
-        chatId: body.chatId,
-        base: body.base,
-      });
-      return reply.code(201).send(info);
-    } catch (err) {
-      return reply
-        .code(502)
-        .send({ error: err instanceof Error ? err.message : String(err) });
-    }
+    const { projectId, branch, chatId, base } = parseBody(req, CreateBody);
+    const info = await worktrees.create(await projectOf(projectId), branch, { chatId, base });
+    return reply.code(201).send(info);
   });
 
   app.delete("/api/worktrees", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      worktreePath?: string;
-      chatId?: string;
-      force?: boolean;
-    };
-    if (!body.worktreePath) {
-      return reply.code(400).send({ error: "worktreePath required" });
-    }
-    try {
-      await worktrees.remove(body.worktreePath, {
-        force: body.force,
-        chatId: body.chatId,
-      });
-      return reply.code(204).send();
-    } catch (err) {
-      return reply
-        .code(502)
-        .send({ error: err instanceof Error ? err.message : String(err) });
-    }
+    const { worktreePath, chatId, force } = parseBody(req, RemoveBody);
+    await worktrees.remove(worktreePath, { force, chatId });
+    return reply.code(204).send();
   });
 
-  app.get<{
-    Querystring: {
-      worktreePath?: string;
-      relPath?: string;
-      ref?: string;
-      mergeBase?: string;
-    };
-  }>("/api/worktrees/file", async (req, reply) => {
-    const { worktreePath, relPath, ref, mergeBase } = req.query;
-    if (!worktreePath || !relPath) {
-      return reply
-        .code(400)
-        .send({ error: "worktreePath and relPath required" });
-    }
-    try {
-      return await worktrees.readFile(worktreePath, relPath, {
-        ref: ref || undefined,
-        // Opt-in, not the default: this reads the base side of a BRANCH diff,
-        // where the merge-base is what the file list already used, but a caller
-        // asking for an exact rev must still get that exact rev.
-        mergeBase: mergeBase === "1" || mergeBase === "true",
-      });
-    } catch (err) {
-      // relPath/ref guard failures are client errors; surface as 400.
-      return reply
-        .code(400)
-        .send({ error: err instanceof Error ? err.message : String(err) });
-    }
+  app.get("/api/worktrees/file", async (req) => {
+    const { worktreePath, relPath, ref, mergeBase } = parseQuery(req, FileQuery);
+    return worktrees.readFile(worktreePath, relPath, { ref, mergeBase: mergeBase === true });
   });
 
   /**
@@ -163,34 +101,21 @@ export function registerWorktreeRoutes(app: FastifyInstance): void {
    * base64 JSON string. The client owns the resulting Blob URL and revokes it
    * when the preview closes.
    */
-  app.get<{
-    Querystring: { worktreePath?: string; relPath?: string };
-  }>("/api/worktrees/image", async (req, reply) => {
-    const { worktreePath, relPath } = req.query;
-    if (!worktreePath || !relPath) {
-      return reply
-        .code(400)
-        .send({ error: "worktreePath and relPath required" });
-    }
+  app.get("/api/worktrees/image", async (req, reply) => {
+    const { worktreePath, relPath } = parseQuery(req, ImageQuery);
 
     // Never trust the caller to define a filesystem root. Re-read the canonical
     // path from Dispatch's worktree registry before resolving the relative file.
     const record = await store.getWorktreeRecord(worktreePath);
-    if (!record) return reply.code(403).send({ error: "unknown-worktree" });
+    if (!record) throw new HttpError(403, "unknown-worktree");
 
     const found = await resolveFsAsset(relPath, [record.path]);
-    if (isDenied(found)) {
-      return reply
-        .code(IMAGE_DENIAL_STATUS[found.denied])
-        .send({ error: found.denied });
-    }
+    if (isDenied(found)) throw new HttpError(IMAGE_DENIAL_STATUS[found.denied], found.denied);
 
     // SVG and text-shaped image filenames (notably Git-LFS pointers) belong in
     // Monaco so their source/diff remains available. Only actual binary image
     // content takes the larger visual-preview path.
-    if (!found.binary || !found.mimeType.startsWith("image/")) {
-      return reply.code(415).send({ error: "not-image" });
-    }
+    if (!found.binary || !found.mimeType.startsWith("image/")) throw new HttpError(415, "not-image");
 
     const served = Math.min(found.size, IMAGE_PREVIEW_LIMIT_BYTES);
     reply.header("content-type", found.mimeType);
@@ -214,50 +139,23 @@ export function registerWorktreeRoutes(app: FastifyInstance): void {
   // Save edited file content back to the working tree (editable Monaco config
   // editor). Path-guarded inside the service; the fs watcher on `.dispatch/`
   // picks up a project.yaml edit and re-syncs the project without a manual reload.
-  app.put("/api/worktrees/file", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      worktreePath?: string;
-      relPath?: string;
-      content?: string;
-    };
-    if (!body.worktreePath || !body.relPath || typeof body.content !== "string") {
-      return reply
-        .code(400)
-        .send({ error: "worktreePath, relPath and content required" });
-    }
-    try {
-      return await worktrees.writeFile(
-        body.worktreePath,
-        body.relPath,
-        body.content,
-      );
-    } catch (err) {
-      // relPath guard / size-cap failures are client errors.
-      return reply
-        .code(400)
-        .send({ error: err instanceof Error ? err.message : String(err) });
-    }
+  app.put("/api/worktrees/file", async (req) => {
+    const { worktreePath, relPath, content } = parseBody(req, WriteBody);
+    return worktrees.writeFile(worktreePath, relPath, content);
   });
 
   // Force a detection pass for a project (client "Refresh" button). Runs the same
   // attribution the poll/turn-complete triggers use, so a just-created worktree
   // shows up on demand without waiting for the ~4s poll or the turn to end.
-  app.get<{ Querystring: { projectId?: string } }>(
-    "/api/worktrees/refresh",
-    async (req, reply) => {
-      if (!req.query.projectId) {
-        return reply.code(400).send({ error: "projectId required" });
-      }
-      const project = await store.getProject(req.query.projectId);
-      if (!project) return reply.code(404).send({ error: "project not found" });
-      const results = await worktreeDetector.refreshProject(project.id);
-      return {
-        projectId: project.id,
-        attached: results.flatMap((r) => r.attached),
-        removed: results.flatMap((r) => r.removed),
-      };
-    },
-  );
+  app.get("/api/worktrees/refresh", async (req) => {
+    const project = await projectOf(parseQuery(req, ProjectQuery).projectId);
+    const results = await worktreeDetector.refreshProject(project.id);
+    return {
+      projectId: project.id,
+      attached: results.flatMap((r) => r.attached),
+      removed: results.flatMap((r) => r.removed),
+    };
+  });
 
   /**
    * What the cleanup panel opens with.
@@ -270,23 +168,15 @@ export function registerWorktreeRoutes(app: FastifyInstance): void {
    * the client makes behind a progress indicator rather than something baked
    * into the first paint.
    */
-  app.get<{
-    Querystring: { projectId?: string; probe?: string };
-  }>("/api/worktrees/cleanup", async (req, reply) => {
-    const probe = req.query.probe === "1" || req.query.probe === "true";
-    try {
-      return await worktreeReaper.plan({
-        projectId: req.query.projectId,
-        cheapOnly: !probe,
-        // A human is watching this one, so it gets the complete answer rather
-        // than the unattended sweep's deliberately small budget.
-        probeCap: Infinity,
-      });
-    } catch (err) {
-      return reply
-        .code(502)
-        .send({ error: err instanceof Error ? err.message : String(err) });
-    }
+  app.get("/api/worktrees/cleanup", async (req) => {
+    const { projectId, probe } = parseQuery(req, CleanupQuery);
+    return worktreeReaper.plan({
+      projectId,
+      cheapOnly: !probe,
+      // A human is watching this one, so it gets the complete answer rather
+      // than the unattended sweep's deliberately small budget.
+      probeCap: Infinity,
+    });
   });
 
   /**
@@ -296,38 +186,13 @@ export function registerWorktreeRoutes(app: FastifyInstance): void {
    * A path that no longer qualifies comes back as a failed outcome with its
    * blockers, not as a silent skip.
    */
-  app.post("/api/worktrees/cleanup", async (req, reply) => {
-    const body = (req.body ?? {}) as { paths?: string[]; deleteBranch?: boolean };
-    if (!Array.isArray(body.paths) || body.paths.length === 0) {
-      return reply.code(400).send({ error: "paths required" });
-    }
-    try {
-      return await worktreeReaper.reap(body.paths, {
-        deleteBranch: body.deleteBranch ?? false,
-      });
-    } catch (err) {
-      return reply
-        .code(502)
-        .send({ error: err instanceof Error ? err.message : String(err) });
-    }
+  app.post("/api/worktrees/cleanup", async (req) => {
+    const { paths, deleteBranch } = parseBody(req, CleanupBody);
+    return worktreeReaper.reap(paths, { deleteBranch: deleteBranch ?? false });
   });
 
-  app.get<{ Querystring: { worktreePath?: string; base?: string } }>(
-    "/api/worktrees/diff",
-    async (req, reply) => {
-      if (!req.query.worktreePath) {
-        return reply.code(400).send({ error: "worktreePath required" });
-      }
-      try {
-        return await worktrees.diffVsMain(
-          req.query.worktreePath,
-          req.query.base || "main",
-        );
-      } catch (err) {
-        return reply
-          .code(502)
-          .send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.get("/api/worktrees/diff", async (req) => {
+    const { worktreePath, base } = parseQuery(req, DiffQuery);
+    return worktrees.diffVsMain(worktreePath, base ?? "main");
+  });
 }

@@ -23,237 +23,117 @@
  *   POST   /api/git/sync         {repoPath, op: fetch|pull|push, setUpstream?}
  *   POST   /api/git/reset-to-origin {repoPath, branch, dropLocalCommits?} (destructive)
  *
- * Every failure comes back as `{ error }`: 400 for a bad request or a rejected
- * path/ref, 502 for a git command that ran and failed (the message is git's own
- * stderr, which is what the user actually needs to see — "your branch has no
- * upstream", "please commit your changes before switching").
+ * Every failure is thrown as a type that declares its status (services/git-errors.ts):
+ * 400 for a bad request or a rejected path/ref, 502 for a git command that ran
+ * and failed (the message is git's own stderr, which is what the user actually
+ * needs to see — "your branch has no upstream", "please commit your changes
+ * before switching").
  */
-import type { FastifyInstance, FastifyReply } from "fastify";
-import { NoCommitProviderError } from "../services/commit-message.js";
+import type { FastifyInstance } from "fastify";
+import * as z from "zod";
+import { HttpError } from "@dispatch/shared";
+import { optionalText, parseBody, parseQuery, queryNumber, requiredText } from "../http/validate.js";
+import { GitInputError } from "../services/git-errors.js";
 import { identifyMedia } from "../services/media-sniff.js";
 import { mediaKind, mediaTypeFromName } from "../services/media-types.js";
 
-/** git ran and refused → 502 with git's own words; guard rejections → 400. */
-function sendFail(reply: FastifyReply, err: unknown): FastifyReply {
-  const message = err instanceof Error ? err.message : String(err);
-  const isGuard =
-    /^invalid (rev|path|relPath|stash index)|escapes the repo|no paths given|commit message is empty/.test(
-      message,
-    );
-  return reply.code(isGuard ? 400 : 502).send({ error: message });
-}
+/** What every request here carries, in the query of a read and the body of a write. */
+const Repo = z.object({ repoPath: requiredText });
+const FileQuery = Repo.extend({ relPath: requiredText, rev: optionalText });
+/** `paths`, or `all`. Neither is refused by the service ("no paths given"). */
+const PathsBody = Repo.extend({ paths: z.array(z.string()).optional(), all: z.boolean().optional() });
 
 export function registerGitRoutes(app: FastifyInstance): void {
   const { git, commitMessage } = app.services;
 
-  /** Resolve + validate `repoPath`, replying 400 when it isn't a git repo. */
-  async function repo(
-    repoPath: string | undefined,
-    reply: { code: (n: number) => { send: (b: unknown) => unknown } },
-  ): Promise<string | null> {
-    if (!repoPath) {
-      reply.code(400).send({ error: "repoPath required" });
-      return null;
-    }
+  /** `repoPath`, once git agrees it is a repository. */
+  async function repo(repoPath: string): Promise<string> {
     try {
       await git.repoRoot(repoPath);
-      return repoPath;
     } catch {
-      reply.code(400).send({ error: `not a git repository: ${repoPath}` });
-      return null;
+      throw new GitInputError(`not a git repository: ${repoPath}`);
     }
+    return repoPath;
   }
 
   /* ------------------------------------------------------------- reading */
 
-  app.get<{ Querystring: { repoPath?: string } }>(
-    "/api/git/status",
-    async (req, reply) => {
-      const cwd = await repo(req.query.repoPath, reply);
-      if (!cwd) return reply;
-      try {
-        return await git.status(cwd);
-      } catch (err) {
-        return sendFail(reply, err);
-      }
-    },
-  );
+  app.get("/api/git/status", async (req) => git.status(await repo(parseQuery(req, Repo).repoPath)));
 
-  app.get<{ Querystring: { repoPath?: string } }>(
-    "/api/git/branches",
-    async (req, reply) => {
-      const cwd = await repo(req.query.repoPath, reply);
-      if (!cwd) return reply;
-      try {
-        return await git.branches(cwd);
-      } catch (err) {
-        return sendFail(reply, err);
-      }
-    },
-  );
+  app.get("/api/git/branches", async (req) => git.branches(await repo(parseQuery(req, Repo).repoPath)));
 
-  app.get<{ Querystring: { repoPath?: string; limit?: string; ref?: string } }>(
-    "/api/git/log",
-    async (req, reply) => {
-      const cwd = await repo(req.query.repoPath, reply);
-      if (!cwd) return reply;
-      const limit = Number(req.query.limit);
-      try {
-        return await git.log(cwd, {
-          limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
-          ref: req.query.ref || undefined,
-        });
-      } catch (err) {
-        return sendFail(reply, err);
-      }
-    },
-  );
+  app.get("/api/git/log", async (req) => {
+    const { repoPath, limit, ref } = parseQuery(req, Repo.extend({ limit: queryNumber({ min: 1 }), ref: optionalText }));
+    return git.log(await repo(repoPath), { limit, ref });
+  });
 
-  app.get<{ Querystring: { repoPath?: string; rev?: string } }>(
-    "/api/git/commit-files",
-    async (req, reply) => {
-      const cwd = await repo(req.query.repoPath, reply);
-      if (!cwd) return reply;
-      if (!req.query.rev) return reply.code(400).send({ error: "rev required" });
-      try {
-        return await git.commitFiles(cwd, req.query.rev);
-      } catch (err) {
-        return sendFail(reply, err);
-      }
-    },
-  );
+  app.get("/api/git/commit-files", async (req) => {
+    const { repoPath, rev } = parseQuery(req, Repo.extend({ rev: requiredText }));
+    return git.commitFiles(await repo(repoPath), rev);
+  });
 
-  app.get<{ Querystring: { repoPath?: string } }>(
-    "/api/git/stashes",
-    async (req, reply) => {
-      const cwd = await repo(req.query.repoPath, reply);
-      if (!cwd) return reply;
-      try {
-        return await git.stashes(cwd);
-      } catch (err) {
-        return sendFail(reply, err);
-      }
-    },
-  );
+  app.get("/api/git/stashes", async (req) => git.stashes(await repo(parseQuery(req, Repo).repoPath)));
 
-  app.get<{ Querystring: { repoPath?: string; relPath?: string; rev?: string } }>(
-    "/api/git/file/raw",
-    async (req, reply) => {
-      const cwd = await repo(req.query.repoPath, reply);
-      if (!cwd) return reply;
-      if (!req.query.relPath) {
-        return reply.code(400).send({ error: "relPath required" });
-      }
-      try {
-        const file = await git.readRawFile(cwd, req.query.relPath, req.query.rev);
-        if (!file.exists) return reply.code(404).send({ error: "file not found" });
-        const media = identifyMedia(file.content, mediaTypeFromName(file.path));
-        if (mediaKind(media.mimeType) !== "image") {
-          return reply.code(415).send({ error: "file is not a supported image" });
-        }
-        reply.header("content-type", media.mimeType);
-        reply.header("content-length", String(file.content.length));
-        reply.header("cache-control", "private, no-store");
-        reply.header("x-content-type-options", "nosniff");
-        reply.header(
-          "x-dispatch-binary",
-          file.content.subarray(0, 8192).includes(0) ? "true" : "false",
-        );
-        // SVG is safe in an <img>, but pinning its own resource policy closes
-        // the door if this endpoint is ever navigated to directly.
-        if (media.mimeType === "image/svg+xml") {
-          reply.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'");
-        }
-        return reply.send(file.content);
-      } catch (err) {
-        return sendFail(reply, err);
-      }
-    },
-  );
+  app.get("/api/git/file/raw", async (req, reply) => {
+    const { repoPath, relPath, rev } = parseQuery(req, FileQuery);
+    const file = await git.readRawFile(await repo(repoPath), relPath, rev);
+    if (!file.exists) throw new HttpError(404, "file not found");
+    const media = identifyMedia(file.content, mediaTypeFromName(file.path));
+    if (mediaKind(media.mimeType) !== "image") throw new HttpError(415, "file is not a supported image");
+    reply.header("content-type", media.mimeType);
+    reply.header("content-length", String(file.content.length));
+    reply.header("cache-control", "private, no-store");
+    reply.header("x-content-type-options", "nosniff");
+    reply.header(
+      "x-dispatch-binary",
+      file.content.subarray(0, 8192).includes(0) ? "true" : "false",
+    );
+    // SVG is safe in an <img>, but pinning its own resource policy closes
+    // the door if this endpoint is ever navigated to directly.
+    if (media.mimeType === "image/svg+xml") {
+      reply.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'");
+    }
+    return reply.send(file.content);
+  });
 
-  app.get<{ Querystring: { repoPath?: string; relPath?: string; rev?: string } }>(
-    "/api/git/file",
-    async (req, reply) => {
-      const cwd = await repo(req.query.repoPath, reply);
-      if (!cwd) return reply;
-      if (!req.query.relPath) {
-        return reply.code(400).send({ error: "relPath required" });
-      }
-      try {
-        return await git.readFile(cwd, req.query.relPath, req.query.rev);
-      } catch (err) {
-        return sendFail(reply, err);
-      }
-    },
-  );
+  app.get("/api/git/file", async (req) => {
+    const { repoPath, relPath, rev } = parseQuery(req, FileQuery);
+    return git.readFile(await repo(repoPath), relPath, rev);
+  });
 
   /* ------------------------------------------------------------ mutating */
 
-  app.post("/api/git/stage", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      paths?: string[];
-      all?: boolean;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    try {
-      if (body.all) await git.stageAll(cwd);
-      else await git.stage(cwd, body.paths ?? []);
-      return await git.status(cwd);
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/stage", async (req) => {
+    const body = parseBody(req, PathsBody);
+    const cwd = await repo(body.repoPath);
+    if (body.all) await git.stageAll(cwd);
+    else await git.stage(cwd, body.paths ?? []);
+    return git.status(cwd);
   });
 
-  app.post("/api/git/unstage", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      paths?: string[];
-      all?: boolean;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    try {
-      if (body.all) await git.unstageAll(cwd);
-      else await git.unstage(cwd, body.paths ?? []);
-      return await git.status(cwd);
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/unstage", async (req) => {
+    const body = parseBody(req, PathsBody);
+    const cwd = await repo(body.repoPath);
+    if (body.all) await git.unstageAll(cwd);
+    else await git.unstage(cwd, body.paths ?? []);
+    return git.status(cwd);
   });
 
   // DESTRUCTIVE: throws away working-tree edits and deletes untracked files.
   // The client confirms before calling; there is no undo on the server side.
-  app.post("/api/git/discard", async (req, reply) => {
-    const body = (req.body ?? {}) as { repoPath?: string; paths?: string[]; all?: boolean };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    try {
-      if (body.all) await git.discardAll(cwd);
-      else await git.discard(cwd, body.paths ?? []);
-      return await git.status(cwd);
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/discard", async (req) => {
+    const body = parseBody(req, PathsBody);
+    const cwd = await repo(body.repoPath);
+    if (body.all) await git.discardAll(cwd);
+    else await git.discard(cwd, body.paths ?? []);
+    return git.status(cwd);
   });
 
-  app.post("/api/git/commit", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      message?: string;
-      amend?: boolean;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    try {
-      const commit = await git.commit(cwd, body.message ?? "", {
-        amend: body.amend,
-      });
-      return { commit, status: await git.status(cwd) };
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/commit", async (req) => {
+    const body = parseBody(req, Repo.extend({ message: z.string().optional(), amend: z.boolean().optional() }));
+    const cwd = await repo(body.repoPath);
+    const commit = await git.commit(cwd, body.message ?? "", { amend: body.amend });
+    return { commit, status: await git.status(cwd) };
   });
 
   // Whether the draft button can work at all — read when the view opens, so a
@@ -261,160 +141,71 @@ export function registerGitRoutes(app: FastifyInstance): void {
   // reason, instead of a button that fails on every click.
   app.get("/api/git/commit-message", async () => commitMessage.availability());
 
-  app.post("/api/git/commit-message", async (req, reply) => {
-    const body = (req.body ?? {}) as { repoPath?: string; hint?: string };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    try {
-      return { message: await commitMessage.generate(cwd, { hint: body.hint }) };
-    } catch (err) {
-      if (err instanceof NoCommitProviderError) {
-        // 409, not 502: nothing upstream failed — there is nothing to ask.
-        return reply.code(409).send({ error: err.message, code: err.code });
-      }
-      // A generation failure is the user's problem to see (nothing staged, no
-      // auth, model timeout) — surface the reason rather than a blank box.
-      return reply
-        .code(502)
-        .send({ error: err instanceof Error ? err.message : String(err) });
-    }
+  app.post("/api/git/commit-message", async (req) => {
+    const body = parseBody(req, Repo.extend({ hint: z.string().optional() }));
+    return { message: await commitMessage.generate(await repo(body.repoPath), { hint: body.hint }) };
   });
 
-  app.post("/api/git/checkout", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      branch?: string;
-      create?: boolean;
-      from?: string;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    if (!body.branch) return reply.code(400).send({ error: "branch required" });
-    try {
-      await git.checkout(cwd, body.branch, {
-        create: body.create,
-        from: body.from,
-      });
-      return await git.status(cwd);
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/checkout", async (req) => {
+    const body = parseBody(req, Repo.extend({
+      branch: requiredText, create: z.boolean().optional(), from: optionalText,
+    }));
+    const cwd = await repo(body.repoPath);
+    await git.checkout(cwd, body.branch, { create: body.create, from: body.from });
+    return git.status(cwd);
   });
 
-  app.delete("/api/git/branch", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      branch?: string;
-      force?: boolean;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    if (!body.branch) return reply.code(400).send({ error: "branch required" });
-    try {
-      await git.deleteBranch(cwd, body.branch, { force: body.force });
-      return await git.branches(cwd);
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.delete("/api/git/branch", async (req) => {
+    const body = parseBody(req, Repo.extend({ branch: requiredText, force: z.boolean().optional() }));
+    const cwd = await repo(body.repoPath);
+    await git.deleteBranch(cwd, body.branch, { force: body.force });
+    return git.branches(cwd);
   });
 
-  app.post("/api/git/stash", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      message?: string;
-      includeUntracked?: boolean;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    try {
-      const message = await git.stashPush(cwd, {
-        message: body.message,
-        includeUntracked: body.includeUntracked,
-      });
-      return { message, stashes: await git.stashes(cwd), status: await git.status(cwd) };
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/stash", async (req) => {
+    const body = parseBody(req, Repo.extend({
+      message: z.string().optional(), includeUntracked: z.boolean().optional(),
+    }));
+    const cwd = await repo(body.repoPath);
+    const message = await git.stashPush(cwd, { message: body.message, includeUntracked: body.includeUntracked });
+    return { message, stashes: await git.stashes(cwd), status: await git.status(cwd) };
   });
 
-  app.post("/api/git/stash/apply", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      index?: number;
-      pop?: boolean;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    if (typeof body.index !== "number") {
-      return reply.code(400).send({ error: "index required" });
-    }
-    try {
-      const message = await git.stashApply(cwd, body.index, { pop: body.pop });
-      return { message, stashes: await git.stashes(cwd), status: await git.status(cwd) };
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/stash/apply", async (req) => {
+    const body = parseBody(req, Repo.extend({ index: z.number(), pop: z.boolean().optional() }));
+    const cwd = await repo(body.repoPath);
+    const message = await git.stashApply(cwd, body.index, { pop: body.pop });
+    return { message, stashes: await git.stashes(cwd), status: await git.status(cwd) };
   });
 
-  app.delete("/api/git/stash", async (req, reply) => {
-    const body = (req.body ?? {}) as { repoPath?: string; index?: number };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    if (typeof body.index !== "number") {
-      return reply.code(400).send({ error: "index required" });
-    }
-    try {
-      const message = await git.stashDrop(cwd, body.index);
-      return { message, stashes: await git.stashes(cwd) };
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.delete("/api/git/stash", async (req) => {
+    const body = parseBody(req, Repo.extend({ index: z.number() }));
+    const cwd = await repo(body.repoPath);
+    const message = await git.stashDrop(cwd, body.index);
+    return { message, stashes: await git.stashes(cwd) };
   });
 
-  app.post("/api/git/sync", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      op?: "fetch" | "pull" | "push";
-      setUpstream?: boolean;
-      branch?: string;
-      remote?: string;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    if (body.op !== "fetch" && body.op !== "pull" && body.op !== "push") {
-      return reply.code(400).send({ error: "op must be fetch, pull or push" });
-    }
-    try {
-      const message = await git.sync(cwd, body.op, {
-        setUpstream: body.setUpstream,
-        branch: body.branch,
-        remote: body.remote,
-      });
-      return { message, status: await git.status(cwd) };
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/sync", async (req) => {
+    const body = parseBody(req, Repo.extend({
+      op: z.enum(["fetch", "pull", "push"]), setUpstream: z.boolean().optional(),
+      branch: optionalText, remote: optionalText,
+    }));
+    const cwd = await repo(body.repoPath);
+    const message = await git.sync(cwd, body.op, {
+      setUpstream: body.setUpstream,
+      branch: body.branch,
+      remote: body.remote,
+    });
+    return { message, status: await git.status(cwd) };
   });
 
   // DESTRUCTIVE: drops every uncommitted change in the checkout and (with
   // `dropLocalCommits`) every commit origin doesn't have. The client shows the
   // counts and confirms before calling.
-  app.post("/api/git/reset-to-origin", async (req, reply) => {
-    const body = (req.body ?? {}) as {
-      repoPath?: string;
-      branch?: string;
-      dropLocalCommits?: boolean;
-    };
-    const cwd = await repo(body.repoPath, reply);
-    if (!cwd) return reply;
-    if (!body.branch) return reply.code(400).send({ error: "branch required" });
-    try {
-      const summary = await git.resetToOrigin(cwd, body.branch, {
-        dropLocalCommits: body.dropLocalCommits,
-      });
-      return { summary, status: await git.status(cwd) };
-    } catch (err) {
-      return sendFail(reply, err);
-    }
+  app.post("/api/git/reset-to-origin", async (req) => {
+    const body = parseBody(req, Repo.extend({ branch: requiredText, dropLocalCommits: z.boolean().optional() }));
+    const cwd = await repo(body.repoPath);
+    const summary = await git.resetToOrigin(cwd, body.branch, { dropLocalCommits: body.dropLocalCommits });
+    return { summary, status: await git.status(cwd) };
   });
 }

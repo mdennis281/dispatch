@@ -105,7 +105,7 @@ export class CommitMessageService {
     if (!availability.available) throw new NoCommitProviderError(availability.reason);
     const diff = await this.git.stagedDiff(repoPath, MAX_DIFF_CHARS);
     if (!diff.trim()) {
-      throw new Error("nothing staged — stage some changes first");
+      throw new HttpError(409, "nothing staged — stage some changes first");
     }
     // Recent subjects teach the model this repo's convention. Best-effort: a
     // brand-new repo simply gets no examples.
@@ -123,11 +123,18 @@ export class CommitMessageService {
       // Spent on the provider's DEFAULT account, the one the user set for it.
       account: accountOf(subscriptionFor(settings, provider)),
     };
-    const raw = this.generateText
-      ? await this.generateText(request, provider)
-      : await this.harnesses.find(provider)!.generateText(request);
+    let raw: string;
+    try {
+      raw = this.generateText
+        ? await this.generateText(request, provider)
+        : await this.harnesses.find(provider)!.generateText(request);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      // The person needs the reason (no sign-in, a model timeout), not a blank box.
+      throw new HttpError(502, err instanceof Error ? err.message : String(err), { cause: err });
+    }
     const message = sanitizeMessage(raw);
-    if (!message) throw new Error("the model returned an empty message");
+    if (!message) throw new HttpError(502, "the model returned an empty message");
     return message;
   }
 
