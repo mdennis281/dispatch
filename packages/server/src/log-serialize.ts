@@ -55,9 +55,16 @@ function clip(text: string, max: number): string {
 
 /* -------------------------------------------------------------- serialising */
 
-function framesOf(stack: unknown): string | undefined {
+/**
+ * The frames, and nothing of the message V8 puts above them. The message goes
+ * first, as a block: picked over line by line, a commit body with a stack trace
+ * pasted into it had its own `at …` lines kept as frames, in front of the real ones.
+ */
+function framesOf(stack: unknown, message: unknown): string | undefined {
   if (typeof stack !== "string") return undefined;
-  const frames = stack.split("\n").filter((l) => /^\s+at /.test(l)).slice(0, MAX_FRAMES).map((l) => l.trim());
+  const head = typeof message === "string" ? stack.indexOf(message) : -1;
+  const below = head < 0 ? stack : stack.slice(head + (message as string).length);
+  const frames = below.split("\n").filter((l) => /^\s+at /.test(l)).slice(0, MAX_FRAMES).map((l) => l.trim());
   return frames.length ? redact(frames.join("\n")) : undefined;
 }
 
@@ -147,7 +154,7 @@ export function serializeError(err: unknown, depth = 0): LogError {
     out.message = clip(redact(message), MAX_MSG);
     if (typeof e.code === "string" || typeof e.code === "number") out.code = e.code;
     if (typeof e.statusCode === "number") out.statusCode = e.statusCode;
-    const stack = framesOf(e.stack);
+    const stack = framesOf(e.stack, e.message);
     if (stack) out.stack = stack;
     if (Array.isArray(e.errors)) out.errors = e.errors.length;
     if (e.cause !== undefined && depth < MAX_DEPTH) out.cause = serializeError(e.cause, depth + 1);
