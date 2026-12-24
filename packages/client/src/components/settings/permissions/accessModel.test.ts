@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isToolAllowed, type McpCatalog } from "@dispatch/shared";
-import { accessGroups, groupState, isServerOff, searchGap, setServer, setTool, type Access } from "./accessModel.js";
+import { accessGroups, groupState, isServerLocked, searchGap, setServer, setTool, type Access } from "./accessModel.js";
 
 const catalog = { servers: [
   { name: "proxmox", kind: "external", tools: [{ name: "guests" }, { name: "delete" }] },
@@ -14,6 +14,7 @@ const STARTS: Access[] = [
   {}, { disallowedTools: ["Bash", "mcp__proxmox__delete"] }, { disallowedTools: ["mcp__proxmox", "mcp__proxmox__delete", "Edit"] },
   { allowedTools: [] }, { allowedTools: ["Read", "mcp__proxmox__guests"] },
   { allowedTools: ["Read", "mcp__proxmox"], disallowedTools: ["mcp__proxmox__delete"] },
+  { allowedTools: ["Read"], disallowedTools: ["mcp__proxmox"] }, { allowedTools: ["mcp__proxmox", "mcp__proxmox__delete"], disallowedTools: ["mcp__proxmox__*"] },
 ];
 
 describe("switching", () => {
@@ -22,8 +23,8 @@ describe("switching", () => {
       for (const tool of TOOLS) for (const on of [true, false]) {
         const next = setTool(start, tool, on);
         const server = /^mcp__(.+?)__/.exec(tool)?.[1];
-        // Its server is off by name; the page doesn't offer the switch then.
-        const want = on && !(server && isServerOff(start, server)) ? [...inUse(start), tool] : on ? inUse(start) : inUse(start).filter((t) => t !== tool);
+        // The page doesn't offer the switch then.
+        const want = on && !(server && isServerLocked(start, server)) ? [...inUse(start), tool] : on ? inUse(start) : inUse(start).filter((t) => t !== tool);
         expect([start, tool, on, new Set(inUse(next))]).toEqual([start, tool, on, new Set(want)]);
       }
       for (const on of [true, false]) {

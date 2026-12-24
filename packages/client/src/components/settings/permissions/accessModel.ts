@@ -70,11 +70,21 @@ const patch = (allowed: string[] | undefined, blocked: string[]): Access => ({
   allowedTools: allowed, disallowedTools: blocked.length ? blocked : undefined,
 });
 
-/** The whole server is off by name: its tools can't be switched one by one until it is on. */
-export const isServerOff = (a: Access, server: string) => (a.disallowedTools ?? []).some((e) => names(e, server));
+/**
+ * Off by name, with everything else allowed: one of its tools can't be switched
+ * on alone, because with every other tool allowed nothing can say "this one, not
+ * the rest, nor what it adds later". An "only these" list can.
+ */
+export const isServerLocked = (a: Access, server: string) => !a.allowedTools && (a.disallowedTools ?? []).some((e) => names(e, server));
 
 export function setTool(a: Access, tool: string, on: boolean): Access {
   const blocked = without(a.disallowedTools, (e) => e === tool);
+  const server = serverOf(tool);
+  if (on && server && a.allowedTools && blocked.some((e) => names(e, server))) {
+    // The block goes, and with it whatever it was holding back.
+    const others = without(a.allowedTools, (e) => names(e, server) || serverOf(e) === server);
+    return patch([...others, tool], without(blocked, (e) => names(e, server)));
+  }
   if (on) {
     const next = patch(a.allowedTools, blocked);
     return isToolAllowed(tool, next) || !a.allowedTools ? next : patch([...a.allowedTools, tool], blocked);

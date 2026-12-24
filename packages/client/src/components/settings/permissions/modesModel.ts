@@ -168,7 +168,7 @@ export function describeAnswer(a: ToolAnswer, mode: string, via?: string): Check
     case "blocked":
       return {
         tone: "danger", headline: "Blocked", fix: "mode",
-        why: a.by === "blocked" ? `${mode} blocks this tool. Nothing else can let it through.` : `${mode} only allows certain tools, and this isn't one of them.`,
+        why: a.by === "blocked" ? `It's turned off in ${mode}, and nothing else can let it through.` : `Only what you turned on can run in ${mode}, and this is off.`,
       };
     case "own-card":
       return { tone: "muted", headline: "Shows you its own card", why: "Asking you is all this tool does, so it always asks.", fix: null };
@@ -177,9 +177,9 @@ export function describeAnswer(a: ToolAnswer, mode: string, via?: string): Check
     case "listed":
       if (a.by === "app") return { tone: "success", headline: "Runs without asking", why: `It's on the never-ask list for every chat${through}.`, fix: "app" };
       if (a.by === "mode") return { tone: "success", headline: "Runs without asking", why: `It's on ${mode}'s own never-ask list${through}.`, fix: "mode" };
-      return { tone: "success", headline: "Runs without asking", why: `It's on ${mode}'s “only these tools” list, which Claude also takes as permission to run.`, fix: "mode" };
+      return { tone: "success", headline: "Runs without asking", why: `You turned it on in ${mode}, which Claude also takes as permission to run it.`, fix: "mode" };
     case "level": {
-      const set = `${mode} doesn't block this tool. It's set to “${permissionLevelLabel(a.level)}”`;
+      const set = `${mode} can use this tool. It's set to “${permissionLevelLabel(a.level)}”`;
       switch (a.answer) {
         case "runs":
           return { tone: "success", headline: "Runs without asking", why: `${set}, which doesn't ask about this.`, fix: "mode" };
@@ -194,7 +194,7 @@ export function describeAnswer(a: ToolAnswer, mode: string, via?: string): Check
         case "judged":
           return { tone: "muted", headline: "A second AI decides", why: `${set}. You are rarely asked, and the never-ask lists don't settle it.`, fix: "mode" };
         case "told-not-to":
-          return { tone: "warn", headline: "Told not to, but not stopped", why: `${set}. The agent is told only to look and plan. If it tries this anyway, it may run without asking. Only blocking the tool stops it.`, fix: "mode" };
+          return { tone: "warn", headline: "Told not to, but not stopped", why: `${set}. The agent is told only to look and plan. If it tries this anyway, it may run without asking. Only turning the tool off stops it.`, fix: "mode" };
       }
     }
   }

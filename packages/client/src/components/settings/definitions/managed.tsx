@@ -59,7 +59,7 @@ export const permissionsSettings = (): SectionSettings => ({
       custom({
         id: "permissions.autoAllowTools",
         label: "Never ask, in every chat",
-        description: "Tools that run without a card in any mode that would have asked. A mode's blocked tools stay blocked.",
+        description: "Tools that run without a card in any mode that would have asked. What a mode has turned off stays off.",
         keywords: "allow always auto-allow approve prompt bash shell mcp tool permission",
         scope: "instant",
         Component: NeverAskList,

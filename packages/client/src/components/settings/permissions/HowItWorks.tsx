@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 const STEPS: { title: string; body: ReactNode }[] = [
   {
     title: "Can this mode use it?",
-    body: "Every chat runs in a mode, the one you pick beside its message box. The mode controls which tools an agent can use at all: every tool, all but the ones it blocks, or only a few. A tool it can't use never runs, whatever else is set.",
+    body: "Every chat runs in a mode, the one you pick beside its message box. The mode controls which tools and MCP servers an agent can use at all: everything, all but what you turn off, or only what you turn on. A tool it can't use never runs, whatever else is set.",
   },
   {
     title: "Does it have to ask you first?",

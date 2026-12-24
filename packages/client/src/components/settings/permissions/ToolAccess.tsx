@@ -1,7 +1,7 @@
 /** What a mode can use, as switches: built-in tools, whole MCP servers or single tools of one, Dispatch's own. */
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
-import { BUILTIN_GROUP, isToolAllowed, toolGateEntryFault, wholeServerEntry, type ModeConfig } from "@dispatch/shared";
+import { isToolAllowed, toolGateEntryFault, wholeServerEntry, type ModeConfig } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
 import { useConfig } from "../../../stores/config.js";
 import { useMcp } from "../../../stores/mcp.js";
@@ -11,7 +11,7 @@ import { TextInput } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { Switch } from "../../ui/Switch.js";
-import { accessGroups, groupState, isServerOff, ONLY_START, setServer, setTool, type Access, type AccessGroup } from "./accessModel.js";
+import { accessGroups, groupState, isServerLocked, ONLY_START, setServer, setTool, type Access, type AccessGroup } from "./accessModel.js";
 
 const listed = (a: Access) => [...(a.allowedTools ?? []), ...(a.disallowedTools ?? [])];
 
@@ -58,7 +58,8 @@ export function ToolAccess({ mode, projectId, onChange }: {
   const [seen, setSeen] = useState<string[]>([]);
   // What "only these" goes back to when someone looks at the other choice and returns.
   const [parked, setParked] = useState<string[]>(() => mode.allowedTools ?? [...ONLY_START]);
-  const [open, setOpen] = useState<string | null>(BUILTIN_GROUP);
+  // All closed: opened, the built-in tools pushed the MCP servers off the screen.
+  const [open, setOpen] = useState<string | null>(null);
   const modes = usePermissions((s) => s.modes);
   const appTools = usePermissions((s) => s.appTools);
   const servers = useServers(projectId);
@@ -155,7 +156,7 @@ function Group({ group: g, access, open, busy, onToggle, onChange }: {
   onChange?: (next: Access) => void;
 }) {
   const state = groupState(access, g);
-  const serverOff = !!g.server && isServerOff(access, g.server);
+  const locked = !!g.server && isServerLocked(access, g.server);
   return (
     <>
       <div className="flex items-center gap-2 pr-2.5">
@@ -170,7 +171,7 @@ function Group({ group: g, access, open, busy, onToggle, onChange }: {
       </div>
       {open && (
         <ul className="divide-y divide-line-soft border-t border-line-soft bg-inset/40">
-          {serverOff && g.tools.length > 0 && <li className="px-2.5 py-1.5 pl-7 text-2xs text-muted">All off, along with any it adds later. Turn it on to pick single tools.</li>}
+          {locked && g.tools.length > 0 && <li className="px-2.5 py-1.5 pl-7 text-2xs text-muted">All off, along with any it adds later. Turn it on to pick single tools.</li>}
           {g.tools.length === 0 && (
             <li className="px-2.5 py-1.5 pl-7 text-2xs text-muted">{busy ? "Looking up its tools…" : "Its tools aren't known here. The switch covers all of them."}</li>
           )}
@@ -184,7 +185,7 @@ function Group({ group: g, access, open, busy, onToggle, onChange }: {
                 label=""
                 ariaLabel={`Can use: ${t.label}`}
                 checked={isToolAllowed(t.name, access)}
-                disabled={!onChange || serverOff}
+                disabled={!onChange || locked}
                 onChange={(on) => onChange?.(setTool(access, t.name, on))}
               />
             </li>

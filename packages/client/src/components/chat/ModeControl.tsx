@@ -328,7 +328,9 @@ export function ModeControl({
             )}
           </button>
         );
-        return size === "lg" ? btn : <Tooltip label={tip}>{btn}</Tooltip>;
+        // Hidden while open: the pointer is still on the trigger, and the bubble
+        // sat on the menu's last row.
+        return size === "lg" ? btn : <Tooltip label={tip} className={open ? "hidden" : undefined}>{btn}</Tooltip>;
       }}
     >
       {(close) => (

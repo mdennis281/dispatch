@@ -185,8 +185,8 @@ export function ModeEditor({
             </Note>
           )}
           {/* Approving a plan is the runtime leaving its plan state. The chat's mode, and so its blocks, stay. */}
-          {mode.permissionMode === "plan" && !!mode.disallowedTools?.length && (
-            <Note>Approving a plan doesn't change the chat's mode, so these stay blocked while it builds. Switch the chat to another mode first.</Note>
+          {mode.permissionMode === "plan" && (!!mode.disallowedTools?.length || !!mode.allowedTools) && (
+            <Note>Approving a plan doesn't change the chat's mode, so what is off here stays off while it builds. Switch the chat to another mode first.</Note>
           )}
         </Part>
 
