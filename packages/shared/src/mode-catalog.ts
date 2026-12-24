@@ -46,6 +46,14 @@ export const ModePatchSchema = z.object({
 export type ModePatch = z.infer<typeof ModePatchSchema>;
 
 /**
+ * A patch, and what those fields held when the person started. A list is sent
+ * whole, so one opened before a `git pull` blocked another tool would unblock it
+ * on save. Loose on purpose: it is compared with the file, never written.
+ */
+export const ModeEditSchema = ModePatchSchema.extend({ was: z.record(z.string(), z.unknown()).optional() });
+export type ModeEdit = z.infer<typeof ModeEditSchema>;
+
+/**
  * Why an entry can't go on a blocked or "only these" list, or null when it can.
  *
  * Those two are matched by exact name (see `isToolDenied`), unlike the never-ask

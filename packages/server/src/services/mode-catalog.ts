@@ -19,6 +19,7 @@ import {
   realProjects,
   type ModeCatalogEntry,
   type ModeConfig,
+  type ModeEdit,
   type ModePatch,
   type Project,
 } from "@dispatch/shared";
@@ -93,13 +94,18 @@ export class ModeCatalog {
   }
 
   /** `projectId` names the project's file; without it, this machine's copy. */
-  async update(id: string, patch: ModePatch, projectId?: string): Promise<ModeConfig> {
+  async update(id: string, { was, ...patch }: ModeEdit, projectId?: string): Promise<ModeConfig> {
     this.refuseProtected(id);
     return this.mutex.run(`${projectId ?? ""}:${id}`, async () => {
       if (projectId !== undefined) {
         const { editor, project, configPaths } = await this.projectEditor(projectId);
         const before = await editor.read(id, "project");
         if (!before) throw new ModeError(404, `${project.name} has no mode "${id}".`);
+        if (changedSince(before, patch, was)) {
+          // Loaded first, so that opening the mode again shows what the file says.
+          await this.deps.projectConfig.reload(projectId);
+          throw changedElsewhere(before.name);
+        }
         this.refuseNewPatterns(patch, before);
         // The id IS the name's slug here. A chat pinned to the old id would find
         // no mode, and run with nothing blocked.
@@ -115,6 +121,7 @@ export class ModeCatalog {
       }
       const before = await this.deps.store.getMode(id);
       if (!before) throw await this.notStored(id);
+      if (changedSince(before, patch, was)) throw changedElsewhere(before.name);
       this.refuseNewPatterns(patch, before);
       return this.deps.store.saveMode(applyModePatch(before, patch));
     });
@@ -182,6 +189,15 @@ export class ModeCatalog {
     return { project, configPaths, editor: createModeEditor({ store: this.deps.store, configPaths, builtin: BUILTIN_MODE_PERMISSION }) };
   }
 }
+
+/** Whether a field this edit replaces has moved since the editor read it. */
+function changedSince(now: Pick<Partial<ModeConfig>, keyof ModePatch>, patch: ModePatch, was: ModeEdit["was"]): boolean {
+  if (!was) return false;
+  return (Object.keys(patch) as (keyof ModePatch)[]).some((k) => JSON.stringify(now[k] ?? null) !== JSON.stringify(was[k] ?? null));
+}
+
+const changedElsewhere = (name: string) =>
+  new ModeError(409, `"${name}" was changed somewhere else after you opened it, so nothing was saved. Close it and open it again to see the new version.`);
 
 /** `patch` over `mode`: absent leaves a field alone, `null` removes it, `[]` stays `[]`. */
 export function applyModePatch(mode: ModeConfig, patch: ModePatch): ModeConfig {

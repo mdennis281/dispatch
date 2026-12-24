@@ -1,7 +1,7 @@
 /** Reading and editing one mode, without the React. */
 import {
   DEFAULT_MODE_ID, GLOBAL_MODE_ID, isEditableHome, permissionLevelLabel,
-  type ModeCatalogEntry, type ModeConfig, type ModePatch, type PermissionMode, type ToolAnswer,
+  type ModeCatalogEntry, type ModeConfig, type ModeEdit, type ModePatch, type PermissionMode, type ToolAnswer,
 } from "@dispatch/shared";
 import { modeLabel, OFFERED_BUILTIN_IDS } from "../../chat/ModeControl.js";
 
@@ -84,6 +84,12 @@ export function modePatch(before: ModeConfig, after: ModeConfig): ModePatch {
   }
   return patch as ModePatch;
 }
+
+/** The patch as sent: with what it replaces, so the server can refuse to undo someone else's change. */
+export const modeEdit = (before: ModeConfig, patch: ModePatch): ModeEdit => ({
+  ...patch,
+  was: Object.fromEntries((Object.keys(patch) as (keyof ModePatch)[]).map((k) => [k, before[k] ?? null])),
+});
 
 /** Tools that can change files whatever else is blocked, as named in a sentence. */
 const SHELL_NAMES: Record<string, string> = {

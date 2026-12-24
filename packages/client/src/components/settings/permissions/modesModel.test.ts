@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GLOBAL_MODE, type ModeCatalogEntry, type ModeConfig } from "@dispatch/shared";
 import { applyToolChange } from "./ToolList.js";
-import { describeAnswer, isDefaultMode, listedModes, modeInUse, modePatch, modeSections, modeSummary, readOnlyReason, shellGap } from "./modesModel.js";
+import { describeAnswer, isDefaultMode, listedModes, modeEdit, modeInUse, modePatch, modeSections, modeSummary, readOnlyReason, shellGap } from "./modesModel.js";
 
 const LISTS = { allowedTools: ["Read"], disallowedTools: ["Bash"], autoAllowTools: ["WebSearch"] };
 const mode = (id: string, over: Partial<ModeConfig> = {}): ModeConfig => ({ id, name: id, permissionMode: "default", scope: "global", ...over });
@@ -25,6 +25,13 @@ describe("modePatch", () => {
     expect(modePatch(before, { ...before, allowedTools: [] })).toEqual({ allowedTools: [] });
     expect(modePatch(mode("m"), { ...mode("m"), allowedTools: [] })).toEqual({ allowedTools: [] });
     expect(modePatch(before, { ...before, disallowedTools: [] })).toEqual({ disallowedTools: null });
+  });
+
+  it("says what each changed field held, and nothing about the rest", () => {
+    const before = mode("m", { disallowedTools: ["Bash"], autoAllowTools: ["Read"] });
+    expect(modeEdit(before, { disallowedTools: ["Bash", "Write"], instructions: "Hi" })).toEqual({
+      disallowedTools: ["Bash", "Write"], instructions: "Hi", was: { disallowedTools: ["Bash"], instructions: null },
+    });
   });
 });
 

@@ -4,7 +4,8 @@
  *   GET    /api/mode-catalog          → ModeCatalogEntry[], every definition and where it lives
  *   POST   /api/modes                 → create (id defaulted; `scope: "project"` writes the project's file)
  *   GET    /api/modes/:id             → ModeConfig | 404
- *   PUT    /api/modes/:id[?project=]  → merge: absent = unchanged, null = cleared
+ *   PUT    /api/modes/:id[?project=]  → merge: absent = unchanged, null = cleared;
+ *                                       409 when a changed field isn't what `was` says
  *   DELETE /api/modes/:id[?project=]  → 204
  *
  * `?project=` names the copy in that project's config; without it, this
@@ -15,7 +16,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { BUILTIN_MODE_CONFIGS, ModeConfigSchema, ModePatchSchema, isProtectedMode } from "@dispatch/shared";
+import { BUILTIN_MODE_CONFIGS, ModeConfigSchema, ModeEditSchema, isProtectedMode } from "@dispatch/shared";
 import { optionalText, parseBody, parseParams, parseQuery, requiredText } from "../http/validate.js";
 import { ModeCatalog, ModeError } from "../services/mode-catalog.js";
 import { mergeById } from "../services/project-config.js";
@@ -81,7 +82,7 @@ export function registerModeRoutes(app: FastifyInstance): void {
 
   app.put("/api/modes/:id", async (req) => {
     requireRole(req, "member", MAY_WRITE);
-    return catalog.update(parseParams(req, byId).id, parseBody(req, ModePatchSchema), parseQuery(req, inProject).project);
+    return catalog.update(parseParams(req, byId).id, parseBody(req, ModeEditSchema), parseQuery(req, inProject).project);
   });
 
   app.delete("/api/modes/:id", async (req, reply) => {

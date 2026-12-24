@@ -24,7 +24,7 @@ import { READ_ONLY_HINT } from "../../ui/ReadOnly.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { Select } from "../../ui/Select.js";
 import { Switch } from "../../ui/Switch.js";
-import { modePatch, modeTitle, NEVER_ASK_MOOT, readOnlyReason, shellGap, shellNames } from "./modesModel.js";
+import { modeEdit, modePatch, modeTitle, NEVER_ASK_MOOT, readOnlyReason, shellGap, shellNames } from "./modesModel.js";
 import { applyToolChange, ToolList } from "./ToolList.js";
 
 export type EditorTarget = { entry: ModeCatalogEntry } | { copyOf: ModeCatalogEntry | null };
@@ -76,12 +76,14 @@ export function ModeEditor({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
+      // It may have failed because the mode moved. Opening it again has to show that.
+      void onSaved().catch(() => {});
     }
   };
   const save = () =>
     run(
       () => {
-        if (entry) return modesApi.update(entry.mode.id, patch, entry.home === "project" ? entry.mode.projectId : undefined);
+        if (entry) return modesApi.update(entry.mode.id, modeEdit(before, patch), entry.home === "project" ? entry.mode.projectId : undefined);
         const { id: _id, scope: _scope, pluginId: _plugin, ...fresh } = mode;
         return modesApi.create({ ...fresh, name: fresh.name.trim() });
       },

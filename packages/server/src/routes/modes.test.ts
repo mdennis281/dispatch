@@ -135,6 +135,27 @@ describe("PUT /api/modes/:id", () => {
     expect((await put("strict", { autoAllowTools: ["mcp__github"] })).statusCode).toBe(200);
   });
 
+  // The page shows the loaded mode. A `git pull` that blocks one more tool while
+  // the editor is open would be undone by saving the list the editor opened with.
+  it("won't save over a list that changed after the editor opened it", async () => {
+    const was = { disallowedTools: LISTS.disallowedTools };
+    const text = await readFile(file("review.yaml"), "utf8");
+    await writeFile(file("review.yaml"), text.replace("  - Bash # no shell\n", "  - Bash # no shell\n  - PowerShell\n"));
+    const stale = await putFile("careful-review", { disallowedTools: [...LISTS.disallowedTools, "Write"], was });
+    expect([stale.statusCode, stale.json().error]).toEqual([409, expect.stringContaining("changed")]);
+    expect(await readFile(file("review.yaml"), "utf8")).toContain("- PowerShell");
+    // The page reads the loaded copy next, so it has to be the file's by then.
+    expect(projectConfig.getMode("careful-review")!.disallowedTools).toContain("PowerShell");
+    // A field nobody else touched still saves.
+    expect((await putFile("careful-review", { permissionMode: "plan", was: { permissionMode: "default" } })).statusCode).toBe(200);
+    expect(projectConfig.getMode("careful-review")!.disallowedTools).toContain("PowerShell");
+
+    await store.saveMode({ id: "strict", name: "Strict", permissionMode: "default", scope: "global", disallowedTools: ["Bash", "Write"] });
+    expect((await put("strict", { disallowedTools: ["Bash", "Grep"], was: { disallowedTools: ["Bash"] } })).statusCode).toBe(409);
+    expect((await put("strict", { autoAllowTools: ["Read"], was: {} })).statusCode).toBe(200);
+    expect(await store.getMode("strict")).toMatchObject({ disallowedTools: ["Bash", "Write"], autoAllowTools: ["Read"] });
+  });
+
   it("keeps both of two edits made at once", async () => {
     await store.saveMode({ id: "strict", name: "Strict", permissionMode: "default", scope: "global", ...LISTS });
     await Promise.all([put("strict", { disallowedTools: ["Write"] }), put("strict", { permissionMode: "plan" })]);
