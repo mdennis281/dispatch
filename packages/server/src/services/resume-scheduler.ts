@@ -14,7 +14,7 @@
  * `cancelledAt` so the transcript can still say what happened.
  *
  * Sending goes through an injected `send` so this service never has to know how
- * a session is (re)built — that stays with the route layer's `ensureSession`.
+ * a session is (re)built — that stays with `ensureSession` in chat-creation.ts.
  *
  * NO CONTINUATION MAY FAIL INTO SILENCE. On 2026-12-24 a weekly limit moved three
  * chats to a fallback account that turned out to be logged out. The continue was

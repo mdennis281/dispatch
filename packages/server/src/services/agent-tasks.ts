@@ -68,7 +68,7 @@ import {
 import type { Services } from "./container.js";
 import type { MemoryInventoryEntry } from "./memory.js";
 import { shardMemories, type MemoryShard } from "./memory-shard.js";
-import { createChat, ensureSession } from "../routes/dispatch.js";
+import { createChat, ensureSession } from "./chat-creation.js";
 import { catalogFault } from "./pr-registry.js";
 
 /* ------------------------------------------------------------- config dirs */

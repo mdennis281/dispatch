@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { ChatSchema } from "@dispatch/shared";
 import { configPathsFor } from "../services/config-location.js";
 import { listPersonas } from "../services/personas.js";
-import { ensureSession } from "./dispatch.js";
+import { ensureSession } from "../services/chat-creation.js";
 
 export function registerPersonaRoutes(app: FastifyInstance): void {
   app.get<{ Params: { id: string } }>("/api/projects/:id/personas", async (req, reply) => {

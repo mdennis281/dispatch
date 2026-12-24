@@ -120,7 +120,7 @@ export interface RestartResumeOpts {
   /**
    * Deliver a message, ensuring a live session first — same seam and same
    * reason as `ResumeScheduler`: the subprocess is long gone by now, and how a
-   * session gets rebuilt belongs to the route layer's `ensureSession`.
+   * session gets rebuilt belongs to `ensureSession` in chat-creation.ts.
    */
   send: (
     chatId: string,

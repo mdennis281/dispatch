@@ -164,11 +164,6 @@
       "count": 1
     }
   },
-  "packages/server/src/routes/create-chat.test.ts": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
   "packages/server/src/routes/integration-stream.ts": {
     "prefer-const": {
       "count": 4
@@ -181,6 +176,11 @@
   },
   "packages/server/src/services/auth.ts": {
     "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "packages/server/src/services/chat-creation.test.ts": {
+    "prefer-const": {
       "count": 1
     }
   },
