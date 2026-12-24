@@ -61,6 +61,8 @@ describe("the sentence for a refused request", () => {
     expect(body(Hook, { url: "http://x" })).toBe("url must be an https URL");
     const Sha = z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/, { error: "Give the full 40-character commit." }) });
     expect(body(Sha, { sha: "abc" })).toBe("sha: Give the full 40-character commit.");
+    const Named = z.object({ sha: z.string().regex(/^x$/, { error: "sha must be a full commit hash" }) });
+    expect(body(Named, { sha: "abc" })).toBe("sha must be a full commit hash");
   });
 
   it("stays a sentence however much is wrong, and never prints zod's JSON", () => {

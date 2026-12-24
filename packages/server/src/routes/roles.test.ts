@@ -96,6 +96,42 @@ async function socketFor(instance: App, token: string) {
   return { ws, frames, next, send: (msg: unknown) => ws.send(JSON.stringify(msg)) };
 }
 
+describe("member: plugins are the owner's to run", () => {
+  it("refuses every plugin write and the owner-only reads with a 403, and lets the owner through", async () => {
+    const { instance, ownerToken } = await ownerAndViewer();
+    const member = await invite(instance, ownerToken, "member-one", "member");
+    const sha = "a".repeat(40);
+    const calls = [
+      // The four that had no check: switching on runs the plugin's code here,
+      // and reveal opens a window on the host.
+      { method: "PUT", url: "/api/plugins/ghost/enabled", payload: { enabled: true } },
+      { method: "PUT", url: "/api/plugins/ghost/settings", payload: { settings: {} } },
+      { method: "PATCH", url: "/api/plugins/ghost/settings", payload: { patch: {} } },
+      { method: "POST", url: "/api/plugins/ghost/reveal" },
+      { method: "PUT", url: "/api/plugins/ghost/auto-update", payload: { policy: "auto" } },
+      { method: "POST", url: "/api/plugins/ghost/update", payload: { sha } },
+      { method: "GET", url: "/api/plugins/ghost/uninstall" },
+      { method: "POST", url: "/api/plugins/ghost/uninstall", payload: {} },
+      { method: "POST", url: "/api/plugins/ghost/cleanups/retry" },
+      { method: "DELETE", url: "/api/plugins/ghost/cleanups" },
+    ] as const;
+    for (const c of calls) {
+      const send = (token: string) => instance.inject({ method: c.method, url: c.url, headers: bearer(token),
+        ...("payload" in c ? { payload: c.payload as object } : {}) });
+      const refused = await send(member.token);
+      expect(refused.statusCode, `member ${c.method} ${c.url}`).toBe(403);
+      expect((refused.json() as { error: string }).error).toMatch(/^Only the owner can /);
+      // Past the check, the plugin does not exist: the refusal is by role.
+      const owner = await send(ownerToken);
+      expect(owner.statusCode, `owner ${c.method} ${c.url}: ${owner.body}`).toBe(404);
+    }
+    // Refused before the body is read, so a refusal says nothing about it.
+    const blind = await instance.inject({ method: "PUT", url: "/api/plugins/ghost/enabled", headers: bearer(member.token), payload: {} });
+    expect(blind.statusCode).toBe(403);
+    expect((await instance.inject({ url: "/api/plugins", headers: bearer(member.token) })).statusCode).toBe(200);
+  });
+});
+
 describe("viewer: writes are refused at the gate", () => {
   it("refuses a representative set of writes with 403 read-only", async () => {
     const { instance, viewer } = await ownerAndViewer();

@@ -139,6 +139,7 @@ function sentence(issue: Issue, whole: string): string {
   // zod's defaults all open with one of these. Anything else is the schema's
   // author speaking, who knows more than a generic phrase does.
   if (!/^(Invalid|Too small|Too big|Unrecognized)\b/.test(issue.message)) {
+    if (issue.message.startsWith(`${name} `)) return issue.message;
     if (/^(must|is|has|have|cannot|can't|should|needs?|may)\b/.test(issue.message)) return `${name} ${issue.message}`;
     return issue.path.length ? `${name}: ${issue.message}` : issue.message;
   }
