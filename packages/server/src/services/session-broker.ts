@@ -2664,8 +2664,8 @@ export class SessionBroker {
     session.turnOpen = true;
     session.explicitInterruptPending = false;
     if (!session.started) {
-      // Lazy-start the SDK subprocess. Sets input/started synchronously before
-      // its first await, so concurrent steering pushes land safely.
+      // Before `startQuery`, which awaits first: a message in that gap started a second process.
+      session.started = true;
       void this.startQuery(session);
     } else {
       // Alive but idle → begin a fresh turn on the existing subprocess.
