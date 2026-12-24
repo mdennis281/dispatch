@@ -1741,6 +1741,38 @@ describe("SessionBroker — permissions", () => {
       expect(updateMcpServers).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps a server switched off for the picked model off when its secret is rotated", async () => {
+      // "opus" is what was picked and what the pin names; the runtime reports the
+      // id it resolved that to ("claude-test", see `initMsg`).
+      await store.updateSettings((s) => ({ ...s, mcpEnabledFor: { "claude/opus": { off: false } } }));
+      const broker = makeBroker(makeFakeQuery((t) => [assistantText(t), resultMsg()]).fn, 6, {
+        projectConfig: {
+          getAgent: () => null,
+          getMode: () => null,
+          buildInstructionsInjection: () => null,
+          getMcpServers: () => ({ off: { command: "off-tool" }, on: { command: "on-tool" } }),
+          getSkills: () => [],
+        } as never,
+      });
+      const chat = { ...chatFor("c1"), model: "opus" };
+      await store.saveChat(chat);
+      broker.create(chat);
+      const session = (broker as unknown as { sessions: Map<string, Record<string, unknown>> }).sessions.get("c1")!;
+      const start = await (broker as unknown as { buildOptions(s: unknown): Promise<{ mcpServers: Record<string, unknown> }> })
+        .buildOptions(session);
+      expect(Object.keys(start.mcpServers)).toEqual(["on"]);
+
+      const idleP = broker.waitFor("c1", "idle");
+      await broker.sendMessage("c1", "hi");
+      await idleP;
+      expect(session.model).toBe("claude-test");
+
+      const updateMcpServers = vi.fn(async (_servers: Record<string, unknown>) => {});
+      (session.harnessSession as Record<string, unknown>).updateMcpServers = updateMcpServers;
+      await broker.refreshMcpServers(chat.projectId, ["off", "on"]);
+      expect(Object.keys(updateMcpServers.mock.calls[0]![0])).toEqual(["on"]);
+    });
+
     it("stops waiting on a reconnect that hangs, so a secret save can't outlive the proxy (HTTP 504)", async () => {
       const { broker } = await withSecrets();
       const projectId = chatFor("c1").projectId;
