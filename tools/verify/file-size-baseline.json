@@ -19,7 +19,7 @@
     "packages/server/src/services/container.ts": 2414,
     "packages/server/src/services/fs-explorer.ts": 1326,
     "packages/server/src/services/git.ts": 1075,
-    "packages/server/src/services/github.ts": 2760,
+    "packages/server/src/services/github.ts": 2752,
     "packages/server/src/services/inspect.ts": 1326,
     "packages/server/src/services/mcp/manager-mcp.ts": 9640,
     "packages/server/src/services/memory.ts": 1412,
