@@ -1,0 +1,23 @@
+## done
+  editor:
+    <p>/</p>
+  focus:
+    the box
+  drafts:
+    chat_alpha {"html":"<p>/</p>","images":[]}
+  screen:
+    - paragraph: /
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send"
+      - text: Send

@@ -1,0 +1,216 @@
+## type in Alpha
+  editor:
+    <p>alpha draft</p><p>second line </p>
+  focus:
+    the box
+  drafts:
+    chat_alpha {"html":"<p>alpha draft</p><p>second line </p>","images":[]}
+  screen:
+    - paragraph: alpha draft
+    - paragraph: second line
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send"
+      - text: Send
+
+## attach a file
+  POST /api/chats/chat_alpha/assets {"data":"data:text/markdown;base64,(38 chars)","mimeType":"text/markdown","filename":"notes.md"} -> 200
+  drafts:
+    chat_alpha {"html":"<p>alpha draft</p><p>second line </p>","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}]}
+  screen:
+    + - text: notes.md MD
+    + - button "remove attachment"
+
+## open Bravo: empty, focused
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  screen:
+    - - text: notes.md MD
+    - - button "remove attachment"
+    - - paragraph: alpha draft
+    - - paragraph: second line
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Mode — Edit"
+    -   - text: Edit
+    - - button "effort High"
+    -   - text: effort High
+    + - button "Mode — Auto · built-in"
+    +   - text: Auto
+    + - button "effort Medium"
+    +   - text: effort Medium
+    -   - text: Sonnet
+    +   - text: Default
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## type in Bravo
+  editor:
+    <p>bravo draft</p>
+  drafts:
+    chat_alpha {"html":"<p>alpha draft</p><p>second line </p>","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}]}
+    chat_bravo {"html":"<p>bravo draft</p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: bravo draft
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## back to Alpha: text, trailing space and file
+  editor:
+    <p>alpha draft</p><p>second line </p>
+  screen:
+    - - paragraph: bravo draft
+    + - text: notes.md MD
+    + - button "remove attachment"
+    + - paragraph: alpha draft
+    + - paragraph: second line
+    - - button "Mode — Auto · built-in"
+    -   - text: Auto
+    - - button "effort Medium"
+    -   - text: effort Medium
+    + - button "Mode — Edit"
+    +   - text: Edit
+    + - button "effort High"
+    +   - text: effort High
+    -   - text: Default
+    +   - text: Sonnet
+
+## the caret is at the end
+  editor:
+    <p>alpha draft</p><p>second line more</p>
+  drafts:
+    chat_alpha {"html":"<p>alpha draft</p><p>second line more</p>","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}]}
+    chat_bravo {"html":"<p>bravo draft</p>","images":[]}
+  screen:
+    - - paragraph: second line
+    + - paragraph: second line more
+
+## switch away with the last keystroke unsaved
+  editor:
+    <p>bravo draft</p>
+  drafts:
+    chat_alpha {"html":"<p>alpha draft</p><p>second line more!</p>","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}]}
+    chat_bravo {"html":"<p>bravo draft</p>","images":[]}
+  screen:
+    - - text: notes.md MD
+    - - button "remove attachment"
+    - - paragraph: alpha draft
+    - - paragraph: second line more
+    + - paragraph: bravo draft
+    - - button "Mode — Edit"
+    -   - text: Edit
+    - - button "effort High"
+    -   - text: effort High
+    + - button "Mode — Auto · built-in"
+    +   - text: Auto
+    + - button "effort Medium"
+    +   - text: effort Medium
+    -   - text: Sonnet
+    +   - text: Default
+
+## and back
+  editor:
+    <p>alpha draft</p><p>second line more!</p>
+  screen:
+    - - paragraph: bravo draft
+    + - text: notes.md MD
+    + - button "remove attachment"
+    + - paragraph: alpha draft
+    + - paragraph: second line more!
+    - - button "Mode — Auto · built-in"
+    -   - text: Auto
+    - - button "effort Medium"
+    -   - text: effort Medium
+    + - button "Mode — Edit"
+    +   - text: Edit
+    + - button "effort High"
+    +   - text: effort High
+    -   - text: Default
+    +   - text: Sonnet
+
+## reload
+  GET /api/subscriptions -> 200
+  GET /api/projects/proj/personas -> 200
+  GET /api/models?harness=claude -> 200
+  GET /api/projects/proj/personas -> 200
+  GET /api/models?harness=claude -> 200
+
+## send clears the draft
+  ws {"type":"send-message","chatId":"chat_alpha","text":"alpha draft\nsecond line more!","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}],"effort":"high","sendMode":"steer","clientId":"send-1"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    chat_bravo {"html":"<p>bravo draft</p>","images":[]}
+  screen:
+    - - text: notes.md MD
+    - - button "remove attachment"
+    - - paragraph: alpha draft
+    - - paragraph: second line more!
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## reload again
+  GET /api/subscriptions -> 200
+  GET /api/projects/proj/personas -> 200
+  GET /api/models?harness=claude -> 200
+  GET /api/projects/proj/personas -> 200
+  GET /api/models?harness=claude -> 200
+
+## Bravo still has its own
+  editor:
+    <p>bravo draft</p>
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: bravo draft
+    - - button "Mode — Edit"
+    -   - text: Edit
+    - - button "effort High"
+    -   - text: effort High
+    + - button "Mode — Auto · built-in"
+    +   - text: Auto
+    + - button "effort Medium"
+    +   - text: effort Medium
+    -   - text: Sonnet
+    +   - text: Default
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## deleting the text deletes the draft
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - paragraph: bravo draft
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## opening a chat does not steal the caret from another field
+  focus:
+    elsewhere: elsewhere
+  screen:
+    - - button "Mode — Auto · built-in"
+    -   - text: Auto
+    - - button "effort Medium"
+    -   - text: effort Medium
+    + - button "Mode — Edit"
+    +   - text: Edit
+    + - button "effort High"
+    +   - text: effort High
+    -   - text: Default
+    +   - text: Sonnet
+
+## still in the other field
+  elsewhere

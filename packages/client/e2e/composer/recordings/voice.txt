@@ -1,0 +1,232 @@
+## tap: it stays on
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - text: Listening…
+    - status: Dictating
+    - button "Attach"
+    - button "Stop dictating (or release)" [pressed]
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## a guess, still in flight
+  screen:
+    - - text: Listening…
+    + - text: hello wor
+
+## it settles
+  editor:
+    <p>hello world </p>
+  drafts:
+    chat_alpha {"html":"<p>hello world </p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    - - text: hello wor
+    + - paragraph: hello world
+    + - text: Listening…
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## another phrase, spaced
+  editor:
+    <p>hello world and more </p>
+  drafts:
+    chat_alpha {"html":"<p>hello world and more </p>","images":[]}
+  screen:
+    - - paragraph: hello world
+    + - paragraph: hello world and more
+
+## typed text first, then speech
+  editor:
+    <p>hello world and more typed spoken </p>
+  drafts:
+    chat_alpha {"html":"<p>hello world and more typed spoken </p>","images":[]}
+  screen:
+    - - paragraph: hello world and more
+    + - paragraph: hello world and more typed spoken
+
+## tap again: off
+  screen:
+    - - text: Listening…
+    - - status: Dictating
+    + - status
+    - - button "Stop dictating (or release)" [pressed]
+    + - button "Dictate — tap to toggle, hold to talk (F9)"
+
+## so far
+  mic: start stop
+
+## hold the button, then let go
+  editor:
+    <p>hello world and more typed spoken while held </p>
+  drafts:
+    chat_alpha {"html":"<p>hello world and more typed spoken while held </p>","images":[]}
+  screen:
+    - - paragraph: hello world and more typed spoken
+    + - paragraph: hello world and more typed spoken while held
+
+## held
+  mic: start stop
+
+## hold F9
+  editor:
+    <p>hello world and more typed spoken while held push to talk </p>
+  drafts:
+    chat_alpha {"html":"<p>hello world and more typed spoken while held push to talk </p>","images":[]}
+  screen:
+    - - paragraph: hello world and more typed spoken while held
+    - - status
+    + - paragraph: hello world and more typed spoken while held push to talk
+    + - text: Listening…
+    + - status: Dictating
+    - - button "Dictate — tap to toggle, hold to talk (F9)"
+    + - button "Stop dictating (or release)" [pressed]
+
+## let go
+  screen:
+    - - text: Listening…
+    - - status: Dictating
+    + - status
+    - - button "Stop dictating (or release)" [pressed]
+    + - button "Dictate — tap to toggle, hold to talk (F9)"
+
+## F9
+  mic: start stop
+
+## sending closes the mic
+  ws {"type":"send-message","chatId":"chat_alpha","text":"hello world and more typed spoken while held push to talk","effort":"high","sendMode":"steer","clientId":"send-1"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - paragraph: hello world and more typed spoken while held push to talk
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## sent
+  mic: start stop
+
+## so does leaving the chat
+  screen:
+    - - button "Mode — Edit"
+    -   - text: Edit
+    - - button "effort High"
+    -   - text: effort High
+    + - button "Mode — Auto · built-in"
+    +   - text: Auto
+    + - button "effort Medium"
+    +   - text: effort Medium
+    -   - text: Sonnet
+    +   - text: Default
+
+## left
+  mic: start stop
+
+## from the options menu
+  focus:
+    nothing
+  screen:
+    - - status
+    + - text: Listening…
+    + - status: Dictating
+    - - button "Dictate — tap to toggle, hold to talk (F9)"
+    + - button "Stop dictating (or release)" [pressed]
+
+## the mic is refused
+  screen:
+    + - alert:
+    +   - text: Microphone access was blocked. Allow it and try again.
+    +   - button "Dismiss"
+    - - text: Listening…
+    - - status: Dictating
+    + - status
+    - - button "Stop dictating (or release)" [pressed]
+    + - button "Dictate — tap to toggle, hold to talk (F9)"
+
+## dismiss
+  screen:
+    - - alert:
+    -   - text: Microphone access was blocked. Allow it and try again.
+    -   - button "Dismiss"
+
+## a plugin brings its own engine
+  focus:
+    composer: Composer options
+  screen:
+    + - menu:
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Auto"
+    +     - text: Mode & posture Auto
+    +   - button "Effort Medium"
+    +   - button "Model Default"
+    +     - text: Model Default
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Voice engines… 4 engines"
+    +     - text: Voice engines… 4 engines
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## voice engines
+  focus:
+    nothing
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Auto"
+    -     - text: Mode & posture Auto
+    -   - button "Effort Medium"
+    -   - button "Model Default"
+    -     - text: Model Default
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Voice engines… 4 engines"
+    -     - text: Voice engines… 4 engines
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Voice engines Dictation
+    +   - button "Browser speech recognition"
+    +     - text: Browser speech recognition
+    +   - button "Demo recogniser"
+    +   - button "Broken recogniser no model installed" [disabled]
+    +   - text: Speech
+    +   - button "Browser voice"
+    +     - text: Browser voice
+
+## pick it
+  focus:
+    menu: Demo recogniser
+  screen:
+    -     - text: Browser speech recognition
+    +     - text: Demo recogniser

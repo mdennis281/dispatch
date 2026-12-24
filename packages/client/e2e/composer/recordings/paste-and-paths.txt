@@ -1,0 +1,173 @@
+## paste plain text with line breaks
+  editor:
+    <p>one</p><p>two</p><p>three</p>
+  focus:
+    the box
+  drafts:
+    chat_alpha {"html":"<p>one</p><p>two</p><p>three</p>","images":[]}
+  screen:
+    - paragraph: one
+    - paragraph: two
+    - paragraph: three
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send"
+      - text: Send
+
+## paste a link from a page: markdown, literally
+  editor:
+    <p>See [the &lt;docs&gt;](https://example.com/a?b=1&amp;c=2)<br>https://example.com<br>end</p>
+  drafts:
+    chat_alpha {"html":"<p>See [the &lt;docs&gt;](https://example.com/a?b=1&amp;c=2)<br>https://example.com<br>end</p>","images":[]}
+  screen:
+    - - paragraph: one
+    - - paragraph: two
+    - - paragraph: three
+    + - paragraph: See [the <docs>](https://example.com/a?b=1&c=2) https://example.com end
+
+## paste rich text without a link: ProseMirror's own handling
+  editor:
+    <p>plain <strong>bold</strong></p>
+  drafts:
+    chat_alpha {"html":"<p>plain <strong>bold</strong></p>","images":[]}
+  screen:
+    - - paragraph: See [the <docs>](https://example.com/a?b=1&c=2) https://example.com end
+    + - paragraph:
+    +   - text: plain
+    +   - strong: bold
+
+## drop an editor tab: its path
+  editor:
+    <p>C:/work/a b.ts<br>C:/work/c.ts </p>
+  drafts:
+    chat_alpha {"html":"<p>C:/work/a b.ts<br>C:/work/c.ts </p>","images":[]}
+  screen:
+    - - paragraph:
+    -   - text: plain
+    -   - strong: bold
+    + - paragraph: C:/work/a b.ts C:/work/c.ts
+
+## drop a path as text, on the toolbar
+  editor:
+    <p>C:/work/a b.ts<br>C:/work/c.ts /home/me/notes.md </p>
+  drafts:
+    chat_alpha {"html":"<p>C:/work/a b.ts<br>C:/work/c.ts /home/me/notes.md </p>","images":[]}
+  screen:
+    - - paragraph: C:/work/a b.ts C:/work/c.ts
+    + - paragraph: C:/work/a b.ts C:/work/c.ts /home/me/notes.md
+
+## drop a word: not ours
+  (nothing)
+
+## open the path picker: it starts in the chat's worktree
+  GET /api/fs/list?path=C%3A%2Fwork%2Fworktrees%2Falpha -> 200
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    dialog: INPUT
+  drafts:
+    (none)
+  screen:
+    - - paragraph: C:/work/a b.ts C:/work/c.ts /home/me/notes.md
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+    + - dialog "Insert file paths":
+    +   - banner:
+    +     - heading "Insert file paths" [level=2]
+    +     - button "Close"
+    +   - button "C:"
+    +     - text: "C:"
+    +   - button "Back" [disabled]
+    +   - button "Forward" [disabled]
+    +   - button "Up one level"
+    +   - textbox "Search this folder…"
+    +   - button "Show hidden files"
+    +   - button "Refresh"
+    +   - button "C:/"
+    +   - button "work"
+    +   - button "worktrees"
+    +   - button "alpha"
+    +   - listbox "Files and folders":
+    +     - option "src Jan 5, 2020":
+    +       - text: src Jan 5, 2020
+    +     - option "notes.md 1.2 KB Jan 5, 2020":
+    +       - text: notes.md 1.2 KB Jan 5, 2020
+    +     - option "todo.txt 1.2 KB Jan 5, 2020":
+    +       - text: todo.txt 1.2 KB Jan 5, 2020
+    +   - contentinfo:
+    +     - text: open / choose
+    +     - button "Cancel"
+    +     - button "Select" [disabled]
+
+## choose two: inserted with the server's separators
+  editor:
+    <p>C:\work\worktrees\alpha\notes.md<br>C:\work\worktrees\alpha\todo.txt </p>
+  focus:
+    the box
+  drafts:
+    chat_alpha {"html":"<p>C:\\work\\worktrees\\alpha\\notes.md<br>C:\\work\\worktrees\\alpha\\todo.txt </p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: C:\work\worktrees\alpha\notes.md C:\work\worktrees\alpha\todo.txt
+    - - button "Send" [disabled]
+    + - button "Send"
+    - - dialog "Insert file paths":
+    -   - banner:
+    -     - heading "Insert file paths" [level=2]
+    -     - button "Close"
+    -   - button "C:"
+    -     - text: "C:"
+    -   - button "Back" [disabled]
+    -   - button "Forward" [disabled]
+    -   - button "Up one level"
+    -   - textbox "Search this folder…"
+    -   - button "Show hidden files"
+    -   - button "Refresh"
+    -   - button "C:/"
+    -   - button "work"
+    -   - button "worktrees"
+    -   - button "alpha"
+    -   - listbox "Files and folders":
+    -     - option "src Jan 5, 2020":
+    -       - text: src Jan 5, 2020
+    -     - option "notes.md 1.2 KB Jan 5, 2020":
+    -       - text: notes.md 1.2 KB Jan 5, 2020
+    -     - option "todo.txt 1.2 KB Jan 5, 2020":
+    -       - text: todo.txt 1.2 KB Jan 5, 2020
+    -   - contentinfo:
+    -     - text: open / choose
+    -     - button "Cancel"
+    -     - button "Select" [disabled]
+
+## open it from a chat with no worktree, and cancel
+  GET /api/fs/list?path=C%3A%2Fwork%2Fcomposer-fixture -> 200
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    nothing
+  screen:
+    - - paragraph: C:\work\worktrees\alpha\notes.md C:\work\worktrees\alpha\todo.txt
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Mode — Edit"
+    -   - text: Edit
+    - - button "effort High"
+    -   - text: effort High
+    + - button "Mode — Auto · built-in"
+    +   - text: Auto
+    + - button "effort Medium"
+    +   - text: effort Medium
+    -   - text: Sonnet
+    +   - text: Default
+    - - button "Send"
+    + - button "Send" [disabled]

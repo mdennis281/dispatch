@@ -1,0 +1,138 @@
+## type a slash
+  GET /api/chats/chat_alpha/commands -> 200
+  editor:
+    <p>/</p>
+  focus:
+    the box
+  drafts:
+    chat_alpha {"html":"<p>/</p>","images":[]}
+  screen:
+    - listbox "Commands":
+      - option "/compact <focus> Summarise the context built-in" [selected]
+      - option "/review Review a pull request project"
+      - option "/release Cut a release global"
+      - option "/investigate-logs Read the server log dispatch"
+    - paragraph: /
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send"
+      - text: Send
+
+## filter
+  editor:
+    <p>/re</p>
+  drafts:
+    chat_alpha {"html":"<p>/re</p>","images":[]}
+  screen:
+    -   - option "/compact <focus> Summarise the context built-in" [selected]
+    +   - option "/release Cut a release global" [selected]
+    -   - option "/release Cut a release global"
+    - - paragraph: /
+    + - paragraph: /re
+
+## down, down, up
+  screen:
+    -   - option "/release Cut a release global" [selected]
+    -   - option "/review Review a pull request project"
+    +   - option "/release Cut a release global"
+    +   - option "/review Review a pull request project" [selected]
+
+## Enter picks
+  editor:
+    <p>/review </p>
+  drafts:
+    chat_alpha {"html":"<p>/review </p>","images":[]}
+  screen:
+    - - listbox "Commands":
+    -   - option "/release Cut a release global"
+    -   - option "/review Review a pull request project" [selected]
+    -   - option "/investigate-logs Read the server log dispatch"
+    - - paragraph: /re
+    + - paragraph: /review
+
+## arguments do not reopen it
+  editor:
+    <p>/review 42</p>
+  drafts:
+    chat_alpha {"html":"<p>/review 42</p>","images":[]}
+  screen:
+    - - paragraph: /review
+    + - paragraph: /review 42
+
+## the pick was saved: away and back, then type
+  GET /api/chats/chat_alpha/commands -> 200
+  editor:
+    <p>/compact x</p>
+  drafts:
+    chat_alpha {"html":"<p>/compact x</p>","images":[]}
+  screen:
+    - - paragraph: /review 42
+    + - paragraph: /compact x
+
+## send it
+  ws {"type":"send-message","chatId":"chat_alpha","text":"/compact x","effort":"high","sendMode":"steer","clientId":"send-1"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - paragraph: /compact x
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## Escape closes it and keeps the text
+  GET /api/chats/chat_alpha/commands -> 200
+  editor:
+    <p>/rev</p>
+  drafts:
+    chat_alpha {"html":"<p>/rev</p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: /rev
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## no match: Ctrl+Enter still sends
+  ws {"type":"send-message","chatId":"chat_alpha","text":"/revzzz","effort":"high","sendMode":"steer","clientId":"send-2"}
+  GET /api/chats/chat_alpha/commands -> 200
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - paragraph: /rev
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## pick with the mouse
+  GET /api/chats/chat_alpha/commands -> 200
+  editor:
+    <p>/release </p>
+  drafts:
+    chat_alpha {"html":"<p>/release </p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: /release
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## mid-message it stays shut
+  editor:
+    <p>/release and /review too</p>
+  drafts:
+    chat_alpha {"html":"<p>/release and /review too</p>","images":[]}
+  screen:
+    - - paragraph: /release
+    + - paragraph: /release and /review too

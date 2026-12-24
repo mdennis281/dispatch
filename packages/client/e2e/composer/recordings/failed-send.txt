@@ -1,0 +1,102 @@
+## send text and a file
+  ws {"type":"send-message","chatId":"chat_alpha","text":"lost line one\nlost line two","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}],"effort":"high","sendMode":"steer","clientId":"send-1"}
+  POST /api/chats/chat_alpha/assets {"data":"data:text/markdown;base64,(38 chars)","mimeType":"text/markdown","filename":"notes.md"} -> 200
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## Edit puts both back
+  editor:
+    <p>lost line one<br>lost line two</p>
+  drafts:
+    chat_alpha {"html":"<p>lost line one<br>lost line two</p>","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - text: notes.md MD
+    + - button "remove attachment"
+    + - paragraph: lost line one lost line two
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## send it again
+  ws {"type":"send-message","chatId":"chat_alpha","text":"lost line one\nlost line two","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}],"effort":"high","sendMode":"steer","clientId":"send-2"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - text: notes.md MD
+    - - button "remove attachment"
+    - - paragraph: lost line one lost line two
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## start another message, then Edit: appended below
+  editor:
+    <p>already typing<br>lost line one<br>lost line two</p>
+  drafts:
+    chat_alpha {"html":"<p>already typing<br>lost line one<br>lost line two</p>","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - text: notes.md MD
+    + - button "remove attachment"
+    + - paragraph: already typing lost line one lost line two
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## clear, and send only a file
+  ws {"type":"send-message","chatId":"chat_alpha","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}],"effort":"high","sendMode":"steer","clientId":"send-3"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - text: notes.md MD
+    - - button "remove attachment"
+    - - paragraph: already typing lost line one lost line two
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## Edit brings back the file alone
+  focus:
+    nothing
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}]}
+  screen:
+    + - text: notes.md MD
+    + - button "remove attachment"
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## a send nobody has answered yet
+  ws {"type":"send-message","chatId":"chat_alpha","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}],"effort":"high","sendMode":"steer","clientId":"send-4"}
+  focus:
+    composer: Send
+  drafts:
+    (none)
+  screen:
+    - - text: notes.md MD
+    - - button "remove attachment"
+    - - button "Send"
+    + - button "Send" [disabled]

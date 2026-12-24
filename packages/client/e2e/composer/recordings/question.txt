@@ -1,0 +1,135 @@
+## the box is a stub, the controls are live
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    elsewhere: Echo questionAwaiting input · 5h
+  drafts:
+    (none)
+  screen:
+    - button "Answer the question above, or double-click to type a message anyway"
+      - text: Answer the question above double-click to type
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## the controls still work
+  ws {"type":"set-effort","chatId":"chat_echo","effort":"low"}
+  focus:
+    nothing
+  screen:
+    - - button "effort High"
+    -   - text: effort High
+    + - button "effort Low"
+    +   - text: effort Low
+    + - text: high
+
+## one click points at the card
+  focus:
+    composer: Answer the question above, or double-click to type a message anyway
+
+## one tap here and one on the next chat are not a double tap
+  screen:
+    - - button "effort Low"
+    -   - text: effort Low
+    - - text: high
+    + - button "effort High"
+    +   - text: effort High
+
+## back to Echo
+  focus:
+    elsewhere: Echo questionAwaiting input · 5h
+  screen:
+    - - button "effort High"
+    -   - text: effort High
+    + - button "effort Low"
+    +   - text: effort Low
+    + - text: high
+
+## a double click hands the box back, focused
+  focus:
+    the box
+  screen:
+    - - button "Answer the question above, or double-click to type a message anyway"
+    -   - text: Answer the question above double-click to type
+    + - paragraph: Message agent — Ctrl+↵ to send
+
+## type
+  editor:
+    <p>about that</p>
+  drafts:
+    chat_echo {"html":"<p>about that</p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: about that
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## clear it: still handed back, for this question
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - paragraph: about that
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## a second question arrives behind the first
+  (nothing)
+
+## the first is answered: the second stands it down again
+  focus:
+    nothing
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - button "Answer the question above, or double-click to type a message anyway"
+    +   - text: Answer the question above double-click to type
+
+## an attachment brings the box back
+  POST /api/chats/chat_echo/assets {"data":"data:text/markdown;base64,(38 chars)","mimeType":"text/markdown","filename":"evidence.md"} -> 200
+  drafts:
+    chat_echo {"html":"","images":[{"id":"asset_1","path":"assets/1-evidence.md","mimeType":"text/markdown","alt":"evidence.md"}]}
+  screen:
+    - - button "Answer the question above, or double-click to type a message anyway"
+    -   - text: Answer the question above double-click to type
+    + - text: evidence.md MD
+    + - button "remove attachment"
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## away and back: a draft is never hidden
+  focus:
+    the box
+
+## remove it: stub again
+  focus:
+    nothing
+  drafts:
+    (none)
+  screen:
+    - - text: evidence.md MD
+    - - button "remove attachment"
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - button "Answer the question above, or double-click to type a message anyway"
+    +   - text: Answer the question above double-click to type
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## answered
+  screen:
+    - - button "Answer the question above, or double-click to type a message anyway"
+    -   - text: Answer the question above double-click to type
+    + - paragraph: Message agent — Ctrl+↵ to send

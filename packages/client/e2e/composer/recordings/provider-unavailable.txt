@@ -1,0 +1,155 @@
+## the banner
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - status:
+      - text: claude is not available — its provider plugin is disabled or not installed. Switch provider to keep going, or bring this one back.
+      - button "Switch to Codex"
+        - text: Switch to Codex
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## nothing sends and the draft stays
+  editor:
+    <p>keep me</p>
+  focus:
+    composer: Send
+  drafts:
+    chat_alpha {"html":"<p>keep me</p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: keep me
+
+## the model menu lists the missing provider
+  GET /api/subscriptions -> 200
+  focus:
+    composer: Model
+  screen:
+    - - button "Model"
+    + - button "Model" [expanded]
+    + - menu:
+    +   - text: Provider
+    +   - button "claude not available" [disabled]
+    +     - text: claude
+    +     - text: not available
+    +   - button "codex 1.2.3"
+    +     - text: codex 1.2.3
+    +   - button "goose not installed" [disabled]
+    +     - text: goose not installed
+    +   - text: Model · claude
+    +   - button "Use default · Provider default provider"
+    +     - text: Use default · Provider default provider
+    +   - button "Default recommended"
+    +     - text: Default recommended
+    +   - button "Opus deepest"
+    +     - text: Opus deepest
+    +   - button "Sonnet balanced"
+    +     - text: Sonnet
+    +     - text: balanced
+    +   - button "Haiku fast"
+    +     - text: Haiku fast
+
+## close it
+  screen:
+    - - button "Model" [expanded]
+    + - button "Model"
+    - - menu:
+    -   - text: Provider
+    -   - button "claude not available" [disabled]
+    -     - text: claude
+    -     - text: not available
+    -   - button "codex 1.2.3"
+    -     - text: codex 1.2.3
+    -   - button "goose not installed" [disabled]
+    -     - text: goose not installed
+    -   - text: Model · claude
+    -   - button "Use default · Provider default provider"
+    -     - text: Use default · Provider default provider
+    -   - button "Default recommended"
+    -     - text: Default recommended
+    -   - button "Opus deepest"
+    -     - text: Opus deepest
+    -   - button "Sonnet balanced"
+    -     - text: Sonnet
+    -     - text: balanced
+    -   - button "Haiku fast"
+    -     - text: Haiku fast
+
+## the provider comes back
+  GET /api/subscriptions -> 200
+  screen:
+    - - status:
+    -   - text: claude is not available — its provider plugin is disabled or not installed. Switch provider to keep going, or bring this one back.
+    -   - button "Switch to Codex"
+    -     - text: Switch to Codex
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## and the draft sends
+  ws {"type":"send-message","chatId":"chat_alpha","text":"keep me","effort":"high","sendMode":"steer","clientId":"send-1"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - - paragraph: keep me
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## it goes again
+  GET /api/subscriptions -> 200
+  screen:
+    + - status:
+    +   - text: claude is not available — its provider plugin is disabled or not installed. Switch provider to keep going, or bring this one back.
+    +   - button "Switch to Codex"
+    +     - text: Switch to Codex
+
+## switch from the banner
+  ws {"type":"set-harness","chatId":"chat_alpha","harness":"codex"}
+  GET /api/models?harness=codex -> 200
+  focus:
+    nothing
+  screen:
+    - - status:
+    -   - text: claude is not available — its provider plugin is disabled or not installed. Switch provider to keep going, or bring this one back.
+    -   - button "Switch to Codex"
+    -     - text: Switch to Codex
+    -   - text: Sonnet
+    +   - text: GPT Large
+
+## a chat with no provider at all
+  screen:
+    + - status:
+    +   - text: No provider is chosen for this chat. Switch provider to keep going, or bring this one back.
+    +   - button "Switch to Codex"
+    +     - text: Switch to Codex
+    -   - text: GPT Large
+    +   - text: Provider default
+
+## nothing else is available either
+  GET /api/subscriptions -> 200
+  screen:
+    -   - text: No provider is chosen for this chat. Switch provider to keep going, or bring this one back.
+    -   - button "Switch to Codex"
+    -     - text: Switch to Codex
+    +   - text: No provider is chosen for this chat. No other provider is available — enable one in Settings → Plugins.
