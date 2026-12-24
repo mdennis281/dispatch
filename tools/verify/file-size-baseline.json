@@ -21,7 +21,7 @@
     "packages/server/src/services/git.ts": 1075,
     "packages/server/src/services/github.ts": 2751,
     "packages/server/src/services/inspect.ts": 1326,
-    "packages/server/src/services/mcp/manager-mcp.ts": 4501,
+    "packages/server/src/services/mcp/manager-mcp.ts": 1052,
     "packages/server/src/services/memory.ts": 1412,
     "packages/server/src/services/metrics.ts": 2112,
     "packages/server/src/services/pr-review-watcher.ts": 1066,
