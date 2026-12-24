@@ -23,10 +23,10 @@ export function registerCommandRoutes(app: FastifyInstance): void {
   app.get<{ Params: { chatId: string } }>(
     "/api/chats/:chatId/commands",
     async (req, reply) => {
-      const chat = await store.getChat(req.params.chatId).catch(() => null);
+      const chat = await store.chatOrNull(req.params.chatId);
       if (!chat) return reply.code(404).send({ error: "chat not found" });
       const project = chat.projectId
-        ? await store.getProject(chat.projectId).catch(() => null)
+        ? await store.projectOrNull(chat.projectId)
         : null;
       const cwd = project ? chatRoot(chat, project) : (chat.worktrees[0] ?? null);
       return slashCommands.catalog(cwd ?? null, chat.projectId ?? null);

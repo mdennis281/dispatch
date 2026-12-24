@@ -155,7 +155,7 @@ export class MemoryHistoryService {
       commits: [],
     });
 
-    const project = await this.store.getProject(projectId).catch(() => null);
+    const project = await this.store.projectOrNull(projectId);
     if (!project) return unavailable("no such project");
 
     const memoryDir = this.projectConfig.getConfig(projectId)?.memoryDir;

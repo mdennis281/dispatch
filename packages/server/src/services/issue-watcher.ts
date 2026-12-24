@@ -72,7 +72,7 @@ export interface IssueWatcherOptions {
     Store,
     | "listProjects"
     | "getProject"
-    | "getSettings"
+    | "settingsOrNull"
     | "listIssueClaims"
     | "claimIssues"
     | "updateIssueClaim"
@@ -236,7 +236,7 @@ export class IssueWatcher {
   }
 
   private async globallyEnabled(): Promise<boolean> {
-    const settings = await this.store.getSettings().catch(() => null);
+    const settings = await this.store.settingsOrNull();
     return settings?.issueWatcher?.enabled ?? true;
   }
 

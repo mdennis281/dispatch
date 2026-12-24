@@ -61,7 +61,7 @@ export type ReviewerStore = Pick<Store, "getReviewer">;
  * function is pure and runs in the client too. This is where the chain is
  * completed.
  */
-export type ReviewerPolicyStore = ReviewerStore & Pick<Store, "getSettings">;
+export type ReviewerPolicyStore = ReviewerStore & Pick<Store, "settingsOrNull">;
 
 /** The reviewer as the rest of the server should see it: one policy, one token. */
 export interface ReviewerResolution {
@@ -99,7 +99,7 @@ export async function resolveReviewer(
   const policy = applyReviewAgentDefaults(
     pr.reviewAgent,
     project.workflow?.pr?.reviewAgent,
-    (await store.getSettings().catch(() => null))?.reviewAgent,
+    (await store.settingsOrNull())?.reviewAgent,
   );
   if (!policy.enabled || policy.identity !== "dedicated") return { policy };
 

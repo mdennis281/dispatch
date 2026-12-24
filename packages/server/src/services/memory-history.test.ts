@@ -16,7 +16,7 @@ const MEMORY_DIR = `${REPO}/.dispatch/memory`;
 /** Store stub — history only reads the project's repoPath. */
 function fakeStore(repoPath: string | null): Store {
   return {
-    getProject: async (id: string) =>
+    projectOrNull: async (id: string) =>
       repoPath ? ({ id, repoPath, name: id, defaultBranch: "main" } as never) : null,
   } as unknown as Store;
 }
