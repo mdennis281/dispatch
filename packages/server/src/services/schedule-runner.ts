@@ -47,6 +47,10 @@ import { clearSweepTimer, setSweepTimer } from "./sweep-timer.js";
 import { alreadyLogged, logger, traced } from "../log.js";
 
 const log = logger("schedules");
+/** The sweep ticks every 30s; a record that stays unreadable is one line per this long. */
+const FAULT_EVERY = { every: 10 * 60_000 };
+/** Shown as the schedule's last skip while a launch is held, and if the held slot is let go. */
+const HELD = "the previous run's record could not be read, so it may still be going (Run now starts one anyway)";
 
 /** How often the timer ticks. Each schedule then decides whether it is due. */
 export const SCHEDULE_TICK_MS = 30_000;
@@ -70,7 +74,7 @@ export interface ScheduleSpawn {
 export interface ScheduleRunnerOptions {
   store: Pick<
     Store,
-    "listProjects" | "listChats" | "chatOrNull" | "listScheduleStates" | "getScheduleState" | "saveScheduleState"
+    "listProjects" | "listChats" | "getChat" | "listScheduleStates" | "getScheduleState" | "saveScheduleState"
   >;
   /** The project's loaded schedules. */
   schedulesFor: (projectId: string) => Schedule[];
@@ -109,6 +113,12 @@ export class ScheduleRunner {
   private timer: unknown;
   private running = false;
   private disposed = false;
+  /**
+   * Schedule → the slot last held over an unreadable previous run. In memory on purpose: it
+   * is what tells "held by a running server" from "missed while the server was off", and
+   * after a restart the second is the truth.
+   */
+  private readonly held = new Map<string, number>();
   /** Passes and manual runs go one at a time, so two can't both claim a slot. */
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -213,9 +223,13 @@ export class ScheduleRunner {
     for (const project of realProjects(await this.store.listProjects().catch(() => []))) {
       const schedules = this.opts.schedulesFor(project.id);
       if (!schedules.length) continue;
-      const states = new Map(
-        (await this.store.listScheduleStates(project.id).catch(() => [])).map((s) => [s.scheduleId, s]),
-      );
+      // Skipped on a fault, never read as "no state": that is a first sighting, which
+      // writes a fresh row over the one that knew the last run and the last slot.
+      const rows = await this.store
+        .listScheduleStates(project.id)
+        .catch(log.fallback(null, "schedule state unreadable, project skipped", { projectId: project.id }, FAULT_EVERY));
+      if (!rows) continue;
+      const states = new Map(rows.map((s) => [s.scheduleId, s]));
       for (const schedule of schedules) {
         if (this.disposed) return out;
         const outcome = await this.check(project.id, schedule, states.get(schedule.id) ?? null);
@@ -251,11 +265,26 @@ export class ScheduleRunner {
     // would find every slot since it was switched off "missed" and fire a
     // catch-up the moment the box is ticked.
     if (!schedule.enabled) return pass("disabled");
+    const key = `${projectId}|${schedule.id}`;
     if (due.action === "skip") {
+      // Held past its grace with catch-up off: let go, but not as "Dispatch was not running".
+      if (this.held.get(key) === due.slot) return pass(HELD);
       const n = due.missed >= MISSED_COUNT_CAP ? `${MISSED_COUNT_CAP}+` : String(due.missed);
       return pass(`missed ${n} run${due.missed === 1 ? "" : "s"} while Dispatch was not running (catch-up is off)`);
     }
-    const last = state.lastChatId ? await this.store.chatOrNull(state.lastChatId) : null;
+    let last: Chat | null;
+    try {
+      last = state.lastChatId ? await this.store.getChat(state.lastChatId) : null;
+    } catch (err) {
+      // "Can't tell" is not "finished": launching here put a second run on top of a live
+      // one. The slot is not consumed, so the next tick asks again. Said on the state too:
+      // a record that never reads again holds the schedule for good, and the pane is where
+      // somebody would look for why.
+      log.log("warn", "previous run unreadable, launch held", { ...base, chatId: state.lastChatId, err }, FAULT_EVERY);
+      this.held.set(key, due.slot);
+      if (state.lastSkip !== HELD) await this.store.saveScheduleState({ ...state, lastSkip: HELD });
+      return { ...base, action: "wait" };
+    }
     if (stillGoing(last)) return pass("the previous run was still going");
 
     try {

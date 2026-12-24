@@ -1226,7 +1226,7 @@ export function createServices(
       bus,
       configFor: (projectId) => projectConfig.getIssues(projectId),
       trackerFor: (projectId) => issues.forProject(projectId),
-      chatExists: async (chatId) => !!(await store.chatOrNull(chatId)),
+      chatExists: async (chatId) => !!(await store.getChat(chatId)), // strict: a reject keeps the claim
       // Only the INSTALLED app polls. Stable and dev share config/ (both would
       // see a project enrolled) but not data/ (neither sees the other's
       // claims), so a dev checkout polling too would race stable for every
@@ -1706,7 +1706,7 @@ export function createServices(
     // parent came up `auto`/`medium`.) Project/app defaults are for chats
     // started from the UI, not for a child silently changing runtimes
     // underneath its parent.
-    const parent = await store.chatOrNull(parentChatId);
+    const parent = await store.getChat(parentChatId); // strict: unread, a `plan` parent's child came up `auto`
     // A parent that names no provider hands none down; the child then needs
     // the request, the project or the app to name one, and `createChat` says
     // so clearly when none does.

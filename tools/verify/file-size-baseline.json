@@ -31,7 +31,7 @@
     "packages/server/src/services/terminal.ts": 2881,
     "packages/server/src/services/worktree.ts": 1735,
     "packages/server/src/store/db.ts": 1198,
-    "packages/server/src/store/index.ts": 2699,
+    "packages/server/src/store/index.ts": 2680,
     "packages/shared/src/domain.ts": 1541,
     "packages/shared/src/harness.ts": 1028,
     "packages/shared/src/plugin-api.ts": 1120,

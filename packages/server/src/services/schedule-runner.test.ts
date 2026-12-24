@@ -35,7 +35,7 @@ function harness(opts: { schedules?: Schedule[]; now: number; active?: boolean; 
   const store: ScheduleRunnerOptions["store"] = {
     listProjects: async () => [project],
     listChats: async () => [...chats.values()],
-    chatOrNull: async (id: string) => chats.get(id) ?? null,
+    getChat: async (id: string) => chats.get(id) ?? null,
     listScheduleStates: async () => [...states.values()],
     getScheduleState: async (_p: string, sid: string) => states.get(sid) ?? null,
     saveScheduleState: async (s: ScheduleState) => {
@@ -71,6 +71,7 @@ function harness(opts: { schedules?: Schedule[]; now: number; active?: boolean; 
 
   return {
     runner,
+    store,
     states,
     spawned,
     setNow: (t: number) => (now = t),
@@ -147,6 +148,70 @@ describe("ScheduleRunner", () => {
     expect(out).toMatchObject({ action: "skipped", reason: "the previous run was still going" });
     expect(h.spawned).toHaveLength(1);
     expect(h.states.get("audit")!.lastFireAt).toBe(at("2026-11-04T09:00:00Z"));
+  });
+
+  it("keeps a schedule's history when its state cannot be read", async () => {
+    const h = harness({ now: at("2026-11-03T08:00:00Z") });
+    await h.runner.sweep();
+    h.setNow(at("2026-11-03T09:00:05Z"));
+    await h.runner.sweep(); // chat-1
+    const before = { ...h.states.get("audit") };
+    const read = h.store.listScheduleStates;
+    h.store.listScheduleStates = async () => {
+      throw new Error("SQLITE_BUSY");
+    };
+    expect(await h.runner.sweep()).toEqual([]);
+    // Not overwritten with a first sighting, which forgets the last slot and run.
+    expect(h.states.get("audit")).toEqual(before);
+    h.store.listScheduleStates = read;
+    expect((await h.runner.sweep())[0]).toMatchObject({ action: "wait" });
+  });
+
+  it("holds a launch while the previous run cannot be read, then takes the slot", async () => {
+    const h = harness({ now: at("2026-11-03T08:00:00Z") });
+    await h.runner.sweep();
+    h.setNow(at("2026-11-03T09:00:05Z"));
+    await h.runner.sweep(); // chat-1, still running
+    h.setNow(at("2026-11-04T09:00:05Z"));
+    const read = h.store.getChat;
+    h.store.getChat = async () => {
+      throw new Error("EBUSY");
+    };
+    expect((await h.runner.sweep())[0]).toMatchObject({ action: "wait" });
+    expect(h.spawned).toHaveLength(1);
+    // Said where a person would look, with the slot still open.
+    expect(h.states.get("audit")).toMatchObject({
+      lastSkip: expect.stringMatching(/could not be read/),
+      lastFireAt: at("2026-11-03T09:00:00Z"),
+    });
+
+    // Long past the slot's grace: catch-up is on, so it still runs once it can tell.
+    h.setNow(at("2026-11-04T11:00:00Z"));
+    expect((await h.runner.sweep())[0]).toMatchObject({ action: "wait" });
+    h.store.getChat = read;
+    h.setStatus("chat-1", "idle");
+    expect((await h.runner.sweep())[0]).toMatchObject({ action: "fired" });
+    expect(h.states.get("audit")!.lastSkip).toBeUndefined();
+  });
+
+  it("with catch-up off, lets a held slot go for the real reason, not as downtime", async () => {
+    const h = harness({ now: at("2026-11-03T08:00:00Z"), schedules: [schedule({ catchUp: false })] });
+    await h.runner.sweep();
+    h.setNow(at("2026-11-03T09:00:05Z"));
+    await h.runner.sweep(); // chat-1
+    h.store.getChat = async () => {
+      throw new Error("EBUSY");
+    };
+    h.setNow(at("2026-11-04T09:00:05Z"));
+    expect((await h.runner.sweep())[0]).toMatchObject({ action: "wait" });
+    h.setNow(at("2026-11-04T09:03:00Z"));
+    const [out] = await h.runner.sweep();
+    expect(out).toMatchObject({ action: "skipped", reason: expect.stringMatching(/could not be read/) });
+    expect(h.states.get("audit")!.lastFireAt).toBe(at("2026-11-04T09:00:00Z"));
+
+    // A slot nobody held, days later, is downtime again.
+    h.setNow(at("2026-11-06T12:00:00Z"));
+    expect((await h.runner.sweep())[0]!.reason).toMatch(/missed 2 runs while Dispatch was not running/);
   });
 
   it("lets a disabled schedule's slots pass, so re-enabling it doesn't fire a catch-up", async () => {

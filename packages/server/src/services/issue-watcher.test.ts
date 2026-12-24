@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Issue, IssueClaim, IssueConfig, IssueWatch, Project } from "@dispatch/shared";
 import type { AppSettings } from "../store/index.js";
 import { EventBus } from "../bus.js";
+import { captureLogs } from "../log.js";
 import { CLAIM_GRACE_MS, IssueWatcher, type IssueWatcherOptions, type IssueWatcherSpawn } from "./issue-watcher.js";
 import type { BoundIssueTracker } from "./issues/service.js";
 
@@ -34,7 +35,7 @@ function fakeStore(over: { settings?: Partial<AppSettings>; projects?: string[] 
   const store: IssueWatcherOptions["store"] = {
     listProjects: async () => (over.projects ?? ["p1"]).map((id) => ({ id, repoPath: "/r" }) as Project),
     getProject: async (id) => ({ id, repoPath: "/r" }) as Project,
-    settingsOrNull: async () => ({ ...(over.settings ?? {}) }) as AppSettings,
+    getSettings: async () => ({ ...(over.settings ?? {}) }) as AppSettings,
     listIssueClaims: async (projectId) => [...claims.values()].filter((c) => !projectId || c.projectId === projectId),
     claimIssues: async (rows) => {
       const taken: IssueClaim[] = [];
@@ -488,7 +489,7 @@ describe("IssueWatcher", () => {
   });
 });
 
-describe("IssueWatcher — a tracker that is slow or failing", () => {
+describe("IssueWatcher — shutdown in the middle of a poll", () => {
   /** One new issue waiting for a watcher that is past its baseline. */
   async function withNewIssue() {
     const open: Issue[] = [];
@@ -525,20 +526,75 @@ describe("IssueWatcher — a tracker that is slow or failing", () => {
     expect(t.claims.size).toBe(0);
     expect(t.update).not.toHaveBeenCalled();
   });
+});
 
-  it("leaves live work alone when its issue cannot be read", async () => {
-    const t = await withNewIssue();
-    expect((await t.w.pollNow("p1")).taken).toEqual([50]);
-    // Off the open list, so `settle` asks for it by number; the first ask times out.
-    const [closed] = t.open.splice(0);
-    vi.mocked(t.tracker.get).mockRejectedValueOnce(new Error("gh issue view timed out after 60000ms"));
+describe("IssueWatcher: a read that fails is not an answer", () => {
+  const fail = async (): Promise<never> => {
+    throw new Error("EBUSY");
+  };
+  /** Enrolled, one issue taken by chat-1, an hour on. */
+  async function working(over: Partial<Parameters<typeof watcher>[0]> = {}) {
+    const open = [issue(10, { createdAt: new Date(T0 + 1).toISOString() })];
+    const t = watcher({ open, ...over });
+    await t.enrol();
+    t.clock.now = T0 + HOUR;
+    await t.w.pollNow("p1");
+    expect(t.claims.get("github:acme/api#10")?.state).toBe("working");
     t.clock.now = T0 + 2 * HOUR;
+    return { ...t, open };
+  }
+
+  it("does not poll on unreadable settings, where the master switch may be off", async () => {
+    const t = watcher({ open: [issue(10, { createdAt: new Date(T0 + 1).toISOString() })] });
+    await t.enrol();
+    t.clock.now = T0 + HOUR;
+    t.store.getSettings = fail;
+    expect((await t.w.pollNow("p1")).error).toMatch(/could not read the watcher's state/);
+    expect(t.spawns).toHaveLength(0);
+  });
+
+  it("keeps the baseline when the watch row is unreadable, so no issue is skipped", async () => {
+    const t = watcher({ open: [issue(10, { createdAt: new Date(T0 + 1).toISOString() })] });
+    await t.enrol();
+    t.clock.now = T0 + HOUR;
+    const read = t.store.getIssueWatch;
+    t.store.getIssueWatch = fail;
+    expect((await t.w.pollNow("p1")).error).toBeDefined();
+    expect(t.watches.get("p1")?.baselineAt).toBe(T0);
+    t.store.getIssueWatch = read;
+    expect((await t.w.pollNow("p1")).taken).toEqual([10]);
+  });
+
+  it("takes nothing more while the claims are unreadable, whatever the cap", async () => {
+    const t = await working({ config: { enabled: true, maxConcurrent: 1 } });
+    t.open.push(issue(11, { createdAt: new Date(T0 + 2).toISOString() }));
+    t.store.listIssueClaims = fail;
+    expect((await t.w.pollNow("p1")).error).toBeDefined();
+    expect(t.spawns).toHaveLength(1);
+  });
+
+  it("keeps a claim whose chat cannot be read, and records why", async () => {
+    const t = await working({ chatExists: fail });
+    const logs = captureLogs();
+    try {
+      await t.w.pollNow("p1");
+      expect(logs.records.map((r) => [r.msg, r.chatId])).toEqual([["chat unreadable, issue claim kept", "chat-1"]]);
+    } finally {
+      logs.restore();
+    }
+    expect(t.claims.get("github:acme/api#10")?.state).toBe("working");
+  });
+
+  it("does not call a claim done because the tracker could not be asked", async () => {
+    const t = await working();
+    t.open.length = 0; // off the open list, so the watcher asks for it by number
+    t.tracker.get = fail;
     await t.w.pollNow("p1");
-    expect(t.claims.get(KEY)!.state).toBe("working");
-    // A read that answers does settle it.
-    vi.mocked(t.tracker.get).mockResolvedValueOnce({ ...closed!, state: "closed" });
-    t.clock.now = T0 + 3 * HOUR;
+    expect(t.claims.get("github:acme/api#10")?.state).toBe("working");
+    // Asked and told it is gone: that IS done.
+    t.tracker.get = async () => null;
+    t.clock.now += HOUR;
     await t.w.pollNow("p1");
-    expect(t.claims.get(KEY)!.state).toBe("done");
+    expect(t.claims.get("github:acme/api#10")?.state).toBe("done");
   });
 });

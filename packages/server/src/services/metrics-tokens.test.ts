@@ -258,6 +258,15 @@ describe("TokenBackfill", () => {
       line({ resultId: "r3", model: "claude-haiku-5-5", input: 9 }),
     ]);
 
+    // Unreadable accounts: the run fails and stays undone. Going on would book every
+    // unpinned chat to the implicit account, once, and mark the import complete.
+    const settings = store.getSettings.bind(store);
+    store.getSettings = async () => {
+      throw new Error("EBUSY");
+    };
+    await expect(new TokenBackfill({ store, metrics, tokens }).run()).rejects.toThrow("EBUSY");
+    store.getSettings = settings;
+
     const res = await new TokenBackfill({
       store,
       metrics,

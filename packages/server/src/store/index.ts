@@ -140,11 +140,11 @@ import {
   isMissing,
 } from "./fsq.js";
 import { StateDb, assertStateMigrated } from "./db.js";
-import { assertEntityId, isEntityId } from "./entity-id.js";
+import { assertEntityId, isEntityId, ReservedProjectError, ReservedProjectIdError } from "./entity-id.js";
 import { readFault } from "./read-fault.js";
 import { logger } from "../log.js";
 
-export { InvalidEntityIdError, isEntityId } from "./entity-id.js";
+export { InvalidEntityIdError, isEntityId, ReservedProjectError, ReservedProjectIdError } from "./entity-id.js";
 
 /** Global app settings (config.json). Kept permissive by design. */
 export const AppSettingsSchema = z.object({
@@ -558,39 +558,6 @@ function rowIdOf(line: string): string | null {
 /** Whether a raw JSONL line is the row with this id. */
 function lineHasId(line: string, id: string): boolean {
   return rowIdOf(line) === id;
-}
-
-/**
- * Raised when the reserved project id is not available on this install.
- *
- * Fatal on purpose. The alternative is a boot that leaves a real project's
- * chats resolving to the synthesized global project — a silent posture change
- * on somebody's live conversations — and a log line nobody reads.
- *
- * Carries the message VERBATIM rather than wrapping it in advice. It used to
- * append "fix the underlying error and start again", which was true of the
- * migration this replaced and is wrong of a refusal: the fix is a procedure
- * the caller spells out, and a trailing sentence of generic consolation
- * landed after the numbered steps telling the reader to do something else.
- */
-export class ReservedProjectIdError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
-    this.name = "ReservedProjectIdError";
-  }
-}
-
-/**
- * Raised when a write targets the reserved pseudo-project, which has no row on
- * disk and must not acquire one. A 400 rather than a 403: the id is simply not
- * a project anybody may create or remove.
- */
-export class ReservedProjectError extends Error {
-  readonly statusCode = 400;
-  constructor() {
-    super(`"${GLOBAL_PROJECT_ID}" is reserved and cannot be created, edited or deleted`);
-    this.name = "ReservedProjectError";
-  }
 }
 
 /** Parse + validate a window of raw JSONL lines, tolerating a torn last line. */
@@ -1354,6 +1321,20 @@ export class Store {
    * stats the transcript every call — see there for why that one stays honest.
    */
   async listChats(projectId?: string): Promise<Chat[]> {
+    return this.listChatsBy((id) => this.getChat(id), projectId);
+  }
+  /**
+   * Every chat that can be read; one that can't is logged and left out, where `listChats`
+   * rejects over it. For a pass that only ACTS on what it finds (resuming), never for one that
+   * deletes what it doesn't.
+   */
+  listReadableChats(): Promise<Chat[]> {
+    return this.listChatsBy((id) => this.chatOrNull(id));
+  }
+  private async listChatsBy(
+    read: (id: string) => Promise<Chat | null>,
+    projectId?: string,
+  ): Promise<Chat[]> {
     // `readdir` is the only unconditional disk hit (~0.4ms for 353 entries), and
     // it is what keeps the cache fresh in the direction that matters: a chat
     // dir added or removed underneath us is seen on the very next call.
@@ -1384,7 +1365,7 @@ export class Store {
     for (const id of this.chatCache.keys()) {
       if (!live.has(id)) this.chatCache.delete(id);
     }
-    const all = await Promise.all(ids.map((id) => this.getChat(id)));
+    const all = await Promise.all(ids.map(read));
     const chats = all.filter((c): c is Chat => c !== null);
     return projectId ? chats.filter((c) => c.projectId === projectId) : chats;
   }
