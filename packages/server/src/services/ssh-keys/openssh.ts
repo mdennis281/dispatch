@@ -182,6 +182,8 @@ const ARMOUR = (kind: string) => `-----${kind} OPENSSH ${"PRIVATE"} KEY-----`;
 const OPENSSH_BEGIN = new RegExp(`^${ARMOUR("BEGIN")}`);
 const OPENSSH_ARMOUR = new RegExp(`${ARMOUR("BEGIN")}|${ARMOUR("END")}`, "g");
 const PEM_BEGIN = new RegExp(`^-----BEGIN [A-Z ]*${"PRIVATE"} KEY-----`);
+/** Encrypted PEM says so in its armour (PKCS#8) or in a header under it (PKCS#1, SEC1). */
+const PEM_ENCRYPTED = /^-----BEGIN ENCRYPTED |^Proc-Type: 4,ENCRYPTED/m;
 
 export interface ParsedImport {
   key: SshPrivateKey;
@@ -205,6 +207,15 @@ export function parsePrivateKey(text: string, passphrase?: string): ParsedImport
       const msg = err instanceof Error ? err.message : String(err);
       if (/passphrase|bad decrypt|interrupted or cancelled/i.test(msg)) {
         throw new Error(passphrase ? "That passphrase does not open this key." : "This key is encrypted — enter its passphrase.");
+      }
+      // CBC spots a wrong key only by its padding, and ~1 wrong passphrase in 256
+      // leaves valid padding by chance. OpenSSL then reports that it can't parse
+      // the garbage, which told someone with a typo that their file was bad. A
+      // damaged file ends up here too, so the message has to allow for both.
+      // Not so a cipher OpenSSL 3 won't load (DES): that fails with the RIGHT
+      // passphrase, as "digital envelope routines", and must not blame it.
+      if (passphrase && PEM_ENCRYPTED.test(trimmed) && !/digital envelope routines/i.test(msg)) {
+        throw new Error("That passphrase does not open this key, or the file is damaged.");
       }
       throw new Error(`Not a readable private key: ${msg}`);
     }
