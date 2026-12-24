@@ -112,7 +112,7 @@ function resetStamp(ts: number, now: number): string {
 }
 
 /** "Dec 10" — a grant's use-by date; the year only when it isn't this one. */
-function useBy(ts: number, now: number): string {
+function formatUseBy(ts: number, now: number): string {
   const sameYear = new Date(ts).getFullYear() === new Date(now).getFullYear();
   return new Date(ts).toLocaleDateString(undefined, {
     month: "short",
@@ -219,7 +219,7 @@ function ResetGrants({
               <span className="block text-secondary">{g.label}</span>
               <span className="block text-faint">
                 {g.total !== undefined ? `${g.left} of ${g.total} left` : `${g.left} left`}
-                {g.expiresAt !== undefined && ` · use by ${useBy(g.expiresAt, now)}`}
+                {g.expiresAt !== undefined && ` · use by ${formatUseBy(g.expiresAt, now)}`}
                 {g.refills?.length ? ` · refills ${g.refills.join(", ")}` : ""}
               </span>
               {g.usableNow === false && (
