@@ -178,6 +178,37 @@ export type LogLevelUpdate = z.infer<typeof LogLevelUpdateSchema>;
 export const LOG_OVERRIDE_DEFAULT_MS = 60 * 60_000;
 export const LOG_OVERRIDE_MAX_MS = 24 * 60 * 60_000;
 
+/* -------------------------------------------------------------------- wire */
+
+// What the file reader returns and `/api/logs` sends as-is. Here, not in the
+// CLI that implements the reader, because the client can't import the CLI and
+// a hand-copied shape is one the viewer and the route quietly disagree on.
+
+/** A page of records: the NEWEST matches, oldest first. */
+export interface LogPage {
+  records: LogRecord[];
+  /** True when the limit cut the result: there are older matches. */
+  truncated: boolean;
+  /** Where the live tail continues from: `<ino>:<offset>` of the live file. */
+  cursor: string;
+}
+
+/** Records appended after a cursor: the live tail. */
+export interface LogTail {
+  records: LogRecord[];
+  cursor: string;
+  /** The cursor pointed at a file that no longer exists (rotated twice over, or deleted). */
+  reset?: boolean;
+}
+
+/** One file in the data dir, for `dispatch logs files` and the viewer's footer. */
+export interface LogFileInfo {
+  name: string;
+  path: string;
+  bytes: number;
+  modified: string;
+}
+
 /* ------------------------------------------------------------------ filter */
 
 export interface LogFilter {

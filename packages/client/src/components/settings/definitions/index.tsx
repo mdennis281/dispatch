@@ -22,6 +22,7 @@ import {
   authSettings,
   authoredSettings,
   integrationsSettings,
+  logsSettings,
   permissionsSettings,
   pluginsSettings,
   sshKeysSettings,
@@ -88,6 +89,7 @@ export function buildRegistry(
     sshKeysSettings(),
     updatesSettings(),
     systemSettings(),
+    logsSettings(),
     ...plugins.map(pluginSettings),
   ];
   return new Map(list.map((s) => [s.section, s]));

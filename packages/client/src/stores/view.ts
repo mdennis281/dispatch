@@ -59,7 +59,8 @@ export type BuiltinAppSettingsSection =
   | "ssh-keys"
   | "auth"
   | "updates"
-  | "system";
+  | "system"
+  | "logs";
 
 /**
  * A built-in subpage, or a plugin's (`host.slots.settingsSection`), which is
