@@ -1,6 +1,7 @@
 import { CheckCircle2, AlertTriangle, XCircle, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useNotices, type NoticeLevel } from "../stores/notices.js";
+import { RequestId } from "./ui/RequestId.js";
 import { InstallCard } from "./pwa/InstallCard.js";
 import { EnableNotificationsCard } from "./notify/EnableNotificationsCard.js";
 import { UpdateCard } from "./update/UpdateCard.js";
@@ -69,6 +70,7 @@ export function Toasts() {
             {t.detail && (
               <p className="mt-0.5 break-words text-xs leading-snug text-muted">{t.detail}</p>
             )}
+            {t.requestId && <RequestId id={t.requestId} className="-ml-2 mt-0.5" />}
           </div>
           <button
             onClick={() => dismiss(t.id)}

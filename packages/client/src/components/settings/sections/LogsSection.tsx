@@ -202,11 +202,11 @@ function LogViewer() {
   // Typing in a text filter waits for a pause; a level or time click is
   // immediate. Debounced as ONE string: an object built per render would be a
   // new value every render, re-arm the timer forever and refetch every 300ms.
-  const typed = useDebounced(JSON.stringify([filters.q, filters.scope, filters.chat, filters.project]), 300);
+  const typed = useDebounced(JSON.stringify([filters.q, filters.scope, filters.chat, filters.project, filters.req]), 300);
   const { level, since } = filters;
   const query = useMemo(() => {
-    const [q, scope, chat, project] = JSON.parse(typed) as string[];
-    return toQuery({ level, since, q: q ?? "", scope: scope ?? "", chat: chat ?? "", project: project ?? "" }, limit);
+    const [q = "", scope = "", chat = "", project = "", req = ""] = JSON.parse(typed) as string[];
+    return toQuery({ level, since, q, scope, chat, project, req }, limit);
   }, [level, since, typed, limit]);
 
   useEffect(() => {
@@ -263,7 +263,7 @@ function LogViewer() {
   }, [live, epoch, nextId]);
 
   const set = <K extends keyof LogFilters>(k: K, v: LogFilters[K]) => setFilters((f) => ({ ...f, [k]: v }));
-  const narrowed = filters.scope || filters.chat || filters.project;
+  const narrowed = filters.scope || filters.chat || filters.project || filters.req;
 
   return (
     <div className="space-y-2">
@@ -320,6 +320,14 @@ function LogViewer() {
               onChange={(e) => set("project", e.target.value)}
               placeholder="project id"
               aria-label="Project id"
+              className="min-w-0 flex-1 basis-full sm:basis-40"
+            />
+            <TextInput
+              mono
+              value={filters.req}
+              onChange={(e) => set("req", e.target.value)}
+              placeholder="request id, from an error"
+              aria-label="Request id"
               className="min-w-0 flex-1 basis-full sm:basis-40"
             />
           </div>

@@ -9,6 +9,7 @@ import { SectionLabel } from "../ui/Panel.js";
 import { SessionList } from "./SessionList.js";
 import { TotpQr } from "./TotpQr.js";
 import { authDelete, authPost, authPut, sessionFetch, useAuth } from "../../stores/auth.js";
+import { failureOf } from "../../lib/apiError.js";
 import { clearArtifactCacheOnLogout } from "../../lib/artifactCache.js";
 
 /**
@@ -25,9 +26,8 @@ const ROLE_LABEL: Record<UserRole, string> = { owner: "Owner", member: "Member",
 
 async function get<T>(path: string): Promise<T> {
   const response = await sessionFetch(path);
-  const json = await response.json().catch(() => ({})) as { error?: string };
-  if (!response.ok) throw new Error(json.error ?? "Unable to load security settings");
-  return json as T;
+  if (!response.ok) throw await failureOf(response, { fallback: "Unable to load security settings" });
+  return await response.json().catch(() => ({})) as T;
 }
 
 function SetupAuth() {

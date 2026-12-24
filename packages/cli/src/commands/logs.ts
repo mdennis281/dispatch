@@ -53,6 +53,7 @@ Filters:
   --level <l>             minimum level: ${LOG_LEVELS.join(" | ")}
   --scope <a,b>           only these services (a scope covers its dotted children: exec -> exec.*)
   --chat <id>             one chat          --project <id>   one project
+  --req <id>              one HTTP request: the id shown beside an error in the app
   --since <t>             1h, 30m, 2d, or an ISO time     --until <t>   same forms
   --grep <text>, -g       case-insensitive substring, anywhere in the record
   --limit <n>, -n         newest n matches (default 200)
@@ -67,6 +68,7 @@ Level spec: a base level, optionally with per-scope rules -
 Common cases:
   dispatch logs --since 1h --level warn          last hour of warnings and errors
   dispatch logs --chat <chatId> --since 1d       everything about one chat
+  dispatch logs --req <id> --stack               the failure behind an error on screen
   dispatch logs -f                               follow live
   dispatch logs level exec=debug --for 30m       every git/gh spawn, for half an hour
 `;
@@ -119,6 +121,7 @@ function filterOf(args: ParsedArgs): LogFilter {
     ...(scopes?.length ? { scopes } : {}),
     ...(flag(args, "chat") ? { chatId: flag(args, "chat") } : {}),
     ...(flag(args, "project") ? { projectId: flag(args, "project") } : {}),
+    ...(flag(args, "req") ? { reqId: flag(args, "req") } : {}),
     ...(since !== undefined ? { since } : {}),
     ...(until !== undefined ? { until } : {}),
     ...(flag(args, "grep") ? { text: flag(args, "grep") } : {}),

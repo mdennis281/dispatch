@@ -218,6 +218,8 @@ export interface LogFilter {
   scopes?: string[];
   chatId?: string;
   projectId?: string;
+  /** One HTTP request, by the id its reply carried (http-error.ts). */
+  reqId?: string;
   /** Epoch ms, inclusive. */
   since?: number;
   /** Epoch ms, exclusive. */
@@ -236,6 +238,7 @@ export interface LogFilter {
 export function mayMatchLine(line: string, filter: LogFilter): boolean {
   if (filter.chatId && !line.includes(filter.chatId)) return false;
   if (filter.projectId && !line.includes(filter.projectId)) return false;
+  if (filter.reqId && !line.includes(filter.reqId)) return false;
   // Only for printable-ASCII text. The file is asciiSafe'd, so `é` is `\u00e9`
   // in it, and `É` is `\u00c9`, which no lowercasing can match to `é`: that
   // case is left to `matchesLogFilter` rather than rejected here.
@@ -260,6 +263,7 @@ export function matchesLogFilter(record: LogRecord, filter: LogFilter): boolean 
   if (filter.scopes?.length && !filter.scopes.some((s) => scopeCovers(s, String(record.scope)))) return false;
   if (filter.chatId && record.chatId !== filter.chatId) return false;
   if (filter.projectId && record.projectId !== filter.projectId) return false;
+  if (filter.reqId && record.reqId !== filter.reqId) return false;
   if (filter.since !== undefined || filter.until !== undefined) {
     const t = Date.parse(record.time);
     if (filter.since !== undefined && !(t >= filter.since)) return false;

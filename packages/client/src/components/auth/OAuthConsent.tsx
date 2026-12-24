@@ -18,12 +18,12 @@ import { InlineError } from "../sidebar/Modal.js";
 import { sessionFetch, useAuth } from "../../stores/auth.js";
 import { useOAuthConsent } from "../../stores/oauthConsent.js";
 import { scopeHint } from "../../lib/scopeHints.js";
+import { failureOf } from "../../lib/apiError.js";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await sessionFetch(path, init);
-  const json = (await response.json().catch(() => ({}))) as { error?: string };
-  if (!response.ok) throw new Error(json.error ?? "Request failed");
-  return json as T;
+  if (!response.ok) throw await failureOf(response, { method: init?.method, fallback: "Request failed" });
+  return (await response.json().catch(() => ({}))) as T;
 }
 
 export function OAuthConsent({ nonce }: { nonce: string }) {

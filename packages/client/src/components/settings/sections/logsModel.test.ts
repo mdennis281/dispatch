@@ -51,8 +51,8 @@ describe("rows", () => {
 
 describe("query", () => {
   it("trims what was typed and strips spaces out of a scope list", () => {
-    expect(toQuery({ ...DEFAULT_FILTERS, q: "  trunk sync ", scope: "exec, broker", chat: " c1 " }, 300)).toEqual({
-      level: "info", since: "", q: "trunk sync", scope: "exec,broker", chat: "c1", project: "", limit: 300,
+    expect(toQuery({ ...DEFAULT_FILTERS, q: "  trunk sync ", scope: "exec, broker", chat: " c1 ", req: "request 3f9a2b1c0d " }, 300)).toEqual({
+      level: "info", since: "", q: "trunk sync", scope: "exec,broker", chat: "c1", project: "", req: "3f9a2b1c0d", limit: 300,
     });
   });
 });

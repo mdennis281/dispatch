@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { requestIdFor } from "../lib/apiError.js";
 
 /**
  * Transient toast surface for `notice` / `error` WS events (rollback confirms,
@@ -15,6 +16,8 @@ export interface Toast {
   /** Optional secondary line (e.g. an error detail). */
   detail?: string;
   chatId?: string;
+  /** The failed request behind it, when there was one. Worked out by `push`. */
+  requestId?: string;
   createdAt: number;
 }
 
@@ -24,12 +27,14 @@ const TTL: Record<NoticeLevel, number> = {
   warn: 6_000,
   error: 9_000,
 };
+/** With a request id on it: long enough to read what broke and then reach for the id. */
+const TRACEABLE_TTL = 20_000;
 /** Cap the visible stack so a flurry of events can't tower off-screen. */
 const MAX = 4;
 
 interface NoticesStore {
   toasts: Toast[];
-  push: (t: Omit<Toast, "id" | "createdAt"> & { id?: string }) => void;
+  push: (t: Omit<Toast, "id" | "createdAt" | "requestId"> & { id?: string }) => void;
   dismiss: (id: string) => void;
   clear: () => void;
 }
@@ -46,12 +51,13 @@ export const useNotices = create<NoticesStore>((set) => ({
       text: t.text,
       detail: t.detail,
       chatId: t.chatId,
+      requestId: t.level === "info" ? undefined : requestIdFor(t.detail) ?? requestIdFor(t.text),
       createdAt: Date.now(),
     };
     set((s) => ({ toasts: [...s.toasts, toast].slice(-MAX) }));
     window.setTimeout(() => {
       set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) }));
-    }, TTL[toast.level]);
+    }, toast.requestId ? TRACEABLE_TTL : TTL[toast.level]);
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   clear: () => set({ toasts: [] }),

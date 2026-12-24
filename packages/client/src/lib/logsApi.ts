@@ -16,6 +16,8 @@ export interface LogQuery {
   scope?: string;
   chat?: string;
   project?: string;
+  /** A request id, as shown beside an error. */
+  req?: string;
   /** `15m`, `1h`, `2d`, or an ISO time. */
   since?: string;
   q?: string;

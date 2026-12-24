@@ -176,6 +176,8 @@ import {
 } from "@dispatch/shared";
 import type { BrowserPreviewStatus } from "@dispatch/shared";
 import { sessionFetch } from "../stores/auth.js";
+import { ApiError, failureOf } from "./apiError.js";
+export { ApiError };
 import type {
   SshKeyCreate,
   SshKeyGrant,
@@ -594,17 +596,6 @@ export function gitFileRawUrl(repoPath: string, relPath: string, rev: string): s
   return `${BASE}/api/git/file/raw${qs({ repoPath, relPath, rev })}`;
 }
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public detail?: unknown,
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
-
 /** Base for all requests. Same-origin in prod; Vite proxies /api in dev. */
 const BASE = "";
 
@@ -630,19 +621,7 @@ export async function request<T>(
     body: body !== undefined ? JSON.stringify(body) : undefined,
     ...init,
   });
-  if (!res.ok) {
-    let detail: unknown;
-    try {
-      detail = await res.json();
-    } catch {
-      /* non-JSON error body */
-    }
-    const msg =
-      (detail && typeof detail === "object" && "error" in detail
-        ? String((detail as { error: unknown }).error)
-        : res.statusText) || `HTTP ${res.status}`;
-    throw new ApiError(res.status, msg, detail);
-  }
+  if (!res.ok) throw await failureOf(res, { method });
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -663,19 +642,7 @@ async function stream<T>(
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await sessionFetch(`${BASE}${path}`, { method: "GET", signal });
-  if (!res.ok) {
-    let detail: unknown;
-    try {
-      detail = await res.json();
-    } catch {
-      /* non-JSON error body */
-    }
-    const msg =
-      (detail && typeof detail === "object" && "error" in detail
-        ? String((detail as { error: unknown }).error)
-        : res.statusText) || `HTTP ${res.status}`;
-    throw new ApiError(res.status, msg, detail);
-  }
+  if (!res.ok) throw await failureOf(res);
   if (!res.body) return;
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -858,7 +825,7 @@ export const api = {
       signal?: AbortSignal,
     ): Promise<Blob> => {
       const res = await sessionFetch(`${BASE}/api/chats/${id}/artifact-blobs/${sha256}`, { signal });
-      if (!res.ok) throw new ApiError(res.status, `Asset download failed (HTTP ${res.status}).`);
+      if (!res.ok) throw await failureOf(res, { message: `Asset download failed (HTTP ${res.status}).` });
       if (!res.body || !onBytes) return new Blob([await res.arrayBuffer()], { type });
       const reader = res.body.getReader();
       const chunks: Uint8Array[] = [];
@@ -1510,16 +1477,7 @@ export const api = {
         `${BASE}/api/worktrees/image${qs({ worktreePath, relPath })}`,
         { signal },
       );
-      if (!res.ok) {
-        const detail = await res.json().catch(() => undefined) as
-          | { error?: unknown }
-          | undefined;
-        throw new ApiError(
-          res.status,
-          `Image preview request failed (HTTP ${res.status}).`,
-          detail,
-        );
-      }
+      if (!res.ok) throw await failureOf(res, { message: `Image preview request failed (HTTP ${res.status}).` });
       return {
         blob: await res.blob(),
         size: Number(res.headers.get("x-dispatch-file-size") ?? 0),

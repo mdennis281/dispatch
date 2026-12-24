@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { AuthSessionResponse, AuthStatus, AuthUserSummary } from "@dispatch/shared";
+import { failureOf } from "../lib/apiError.js";
 
 interface AuthStore {
   ready: boolean;
@@ -168,23 +169,20 @@ export async function authPost<T>(path: string, body?: unknown): Promise<T> {
   if (body !== undefined) headers["content-type"] = "application/json";
   const response = await sessionFetch(path, { method: "POST", headers,
     body: body === undefined ? undefined : JSON.stringify(body) });
-  const json = await response.json().catch(() => ({})) as { error?: string };
-  if (!response.ok) throw new Error(json.error ?? "Authentication request failed");
-  return json as T;
+  if (!response.ok) throw await failureOf(response, { method: "POST", fallback: "Authentication request failed" });
+  return await response.json().catch(() => ({})) as T;
 }
 
 export async function authDelete<T>(path: string, body?: unknown): Promise<T> {
   const response = await sessionFetch(path, { method: "DELETE", headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body) });
-  const json = await response.json().catch(() => ({})) as { error?: string };
-  if (!response.ok) throw new Error(json.error ?? "Authentication request failed");
-  return json as T;
+  if (!response.ok) throw await failureOf(response, { method: "DELETE", fallback: "Authentication request failed" });
+  return await response.json().catch(() => ({})) as T;
 }
 
 export async function authPut<T>(path: string, body: unknown): Promise<T> {
   const response = await sessionFetch(path, { method: "PUT", headers: { "content-type": "application/json" },
     body: JSON.stringify(body) });
-  const json = await response.json().catch(() => ({})) as { error?: string };
-  if (!response.ok) throw new Error(json.error ?? "Authentication request failed");
-  return json as T;
+  if (!response.ok) throw await failureOf(response, { method: "PUT", fallback: "Authentication request failed" });
+  return await response.json().catch(() => ({})) as T;
 }

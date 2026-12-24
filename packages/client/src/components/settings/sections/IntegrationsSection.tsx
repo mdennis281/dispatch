@@ -35,6 +35,7 @@ import { Switch } from "../../ui/Switch.js";
 import { sessionFetch, useAuth } from "../../../stores/auth.js";
 import { useRealProjects } from "../../../stores/projects.js";
 import { relTime } from "../../../lib/format.js";
+import { failureOf } from "../../../lib/apiError.js";
 import { cn } from "../../../lib/cn.js";
 import { WebhooksBlock } from "./WebhooksBlock.js";
 import { OAuthGrantsBlock } from "./OAuthGrantsBlock.js";
@@ -45,9 +46,8 @@ import { TRUST_CONFIRM, TRUST_DETAIL, TRUST_OPTIONS } from "../../../lib/trustLe
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await sessionFetch(path, init);
-  const json = (await response.json().catch(() => ({}))) as { error?: string };
-  if (!response.ok) throw new Error(json.error ?? "Request failed");
-  return json as T;
+  if (!response.ok) throw await failureOf(response, { method: init?.method, fallback: "Request failed" });
+  return (await response.json().catch(() => ({}))) as T;
 }
 
 const listTokens = () => request<{ tokens: IntegrationTokenSummary[] }>("/api/auth/tokens");

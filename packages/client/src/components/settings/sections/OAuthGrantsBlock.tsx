@@ -16,13 +16,13 @@ import { Select } from "../../ui/Select.js";
 import { TRUST_CONFIRM, TRUST_OPTIONS } from "../../../lib/trustLevels.js";
 import { sessionFetch, useAuth } from "../../../stores/auth.js";
 import { relTime } from "../../../lib/format.js";
+import { failureOf } from "../../../lib/apiError.js";
 import { cn } from "../../../lib/cn.js";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await sessionFetch(path, init);
-  const json = (await response.json().catch(() => ({}))) as { error?: string };
-  if (!response.ok) throw new Error(json.error ?? "Request failed");
-  return json as T;
+  if (!response.ok) throw await failureOf(response, { method: init?.method, fallback: "Request failed" });
+  return (await response.json().catch(() => ({}))) as T;
 }
 
 const listGrants = () => request<{ grants: OAuthGrantSummary[] }>("/api/auth/oauth/grants");

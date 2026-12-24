@@ -45,7 +45,7 @@ const rec = (i: number, over: Partial<LogRecord> = {}): LogRecord => ({
 
 async function seed(dir: string): Promise<void> {
   await writeFile(join(dir, SERVER_LOG_FILE), [
-    rec(0), rec(1, { level: "warn", chatId: "c1" }), rec(2, { level: "error", scope: "exec" }),
+    rec(0), rec(1, { level: "warn", chatId: "c1" }), rec(2, { level: "error", scope: "exec", reqId: "3f9a2b1c0d" }),
   ].map((r) => `${JSON.stringify(r)}\n`).join(""));
 }
 
@@ -80,6 +80,9 @@ describe("/api/logs", () => {
     expect((warn.json() as { records: LogRecord[] }).records.map((r) => r.msg)).toEqual(["m2"]);
     const chat = await instance.inject({ method: "GET", url: "/api/logs?chat=c1&since=1h" });
     expect((chat.json() as { records: LogRecord[] }).records.map((r) => r.msg)).toEqual(["m1"]);
+
+    const req = await instance.inject({ method: "GET", url: "/api/logs?req=3f9a2b1c0d" });
+    expect((req.json() as { records: LogRecord[] }).records.map((r) => r.msg)).toEqual(["m2"]);
 
     // The live tail: nothing new, then exactly what was appended.
     const empty = await instance.inject({ method: "GET", url: `/api/logs?after=${encodeURIComponent(body.cursor)}` });
