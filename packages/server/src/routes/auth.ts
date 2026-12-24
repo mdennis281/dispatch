@@ -1,8 +1,62 @@
+/**
+ * Sign-in, sessions, accounts and passkeys.
+ *
+ * Refusals are `AuthFailure`s thrown by the service (and by the two checks
+ * below), each with its own status and words, and the central handler answers
+ * them. There is deliberately no catch here. One used to turn EVERY other error
+ * into 400 "Unable to complete authentication request.", so a locked auth.json
+ * or a bug looked like the person having typed something wrong, and because the
+ * app logger is off, nothing recorded it either. Those are logged 500s now.
+ *
+ * Order matters in a handler: who is asking first (`sessionRequest`,
+ * `identity`), what they sent second. A stranger learns nothing about the body
+ * from a refusal.
+ *
+ * The schemas check SHAPE only and stay out of the service's way on content. An
+ * empty password or a wrong role reaches it, so its rate limits, its
+ * constant-time path and its wording are the ones that apply.
+ */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import type { UserRole } from "@dispatch/shared";
+import * as z from "zod";
+import { parseBody, parseParams, requiredText } from "../http/validate.js";
 import { AuthFailure, REFRESH_COOKIE, type RequestIdentity } from "../services/auth.js";
-import { refuseBelowRole } from "./role-gate.js";
+import { AUTH_INCOMPLETE } from "../services/passkey-verify.js";
+import { requireRole } from "./role-gate.js";
+
+const IdParams = z.object({ id: requiredText });
+
+/** Absent reads as empty, which no account matches: a 401 like any wrong password, and counted as one. */
+const secret = z.string().default("");
+
+const BootstrapBody = z.object({
+  username: z.string(), displayName: z.string().optional(), password: z.string(),
+  canonicalUrl: z.string(), rpId: z.string().optional(),
+});
+const LoginBody = z.object({ username: z.string(), password: secret, totp: z.string().optional() });
+const RedeemBody = z.object({
+  code: z.string(), username: z.string(), displayName: z.string().optional(), password: z.string(),
+});
+const WebAuthnBody = z.object({ canonicalUrl: z.string(), rpId: z.string().optional() });
+// A real boolean, not a coerced one: this endpoint's failure direction matters,
+// and a body that didn't say so must never read as "send my session IPs
+// nowhere" OR as "send them out" by accident.
+const IpLookupBody = z.object({ enabled: z.boolean() });
+// An absent value is not an empty one: clearing the box means "defer to
+// DISPATCH_TRUST_PROXY", which a malformed body must not say by accident on a
+// deployment whose session IPs depend on it.
+const TrustedProxiesBody = z.object({ value: z.string() });
+/** Any text: which roles exist is the service's to say, after it has checked who is asking. */
+const RoleBody = z.object({ role: z.string().optional() });
+const PasswordBody = z.object({ currentPassword: z.string(), password: z.string() });
+
+/**
+ * A browser's passkey answer. Only the id is ours to read; the rest is checked
+ * field by field by the verifier, which refuses what it does not like.
+ */
+const PasskeyResponse = z.looseObject({ id: z.string() });
+const PasskeySignInBody = z.object({ id: z.string(), response: PasskeyResponse });
+const PasskeyRegisterBody = z.object({ response: PasskeyResponse, name: z.string().optional() });
 
 function bearer(req: FastifyRequest): string | undefined {
   const value = req.headers.authorization;
@@ -14,7 +68,9 @@ function cookie(req: FastifyRequest, name: string): string | undefined {
   if (!raw) return undefined;
   for (const part of raw.split(";")) {
     const eq = part.indexOf("=");
-    if (eq >= 0 && part.slice(0, eq).trim() === name) return decodeURIComponent(part.slice(eq + 1));
+    if (eq < 0 || part.slice(0, eq).trim() !== name) continue;
+    try { return decodeURIComponent(part.slice(eq + 1)); }
+    catch { throw new AuthFailure(400, AUTH_INCOMPLETE); }
   }
   return undefined;
 }
@@ -51,120 +107,103 @@ function sessionRequest(req: FastifyRequest): void {
 
 export function registerAuthRoutes(app: FastifyInstance): void {
   const auth = app.auth;
-  const run = <T>(fn: () => Promise<T>, reply: FastifyReply): Promise<T | FastifyReply> =>
-    fn().catch((error: unknown) => {
-      if (error instanceof AuthFailure) return reply.code(error.status).send({ error: error.message });
-      app.log.error(error);
-      return reply.code(400).send({ error: "Unable to complete authentication request." });
-    });
 
-  app.get("/api/auth/status", (req, reply) => run(() => auth.status(bearer(req)), reply));
+  app.get("/api/auth/status", async (req) => auth.status(bearer(req)));
   // Owner-only: it was open to any signed-in account, and the service used to
   // write `enabled: false` unconditionally — so an invited member could turn
   // sign-in off for everyone. With auth off there is no identity and the local
   // user is the owner, which is the fresh-install prompt this exists for.
-  app.post("/api/auth/first-run/dismiss", (req, reply) => {
-    const refused = refuseBelowRole(req, reply, "owner", {
+  app.post("/api/auth/first-run/dismiss", async (req) => {
+    requireRole(req, "owner", {
       token: "Integration tokens cannot change sign-in.",
       insufficient: "Only the owner can change sign-in.",
     });
-    if (refused) return refused;
-    return run(async () => { await auth.dismissFirstRun(); return { ok: true }; }, reply);
+    await auth.dismissFirstRun(); return { ok: true };
   });
 
-  app.post("/api/auth/bootstrap", (req, reply) => run(async () => {
+  app.post("/api/auth/bootstrap", async (req, reply) => {
     sessionRequest(req);
-    const result = await auth.bootstrap(req.body as Parameters<typeof auth.bootstrap>[0], meta(req));
+    const result = await auth.bootstrap(parseBody(req, BootstrapBody), meta(req));
     setRefresh(req, reply, result.refreshToken); return result.session;
-  }, reply));
-  app.post("/api/auth/login", (req, reply) => run(async () => {
+  });
+  app.post("/api/auth/login", async (req, reply) => {
     sessionRequest(req);
-    const result = await auth.login(req.body as Parameters<typeof auth.login>[0], meta(req));
+    const result = await auth.login(parseBody(req, LoginBody), meta(req));
     setRefresh(req, reply, result.refreshToken); return result.session;
-  }, reply));
-  app.post("/api/auth/enable", (req, reply) => run(async () => {
+  });
+  app.post("/api/auth/enable", async (req, reply) => {
     sessionRequest(req);
-    const result = await auth.enableWithPassword(req.body as Parameters<typeof auth.enableWithPassword>[0], meta(req));
+    const result = await auth.enableWithPassword(parseBody(req, LoginBody), meta(req));
     setRefresh(req, reply, result.refreshToken); return result.session;
-  }, reply));
-  app.post("/api/auth/refresh", (req, reply) => run(async () => {
+  });
+  app.post("/api/auth/refresh", async (req, reply) => {
     sessionRequest(req);
     const result = await auth.refresh(cookie(req, REFRESH_COOKIE), meta(req));
     setRefresh(req, reply, result.refreshToken); return result.session;
-  }, reply));
-  app.post("/api/auth/setup/redeem", (req, reply) => run(async () => {
+  });
+  app.post("/api/auth/setup/redeem", async (req, reply) => {
     sessionRequest(req);
-    const result = await auth.redeemSetupCode(req.body as Parameters<typeof auth.redeemSetupCode>[0], meta(req));
+    const result = await auth.redeemSetupCode(parseBody(req, RedeemBody), meta(req));
     setRefresh(req, reply, result.refreshToken); return result.session;
-  }, reply));
-  app.post("/api/auth/passkeys/login/options", (req, reply) => run(() => auth.authenticationOptions(meta(req)), reply));
-  app.post("/api/auth/passkeys/login/verify", (req, reply) => run(async () => {
+  });
+  app.post("/api/auth/passkeys/login/options", async (req) => auth.authenticationOptions(meta(req)));
+  app.post("/api/auth/passkeys/login/verify", async (req, reply) => {
     sessionRequest(req);
-    const result = await auth.verifyAuthentication(req.body as { id: string; response: AuthenticationResponseJSON }, meta(req));
+    const { id, response } = parseBody(req, PasskeySignInBody);
+    const result = await auth.verifyAuthentication(
+      { id, response: response as unknown as AuthenticationResponseJSON }, meta(req));
     setRefresh(req, reply, result.refreshToken); return result.session;
-  }, reply));
+  });
 
-  app.post("/api/auth/logout", (req, reply) => run(async () => {
+  app.post("/api/auth/logout", async (req, reply) => {
     sessionRequest(req); await auth.logout(identity(req).sessionId); clearRefresh(req, reply); return { ok: true };
-  }, reply));
-  app.post("/api/auth/ws-ticket", (req, reply) => run(async () => ({ ticket: await auth.wsTicket(identity(req)) }), reply));
-  app.get("/api/auth/security", (req, reply) => run(() => auth.security(identity(req)), reply));
-  app.get("/api/auth/users", (req, reply) => run(() => auth.listUsers(identity(req)), reply));
-  app.put("/api/auth/webauthn", (req, reply) => run(() => auth.updateWebAuthnSettings(
-    identity(req), req.body as { canonicalUrl: string; rpId?: string },
-  ), reply));
-  app.put("/api/auth/ip-lookup", (req, reply) => run(async () => {
-    // Demand a real boolean rather than coercing: this endpoint's failure
-    // direction matters, and a body that didn't say so must never read as
-    // "send my session IPs nowhere" OR as "send them out" by accident.
-    const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
-    if (typeof enabled !== "boolean") throw new AuthFailure(400, "`enabled` must be true or false.");
-    return auth.setIpLookup(identity(req), enabled);
-  }, reply));
-  app.put("/api/auth/trusted-proxies", (req, reply) => run(async () => {
-    // A string, and an absent one is not an empty one: clearing the box means
-    // "defer to DISPATCH_TRUST_PROXY", which a malformed body must not say by
-    // accident on a deployment whose session IPs depend on it.
-    const value = (req.body as { value?: unknown } | undefined)?.value;
-    if (typeof value !== "string") throw new AuthFailure(400, "`value` must be a string.");
-    return auth.setTrustProxy(identity(req), value);
-  }, reply));
+  });
+  app.post("/api/auth/ws-ticket", async (req) => ({ ticket: await auth.wsTicket(identity(req)) }));
+  app.get("/api/auth/security", async (req) => auth.security(identity(req)));
+  app.get("/api/auth/users", async (req) => auth.listUsers(identity(req)));
+  app.put("/api/auth/webauthn", async (req) =>
+    auth.updateWebAuthnSettings(identity(req), parseBody(req, WebAuthnBody)));
+  app.put("/api/auth/ip-lookup", async (req) =>
+    auth.setIpLookup(identity(req), parseBody(req, IpLookupBody).enabled));
+  app.put("/api/auth/trusted-proxies", async (req) =>
+    auth.setTrustProxy(identity(req), parseBody(req, TrustedProxiesBody).value));
   // A bodyless POST still mints a member link: that is what every invite was
   // before roles, and what an older SPA (the other instance's) still sends.
-  app.post("/api/auth/setup-codes", (req, reply) => run(() => auth.createSetupCode(
-    identity(req), (req.body as { role?: UserRole } | undefined)?.role ?? "member",
-  ), reply));
-  app.post("/api/auth/password", (req, reply) => run(async () => {
-    await auth.updatePassword(identity(req), req.body as { currentPassword: string; password: string }); return { ok: true };
-  }, reply));
-  app.post("/api/auth/totp/begin", (req, reply) => run(() => auth.beginTotp(identity(req)), reply));
-  app.post("/api/auth/totp/confirm", (req, reply) => run(async () => {
-    await auth.confirmTotp(identity(req), (req.body as { code?: string })?.code ?? ""); return { ok: true };
-  }, reply));
-  app.delete("/api/auth/totp", (req, reply) => run(async () => {
-    await auth.disableTotp(identity(req), (req.body as { password?: string })?.password ?? ""); return { ok: true };
-  }, reply));
-  app.post("/api/auth/passkeys/register/options", (req, reply) => run(() => auth.registrationOptions(identity(req)), reply));
-  app.post("/api/auth/passkeys/register/verify", (req, reply) => run(async () => {
-    const body = req.body as { response: RegistrationResponseJSON; name?: string };
-    await auth.verifyRegistration(identity(req), body.response, body.name); return { ok: true };
-  }, reply));
-  app.delete("/api/auth/passkeys/:id", (req, reply) => run(async () => {
-    await auth.removePasskey(identity(req), (req.params as { id: string }).id); return { ok: true };
-  }, reply));
-  app.delete("/api/auth/sessions/:id", (req, reply) => run(async () => {
-    await auth.revokeSession(identity(req), (req.params as { id: string }).id); return { ok: true };
-  }, reply));
-  app.post("/api/auth/users/:id/reset", (req, reply) => run(async () => {
-    await auth.ownerResetUser(identity(req), (req.params as { id: string }).id, (req.body as { password?: string })?.password ?? ""); return { ok: true };
-  }, reply));
-  app.put("/api/auth/users/:id/role", (req, reply) => run(() => auth.setUserRole(
-    identity(req), (req.params as { id: string }).id, (req.body as { role?: UserRole } | undefined)?.role as UserRole,
-  ), reply));
-  app.delete("/api/auth/users/:id", (req, reply) => run(async () => {
-    await auth.ownerDeleteUser(identity(req), (req.params as { id: string }).id); return { ok: true };
-  }, reply));
-  app.post("/api/auth/disable", (req, reply) => run(async () => {
+  app.post("/api/auth/setup-codes", async (req) =>
+    auth.createSetupCode(identity(req), parseBody(req, RoleBody).role));
+  app.post("/api/auth/password", async (req) => {
+    await auth.updatePassword(identity(req), parseBody(req, PasswordBody)); return { ok: true };
+  });
+  app.post("/api/auth/totp/begin", async (req) => auth.beginTotp(identity(req)));
+  app.post("/api/auth/totp/confirm", async (req) => {
+    await auth.confirmTotp(identity(req), parseBody(req, z.object({ code: secret })).code); return { ok: true };
+  });
+  app.delete("/api/auth/totp", async (req) => {
+    await auth.disableTotp(identity(req), parseBody(req, z.object({ password: secret })).password); return { ok: true };
+  });
+  app.post("/api/auth/passkeys/register/options", async (req) => auth.registrationOptions(identity(req)));
+  app.post("/api/auth/passkeys/register/verify", async (req) => {
+    const me = identity(req);
+    const { response, name } = parseBody(req, PasskeyRegisterBody);
+    await auth.verifyRegistration(me, response as unknown as RegistrationResponseJSON, name); return { ok: true };
+  });
+  app.delete("/api/auth/passkeys/:id", async (req) => {
+    await auth.removePasskey(identity(req), parseParams(req, IdParams).id); return { ok: true };
+  });
+  app.delete("/api/auth/sessions/:id", async (req) => {
+    await auth.revokeSession(identity(req), parseParams(req, IdParams).id); return { ok: true };
+  });
+  app.post("/api/auth/users/:id/reset", async (req) => {
+    const me = identity(req);
+    const { password } = parseBody(req, z.object({ password: secret }));
+    await auth.ownerResetUser(me, parseParams(req, IdParams).id, password); return { ok: true };
+  });
+  app.put("/api/auth/users/:id/role", async (req) =>
+    auth.setUserRole(identity(req), parseParams(req, IdParams).id, parseBody(req, RoleBody).role));
+  app.delete("/api/auth/users/:id", async (req) => {
+    await auth.ownerDeleteUser(identity(req), parseParams(req, IdParams).id); return { ok: true };
+  });
+  app.post("/api/auth/disable", async (req, reply) => {
     await auth.disable(identity(req)); clearRefresh(req, reply); return { ok: true };
-  }, reply));
+  });
 }
