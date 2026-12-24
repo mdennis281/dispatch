@@ -45,18 +45,24 @@ function unquote(line: string, quote: string): string {
   return `${line.slice(0, first)}${quote}…${quote}${line.slice(end)}`;
 }
 
-/** The two faults whose message holds the input itself, with no marks around it that can be trusted. */
-function syntaxFault(line: string): string | null {
-  if (/regular expression/i.test(line)) return "Invalid regular expression";
-  if (!/\bJSON\b/.test(line)) return null;
-  const where = /\b(?:position \d{1,9}|line \d{1,9} column \d{1,9})\b/.exec(line)?.[0];
+/**
+ * The two faults whose message holds the input itself, with no marks around it that
+ * can be trusted. Looked for in the WHOLE message and under any name: V8 puts the input
+ * first, line breaks included, and `is not valid JSON` after it, so the first line alone
+ * read as an ordinary sentence and `..."ubtitle": <the text>` went into the log.
+ */
+function inputFault(name: string, message: string): string | null {
+  if (/regular expression/i.test(message)) return "Invalid regular expression";
+  const json = name === "SyntaxError" ? /\bJSON\b/ : /is not valid JSON|\bin JSON at\b|\bJSON input\b|\bJSON\.parse:|\bJSON Parse error/;
+  if (!json.test(message)) return null;
+  const where = /\b(?:position \d{1,9}|line \d{1,9} column \d{1,9})\b/.exec(message)?.[0];
   return where ? `Invalid JSON at ${where}` : "Invalid JSON";
 }
 
 export function scrubMessage(name: string, message: string): string {
-  const line = message.split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, MAX_LINE) ?? "";
-  const fault = name === "SyntaxError" ? syntaxFault(line) : null;
+  const fault = inputFault(name, message);
   if (fault) return fault;
+  const line = message.split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, MAX_LINE) ?? "";
   let out = line
     .replace(/\b(data|blob):[^\s"'`)]+/g, "$1:…")
     .replace(/[?#][^\s"'`)=]{1,80}=[^\s"'`)]*/g, "");

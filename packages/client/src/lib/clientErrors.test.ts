@@ -78,6 +78,31 @@ describe("createReporter", () => {
     expect(JSON.stringify(r.sent)).not.toContain("milk");
   });
 
+  it("tells two failed requests apart by who asked, though both failed in the same helper", () => {
+    const failed = (caller: string, id: string) => Object.assign(new ApiError(500, "x", undefined, id), {
+      stack: `ApiError: x\n    at failureOf (https://d.example/a.js:1:2)\n    at async ${caller} (https://d.example/a.js:3:4)`,
+    });
+    const r = reporter();
+    r.capture("unhandledrejection", failed("loadChats", "aaaaaaaaaa"));
+    r.capture("unhandledrejection", failed("commit", "bbbbbbbbbb"));
+    r.settle();
+    r.capture("unhandledrejection", failed("loadChats", "cccccccccc"));
+    r.settle();
+    expect(r.sent.map((s) => s.requestId)).toEqual(["aaaaaaaaaa", "bbbbbbbbbb"]);
+  });
+
+  it("knows a render error again though the window and the boundary saw different stacks", () => {
+    const at = (rest: string) => Object.assign(boom(), { stack: `TypeError: x\n    at Row (https://d.example/a.js:1:2)\n    at ${rest} (https://d.example/r.js:1:2)` });
+    const r = reporter();
+    for (let i = 0; i < 3; i++) {
+      r.capture("error", at("replay"));
+      r.capture("render", at("beginWork"), { where: "row m1" });
+      r.settle();
+    }
+    expect(r.sent).toHaveLength(1);
+    expect(r.sent[0]).toMatchObject({ kind: "render", where: "row m1" });
+  });
+
   it("says of a thrown value that is no error only what type it was", () => {
     const r = reporter();
     r.capture("unhandledrejection", "buy milk");

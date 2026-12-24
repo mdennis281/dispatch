@@ -57,6 +57,12 @@ function isNoise({ name, message }: Reason): boolean {
   return name === "AbortError" || message.startsWith("ResizeObserver loop") || message === "Script error.";
 }
 
+const firstLine = (stack: string | undefined) => stack?.split("\n")[0];
+
+function sameFault(a: Reason, b: Reason): boolean {
+  return a.name === b.name && a.message === b.message && firstLine(a.stack) === firstLine(b.stack);
+}
+
 export interface ReporterDeps {
   context: PageContext;
   send: (report: Report) => void;
@@ -77,16 +83,21 @@ export function createReporter({ context, send, now = Date.now, later = (fn) => 
     try {
       const what = describe(reason);
       if (isNoise(what)) return;
-      const key = [what.name, what.status, what.message, what.stack?.split("\n")[0]].join("|");
-
-      const queued = waiting.get(key);
-      if (queued) {
-        // React's development build hands a render error to `window` first and to the
-        // boundary after. The boundary's account is the better one: it names the component.
-        if (kind === "render") Object.assign(queued, { kind, ...caught });
-        return;
-      }
+      // The whole stack: every failed request is thrown by the same helper, so by its
+      // first line one 500 stood for all of them, and their ids were lost.
+      const key = [what.name, what.status, what.message, what.stack].join("|");
       const at = now();
+      if (kind === "render") {
+        // React's development build throws a render error twice, to `window` first and to
+        // the boundary after, as two errors whose stacks differ below the first line. The
+        // boundary's account is the better one: it names the component.
+        const twin = [...waiting].find(([, r]) => r.kind === "error" && sameFault(r, what));
+        if (twin) {
+          Object.assign(twin[1], { kind, ...caught });
+          seen.set(key, seen.get(twin[0]) ?? { at, repeats: 0 });
+          return;
+        }
+      }
       const before = seen.get(key);
       if (before && at - before.at < REPEAT_WINDOW_MS) {
         before.repeats++;

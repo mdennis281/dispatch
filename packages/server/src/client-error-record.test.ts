@@ -41,6 +41,25 @@ describe("scrubMessage", () => {
     expect(scrubMessage("SyntaxError", "Invalid regular expression: /buy (milk/gi: Unterminated group")).toBe("Invalid regular expression");
   });
 
+  it("keeps nothing of the input when the fault spans lines, or was wrapped in another error", () => {
+    const inputs = [
+      '{"subtitle": milk\n, "more": "xxxxxxxxxxxxxxxxxxxx"}', '{\n  "a": "b",\n  "note": milk\n}', '["milk"\n"milk"]', "milk\nmilk",
+      '{"k": 1,\n milk: 2}', '{"milk": tru\n}',
+    ];
+    for (const input of inputs) {
+      let message = "";
+      try { JSON.parse(input); } catch (e) { message = (e as Error).message; }
+      expect(message).not.toBe("");
+      expect(scrubMessage("SyntaxError", message)).toMatch(/^Invalid JSON(?: at [\w ]+)?$/);
+      expect(scrubMessage("Error", `Could not read the draft: ${message}`)).toMatch(/^Invalid JSON(?: at [\w ]+)?$/);
+    }
+    let message = "";
+    try { new RegExp(["buy", "(milk"].join("\n")); } catch (e) { message = (e as Error).message; }
+    expect(scrubMessage("SyntaxError", message)).toBe("Invalid regular expression");
+    // A sentence about JSON that is no parse fault keeps its words.
+    expect(scrubMessage("TypeError", "Converting circular structure to JSON")).toBe("Converting circular structure to JSON");
+  });
+
   it("cuts an address at its query, drops inlined data, and keeps one short line", () => {
     expect(scrubMessage("Error", "Minified React error #31; visit https://react.dev/errors/31?args[]=buy%20milk for the full message"))
       .toBe("Minified React error #31; visit https://react.dev/errors/31 for the full message");
