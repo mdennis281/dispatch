@@ -3,7 +3,7 @@
  * that change it. The toolbar and the options menu both read this one object, so the two
  * cannot disagree.
  */
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   accountLabel,
   chatAccountOf,
@@ -32,13 +32,6 @@ import { useModels } from "../../../stores/models.js";
 import { useSubscriptions } from "../../../stores/subscriptions.js";
 import type { SelectInherit } from "../../ui/Select.js";
 import { modeLabel } from "../ModeControl.js";
-
-/**
- * Remembers the model picked per chat for this browser session — a fast optimistic
- * layer over the persisted `chat.model`, so the selector reflects the user's choice
- * instantly across chat switches (local state only re-seeds on a `chat.id` change).
- */
-const modelByChat = new Map<string, string>();
 
 export type ChatConfig = ReturnType<typeof useChatConfig>;
 
@@ -74,14 +67,10 @@ export function useChatConfig(chat: Chat, agents: AgentConfig[], modes: ModeConf
   const accounts = useSubscriptions((s) => s.list);
   const account = harness ? chatAccountOf(accounts, chat, harness) : undefined;
   const accountName = account ? accountLabel(account) : undefined;
-  // The state below only seeds itself once, so a chat switch re-seeds it by hand.
-  const seedModel = () =>
-    modelByChat.get(chat.id) ??
-    posture.model.effective ??
-    (harness ? defaultModelFor(harness) : undefined) ??
-    "";
-  const [model, setModelState] = useState<string>(seedModel);
-  const reseedModel = () => setModelState(seedModel());
+  // Read off the row like the effort and the mode, never copied into state: a model changed
+  // from another window has to show here too. The setters below update the row before the
+  // server answers, so a pick still shows at once.
+  const model = posture.model.effective ?? (harness ? defaultModelFor(harness) : undefined) ?? "";
   // Selectable models come from the server (the live Claude Code runtime list,
   // or a static fallback), seeded so the picker is never empty. `findModel`
   // resolves a pinned id through aliases — a chat saved as "claude-opus-4-8"
@@ -125,22 +114,14 @@ export function useChatConfig(chat: Chat, agents: AgentConfig[], modes: ModeConf
     upsertChat({ ...chat, effort: next ?? undefined });
     actions.setEffort(chat.id, next);
   };
-  const setAgent = (id: string) => {
-    const agentId = id === "" ? null : id;
-    upsertChat({ ...chat, agentId: agentId ?? undefined });
-    actions.setAgent(chat.id, agentId);
-  };
   const chooseModel = (m: string | null) => {
-    if (m === null) modelByChat.delete(chat.id);
-    else modelByChat.set(chat.id, m);
-    setModelState(
-      m ?? posture.model.inherited ?? (harness ? defaultModelFor(harness) : undefined) ?? "",
-    );
-    upsertChat({ ...chat, model: m ?? undefined });
-    actions.setModel(chat.id, m);
     // A plain model and a custom agent are mutually-exclusive "brains" here —
     // picking a model drops any custom agent so the model actually takes effect.
-    if (chat.agentId) setAgent("");
+    // One row update for both: a second one built from this render's `chat` would put
+    // the old model back.
+    upsertChat({ ...chat, model: m ?? undefined, agentId: undefined });
+    actions.setModel(chat.id, m);
+    if (chat.agentId) actions.setAgent(chat.id, null);
   };
 
   /* ------------------------------------------------------------ inherit rows */
@@ -184,8 +165,6 @@ export function useChatConfig(chat: Chat, agents: AgentConfig[], modes: ModeConf
    * the provider menu and the unavailable banner.
    */
   const switchProvider = (kind: HarnessKind) => {
-    modelByChat.delete(chat.id);
-    setModelState("");
     upsertChat({
       ...chat,
       harness: kind,
@@ -204,10 +183,6 @@ export function useChatConfig(chat: Chat, agents: AgentConfig[], modes: ModeConf
   const chooseAccount = (target: SubscriptionStatus) => {
     if (!target.loggedIn || target.id === account?.id) return;
     const movesProvider = target.provider !== harness;
-    if (movesProvider) {
-      modelByChat.delete(chat.id);
-      setModelState("");
-    }
     // Optimistic, mirroring what the server will write: an implicit account is
     // never pinned (see `pinnedIdOf`), and a provider move drops the native
     // session and model the way `setHarness` does.
@@ -237,7 +212,6 @@ export function useChatConfig(chat: Chat, agents: AgentConfig[], modes: ModeConf
     modelLabelOf,
     modelInherit,
     chooseModel,
-    reseedModel,
     effort,
     effectiveEffort,
     effortOptions,

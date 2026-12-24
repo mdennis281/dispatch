@@ -19,6 +19,7 @@
  * whole point of the write is that the next read says something different.
  */
 import type { FastifyInstance } from "fastify";
+import * as z from "zod";
 import { setServerEnabled } from "@dispatch/cli/core";
 import type {
   McpCatalog,
@@ -53,9 +54,29 @@ import {
 import { resolveMcpServers } from "../services/mcp-session.js";
 import { expandSecretsInMcpServers } from "../services/secrets.js";
 import { configPathsFor } from "../services/config-location.js";
+import { manifestFault, ProjectConfigError } from "../services/project-config-errors.js";
+import { projectOr404 } from "../http/lookups.js";
+import { optionalText, parseBody, parseQuery, queryFlag, requiredText, ValidationError } from "../http/validate.js";
 
 /** How long an assembled catalog is reused before a re-probe. */
 const CACHE_TTL_MS = 15_000;
+
+const CatalogQuery = z.object({ fresh: queryFlag.default(false), harness: optionalText, model: optionalText });
+
+/** `null`, or nothing, clears the pin. */
+const pin = z.boolean({ error: "must be true, false or null" }).nullable().default(null);
+/**
+ * A runtime scope is meaningless without the runtime it pins, and a `model`
+ * scope needs both halves — `goose/` would key a record nothing reads.
+ */
+const ToggleBody = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("app"), enabled: pin }),
+  z.object({ scope: z.literal("project"), enabled: pin }),
+  z.object({ scope: z.literal("harness"), enabled: pin, harness: requiredText, model: optionalText }),
+  z.object({ scope: z.literal("model"), enabled: pin, harness: requiredText, model: requiredText }),
+]);
+
+type ProjectParams = { projectId: string };
 
 export function registerMcpRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
@@ -153,9 +174,8 @@ export function registerMcpRoutes(app: FastifyInstance): void {
   async function buildCatalog(
     projectId: string,
     runtime?: { harness?: string; model?: string },
-  ): Promise<McpCatalog | null> {
-    const project = await store.projectOrNull(projectId);
-    if (!project) return null;
+  ): Promise<McpCatalog> {
+    const project = await projectOr404(store, projectId);
 
     // The effective set a session gets: the `.data` record layered with the
     // repo's `.dispatch/` config-sourced servers (config wins per-name),
@@ -299,13 +319,9 @@ export function registerMcpRoutes(app: FastifyInstance): void {
     });
   }
 
-  app.get<{
-    Params: { projectId: string };
-    Querystring: { fresh?: string; harness?: string; model?: string };
-  }>("/api/projects/:projectId/mcp", async (req, reply) => {
-    const fresh = req.query.fresh === "1" || req.query.fresh === "true";
+  app.get<{ Params: ProjectParams }>("/api/projects/:projectId/mcp", async (req) => {
+    const { fresh, harness, model } = parseQuery(req, CatalogQuery);
     const now = Date.now();
-    const { harness, model } = req.query;
     // The cache key carries the runtime. Without it the first request to ask
     // "what would goose get?" would answer every later plain one from the same
     // entry, and the project view would show a surface trimmed for a runtime
@@ -318,7 +334,6 @@ export function registerMcpRoutes(app: FastifyInstance): void {
       req.params.projectId,
       harness ? { harness, ...(model ? { model } : {}) } : undefined,
     );
-    if (!catalog) return reply.code(404).send({ error: "project not found" });
     cache.set(key, { at: now, catalog });
     return catalog;
   });
@@ -335,15 +350,12 @@ export function registerMcpRoutes(app: FastifyInstance): void {
    * anyway — and a toggle that flips back on the next poll because the two
    * round-trips raced is exactly the bug this avoids.
    */
-  app.put<{
-    Params: { projectId: string; name: string };
-    Body: { scope?: string; enabled?: boolean | null; harness?: string; model?: string };
-  }>("/api/projects/:projectId/mcp/:name/enabled", async (req, reply) => {
+  app.put<{ Params: ProjectParams & { name: string } }>("/api/projects/:projectId/mcp/:name/enabled", async (req) => {
     const { projectId, name } = req.params;
-    const project = await store.projectOrNull(projectId);
-    if (!project) return reply.code(404).send({ error: "project not found" });
+    const body = parseBody(req, ToggleBody);
+    const { scope, enabled } = body;
+    const project = await projectOr404(store, projectId);
 
-    const scope = req.body?.scope;
     // The reserved pseudo-project has no committed config and must not acquire
     // one. `scope: "project"` writes `.dispatch/project.yaml` under
     // `projectConfigDir(projectId)`, so for this id it would create
@@ -359,95 +371,64 @@ export function registerMcpRoutes(app: FastifyInstance): void {
     // not this project's config dir, and a global chat looking at the MCP
     // catalogue is reading — the hazard is specifically creating the manifest.
     if (scope === "project" && isGlobalProject(projectId)) {
-      return reply
-        .code(400)
-        .send({ error: `"${projectId}" is the global chat and has no project config` });
-    }
-    if (scope !== "app" && scope !== "project" && scope !== "harness" && scope !== "model") {
-      return reply
-        .code(400)
-        .send({ error: 'scope must be "app", "project", "harness" or "model"' });
-    }
-    // A runtime scope is meaningless without the runtime it pins, and a `model`
-    // scope needs both halves — `goose/` would key a record nothing reads.
-    const harness = req.body?.harness;
-    const model = req.body?.model;
-    if ((scope === "harness" || scope === "model") && !harness) {
-      return reply.code(400).send({ error: `scope "${scope}" requires a harness` });
-    }
-    if (scope === "model" && !model) {
-      return reply.code(400).send({ error: 'scope "model" requires a model' });
-    }
-    const enabled = req.body?.enabled ?? null;
-    if (enabled !== null && typeof enabled !== "boolean") {
-      return reply.code(400).send({ error: "enabled must be true, false or null" });
+      throw new ValidationError(`"${projectId}" is the global chat and has no project config`);
     }
     // Refused rather than silently ignored: `manager` is how an agent writes this
     // very setting, and a request to switch it off is a misunderstanding worth
     // reporting back instead of a no-op the caller reads as success.
     if (isAlwaysOnMcpServer(name)) {
-      return reply.code(400).send({ error: `"${name}" cannot be disabled` });
+      throw new ValidationError(`"${name}" cannot be disabled`);
     }
 
-    try {
-      if (scope === "harness" || scope === "model") {
-        // Keyed the same way the resolver reads them, through the same helper,
-        // so a pin written here cannot end up under a key nothing consults.
-        const [harnessKey, modelKey] = mcpEnablementKeys(harness!, model);
-        const key = scope === "model" ? modelKey! : harnessKey!;
-        const settings = await store.getSettings();
-        const all = { ...(settings.mcpEnabledFor ?? {}) };
-        const next = { ...(all[key] ?? {}) };
-        if (enabled === null) delete next[name];
-        else next[name] = enabled;
-        // Drop the whole record when its last pin goes, so clearing a toggle
-        // leaves no empty object behind for the next reader to interpret.
-        if (Object.keys(next).length) all[key] = next;
-        else delete all[key];
-        await store.saveSettings({
-          ...settings,
-          ...(Object.keys(all).length ? { mcpEnabledFor: all } : { mcpEnabledFor: undefined }),
-        });
-      } else if (scope === "app") {
-        const settings = await store.getSettings();
-        const next = { ...(settings.mcpEnabled ?? {}) };
-        if (enabled === null) delete next[name];
-        else next[name] = enabled;
-        // Targeted patch, NOT the full-replace PUT /api/settings takes: this
-        // caller holds one toggle, not a complete settings draft, and sending a
-        // partial one there would clear every field it didn't know about.
-        await store.saveSettings({
-          ...settings,
-          ...(Object.keys(next).length ? { mcpEnabled: next } : { mcpEnabled: undefined }),
-        });
-      } else {
-        // The project's RESOLVED config dir — its committed `.dispatch/`, or the
-        // external one. Resolved rather than walked up from `repoPath` because
-        // the walk can only find the former: an external project would get a
-        // `.dispatch/` created in the working tree it asked to keep clean. When
-        // it IS the repo's, it is the PRIMARY checkout's — committed config
-        // edited in a throwaway worktree is discarded with it.
-        const paths = configPathsFor(project, store.projectConfigDir(project.id));
-        // Null means there is nowhere safe to write (a `repo` pin whose checkout
-        // is missing). Refusing beats writing a manifest under the server's cwd.
-        if (!paths) {
-          return reply.code(400).send({
-            error: `this project has no writable config dir (repoPath: ${
-              project.repoPath || "unset"
-            })`,
-          });
-        }
-        await setServerEnabled(paths, name, enabled);
-        // The config watcher would pick this up on its own, but only after
-        // a debounce — and the catalog rebuilt below reads through the config
-        // cache. Without this the response would report the value we just
-        // replaced, and the switch would visibly snap back.
-        await services.projectConfig.reload(projectId).catch(() => {});
+    if (body.scope === "harness" || body.scope === "model") {
+      // Keyed the same way the resolver reads them, through the same helper,
+      // so a pin written here cannot end up under a key nothing consults.
+      const [harnessKey, modelKey] = mcpEnablementKeys(body.harness, body.model);
+      const key = scope === "model" ? modelKey! : harnessKey!;
+      const settings = await store.getSettings();
+      const all = { ...(settings.mcpEnabledFor ?? {}) };
+      const next = { ...(all[key] ?? {}) };
+      if (enabled === null) delete next[name];
+      else next[name] = enabled;
+      // Drop the whole record when its last pin goes, so clearing a toggle
+      // leaves no empty object behind for the next reader to interpret.
+      if (Object.keys(next).length) all[key] = next;
+      else delete all[key];
+      await store.saveSettings({
+        ...settings,
+        ...(Object.keys(all).length ? { mcpEnabledFor: all } : { mcpEnabledFor: undefined }),
+      });
+    } else if (scope === "app") {
+      const settings = await store.getSettings();
+      const next = { ...(settings.mcpEnabled ?? {}) };
+      if (enabled === null) delete next[name];
+      else next[name] = enabled;
+      // Targeted patch, NOT the full-replace PUT /api/settings takes: this
+      // caller holds one toggle, not a complete settings draft, and sending a
+      // partial one there would clear every field it didn't know about.
+      await store.saveSettings({
+        ...settings,
+        ...(Object.keys(next).length ? { mcpEnabled: next } : { mcpEnabled: undefined }),
+      });
+    } else {
+      // The project's RESOLVED config dir — its committed `.dispatch/`, or the
+      // external one. Resolved rather than walked up from `repoPath` because
+      // the walk can only find the former: an external project would get a
+      // `.dispatch/` created in the working tree it asked to keep clean. When
+      // it IS the repo's, it is the PRIMARY checkout's — committed config
+      // edited in a throwaway worktree is discarded with it.
+      const paths = configPathsFor(project, store.projectConfigDir(project.id));
+      // Null means there is nowhere safe to write (a `repo` pin whose checkout
+      // is missing). Refusing beats writing a manifest under the server's cwd.
+      if (!paths) {
+        throw new ProjectConfigError(`this project has no writable config dir (repoPath: ${project.repoPath || "unset"})`);
       }
-    } catch (err) {
-      return reply
-        .code(400)
-        .send({ error: err instanceof Error ? err.message : String(err) });
+      await setServerEnabled(paths, name, enabled).catch((err: unknown) => { throw manifestFault("save", err); });
+      // The config watcher would pick this up on its own, but only after
+      // a debounce — and the catalog rebuilt below reads through the config
+      // cache. Without this the response would report the value we just
+      // replaced, and the switch would visibly snap back.
+      await services.projectConfig.reload(projectId).catch(() => {});
     }
 
     dropCached(projectId);
@@ -456,11 +437,10 @@ export function registerMcpRoutes(app: FastifyInstance): void {
     // would come back with the runtime layers absent and the switch the user
     // just flipped would visibly snap back to "inherited" until the next load.
     const runtime =
-      scope === "harness" || scope === "model"
-        ? { harness: harness!, ...(model ? { model } : {}) }
+      body.scope === "harness" || body.scope === "model"
+        ? { harness: body.harness, ...(body.model ? { model: body.model } : {}) }
         : undefined;
     const catalog = await buildCatalog(projectId, runtime);
-    if (!catalog) return reply.code(404).send({ error: "project not found" });
     cache.set(cacheKey(projectId, runtime), { at: Date.now(), catalog });
     return catalog;
   });

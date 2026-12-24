@@ -26,14 +26,11 @@ export function useComposerDraft({
   box,
   files,
   setError,
-  onChatSwitch,
 }: {
   chatId: string;
   box: ComposerEditor;
   files: ComposerAttachments;
   setError: (error: string | null) => void;
-  /** Runs with the switch, for state the caller re-seeds per chat. */
-  onChatSwitch: () => void;
 }) {
   const { editor, dictation, setIsEmpty, attachmentsRef, insertRichRef } = box;
   const { putAttachments } = files;
@@ -55,7 +52,6 @@ export function useComposerDraft({
     files.load(saved.images);
     setError(null);
     setIsEmpty(editor.isEmpty);
-    onChatSwitch();
 
     // Land the caret in the composer so an opened chat — brand new, picked from
     // the sidebar, or jumped to from the palette — is typeable immediately. Every
