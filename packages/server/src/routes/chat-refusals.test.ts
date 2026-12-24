@@ -70,17 +70,17 @@ describe("chats", () => {
       ["POST /api/chats", { projectId: "p1", title: 5 }],
     ])).toMatchInlineSnapshot(`
       "400 POST /api/chats | projectId required
-      400 POST /api/chats {"projectId":5} | projectId required
+      400 POST /api/chats {"projectId":5} | projectId must be text
       400 POST /api/chats {"projectId":""} | projectId required
-      400 POST /api/chats {"projectId":"nope"} | project "nope" not found
+      404 POST /api/chats {"projectId":"nope"} | project "nope" not found
       400 POST /api/chats {"projectId":"../x"} | invalid project id
-      400 POST /api/chats {"projectId":"p1","personaId":"Not A Name"} | personaId must be a persona name; omit it for off.
-      400 POST /api/chats {"projectId":"p1","personaId":null} | personaId must be a persona name; omit it for off.
+      400 POST /api/chats {"projectId":"p1","personaId":"Not A Name"} | personaId must be a persona name; omit it for off
+      201 POST /api/chats {"projectId":"p1","personaId":null} | ok
       400 POST /api/chats {"projectId":"p1","personaId":"nope"} | Persona "nope" is unavailable. Choose another persona or turn it off.
-      400 POST /api/chats {"projectId":"p1","effort":"heroic"} | [ { "code": "invalid_value", "values": [ "low", "medium", "high", "xhigh", "max" ], "path": [ "effort" ], "message": "Invalid option: expected one of \\"low\\"|\\"…
+      400 POST /api/chats {"projectId":"p1","effort":"heroic"} | effort must be low, medium, high, xhigh or max
       409 POST /api/chats {"projectId":"p1","harness":"nosuch"} | nosuch is not available — its provider plugin is disabled or not installed. + {"code":"provider-unavailable","provider":"nosuch","reason":"unregistered"}
-      409 POST /api/chats {"projectId":"p1","harness":5} | 5 is not available — its provider plugin is disabled or not installed. + {"code":"provider-unavailable","provider":5,"reason":"unregistered"}
-      201 POST /api/chats {"projectId":"p1","title":5} | ok"
+      400 POST /api/chats {"projectId":"p1","harness":5} | harness must be text
+      400 POST /api/chats {"projectId":"p1","title":5} | title must be text"
     `);
   });
 
@@ -121,40 +121,40 @@ describe("chats", () => {
       ["POST /api/chats/processes/kill", { chatIds: "c1" }],
       ["POST /api/chats/processes/kill", { chatIds: [5, ""] }],
     ])).toMatchInlineSnapshot(`
-      "200 GET /api/chats?all=maybe | ok
+      "400 GET /api/chats?all=maybe | all must be true or false
       400 GET /api/chats/search | q required
       400 GET /api/chats/search?q=%20 | q required
-      404 GET /api/chats/nope | not found
+      404 GET /api/chats/nope | chat not found
       400 GET /api/chats/..%2Fx | invalid chat id
-      404 PUT /api/chats/nope {"title":"x"} | not found
-      400 PUT /api/chats/c1 {"title":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "title" ], "message": "Invalid input: expected string, received number" } ]
-      400 PUT /api/chats/c1 {"title":null} | [ { "expected": "string", "code": "invalid_type", "path": [ "title" ], "message": "Invalid input: expected string, received undefined" } ]
-      400 PUT /api/chats/c1 {"effort":"heroic"} | [ { "code": "invalid_value", "values": [ "low", "medium", "high", "xhigh", "max" ], "path": [ "effort" ], "message": "Invalid option: expected one of \\"low\\"|\\"…
+      404 PUT /api/chats/nope {"title":"x"} | chat not found
+      400 PUT /api/chats/c1 {"title":5} | title must be text
+      400 PUT /api/chats/c1 {"title":null} | title required
+      400 PUT /api/chats/c1 {"effort":"heroic"} | effort must be low, medium, high, xhigh or max
       400 PUT /api/chats/c1 {"personaId":"product-owner"} | Use the chat persona endpoint to change persona.
       400 PUT /api/chats/c1 {"ext":"voice"} | ext must be an object keyed by plugin id
       400 PUT /api/chats/c1 {"ext":[1]} | ext must be an object keyed by plugin id
-      404 PUT /api/chats/nope {"ext":{"voice":1}} | not found
+      404 PUT /api/chats/nope {"ext":{"voice":1}} | chat not found
       200 PUT /api/chats/c1 {"effort":null,"ext":null} | ok
       204 DELETE /api/chats/nope | ok
-      200 GET /api/chats/c1/messages?limit=ten | ok
-      200 GET /api/chats/c1/messages?limit=-1 | ok
-      200 GET /api/chats/c1/messages?limit=2.5 | ok
-      200 GET /api/chats/c1/messages?full=maybe | ok
+      400 GET /api/chats/c1/messages?limit=ten | limit must be a number
+      400 GET /api/chats/c1/messages?limit=-1 | limit must be at least 0
+      400 GET /api/chats/c1/messages?limit=2.5 | limit must be a whole number
+      400 GET /api/chats/c1/messages?full=maybe | full must be true or false
       200 GET /api/chats/nope/messages | ok
       400 GET /api/chats/..%2Fx/messages | invalid chat id
       400 GET /api/chats/c1/messages/full | ids required
       400 GET /api/chats/c1/messages/full?ids=,, | ids required
-      400 GET /api/chats/c1/messages/full?ids=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50 | at most 50 ids
+      400 GET /api/chats/c1/messages/full?ids=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50 | ids must name at most 50 messages
       200 GET /api/chats/nope/sent-context | ok
       200 GET /api/chats/nope/checkpoints | ok
-      404 POST /api/chats/nope/resume/cancel | not found
+      404 POST /api/chats/nope/resume/cancel | chat not found
       409 POST /api/chats/c1/resume/cancel | no pending auto-resume
       200 GET /api/chats/nope/exemptions | ok
       404 DELETE /api/chats/c1/exemptions/nope | no such exemption
       200 GET /api/chats/nope/context-usage | ok
       400 POST /api/chats/processes/kill | chatIds required
-      400 POST /api/chats/processes/kill {"chatIds":"c1"} | chatIds required
-      400 POST /api/chats/processes/kill {"chatIds":[5,""]} | chatIds required"
+      400 POST /api/chats/processes/kill {"chatIds":"c1"} | chatIds must be a list
+      400 POST /api/chats/processes/kill {"chatIds":[5,""]} | chatIds[1] required; chatIds[0] must be text"
     `);
   });
 
@@ -164,7 +164,7 @@ describe("chats", () => {
       ["POST /api/chats", { projectId: "p1" }],
       ["PUT /api/chats/c1", { title: "x" }],
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/chats {"projectId":"p1"} | Cannot read properties of undefined (reading 'secret')
+      "500 POST /api/chats {"projectId":"p1"} | Something went wrong inside Dispatch. The server log has the details.
       500 PUT /api/chats/c1 {"title":"x"} | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
@@ -192,29 +192,29 @@ describe("schedules", () => {
       "POST /api/projects/p1/schedules/nightly/run",
       "POST /api/projects/nope/schedules/nightly/run",
     ])).toMatchInlineSnapshot(`
-      "404 GET /api/projects/nope/schedules | Project not found
-      404 GET /api/projects/..%2Fx/schedules | Project not found
+      "404 GET /api/projects/nope/schedules | project not found
+      400 GET /api/projects/..%2Fx/schedules | invalid project id
       400 PUT /api/projects/p1/schedules/Not%20An%20Id {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | Schedule id must be lowercase letters, digits and dashes.
-      400 PUT /api/projects/p1/schedules/nightly | [ { "expected": "string", "code": "invalid_type", "path": [ "name" ], "message": "Invalid input: expected string, received undefined" }, { "expected": "string",…
-      400 PUT /api/projects/p1/schedules/nightly {"name":"Nightly","cron":5,"prompt":"Look around."} | [ { "expected": "string", "code": "invalid_type", "path": [ "cron" ], "message": "Invalid input: expected string, received number" } ]
+      400 PUT /api/projects/p1/schedules/nightly | name, cron and prompt required
+      400 PUT /api/projects/p1/schedules/nightly {"name":"Nightly","cron":5,"prompt":"Look around."} | cron must be text
       400 PUT /api/projects/p1/schedules/nightly {"name":"Nightly","cron":"whenever","prompt":"Look around."} | cron "whenever": expected 5 fields (minute hour day month weekday), got 1
       400 PUT /api/projects/p1/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around.","timezone":"Mars/Olympus"} | cron "0 3 * * *": CronDate: Failed to convert date to timezone 'Mars/Olympus'. This may happen with invalid timezone names or dates. Original error: toTZ: Inval…
-      400 PUT /api/projects/p1/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":""} | [ { "origin": "string", "code": "too_small", "minimum": 1, "inclusive": true, "path": [ "prompt" ], "message": "Too small: expected string to have >=1 character…
-      404 PUT /api/projects/nope/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | Project not found
-      404 PUT /api/projects/..%2Fx/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | Project not found
+      400 PUT /api/projects/p1/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":""} | prompt required
+      404 PUT /api/projects/nope/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | project not found
+      400 PUT /api/projects/..%2Fx/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | invalid project id
       200 PUT /api/projects/adrift/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | ok
-      400 DELETE /api/projects/p1/schedules/Not%20An%20Id | Invalid schedule id.
-      404 DELETE /api/projects/p1/schedules/nightly | Schedule not found
-      404 DELETE /api/projects/nope/schedules/nightly | Project not found
-      400 POST /api/projects/p1/schedules/nightly/run | no schedule "nightly" in this project
-      400 POST /api/projects/nope/schedules/nightly/run | no schedule "nightly" in this project"
+      400 DELETE /api/projects/p1/schedules/Not%20An%20Id | Schedule id must be lowercase letters, digits and dashes.
+      404 DELETE /api/projects/p1/schedules/nightly | schedule not found
+      404 DELETE /api/projects/nope/schedules/nightly | project not found
+      404 POST /api/projects/p1/schedules/nightly/run | no schedule "nightly" in this project
+      404 POST /api/projects/nope/schedules/nightly/run | project not found"
     `);
   });
 
   it("answers a run that could not start", async () => {
     const runner = app.services.scheduleRunner;
     vi.spyOn(runner, "runNow").mockRejectedValue(bug());
-    expect(await ask(["POST /api/projects/p1/schedules/nightly/run"])).toMatchInlineSnapshot(`"400 POST /api/projects/p1/schedules/nightly/run | Cannot read properties of undefined (reading 'secret')"`);
+    expect(await ask(["POST /api/projects/p1/schedules/nightly/run"])).toMatchInlineSnapshot(`"500 POST /api/projects/p1/schedules/nightly/run | Something went wrong inside Dispatch. The server log has the details."`);
   });
 
   it("answers a manifest that is broken, or a file it cannot write", async () => {
@@ -227,9 +227,9 @@ describe("schedules", () => {
     ]);
     await writeFile(join(config, "project.yaml"), "name: [unclosed\n");
     expect([held, await ask([["PUT /api/projects/p1/schedules/nightly", nightly]])].join("\n")).toMatchInlineSnapshot(`
-      "500 PUT /api/projects/p1/schedules/held {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | Something went wrong inside Dispatch. The server log has the details.
-      500 DELETE /api/projects/p1/schedules/held | Something went wrong inside Dispatch. The server log has the details.
-      500 PUT /api/projects/p1/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | Something went wrong inside Dispatch. The server log has the details."
+      "400 PUT /api/projects/p1/schedules/held {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | held.md is a folder
+      400 DELETE /api/projects/p1/schedules/held | held.md is a folder
+      400 PUT /api/projects/p1/schedules/nightly {"name":"Nightly","cron":"0 3 * * *","prompt":"Look around."} | <dir>/config/projects/p1/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: n…"
     `);
     await rm(join(config, "project.yaml"));
   });
@@ -248,11 +248,11 @@ describe("pause", () => {
       "POST /api/scheduler/run/c1",
     ])).toMatchInlineSnapshot(`
       "409 POST /api/pause/kill | Pause all chats before killing their processes.
-      404 POST /api/pause/chats/nope | No such chat.
-      404 POST /api/pause/chats/..%2Fx | No such chat.
+      404 POST /api/pause/chats/nope | chat not found
+      400 POST /api/pause/chats/..%2Fx | invalid chat id
       200 POST /api/pause/chats/nope/resume | ok
-      404 POST /api/pause/projects/nope | No such project.
-      404 POST /api/pause/projects/..%2Fx | No such project.
+      404 POST /api/pause/projects/nope | project not found
+      400 POST /api/pause/projects/..%2Fx | invalid project id
       200 POST /api/pause/projects/nope/resume | ok
       409 POST /api/scheduler/run/c1 | That chat is not waiting in the queue — or everything is paused."
     `);
@@ -260,7 +260,7 @@ describe("pause", () => {
 
   it("does not call a bug an unpaused app", async () => {
     vi.spyOn(app.services.pause, "killProcesses").mockRejectedValue(bug());
-    expect(await ask(["POST /api/pause/kill"])).toMatchInlineSnapshot(`"409 POST /api/pause/kill | Pause all chats before killing their processes."`);
+    expect(await ask(["POST /api/pause/kill"])).toMatchInlineSnapshot(`"500 POST /api/pause/kill | Something went wrong inside Dispatch. The server log has the details."`);
   });
 });
 
@@ -288,24 +288,24 @@ describe("runners", () => {
       ["POST /api/projects/p1/processes/kill", { pids: ["5"] }],
       ["POST /api/projects/p1/processes/kill", { pids: [-1] }],
     ])).toMatchInlineSnapshot(`
-      "400 POST /api/runners | subAppId and (worktreePath or branch) required
-      400 POST /api/runners {"subAppId":"web"} | subAppId and (worktreePath or branch) required
-      400 POST /api/runners {"subAppId":5,"worktreePath":"<dir>"} | projectId or chatId required
+      "400 POST /api/runners | subAppId required
+      400 POST /api/runners {"subAppId":"web"} | worktreePath or branch required
+      400 POST /api/runners {"subAppId":5,"worktreePath":"<dir>"} | subAppId must be text
       400 POST /api/runners {"subAppId":"web","worktreePath":"<dir>"} | projectId or chatId required
-      400 POST /api/runners {"subAppId":"web","worktreePath":"<dir>","chatId":"nope"} | projectId or chatId required
+      404 POST /api/runners {"subAppId":"web","worktreePath":"<dir>","chatId":"nope"} | chat not found
       404 POST /api/runners {"subAppId":"web","worktreePath":"<dir>","projectId":"nope"} | project not found
       400 POST /api/runners {"subAppId":"web","worktreePath":"<dir>","projectId":"../x"} | invalid project id
       404 POST /api/runners {"subAppId":"nope","worktreePath":"<dir>","projectId":"p1"} | subApp not found
-      502 POST /api/runners {"subAppId":"web","worktreePath":"<dir>","projectId":"p1"} | subApp "web" declares neither dev nor dockerCompose
-      502 POST /api/runners {"subAppId":"web","worktreePath":5,"projectId":"p1"} | subApp "web" declares neither dev nor dockerCompose
+      400 POST /api/runners {"subAppId":"web","worktreePath":"<dir>","projectId":"p1"} | subApp "web" declares neither dev nor dockerCompose
+      400 POST /api/runners {"subAppId":"web","worktreePath":5,"projectId":"p1"} | worktreePath must be text
       502 POST /api/runners {"subAppId":"web","branch":"no-such-branch","projectId":"p1"} | git worktree list --porcelain failed (exit 128): fatal: not a git repository (or any of the parent directories): .git
       204 DELETE /api/runners/nope | ok
       200 GET /api/runners/nope/logs | ok
       200 GET /api/projects/nope/processes | ok
-      400 POST /api/projects/p1/processes/kill | pids[] required
-      400 POST /api/projects/p1/processes/kill {"pids":5} | pids[] required
-      200 POST /api/projects/p1/processes/kill {"pids":["5"]} | ok
-      200 POST /api/projects/p1/processes/kill {"pids":[-1]} | ok"
+      400 POST /api/projects/p1/processes/kill | pids required
+      400 POST /api/projects/p1/processes/kill {"pids":5} | pids must be a list
+      400 POST /api/projects/p1/processes/kill {"pids":["5"]} | pids[0] must be a number
+      400 POST /api/projects/p1/processes/kill {"pids":[-1]} | pids[0] must be more than 0"
     `);
   });
 
@@ -313,6 +313,6 @@ describe("runners", () => {
     vi.spyOn(app.services.runner, "start").mockRejectedValue(bug());
     expect(await ask([
       ["POST /api/runners", { subAppId: "web", worktreePath: dir, projectId: "p1" }],
-    ])).toMatchInlineSnapshot(`"502 POST /api/runners {"subAppId":"web","worktreePath":"<dir>","projectId":"p1"} | Cannot read properties of undefined (reading 'secret')"`);
+    ])).toMatchInlineSnapshot(`"500 POST /api/runners {"subAppId":"web","worktreePath":"<dir>","projectId":"p1"} | Something went wrong inside Dispatch. The server log has the details."`);
   });
 });

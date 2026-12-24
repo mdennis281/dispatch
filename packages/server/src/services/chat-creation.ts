@@ -13,6 +13,7 @@
  */
 import { nanoid } from "nanoid";
 import {
+  HttpError,
   pinnedPostureFields,
   providerAvailability,
   providerFor,
@@ -99,7 +100,7 @@ export async function createChat(
 ): Promise<Chat> {
   const { store, bus } = services;
   const project = await store.getProject(input.projectId);
-  if (!project) throw new Error(`project "${input.projectId}" not found`);
+  if (!project) throw new HttpError(404, `project "${input.projectId}" not found`);
 
   if (input.personaId) {
     const paths = configPathsFor(project, store.projectConfigDir(project.id));
@@ -208,7 +209,7 @@ export async function createChat(
 export async function ensureSession(services: Services, chatId: string): Promise<Chat> {
   const { store, broker } = services;
   const chat = await store.getChat(chatId);
-  if (!chat) throw new Error(`chat "${chatId}" not found`);
+  if (!chat) throw new HttpError(404, `chat "${chatId}" not found`);
   if (!broker.has(chatId)) {
     const project = await store.projectOrNull(chat.projectId);
     const cwd = chat.worktrees[0];

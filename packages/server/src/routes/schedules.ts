@@ -11,20 +11,38 @@
  * than waiting on the file watcher to notice.
  */
 import type { FastifyInstance } from "fastify";
+import type { ProjectPaths } from "@dispatch/cli/core";
+import * as z from "zod";
 import {
   checkCron,
+  HttpError,
   ScheduleInputSchema,
   SCHEDULE_ID_RE,
   serverTimeZone,
   type SchedulesResponse,
 } from "@dispatch/shared";
+import { projectOr404 } from "../http/lookups.js";
+import { parseBody, parseParams, ValidationError } from "../http/validate.js";
 import { configPathsFor } from "../services/config-location.js";
 import { deleteScheduleFile, writeScheduleFile } from "../services/schedule-files.js";
 import { logger } from "../log.js";
 
 const log = logger("schedules");
 
+type InProject = { Params: { id: string } };
+type OfSchedule = { Params: { id: string; sid: string } };
+
+/** The id names a file, so it is refused here in words before anything builds a path from it. */
+const SchedulePath = z.object({
+  id: z.string(),
+  sid: z.string().regex(SCHEDULE_ID_RE, "Schedule id must be lowercase letters, digits and dashes."),
+});
+/** The id comes from the path. */
+const ScheduleBody = ScheduleInputSchema.omit({ id: true });
+
 export function registerScheduleRoutes(app: FastifyInstance): void {
+  const { store } = app.cm;
+
   const list = async (projectId: string): Promise<SchedulesResponse> => {
     const { scheduleRunner, projectConfig } = app.services;
     const loaded = projectConfig.get(projectId) ?? (await projectConfig.reload(projectId).catch(() => null));
@@ -38,62 +56,47 @@ export function registerScheduleRoutes(app: FastifyInstance): void {
     };
   };
 
-  /** The project's config paths, or the status code that says why there are none. */
-  const pathsOf = async (projectId: string) => {
-    const project = await app.cm.store.projectOrNull(projectId);
-    if (!project) return { code: 404 as const, error: "Project not found" };
-    const paths = configPathsFor(project, app.cm.store.projectConfigDir(project.id));
-    return paths
-      ? { paths }
-      : { code: 400 as const, error: "This project's repo path is not usable, so there is nowhere to write its config." };
+  /** Where the project's config is, or will be once something is written to it. */
+  const pathsOf = async (projectId: string): Promise<ProjectPaths> => {
+    const project = await projectOr404(store, projectId);
+    const paths = configPathsFor(project, store.projectConfigDir(project.id));
+    if (!paths) {
+      throw new HttpError(400, "This project's repo path is not usable, so there is nowhere to write its config.");
+    }
+    return paths;
   };
 
-  app.get<{ Params: { id: string } }>("/api/projects/:id/schedules", async (req, reply) => {
-    if (!(await app.cm.store.projectOrNull(req.params.id))) {
-      return reply.code(404).send({ error: "Project not found" });
-    }
-    return list(req.params.id);
+  app.get<InProject>("/api/projects/:id/schedules", async (req) => {
+    const project = await projectOr404(store, req.params.id);
+    return list(project.id);
   });
 
-  app.put<{ Params: { id: string; sid: string } }>("/api/projects/:id/schedules/:sid", async (req, reply) => {
-    const { sid } = req.params;
-    if (!SCHEDULE_ID_RE.test(sid)) {
-      return reply.code(400).send({ error: "Schedule id must be lowercase letters, digits and dashes." });
-    }
-    const parsed = ScheduleInputSchema.safeParse({ ...((req.body as object | null) ?? {}), id: sid });
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
+  app.put<OfSchedule>("/api/projects/:id/schedules/:sid", async (req) => {
+    const { id, sid } = parseParams(req, SchedulePath);
+    const input = { ...parseBody(req, ScheduleBody), id: sid };
     // Checked here as well as at load, so a bad cron is a 400 on save rather
     // than a config error discovered after the human has walked away.
-    const cron = checkCron(parsed.data.cron, parsed.data.timezone);
-    if (!cron.ok) return reply.code(400).send({ error: `cron "${parsed.data.cron}": ${cron.error}` });
+    const cron = checkCron(input.cron, input.timezone);
+    if (!cron.ok) throw new ValidationError(`cron "${input.cron}": ${cron.error}`);
 
-    const target = await pathsOf(req.params.id);
-    if (!target.paths) return reply.code(target.code).send({ error: target.error });
-    await writeScheduleFile(target.paths, parsed.data);
-    await app.services.projectConfig.reload(req.params.id);
-    return list(req.params.id);
+    await writeScheduleFile(await pathsOf(id), input);
+    await app.services.projectConfig.reload(id);
+    return list(id);
   });
 
-  app.delete<{ Params: { id: string; sid: string } }>("/api/projects/:id/schedules/:sid", async (req, reply) => {
-    const { sid } = req.params;
-    if (!SCHEDULE_ID_RE.test(sid)) return reply.code(400).send({ error: "Invalid schedule id." });
-    const target = await pathsOf(req.params.id);
-    if (!target.paths) return reply.code(target.code).send({ error: target.error });
-    if (!(await deleteScheduleFile(target.paths, sid))) {
-      return reply.code(404).send({ error: "Schedule not found" });
-    }
+  app.delete<OfSchedule>("/api/projects/:id/schedules/:sid", async (req) => {
+    const { id, sid } = parseParams(req, SchedulePath);
+    if (!(await deleteScheduleFile(await pathsOf(id), sid))) throw new HttpError(404, "schedule not found");
     // Past runs are left alone: they are ordinary chats now, and deleting a
     // schedule is not asking to lose what it found.
-    await app.cm.store.deleteScheduleState(req.params.id, sid).catch(log.swallow("schedule state not deleted with its schedule", { projectId: req.params.id, scheduleId: sid }));
-    await app.services.projectConfig.reload(req.params.id);
-    return list(req.params.id);
+    await store.deleteScheduleState(id, sid)
+      .catch(log.swallow("schedule state not deleted with its schedule", { projectId: id, scheduleId: sid }));
+    await app.services.projectConfig.reload(id);
+    return list(id);
   });
 
-  app.post<{ Params: { id: string; sid: string } }>("/api/projects/:id/schedules/:sid/run", async (req, reply) => {
-    try {
-      return await app.services.scheduleRunner.runNow(req.params.id, req.params.sid);
-    } catch (err) {
-      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
-    }
+  app.post<OfSchedule>("/api/projects/:id/schedules/:sid/run", async (req) => {
+    const project = await projectOr404(store, req.params.id);
+    return app.services.scheduleRunner.runNow(project.id, req.params.sid);
   });
 }
