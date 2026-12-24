@@ -221,6 +221,20 @@ describe("activation", () => {
 });
 
 describe("enablement", () => {
+  it("does not activate an installed plugin while the settings that switch it off are unreadable", async () => {
+    const r = await root();
+    await installHello(r.configDir);
+    const store = new Store(r.dataDir, r.configDir);
+    await store.init();
+    await writeFile(join(r.configDir, "config.json"), "{");
+    const svc = new PluginService({ configDir: r.configDir, store, context: stubContext(), log: () => {} });
+    await svc.load();
+    await svc.activateAll();
+    expect(svc.get("hello-server")).toMatchObject({ status: "disabled", enabled: false });
+    await svc.dispose();
+    store.close();
+  });
+
   it("does not activate a plugin whose stored toggle is off, and its prefix answers 404", async () => {
     const r = await root();
     await installHello(r.configDir);

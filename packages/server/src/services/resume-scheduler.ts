@@ -26,6 +26,12 @@ import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import type { HarnessLimitHit } from "../harness/types.js";
 import type { FailoverResult } from "./failover.js";
+import { logger } from "../log.js";
+
+const log = logger("resume");
+
+/** How soon a resume whose chat could not be read tries again. */
+export const RESUME_READ_RETRY_MS = 60_000;
 
 /** `setTimeout` silently fires immediately past this; re-arm in hops instead. */
 const MAX_TIMER_MS = 2_147_483_000;
@@ -192,7 +198,11 @@ export class ResumeScheduler {
 
   /** Re-arm every persisted plan at boot (a restart must not strand a chat). */
   async restore(): Promise<void> {
-    const chats = await this.store.listChats().catch(() => [] as Chat[]);
+    // `listReadableChats`: `listChats` rejects over a single corrupt record, and catching
+    // that here left EVERY chat's resume unarmed until the next restart, in silence.
+    const chats = await this.store
+      .listReadableChats()
+      .catch(log.fallback([] as Chat[], "no chats could be listed, resumes not re-armed"));
     for (const chat of chats) {
       const plan = chat.resume;
       if (!plan || plan.cancelledAt || plan.firedAt) continue;
@@ -227,7 +237,7 @@ export class ResumeScheduler {
     return saved;
   }
 
-  private arm(chatId: string, plan: ResumePlan): void {
+  private arm(chatId: string, plan: Pick<ResumePlan, "at">): void {
     this.disarm(chatId);
     if (this.disposed) return;
     // A reset that is already in the past fires on the next tick rather than
@@ -239,7 +249,7 @@ export class ResumeScheduler {
       // caller. `drain()` only attaches a handler on dispose, so until then a
       // rejection here was an unhandled one — i.e. fatal to the process.
       const p = this.fire(chatId)
-        .catch(() => {})
+        .catch(log.swallow("resume failed", { chatId }))
         .finally(() => this.inflight.delete(p));
       this.inflight.add(p);
     }, Math.min(delay, MAX_TIMER_MS));
@@ -257,7 +267,16 @@ export class ResumeScheduler {
     if (this.disposed) return;
     // Re-read rather than trust the closure: the user may have cancelled, or
     // sent their own message, while the timer was pending.
-    const chat = await this.store.chatOrNull(chatId);
+    let chat: Chat | null;
+    try {
+      chat = await this.store.getChat(chatId);
+    } catch (err) {
+      // The timer is already spent, so returning here dropped the resume for good: the
+      // chat sat at its limit until a restart. The record may read a minute from now.
+      log.log("warn", "chat unreadable, resume put back", { chatId, err }, { every: 60 * 60_000 });
+      this.arm(chatId, { at: this.now() + RESUME_READ_RETRY_MS });
+      return;
+    }
     const plan = chat?.resume;
     if (!chat || !plan || plan.cancelledAt || plan.firedAt) return;
     // A clamped long sleep wakes early on purpose — go back to sleep.

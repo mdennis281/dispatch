@@ -98,7 +98,9 @@ export class TokenBackfill {
 
   private async doRun(): Promise<TokenBackfillResult> {
     const { store, metrics, tokens } = this.deps;
-    const settings = await store.settingsOrNull();
+    // Strict: this runs once per install. Without the accounts it would book every unpinned
+    // chat to the wrong one, then mark itself done. Failing leaves it to the next boot.
+    const settings = await store.getSettings();
     const chats = await store.listChats();
     let rows = 0;
     for (const chat of chats) {

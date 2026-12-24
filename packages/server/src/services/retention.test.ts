@@ -446,3 +446,46 @@ describe("classifyAssets", () => {
     expect(attached.size).toBe(0);
   });
 });
+
+describe("a chat that cannot be deleted", () => {
+  it("does not stop either rule from reaching the others", async () => {
+    const long = new Date(NOW - REVIEWER_CHAT_RETENTION_MS - DAY).toISOString();
+    await pr("o/r#1", { state: "merged", mergedAt: long });
+    await writeFile(join(dir, "config.json"), JSON.stringify({ theme: "dark", retention: { chatDeleteDays: 30 } }));
+    for (const id of ["r-ok", "r-stuck"]) await chat(id, { reviewOf: "o/r#1", purpose: { kind: "pr:review" } });
+    // Oldest first, so the stuck one is the first the aged rule tries.
+    await chat("a-stuck", { updatedAt: NOW - 90 * DAY, createdAt: NOW - 90 * DAY });
+    await chat("a-ok");
+    const svc = new RetentionService({
+      store,
+      checkpoints: { sweepMissingWorktrees: async () => ({ rows: 0, refs: 0, skipped: 0 }) },
+      deleteChat: async (id) => {
+        if (id.endsWith("stuck")) throw new Error("project unreadable");
+        await store.deleteChat(id);
+      },
+      isBusy: () => false,
+      now: () => now,
+      log: (line) => logs.push(line),
+    });
+
+    const report = await svc.sweep();
+    expect(report.reviewerChats.deleted).toEqual(["r-ok"]);
+    expect(report.agedChats.deleted).toEqual(["a-ok"]);
+  });
+});
+
+describe("unreadable settings", () => {
+  it("deletes nothing, rather than enforcing the default windows", async () => {
+    const long = new Date(NOW - REVIEWER_CHAT_RETENTION_MS - DAY).toISOString();
+    await pr("o/r#1", { state: "merged", mergedAt: long });
+    await chat("reviewer", { reviewOf: "o/r#1", purpose: { kind: "pr:review" } });
+    await writeFile(join(dir, "config.json"), "{");
+
+    await expect(service().sweep()).rejects.toThrow();
+    expect(deleted).toEqual([]);
+
+    // The same store, readable again: the pass was put off, not lost.
+    await rm(join(dir, "config.json"));
+    expect((await service().sweep()).reviewerChats.deleted).toEqual(["reviewer"]);
+  });
+});

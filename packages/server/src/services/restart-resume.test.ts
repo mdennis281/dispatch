@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, MessagePart, PeerSender, WsServerEvent } from "@dispatch/shared";
@@ -226,6 +226,18 @@ describe("RestartResumeService", () => {
   });
 
   /* --------------------------------------------------------------- boot */
+
+  it("resumes the readable chats when another chat's record is corrupt", async () => {
+    await store.saveChat(chat("a"));
+    await makeService().capture([{ chatId: "a", status: "running", pending: [] }]);
+    mkdirSync(join(dir, "chats", "broken"), { recursive: true });
+    writeFileSync(join(dir, "chats", "broken", "chat.json"), "{");
+
+    const boot = makeService();
+    boot.restore();
+    await tick(boot);
+    expect(sent.map((s) => s.chatId)).toEqual(["a"]);
+  });
 
   it("continues an interrupted chat and stamps the record settled", async () => {
     await store.saveChat(chat("a"));

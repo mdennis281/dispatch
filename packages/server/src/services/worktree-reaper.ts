@@ -378,6 +378,8 @@ export class WorktreeReaper {
       blockers.push("terminal-live");
     }
     if (live.runnerPaths.some((p) => samePath(p, path))) blockers.push("runner-live");
+    // Nobody could say who is working where, so no tree is free to go.
+    if (live.unreadable) blockers.push("unreadable");
 
     // `createdAt`, NOT `lastSeenAt`. `lastSeenAt` is a sighting stamp: every
     // `list()` re-stamps it once it's 5 minutes stale, and this plan's own
@@ -846,12 +848,17 @@ export class WorktreeReaper {
   /** In-memory liveness: which chats are working, which dirs are held. */
   private async liveness(): Promise<Liveness> {
     const busyChats = new Set<string>();
-    try {
-      for (const chat of await this.store.listChats()) {
-        if (chat.status && LIVE_CHAT_STATUS.has(chat.status)) busyChats.add(chat.id);
-      }
-    } catch {
-      /* ignore — the terminal/runner gates still cover an actually-busy tree */
+    // A failed read used to be ignored here, which read as "nobody is working": one corrupt
+    // chat.json, anywhere, switched the chat-live gate off for every tree. The terminal and
+    // runner gates do not stand in for it, since an agent mid-turn may have neither open.
+    let unreadable = false;
+    const fault = (what: string) => (err: unknown) => {
+      unreadable = true;
+      log.log("warn", "worktree liveness unreadable, reaping nothing", { what, err }, { every: 10 * 60_000, key: what });
+    };
+    const chats = await this.store.listChats().catch(fault("chats"));
+    for (const chat of chats ?? []) {
+      if (chat.status && LIVE_CHAT_STATUS.has(chat.status)) busyChats.add(chat.id);
     }
     // `live` only: an exited shell's recorded cwd is a historical fact, not a
     // process standing in the directory, and treating it as one would pin every
@@ -860,16 +867,12 @@ export class WorktreeReaper {
       .filter((t) => t.status === "live")
       .map((t) => t.cwd)
       .filter(Boolean);
-    let runnerPaths: string[] = [];
-    try {
-      runnerPaths = (await this.runners?.list() ?? [])
-        .filter((r) => r.status === "starting" || r.status === "running")
-        .map((r) => r.worktreePath)
-        .filter(Boolean);
-    } catch {
-      /* ignore */
-    }
-    return { busyChats, terminalDirs, runnerPaths };
+    const runners = await this.runners?.list().catch(fault("runners"));
+    const runnerPaths = (runners ?? [])
+      .filter((r) => r.status === "starting" || r.status === "running")
+      .map((r) => r.worktreePath)
+      .filter(Boolean);
+    return { busyChats, terminalDirs, runnerPaths, unreadable };
   }
 
   /** One notice per sweep that actually did something. Silence when it didn't. */
@@ -942,6 +945,8 @@ interface Liveness {
   busyChats: Set<string>;
   terminalDirs: string[];
   runnerPaths: string[];
+  /** A read failed, so the sets above may be missing someone. */
+  unreadable: boolean;
 }
 
 /**
