@@ -694,8 +694,12 @@ function noteSpawn(
       ...(neverRan ? { err: outcome } : {}),
     };
     // A missing `gh` or a wedged repo fails EVERY poll that touches it, so a
-    // warn repeats at most once a minute per command and directory.
-    execLog.log(level, msg, fields, level === "warn" ? { every: 60_000, key: `${cmd}|${cwd ?? ""}` } : undefined);
+    // warn repeats at most once a minute per command and directory. The key
+    // also splits the flood guard: under `exec=debug` every healthy spawn is the
+    // one template "spawn", and a busy minute (perf.log has seen git x173) must
+    // not keep only the first 60 of them, which is exactly when you are looking.
+    const key = `${cmd}|${cwd ?? ""}`;
+    execLog.log(level, msg, fields, level === "warn" ? { every: 60_000, key } : { key });
   } catch {
     /* the spawn's own outcome is what the caller is waiting for */
   }

@@ -4,10 +4,12 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  asciiSafe,
   formatLevelSpec,
   formatLogRecord,
   levelForScope,
   matchesLogFilter,
+  mayMatchLine,
   mostVerbose,
   parseLevelSpec,
   parseLogDuration,
@@ -73,6 +75,18 @@ describe("filter and format", () => {
     expect(matchesLogFilter(r, { level: "error" })).toBe(false);
     expect(matchesLogFilter(r, { projectId: "p1" })).toBe(false);
     expect(matchesLogFilter(r, { since: Date.parse(r.time) + 1 })).toBe(false);
+  });
+
+  it("finds text the file stores escaped: non-ASCII, backslashes, quotes", () => {
+    const rec: LogRecord = { time: r.time, level: "warn", scope: "git", msg: "Caf\u00e9 down", pid: 7,
+      cwd: "C:\\work\\repo", note: 'said "no"' };
+    // The line exactly as the server writes it (see serialize in log-serialize.ts).
+    const line = asciiSafe(JSON.stringify(rec));
+    for (const text of ["caf\u00e9", "CAF\u00c9", "c:\\work\\repo", 'said "no"']) {
+      expect(mayMatchLine(line, { text }), text).toBe(true);
+      expect(matchesLogFilter(rec, { text }), text).toBe(true);
+    }
+    expect(mayMatchLine(line, { text: "absent" })).toBe(false);
   });
 
   it("prints one ASCII line, ids shortened, values quoted only when they need it", () => {

@@ -205,8 +205,23 @@ export interface LogFilter {
 export function mayMatchLine(line: string, filter: LogFilter): boolean {
   if (filter.chatId && !line.includes(filter.chatId)) return false;
   if (filter.projectId && !line.includes(filter.projectId)) return false;
-  if (filter.text && !line.toLowerCase().includes(filter.text.toLowerCase())) return false;
+  // Only for printable-ASCII text. The file is asciiSafe'd, so `é` is `\u00e9`
+  // in it, and `É` is `\u00c9`, which no lowercasing can match to `é`: that
+  // case is left to `matchesLogFilter` rather than rejected here.
+  if (filter.text && PRINTABLE_ASCII.test(filter.text) &&
+    !line.toLowerCase().includes(jsonNeedle(filter.text))) return false;
   return true;
+}
+
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+
+/**
+ * The search text as it appears inside a JSON line: `C:\work` is `C:\\work`
+ * there and `say "hi"` is `say \"hi\"`. Searched for raw, a Windows path,
+ * the thing most worth grepping for, would never match.
+ */
+function jsonNeedle(text: string): string {
+  return JSON.stringify(text.toLowerCase()).slice(1, -1);
 }
 
 export function matchesLogFilter(record: LogRecord, filter: LogFilter): boolean {
@@ -219,7 +234,7 @@ export function matchesLogFilter(record: LogRecord, filter: LogFilter): boolean 
     if (filter.since !== undefined && !(t >= filter.since)) return false;
     if (filter.until !== undefined && !(t < filter.until)) return false;
   }
-  if (filter.text && !JSON.stringify(record).toLowerCase().includes(filter.text.toLowerCase())) return false;
+  if (filter.text && !JSON.stringify(record).toLowerCase().includes(jsonNeedle(filter.text))) return false;
   return true;
 }
 

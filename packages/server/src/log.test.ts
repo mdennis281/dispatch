@@ -160,6 +160,20 @@ describe("never throws, never re-enters", () => {
     cap.restore();
   });
 
+  it("a `key` without `every` splits the flood guard per key", () => {
+    // exec=debug: every healthy spawn is the template "spawn"; a busy minute of
+    // two commands must not keep only the first 60 of all of them.
+    const cap = captureLogs({ level: "debug" });
+    const log = logger("exec");
+    for (let i = 0; i < FLOOD_MAX; i++) {
+      log.log("debug", "spawn", { i }, { key: "git status|/a" });
+      log.log("debug", "spawn", { i }, { key: "gh pr view|/a" });
+    }
+    log.log("debug", "spawn", {}, { key: "git status|/a" });
+    cap.restore();
+    expect(cap.records).toHaveLength(2 * FLOOD_MAX);
+  });
+
   it("`every` holds one key to one record per interval", () => {
     const cap = captureLogs();
     const log = logger("worktree-detector");

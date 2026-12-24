@@ -87,7 +87,11 @@ export interface ThrottleOptions {
    * DEFAULT level, which is the level that must stay quiet.
    */
   every?: number;
-  /** What counts as "the same". Default: scope + msg + the record's chatId/projectId. */
+  /**
+   * What counts as "the same". Default: scope + msg + the record's chatId/projectId.
+   * Given without `every`, it only splits the flood guard: one hot template
+   * (`exec`'s "spawn") is then 60 a minute PER key, not 60 a minute in all.
+   */
   key?: string;
 }
 
@@ -279,7 +283,7 @@ function emit(
         held = throttleCheck(`${level}|${scope}|${msg}|${key}`, opts.every, now);
         if (held < 0) return;
       }
-      const flooded = floodCheck(level, scope, msg, now);
+      const flooded = floodCheck(level, scope, opts?.key ? `${msg}|${opts.key}` : msg, now);
       if (flooded < 0) return;
       const record = buildRecord(level, scope, msg, bound, normalized, now);
       if (held + flooded > 0) record.suppressed = held + flooded;
