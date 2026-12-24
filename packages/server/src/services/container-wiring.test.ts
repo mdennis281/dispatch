@@ -5,8 +5,9 @@
  *
  * Every class the container constructs is replaced by a recorder. A recorder
  * notes how it was constructed, every method called on it and every field
- * assigned to it, and answers from a table. So one run is a complete, ordered
- * transcript of the wiring, with no process, timer or file behind it.
+ * assigned to it, and when each async answer settled, and answers from a table.
+ * So one run is a complete, ordered transcript of the wiring, with no process,
+ * timer or file behind it.
  *
  * The tests pin only orderings that something depends on, each as "A before B"
  * with the reason, so adding a service breaks none of them. To show that a
@@ -42,6 +43,8 @@ let counters = new Map<string, number>();
 /** Make the nth call of `call` (counted since it was armed) fail. */
 let fault: { call: string; nth: number; how: "reject" | "throw" } | undefined;
 let faultSeen = 0;
+/** Async answers not settled yet. */
+let pending = 0;
 let tmp = "";
 
 const names = new WeakMap<object, string>();
@@ -84,17 +87,34 @@ function hand(path: string, value: unknown, depth = 0): void {
   }
 }
 
+/**
+ * An async answer settles on a later turn of the event loop, and the trace says
+ * when. Without that a dropped `await` changes nothing: `void x.drain()` and
+ * `await x.drain()` make the same calls in the same order.
+ */
+function later(label: string, answer: Promise<unknown>): Promise<unknown> {
+  const mine = trace;
+  pending++;
+  return new Promise((resolve, reject) => {
+    const settleWith = (finish: () => void) => setImmediate(() => {
+      pending--;
+      mine.push(`settled ${label}`);
+      finish();
+    });
+    answer.then((v) => settleWith(() => resolve(v)), (e) => settleWith(() => reject(e as Error)));
+  });
+}
+
 /** Record one call, fail it if it is the one armed, else answer. */
 function called(label: string, args: readonly unknown[], answer: () => unknown): unknown {
   trace.push(`${label}(${show(args)})`);
   if (fault?.call === label && ++faultSeen === fault.nth) {
     const err = new Error(`${label} broke`);
     if (fault.how === "throw") throw err;
-    const p = Promise.reject(err);
-    p.catch(() => {}); // a caller that ignores the result must not fail the run
-    return p;
+    return later(label, Promise.reject(err));
   }
-  return answer();
+  const out = answer();
+  return out instanceof Promise ? later(label, out) : out;
 }
 
 /** A stand-in for one service: records everything, answers from `ANSWERS[kind]`. */
@@ -442,8 +462,9 @@ function drainLogs(): void {
   }
 }
 
+/** Until nothing is in flight, and what the last answer set off has had its turn. */
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+  for (let quiet = 0; quiet < 6; quiet = pending ? 0 : quiet + 1) await new Promise((r) => setImmediate(r));
   drainLogs();
 };
 
@@ -544,12 +565,27 @@ function expectBefore(lines: readonly string[], a: string, b: string): void {
   expect(at(a), `${a} must come before ${b}`).toBeLessThan(at(b));
 }
 
-const between = (from: string, to: string): string[] =>
-  trace.slice(trace.findIndex((l) => l.startsWith(from)), trace.findIndex((l) => l.startsWith(to)));
+/** The settling of a call nobody waits for (a plain `stop()`), which lands wherever it lands. */
+const isLeftover = (line: string): boolean => /^settled \w+\.(stop|dispose|close)$/.test(line);
+
+/** One phase of the last lifecycle. Fails if it did not finish: a slice up to a marker that is not there would pass for a phase. */
+function during(label: "start" | "warm" | "dispose"): string[] {
+  const from = trace.indexOf(`--- ${label}`);
+  const to = trace.findIndex((l) => l.startsWith(`--- ${label} ok`));
+  expect(from, `${label}() never ran`).toBeGreaterThanOrEqual(0);
+  expect(to, `${label}() did not finish: ${trace.find((l) => l.startsWith(`--- ${label} FAILED`))}`).toBeGreaterThan(from);
+  return trace.slice(from, to);
+}
 
 describe("the order start(), warm() and dispose() do things in", () => {
   beforeAll(async () => {
     await lifecycle(build());
+  });
+
+  it.each(["start", "warm", "dispose"] as const)("%s finishes with nothing logged as a problem", (label) => {
+    // Every best-effort step hides its own failure in the log, a service wired
+    // up as undefined included.
+    expect(during(label).filter((l) => /^LOG .*"level":"(warn|error)"/.test(l))).toEqual([]);
   });
 
   it.each([
@@ -571,7 +607,7 @@ describe("the order start(), warm() and dispose() do things in", () => {
     // A check before the subscription loads asks the stable endpoint for an unstable install.
     ["ReleaseService.hydrate", "ReleaseService.start"],
   ])("start: %s, then %s", (a, b) => {
-    expectBefore(between("--- start", "--- start ok"), a, b);
+    expectBefore(during("start"), a, b);
   });
 
   it.each([
@@ -583,7 +619,7 @@ describe("the order start(), warm() and dispose() do things in", () => {
     ["RunnerService.reconcile", "PluginService.activateAll"],
     ["PluginService.activateAll", "WorktreeDetector.heal"],
   ])("warm: %s, then %s", (a, b) => {
-    expectBefore(between("--- warm", "--- warm ok"), a, b);
+    expectBefore(during("warm"), a, b);
   });
 
   it.each([
@@ -599,28 +635,41 @@ describe("the order start(), warm() and dispose() do things in", () => {
     ["IssueWatcher.dispose", "IssueWatcher.drain"],
     ["ScheduleRunner.dispose", "ScheduleRunner.drain"],
     ["ResumeScheduler.dispose", "ResumeScheduler.drain"],
-    ["ResumeScheduler.drain", "SessionBroker.dispose"],
+    ["settled ResumeScheduler.drain", "SessionBroker.dispose"],
     // The plugin carrying a placed browser must be up to deliver its stdin EOF.
-    ["McpPlacementService.dispose", "PluginService.dispose"],
+    ["settled McpPlacementService.dispose", "PluginService.dispose"],
     // A `deactivate` may still send a last message or read a chat.
-    ["PluginService.dispose", "ChatMessenger.dispose"],
-    ["PluginService.dispose", "PluginSharedStore.close"],
+    ["settled PluginService.dispose", "ChatMessenger.dispose"],
+    ["settled PluginService.dispose", "PluginSharedStore.close"],
     // A chat blocked in `chat_ask` is told no answer is coming.
     ["ChatMessenger.dispose", "SessionBroker.dispose"],
-    ["RunnerService.stopAll", "SessionBroker.dispose"],
+    ["settled RunnerService.stopAll", "SessionBroker.dispose"],
     // The sessions' shells are the agents' only clients.
-    ["SessionBroker.dispose", "SshKeysService.dispose"],
+    ["settled SessionBroker.dispose", "SshKeysService.dispose"],
     // The broker is still recording until it is gone.
-    ["SessionBroker.dispose", "MetricsService.dispose"],
+    ["settled SessionBroker.dispose", "MetricsService.dispose"],
     ["MetricsService.dispose", "MetricsReader.dispose"],
     // A sweep mid-teardown would run the idle reaper over shells being shut down.
     ["ProcessTracker.stop", "TerminalService.reap"],
   ])("dispose: %s, then %s", (a, b) => {
-    expectBefore(between("--- dispose", "--- dispose ok"), a, b);
+    expectBefore(during("dispose"), a, b);
+  });
+
+  it("dispose: finishes only once everything it asked to drain has", () => {
+    // `Store` closes the database next, under whatever is still running.
+    const steps = during("dispose");
+    const drained = steps.filter((l) => /^\w+\.drain\(/.test(l)).map((l) => l.slice(0, l.indexOf("(")));
+    expect(drained.length).toBeGreaterThan(5);
+    for (const [i, line] of steps.entries()) {
+      if (!/^\w+\.drain\(/.test(line)) continue;
+      const label = line.slice(0, line.indexOf("("));
+      const next = steps.slice(i + 1).find((l) => /^(settled )?\w+\.\w+/.test(l) && !isLeftover(l));
+      expect(next, `${label} is not awaited`).toBe(`settled ${label}`);
+    }
   });
 
   it("takes the authoritative resume tickets immediately before the broker goes", () => {
-    const steps = between("--- dispose", "--- dispose ok").filter((l) => !l.startsWith("LOG "));
+    const steps = during("dispose").filter((l) => !/^(LOG|settled) /.test(l));
     const gone = steps.findIndex((l) => l.startsWith("SessionBroker.dispose("));
     expect(steps.slice(gone - 2, gone).map((l) => l.split("(")[0])).toEqual([
       "SessionBroker.interruptionSnapshot",
@@ -629,8 +678,8 @@ describe("the order start(), warm() and dispose() do things in", () => {
   });
 
   it("drops every bus subscription start() made", () => {
-    const made = between("--- start", "--- start ok").filter((l) => l.startsWith("bus.on(")).length;
-    const dropped = between("--- dispose", "--- dispose ok").filter((l) => l.startsWith("unsubscribed ")).length;
+    const made = during("start").filter((l) => l.startsWith("bus.on(")).length;
+    const dropped = during("dispose").filter((l) => l.startsWith("unsubscribed ")).length;
     expect(made).toBeGreaterThan(0);
     expect(dropped).toBe(made);
   });
@@ -848,10 +897,17 @@ function callsIn(lines: readonly string[]): { call: string; nth: number }[] {
   return out;
 }
 
-/** Run one callback on a fresh, started container and return what it did. */
-async function probe(path: string, args: unknown[], broken?: typeof fault): Promise<string[]> {
-  await build().start();
+/** A container that has started AND warmed: the terminal sweep's timer is armed in `warm()`. */
+async function running(): Promise<void> {
+  const services = build();
+  await services.start();
+  await services.warm();
   await settle();
+}
+
+/** Run one callback on a fresh, running container and return what it did. */
+async function probe(path: string, args: unknown[], broken?: typeof fault): Promise<string[]> {
+  await running();
   const fn = await reach(path);
   if (!fn) return [`${path} was not handed out`];
   await settle();
@@ -925,10 +981,10 @@ describe.skipIf(!capturePath)("full capture", () => {
     })());
 
     // Every callback, then every callback with each call it makes failing.
-    await build().start();
-    await settle();
+    await running();
     for (const via of REVEALED_BY) await reach(`${via[0]}.x`);
     const paths = [...handed.keys()].sort();
+    expect(paths).toContain("setInterval#1");
     const missing = paths.filter((p) => !probesFor(p, handed.get(p)!));
     expect(missing, `no probe for ${missing.join(", ")}`).toEqual([]);
     const variants = paths.map((p) => [p, probesFor(p, handed.get(p)!)!] as const);
