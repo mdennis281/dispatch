@@ -157,7 +157,7 @@ export class ResumeScheduler {
     const resetsAt = hit?.resetsAt ?? parsed?.resetsAt;
     if (!text || (!parsed && !hit)) return null;
 
-    const moved = await this.failover?.(chatId, text, resetsAt).catch(() => null);
+    const moved = await this.failover?.(chatId, text, resetsAt).catch(log.fallback(null, "account failover failed", { chatId }));
     if (moved) {
       // `setSubscription` has already re-registered the session on the new
       // account, so this send lands there. A `brief` for the same reason the

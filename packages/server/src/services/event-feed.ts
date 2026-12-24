@@ -43,6 +43,7 @@ import type { StateDb } from "../store/db.js";
 import type { Store } from "../store/index.js";
 import { ChatSettleWatcher, lastAssistantText } from "./chat-settle.js";
 import { logger } from "../log.js";
+import { readFault } from "../store/read-fault.js";
 
 /** A settled turn's last words are a preview, not the transcript. */
 export const EVENT_TEXT_CLIP = 600;
@@ -169,7 +170,7 @@ export class EventFeedService {
   async start(): Promise<void> {
     if (this.started || this.disposed) return;
     this.started = true;
-    for (const pr of await this.store.listPrRecords().catch(() => [])) this.prState.set(pr.key, pr.state);
+    for (const pr of await this.store.listPrRecords().catch(readFault("PR record list", {}, []))) this.prState.set(pr.key, pr.state);
     this.prune();
     this.off = this.bus.subscribe((evt) => {
       try {

@@ -71,6 +71,7 @@ import { realProjects } from "@dispatch/shared";
 import { createAuthoringEditor } from "./authoring-editor.js";
 import { createModeEditor } from "./mode-editor.js";
 import { externalToolPolicy, type ManagerMcpBroker, type ManagerMcpContext } from "./manager-mcp.js";
+import { readFault } from "../../store/read-fault.js";
 
 export interface IntegrationContextDeps {
   bus: EventBus;
@@ -154,7 +155,7 @@ export async function createIntegrationContext(
     ? {
         projects: new Set(identity.projectIds),
         chats: new Set(
-          (await Promise.all(identity.projectIds.map((p) => store.listChats(p).catch(() => []))))
+          (await Promise.all(identity.projectIds.map((p) => store.listChats(p).catch(readFault("chat list", { projectId: p }, [])))))
             .flat()
             .map((c) => c.id),
         ),
@@ -244,14 +245,14 @@ export async function createIntegrationContext(
             // No caller project to default to: an omitted id is "nowhere".
             resolveProject: async (id) => {
               if (!id || !projectVisible(id)) return null;
-              const p = await getProject(id).catch(() => null);
+              const p = await getProject(id).catch(readFault("project", { projectId: id }));
               return p ? { id: p.id, name: p.name } : null;
             },
             // Filtered by the allowlist like every other listing here, so a
             // restricted token's refusal cannot enumerate what it may not see.
             listProjects: listProjects
               ? async () =>
-                  realProjects(await listProjects().catch(() => []))
+                  realProjects(await listProjects().catch(readFault("project list", {}, [])))
                     .filter((p) => projectVisible(p.id))
                     .map((p) => ({ id: p.id, name: p.name }))
               : undefined,
@@ -322,7 +323,7 @@ export async function createIntegrationContext(
             const wanted = needle ?? projectId;
             let target: { id: string; name: string } | null = null;
             if (wanted) {
-              const visible = realProjects((await listProjects?.().catch(() => [])) ?? []).filter((p) => projectVisible(p.id));
+              const visible = realProjects((await listProjects?.().catch(readFault("project list", {}, []))) ?? []).filter((p) => projectVisible(p.id));
               const lower = wanted.toLowerCase();
               const named = visible.filter((p) => p.id === wanted || p.name.toLowerCase() === lower);
               if (named.length !== 1) {

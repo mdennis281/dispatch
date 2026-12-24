@@ -43,6 +43,7 @@ import {
   type PermissionMode,
 } from "@dispatch/shared";
 import { slugifyConfigName } from "../project-config.js";
+import { readFault } from "../../store/read-fault.js";
 
 /**
  * Where a mode is defined. Ordered most-specific-first, which is lookup order.
@@ -137,7 +138,7 @@ export function createModeEditor(deps: ModeEditorDeps): ManagerMcpModes {
   };
 
   const globalModes = async (): Promise<ModeRecord[]> =>
-    (await store.listModes().catch(() => [] as ModeConfig[]))
+    (await store.listModes().catch(readFault("mode list", {}, [] as ModeConfig[])))
       // A `.data` row can carry a project scope from an older writer; those
       // are not this editor's to report as "global", and the config dir is
       // the source of truth for project modes anyway.
@@ -286,7 +287,7 @@ export function createModeEditor(deps: ModeEditorDeps): ManagerMcpModes {
         }
         return removed;
       }
-      const existing = await store.getMode(id).catch(() => null);
+      const existing = await store.getMode(id).catch(readFault("mode", { modeId: id }));
       if (!existing || existing.scope === "project") return false;
       await store.deleteMode(id);
       return true;

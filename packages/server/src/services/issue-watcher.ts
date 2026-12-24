@@ -42,6 +42,7 @@ import type { Store } from "../store/index.js";
 import { clearSweepTimer, drainWithin, setSweepTimer } from "./sweep-timer.js";
 import type { BoundIssueTracker } from "./issues/service.js";
 import { alreadyLogged, logger, traced } from "../log.js";
+import { readFault } from "../store/read-fault.js";
 
 const log = logger("issue-watcher");
 
@@ -223,7 +224,7 @@ export class IssueWatcher {
   private async runSweep(): Promise<IssuePollResult[]> {
     if (this.disposed) return [];
     const out: IssuePollResult[] = [];
-    for (const project of realProjects(await this.store.listProjects().catch(() => []))) {
+    for (const project of realProjects(await this.store.listProjects().catch(readFault("project list", {}, [])))) {
       if (this.disposed) break;
       const result = await this.pollProject(project.id, { force: false });
       // A project whose poll failed reports it in the result rather than
@@ -271,7 +272,7 @@ export class IssueWatcher {
     }
 
     const save = async (patch: Partial<IssueWatch>) => {
-      await this.store.saveIssueWatch({ ...watch, ...patch, projectId, lastPolledAt: now }).catch(() => {});
+      await this.store.saveIssueWatch({ ...watch, ...patch, projectId, lastPolledAt: now }).catch(log.swallow("issue watch not saved", { projectId }));
     };
 
     let tracker: BoundIssueTracker | null;
@@ -444,7 +445,7 @@ export class IssueWatcher {
           note: `spawn: ${out.error ?? "unknown"}`,
           updatedAt: now,
         });
-        await tracker.update(issue.number, { removeLabels: [policy.claimLabel] }).catch(() => {});
+        await tracker.update(issue.number, { removeLabels: [policy.claimLabel] }).catch(log.swallow("claim label not removed", { projectId, number: issue.number }));
         out.refused.push({ number: issue.number, reason: `chat could not be started: ${out.error ?? "unknown"}` });
       }
     }
@@ -474,8 +475,8 @@ export class IssueWatcher {
     const policy = resolveIssuePolicy(this.opts.configFor(projectId));
     const [open, claims, watch] = await Promise.all([
       tracker.list({ state: "open", limit: POLL_LIMIT }),
-      this.store.listIssueClaims(projectId).catch(() => []),
-      this.store.getIssueWatch(projectId).catch(() => null),
+      this.store.listIssueClaims(projectId).catch(readFault("issue claim list", { projectId }, [])),
+      this.store.getIssueWatch(projectId).catch(readFault("issue watch", { projectId })),
     ]);
     const claimed = new Map(claims.map((c) => [c.key, c]));
     const rows = open.map((issue) => {
@@ -546,7 +547,7 @@ export class IssueWatcher {
     if (!tracker) return { ...result, error: "no issue source: set issues.source or point origin at a supported host" };
     const sourceLabel = issueSourceLabel(tracker.source);
     const claims = new Map(
-      (await this.store.listIssueClaims(projectId).catch(() => [])).map((c) => [c.key, c]),
+      (await this.store.listIssueClaims(projectId).catch(readFault("issue claim list", { projectId }, []))).map((c) => [c.key, c]),
     );
     const candidates: Issue[] = [];
     for (const number of [...new Set(numbers)]) {
@@ -575,7 +576,7 @@ export class IssueWatcher {
         result.refused.push({ number, reason: `carries ${policy.claimLabel} — being worked elsewhere` });
         continue;
       }
-      if (prior) await this.store.deleteIssueClaim(key).catch(() => {});
+      if (prior) await this.store.deleteIssueClaim(key).catch(log.swallow("finished claim not cleared", { projectId, number }));
       candidates.push(issue);
     }
     const out = await this.handOff(tracker, policy, projectId, candidates, now, sourceLabel, "");
@@ -602,8 +603,8 @@ export class IssueWatcher {
     const kept: IssueClaim[] = [];
     for (const c of claims) {
       if (c.state === "claimed" && !c.chatId && now - c.claimedAt > CLAIM_GRACE_MS) {
-        await tracker.update(c.number, { removeLabels: [policy.claimLabel] }).catch(() => {});
-        await this.store.deleteIssueClaim(c.key).catch(() => {});
+        await tracker.update(c.number, { removeLabels: [policy.claimLabel] }).catch(log.swallow("claim label not removed", { projectId: c.projectId, number: c.number }));
+        await this.store.deleteIssueClaim(c.key).catch(log.swallow("stale claim not deleted", { projectId: c.projectId, number: c.number }));
         continue;
       }
       kept.push(c);
@@ -666,17 +667,17 @@ export class IssueWatcher {
     for (const c of await this.store.listIssueClaims()) {
       if (c.chatId !== chatId || (c.state !== "claimed" && c.state !== "working" && c.state !== "parked")) continue;
       await this.store.updateIssueClaim(c.key, { state: "released", note: "chat deleted", updatedAt: now });
-      const tracker = await this.opts.trackerFor(c.projectId).catch(() => null);
+      const tracker = await this.opts.trackerFor(c.projectId).catch(log.fallback(null, "no tracker, claim label left on", { projectId: c.projectId, number: c.number }));
       const label = resolveIssuePolicy(this.opts.configFor(c.projectId)).claimLabel;
-      await tracker?.update(c.number, { removeLabels: [label] }).catch(() => {});
+      await tracker?.update(c.number, { removeLabels: [label] }).catch(log.swallow("claim label not removed", { projectId: c.projectId, number: c.number }));
     }
   }
 
   /** The pane's view of one project: the watch row plus its claims. */
   async status(projectId: string): Promise<{ watch: IssueWatch | null; claims: IssueClaim[]; active: boolean }> {
     const [watch, claims] = await Promise.all([
-      this.store.getIssueWatch(projectId).catch(() => null),
-      this.store.listIssueClaims(projectId).catch(() => []),
+      this.store.getIssueWatch(projectId).catch(readFault("issue watch", { projectId })),
+      this.store.listIssueClaims(projectId).catch(readFault("issue claim list", { projectId }, [])),
     ]);
     return { watch, claims: claims.slice().reverse(), active: this.active };
   }

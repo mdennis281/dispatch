@@ -163,7 +163,7 @@ export class SshKeyStore {
     this.watching = false;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
-    await this.flushUse().catch(() => {});
+    await this.flushUse().catch(log.swallow("last-used times not saved at shutdown"));
   }
 
   /** Any change, from this instance or the other one. */

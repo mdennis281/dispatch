@@ -439,11 +439,11 @@ export class ProjectConfigService {
     try {
       // No repo, so no `.dispatch/` to load or watch.
       projects = realProjects(await this.store.listProjects());
-    } catch {
-      return;
+    } catch (err) {
+      return logger("project-config").error("projects could not be listed, so no project config is loaded", { err });
     }
     for (const project of projects) {
-      await this.reload(project.id).catch(() => {});
+      await this.reload(project.id).catch(logger("project-config").swallow("project config could not be loaded", { projectId: project.id }));
       this.watchProject(project);
     }
   }
@@ -1012,7 +1012,7 @@ export class ProjectConfigService {
     try {
       result = await this.load(project);
     } catch (err) {
-      // Defensive: `load` is resilient, but never let reload throw.
+      logger("project-config").warn("project config could not be loaded", { projectId, err }); // never let reload throw
       result = ProjectConfigResultSchema.parse({
         sourceDir: this.resolveDir(project).dir,
         config: null,
@@ -1028,7 +1028,7 @@ export class ProjectConfigService {
     if (result.config) {
       const merged = mergeProject(project, result.config);
       if (projectChanged(project, merged)) {
-        const saved = await this.store.saveProject(merged).catch(() => null);
+        const saved = await this.store.saveProject(merged).catch(logger("project-config").fallback(null, "project overrides not saved", { projectId }));
         if (saved) this.bus.publish({ type: "project-update", project: saved });
       }
     }

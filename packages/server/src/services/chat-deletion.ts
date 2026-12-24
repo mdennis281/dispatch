@@ -41,7 +41,7 @@ export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<vo
   // outlived both — a browser shim can outlive the provider that launched it,
   // and after deletion the UI has no row from which a human could recover the
   // orphan. Its own `stop` sees the session still registered; `drop` follows.
-  await deps.chatProcesses.release([id], (chatId) => broker.stop(chatId)).catch(() => undefined);
+  await deps.chatProcesses.release([id], (chatId) => broker.stop(chatId)).catch(logger("chat-deletion").swallow("processes of a deleted chat not released", { chatId: id }));
   // After the shells are killed, so a backend destroying the machine they ran
   // on is not racing its own live channels. Not awaited: a hypervisor that
   // takes a minute to destroy a container must not hold the delete open. Not
@@ -67,7 +67,7 @@ export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<vo
   // landed and leaves the chat behind, so for any chat deleted a while after
   // its work merged, every path its rows name is already gone. Refs are
   // shared repo-wide, so the primary checkout can always delete them.
-  await checkpoints.forget(id, owner?.repoPath).catch(() => {});
+  await checkpoints.forget(id, owner?.repoPath).catch(logger("chat-deletion").swallow("checkpoint refs of a deleted chat not removed", { chatId: id }));
   await store.deleteChat(id);
   // Swept AGAIN, after the rows are gone. `forget` takes the per-chat lock,
   // so the first call already waited out any auto-checkpoint snapshot that
@@ -77,7 +77,7 @@ export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<vo
   // second sweep costs one `for-each-ref` and finds nothing in the normal
   // case; it works off `repoPath` because the rows that named the worktrees
   // no longer exist.
-  await checkpoints.forget(id, owner?.repoPath).catch(() => {});
+  await checkpoints.forget(id, owner?.repoPath).catch(logger("chat-deletion").swallow("checkpoint refs of a deleted chat not removed", { chatId: id }));
   // Broadcast the deletion so EVERY client drops the chat (a second tab has no
   // other signal; the initiator's local purge only cleans itself).
   bus.publish({ type: "chat-deleted", chatId: id, projectId: existing?.projectId });

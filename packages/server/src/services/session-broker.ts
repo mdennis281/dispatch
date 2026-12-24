@@ -170,6 +170,9 @@ import {
   type ResolvedAgentContext,
 } from "@dispatch/shared";
 import type { AppSettings, Store } from "../store/index.js";
+import { readFault } from "../store/read-fault.js";
+import { catalogFault } from "./pr-registry.js";
+import { recordingCatalog } from "./pr-catalog-binding.js";
 import { unreadable } from "../store/unreadable.js";
 import type { EventBus } from "../bus.js";
 import type { ChatMessenger } from "./chat-messenger.js";
@@ -655,9 +658,8 @@ function makeGithubBinding(
           if (!r) {
             return { ok: false, detail: "could not resolve the repo for this PR" };
           }
-          const res = await reviewAgent
-            .requestLocal!(r, n)
-            .catch(() => ({ armed: false, reason: "unknown-pr" }));
+          const res = await reviewAgent.requestLocal!(r, n)
+            .catch(catalogFault("reviewer request", { chatId, repo: r, number: n }, { armed: false, reason: "unknown-pr" }));
           // Armed means the next claim is ours to make. Make it now rather than
           // on the sweep's next tick.
           if (res.armed) onReviewRequested?.(chatId, r, n);
@@ -1043,12 +1045,12 @@ export async function freshReviewRoundCap(
   } = {},
 ): Promise<number> {
   if (policy.rounds.mode !== "dynamic") return policy.maxRounds;
-  const live = opts.force ? await registry.refresh(repo, prNumber).catch(() => null) : null;
+  const live = opts.force ? await registry.refresh(repo, prNumber).catch(catalogFault("refresh", { repo, number: prNumber })) : null;
   if (live) return reviewRoundCap(policy, changedLines(live));
-  const stored = await registry.snapshot(repo, prNumber).catch(() => null);
+  const stored = await registry.snapshot(repo, prNumber).catch(catalogFault("snapshot", { repo, number: prNumber }));
   const cap = reviewRoundCap(policy, stored ? changedLines(stored) : undefined);
   if (spent < cap) return cap;
-  const fresh = await registry.refresh(repo, prNumber).catch(() => null);
+  const fresh = await registry.refresh(repo, prNumber).catch(catalogFault("refresh", { repo, number: prNumber }));
   return fresh ? reviewRoundCap(policy, changedLines(fresh)) : cap;
 }
 
@@ -1086,9 +1088,8 @@ export function makePrRegistryBinding(
   reviewPolicy: ResolvedReviewAgent | undefined,
 ): ManagerMcpPrRegistry {
   const repoFor = makeRepoResolver(github, dirs);
-  // Every method degrades to null rather than throwing: a card is a nicety, and
-  // no tool should fail because the catalog could not name a repository.
-  return {
+  // Degrades to null, logged, rather than throwing: no tool should fail for want of a card.
+  return recordingCatalog({
     snapshot: async (n, repo) => {
       const r = await repoFor(repo);
       return r ? registry.snapshot(r, n) : null;
@@ -1156,7 +1157,7 @@ export function makePrRegistryBinding(
     // Thread ids are globally unique node ids, so these need no repo at all.
     refreshByThread: (threadId) => registry.refreshByThread(threadId),
     snapshotByThread: (threadId) => registry.snapshotByThread(threadId),
-  };
+  }, chatId);
 }
 
 function makePrApprovalBinding(
@@ -1222,7 +1223,7 @@ function makePrApprovalBinding(
         // Best-effort: an unreadable row is `null`, which the blocker treats as
         // "no help here" and falls back to GitHub alone, exactly as before.
         ...(await (async () => {
-          const state = await reviewRounds?.(r, n).catch(() => null);
+          const state = await reviewRounds?.(r, n).catch(catalogFault("reviewer state", { chatId, repo: r, number: n }));
           const v = prReviewAgentView(state ?? undefined);
           return {
             reviewRounds: v
@@ -3279,7 +3280,7 @@ export class SessionBroker {
     for (const ref of files) {
       const abs = this.resolveHarnessImages(chatId, [ref])?.[0]?.path ?? ref.path;
       const name = ref.alt ?? basename(ref.path);
-      const info = await this.store.statChatAsset(chatId, basename(ref.path)).catch(() => null);
+      const info = await this.store.statChatAsset(chatId, basename(ref.path)).catch(readFault("attached file", { chatId }));
       const meta = info ? [formatBytes(info.size), ref.mimeType].filter(Boolean).join(", ") : "missing";
       lines.push(`- ${name} (${meta}): ${abs}`);
     }
@@ -3932,7 +3933,7 @@ export class SessionBroker {
     const carried =
       Boolean(chat.sessionId) &&
       (await (harness?.transferSession?.(chat.sessionId!, from, to) ?? Promise.resolve(false)).catch(
-        () => false,
+        log.fallback(false, "session not carried to the other account", { chatId }),
       ));
 
     const updated: Chat = carried
@@ -4733,7 +4734,7 @@ export class SessionBroker {
     const state: PauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
     this.chatPauses.set(chatId, state);
     this.publishScheduler();
-    await onArmed?.(state).catch(() => {});
+    await onArmed?.(state).catch(log.swallow("pause not saved; a restart will not know of it", { chatId }));
     await this.interruptBounded(live);
     return state;
   }
@@ -4763,7 +4764,7 @@ export class SessionBroker {
     const state: PauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
     this.projectPauses.set(projectId, state);
     this.publishScheduler();
-    await onArmed?.(state).catch(() => {});
+    await onArmed?.(state).catch(log.swallow("pause not saved; a restart will not know of it", { projectId }));
     await this.interruptBounded(live);
     return state;
   }
@@ -4805,7 +4806,7 @@ export class SessionBroker {
     const live = [...this.sessions.values()].filter((s) => this.isTurnLive(s));
     this.pauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
     this.publishScheduler();
-    await onArmed?.(this.pauseState).catch(() => {});
+    await onArmed?.(this.pauseState).catch(log.swallow("pause not saved; a restart will not know of it"));
     await this.interruptBounded(live);
     return this.pauseState;
   }
@@ -8964,7 +8965,7 @@ export class SessionBroker {
     // token. Two resolutions would be two chances to disagree about who this
     // session reviews as.
     const reviewer = this.github
-      ? await this.resolveReviewer?.(session.projectId).catch(() => null)
+      ? await this.resolveReviewer?.(session.projectId).catch(log.fallback(null, "review policy could not be read", { projectId: session.projectId }))
       : null;
     // `create_pr` exists wherever change ships through a PR — the same condition
     // the guard uses to refuse a raw `gh pr create`, so a refusal always has a
@@ -9014,7 +9015,7 @@ export class SessionBroker {
     // charges every turn of every global chat for every project Michael has
     // ever onboarded, and that bill only goes up.
     if (isGlobalProject(session.projectId)) {
-      const all = await this.store.listProjects().catch(() => []);
+      const all = await this.store.listProjects().catch(readFault("project list", {}, []));
       append(
         "project-index",
         "Project index",
@@ -9525,8 +9526,7 @@ ${placedNote}`);
                           // this confirms a spent cap against GitHub before
                           // letting it refuse.
                           const registry = this.prRegistry;
-                          const state = registry
-                            ? await registry.reviewAgent(repo, n).catch(() => null)
+                          const state = registry ? await registry.reviewAgent(repo, n).catch(catalogFault("reviewer state", { chatId: session.chatId, repo, number: n }))
                             : null;
                           // The REASON, not truthiness of the result: the
                           // registry answers with an object on every path now,

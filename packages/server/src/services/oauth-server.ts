@@ -53,6 +53,9 @@ import {
 import * as z from "zod";
 import type { Store } from "../store/index.js";
 import type { AuthService } from "./auth.js";
+import { logger } from "../log.js";
+
+const log = logger("oauth");
 
 /* ----------------------------------------------------------------- errors */
 
@@ -658,7 +661,7 @@ export class OAuthServer {
     if (!landed || landed.revoked_at !== null) {
       // Revoked while the mint was in flight (that replay). The token just
       // minted belongs to nobody now.
-      await this.auth.tokens.remove(access.id).catch(() => false);
+      await this.auth.tokens.remove(access.id).catch(log.fallback(false, "orphaned access token not removed", { grantId }));
       throw new OAuthError(400, "invalid_grant", "The authorization code was already used; its grant has been revoked.");
     }
     const refreshToken = this.issueRefresh(grantId);
@@ -733,7 +736,7 @@ export class OAuthServer {
     // PREVIOUS token, which is about to be removed. Re-read now that the grant
     // points at the new one, so the change is not lost to the rotation.
     const settled = this.grantTrust(grant.id);
-    if (settled !== trust) await this.auth.tokens.setTrust(access.id, settled).catch(() => null);
+    if (settled !== trust) await this.auth.tokens.setTrust(access.id, settled).catch(log.fallback(null, "access level not carried to a renewed token", { grantId: grant.id }));
     const refreshToken = this.issueRefresh(grant.id);
     // REMOVED, not revoked. A revoked row stays in the token file forever by
     // design (the Settings list says "revoked" instead of a token vanishing
@@ -741,7 +744,7 @@ export class OAuthServer {
     // token was never shown to anyone, and one connector rotating hourly
     // would otherwise add ~24 dead rows a day to a whole-file JSON that is
     // rewritten under a lock on every mint.
-    if (previous) await this.auth.tokens.remove(previous).catch(() => false);
+    if (previous) await this.auth.tokens.remove(previous).catch(log.fallback(false, "superseded access token not removed", { grantId: grant.id }));
     return this.tokenResponse(access.token, refreshToken, scopes);
   }
 
@@ -867,7 +870,7 @@ export class OAuthServer {
       this.store.stateDb.prepare("UPDATE oauth_grant SET revoked_at = ? WHERE id = ?").run(this.now(), id);
     }
     this.store.stateDb.prepare("DELETE FROM oauth_refresh_token WHERE grant_id = ?").run(id);
-    if (grant.access_token_id) await this.auth.tokens.revoke(grant.access_token_id).catch(() => false);
+    if (grant.access_token_id) await this.auth.tokens.revoke(grant.access_token_id).catch(log.fallback(false, "access token of a revoked grant not revoked", { grantId: id }, { level: "error" }));
     return true;
   }
 
