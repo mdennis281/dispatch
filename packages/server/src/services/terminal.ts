@@ -101,6 +101,7 @@ import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { logger } from "../log.js";
 import { IDLE_PARTIAL_CHARS, RunOutput, takeLines } from "./run-output.js";
+import { outputLost, rowNotSaved } from "./terminal-write-fault.js";
 
 const flushLog = logger("terminals");
 const UNREADABLE_SELECTION = "Dispatch could not read which machine this chat's terminals run on";
@@ -1917,12 +1918,9 @@ export class TerminalService {
       if (term.unflushed.length === 0) continue;
       const batch = term.unflushed;
       term.unflushed = [];
-      try {
-        await this.store.appendTerminalLines(term.logId, batch);
-        await this.persist(term);
-      } catch {
-        /* a transcript we couldn't write is not worth failing a command over */
-      }
+      // A transcript we couldn't write is not worth failing a command over.
+      await this.store.appendTerminalLines(term.logId, batch).catch(outputLost(term, batch.length));
+      await this.persist(term);
     }
     // Kills too, not just writes: a kill ends in an `archiveOnClose`, so a
     // `flush()` that ignored them would return before the row it is responsible
@@ -1937,8 +1935,8 @@ export class TerminalService {
   /** Write this terminal's row. Best-effort; the shell is unaffected either way. */
   private async persist(term: Terminal): Promise<void> {
     if (!this.store) return;
-    try {
-      await this.store.saveTerminalRecord({
+    await this.store
+      .saveTerminalRecord({
         id: term.id,
         logId: term.logId,
         chatId: term.chatId,
@@ -1953,10 +1951,8 @@ export class TerminalService {
         lastActivityAt: term.lastActivityAt,
         lines: term.lines,
         bytes: term.bytes,
-      });
-    } catch {
-      /* best-effort */
-    }
+      })
+      .catch(rowNotSaved(term));
   }
 
   /**
@@ -1975,8 +1971,8 @@ export class TerminalService {
         if (this.terminals.has(rec.id)) continue;
         this.archived.set(rec.id, rec);
       }
-    } catch {
-      /* no roster, or an unreadable one — start empty */
+    } catch (err) {
+      flushLog.warn("terminal roster unreadable, starting with none", { err });
     }
   }
 
@@ -1994,7 +1990,8 @@ export class TerminalService {
     let records: TerminalRecord[];
     try {
       records = await this.store.listTerminalRecords();
-    } catch {
+    } catch (err) {
+      flushLog.warn("terminal roster unreadable, nothing pruned", { err });
       return { pruned: 0, dropped: 0 };
     }
     for (const rec of records) {
@@ -2164,29 +2161,25 @@ export class TerminalService {
     if (!this.store) return;
     const batch = term.unflushed;
     term.unflushed = [];
-    try {
-      if (batch.length) await this.store.appendTerminalLines(term.logId, batch);
-      const rec: TerminalRecord = {
-        id: term.id,
-        logId: term.logId,
-        chatId: term.chatId,
-        projectId: term.projectId,
-        name: term.name,
-        cwd: term.cwd,
-        origin: term.origin,
-        lastCommand: term.lastCommand,
-        lastExitCode: term.lastExitCode,
-        createdAt: term.createdAt,
-        updatedAt: this.now(),
-        lastActivityAt: term.lastActivityAt,
-        lines: term.lines,
-        bytes: term.bytes,
-      };
-      this.archived.set(rec.id, rec);
-      await this.store.saveTerminalRecord(rec);
-    } catch {
-      /* best-effort */
-    }
+    if (batch.length) await this.store.appendTerminalLines(term.logId, batch).catch(outputLost(term, batch.length));
+    const rec: TerminalRecord = {
+      id: term.id,
+      logId: term.logId,
+      chatId: term.chatId,
+      projectId: term.projectId,
+      name: term.name,
+      cwd: term.cwd,
+      origin: term.origin,
+      lastCommand: term.lastCommand,
+      lastExitCode: term.lastExitCode,
+      createdAt: term.createdAt,
+      updatedAt: this.now(),
+      lastActivityAt: term.lastActivityAt,
+      lines: term.lines,
+      bytes: term.bytes,
+    };
+    this.archived.set(rec.id, rec);
+    await this.store.saveTerminalRecord(rec).catch(rowNotSaved(term));
   }
 
   /** Forget a shell AND its transcript outright (an explicit "delete this"). */

@@ -39,6 +39,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { execa, type Options, type Result } from "execa";
 import { logger } from "../log.js";
+import { AUTH_FAULT_EVERY_MS, authFault } from "./exec-auth-fault.js";
 import { withDeadline } from "./exec-deadline.js";
 
 /* --------------------------------------------------------------- resolution */
@@ -644,6 +645,7 @@ const execLog = logger("exec");
  * per-minute sum.
  */
 export const SLOW_SPAWN_SYNC_MS = 1_000;
+const NOT_AUTHENTICATED = "not authenticated";
 /** A child that ran this long is named at info: usually the network, and what "it hangs" turns out to be. */
 export const SLOW_SPAWN_WALL_MS = 30_000;
 
@@ -656,7 +658,8 @@ export const SLOW_SPAWN_WALL_MS = 30_000;
  * hour — so it is debug, and the caller that cares logs it with its own
  * context. What is never routine is a child that could not start (a missing
  * binary, a bad cwd), one that timed out or was killed, and a spawn that
- * stalled the loop: those are warn, always.
+ * stalled the loop: those are warn, always. So is a `gh` or `git` that is not
+ * logged in, the one non-zero exit no caller can answer for (exec-auth-fault.ts).
  *
  * Logged: program + subcommand, cwd, exit code, timings, the first line of
  * stderr on failure. NEVER the arguments — they carry commit messages, PR
@@ -677,12 +680,15 @@ function noteSpawn(
     const signal = typeof r.signal === "string" ? r.signal : undefined;
     const failed = outcome instanceof Error || r.failed === true;
     const neverRan = outcome instanceof Error && exitCode === undefined && !timedOut && !signal && !canceled;
+    const auth = failed && !timedOut && !signal ? authFault(file, args, { exitCode, stderr: r.stderr }) : undefined;
     let level: "debug" | "info" | "warn" = "debug";
     let msg = failed ? "spawn exited non-zero" : "spawn";
     if (neverRan) [level, msg] = ["warn", "spawn could not start"];
     else if (timedOut) [level, msg] = ["warn", "spawn timed out"];
     else if (signal && !canceled) [level, msg] = ["warn", "spawn killed"];
+    // Ahead of the login: that line is written once an hour, and a stall always.
     else if (t.syncMs >= SLOW_SPAWN_SYNC_MS) [level, msg] = ["warn", "spawn blocked the event loop"];
+    else if (auth) [level, msg] = ["warn", NOT_AUTHENTICATED];
     else if (t.wallMs >= SLOW_SPAWN_WALL_MS) [level, msg] = ["info", "slow spawn"];
     // Hot path: a healthy spawn at the default level costs this one check.
     if (!execLog.enabled(level)) return;
@@ -701,6 +707,7 @@ function noteSpawn(
       ...(signal ? { signal } : {}),
       ...(timedOut ? { timedOut } : {}),
       ...(canceled ? { canceled } : {}),
+      ...(auth ? { why: auth.why } : {}),
       ...(stderr ? { stderr } : {}),
       ...(neverRan ? { err: outcome } : {}),
     };
@@ -710,6 +717,14 @@ function noteSpawn(
     // one template "spawn", and a busy minute (perf.log has seen git x173) must
     // not keep only the first 60 of them, which is exactly when you are looking.
     const key = `${cmd}|${cwd ?? ""}`;
+    if (auth && msg === NOT_AUTHENTICATED) {
+      execLog.log(level, msg, fields, { every: AUTH_FAULT_EVERY_MS,
+        key: `${file}|${auth.why}${auth.everywhere ? "" : `|${cwd ?? ""}`}` });
+      // Each one as well, for whoever has raised the level: the throttle drops a
+      // record whole, so without this `exec=debug` showed less than it used to.
+      if (execLog.enabled("debug")) execLog.log("debug", "spawn exited non-zero", fields, { key });
+      return;
+    }
     execLog.log(level, msg, fields, level === "warn" ? { every: 60_000, key } : { key });
   } catch {
     /* the spawn's own outcome is what the caller is waiting for */

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, win32 as pathWin32 } from "node:path";
 import type { WsServerEvent } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
+import { captureLogs, resetLoggingForTest } from "../log.js";
 import { Store } from "../store/index.js";
 import {
   type BackgroundEnd,
@@ -892,6 +893,51 @@ describe("TerminalService — durable roster and transcripts", () => {
     await svc.purge("c1::build");
     expect(svc.catalog({ scope: "chat", chatId: "c1" })).toEqual([]);
     expect(await store.listTerminalRecords()).toEqual([]);
+  });
+
+  it("records output it could not write, once however long the disk stays full, and keeps the row", async () => {
+    resetLoggingForTest();
+    const logs = captureLogs({ level: "warn" });
+    try {
+      const { svc } = makeService({ store });
+      const full = vi.spyOn(store, "appendTerminalLines").mockRejectedValue(new Error("database or disk is full"));
+      await svc.run({ chatId: "c1", name: "build", command: "printout first secret", cwd: "C:\\repo" });
+      await svc.flush();
+      await svc.run({ chatId: "c1", name: "build", command: "printout second", cwd: "C:\\repo" });
+      await svc.flush();
+      const lost = logs.records.filter((r) => r.msg === "terminal output lost, transcript not written");
+      expect(lost).toHaveLength(1);
+      expect(lost[0]).toMatchObject({ scope: "terminals", chatId: "c1", terminalId: "c1::build", err: { message: "database or disk is full" } });
+      expect(lost[0]!.lines).toBeGreaterThan(0);
+      expect(JSON.stringify(logs.records)).not.toContain("secret");
+
+      // Closing the shell while the disk is still full used to skip its row too, so
+      // the terminal vanished from the list along with its last lines.
+      await svc.run({ chatId: "c1", name: "build", command: "printout third", cwd: "C:\\repo" });
+      await svc.kill("c1::build");
+      await svc.flush();
+      expect(svc.catalog({ scope: "chat", chatId: "c1" })[0]).toMatchObject({ archived: true });
+      full.mockRestore();
+    } finally {
+      logs.restore();
+      resetLoggingForTest();
+    }
+  });
+
+  it("records a terminal row it could not save", async () => {
+    resetLoggingForTest();
+    const logs = captureLogs({ level: "warn" });
+    try {
+      const { svc } = makeService({ store });
+      const broken = vi.spyOn(store, "saveTerminalRecord").mockRejectedValue(new Error("SQLITE_BUSY"));
+      await svc.run({ chatId: "c1", name: "build", command: "printout hi", cwd: "C:\\repo" });
+      await svc.flush();
+      broken.mockRestore();
+      expect(logs.records.filter((r) => r.msg === "terminal record not saved")).toMatchObject([{ terminalId: "c1::build" }]);
+    } finally {
+      logs.restore();
+      resetLoggingForTest();
+    }
   });
 
   it("re-opening an archived name continues the SAME transcript", async () => {
