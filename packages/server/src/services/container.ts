@@ -45,7 +45,7 @@ import { SshKeysService } from "./ssh-keys/service.js";
 import { SecretRefresher } from "./secret-refresh.js";
 import { resolveReviewer } from "./reviewer.js";
 import type { EventBus } from "../bus.js";
-import { createChat, ensureSession } from "../routes/dispatch.js";
+import { createChat, ensureSession } from "./chat-creation.js";
 import { ChatMessenger } from "./chat-messenger.js";
 import { createIntegrationContext } from "./mcp/integration-context.js";
 import { personasFor } from "./personas.js";

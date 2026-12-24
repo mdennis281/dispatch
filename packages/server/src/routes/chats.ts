@@ -21,7 +21,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { ChatSchema, type ChatMessage, type ChatSearchFrame } from "@dispatch/shared";
-import { createChat } from "./dispatch.js";
+import { createChat } from "../services/chat-creation.js";
 import { streamNdjson } from "./ndjson.js";
 import { ProviderUnavailableError, providerUnavailableBody } from "../harness/index.js";
 import { leanRows } from "../services/transcript-lean.js";
