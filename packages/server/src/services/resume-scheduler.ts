@@ -15,8 +15,21 @@
  *
  * Sending goes through an injected `send` so this service never has to know how
  * a session is (re)built — that stays with the route layer's `ensureSession`.
+ *
+ * NO CONTINUATION MAY FAIL INTO SILENCE. On 2026-12-24 a weekly limit moved three
+ * chats to a fallback account that turned out to be logged out. The continue was
+ * refused, and because a move had been made, nothing was armed: each sat idle with
+ * its PRs open and would have stayed idle after the limit reset. So every way a
+ * continue can fail now ends in one of three places, and each writes a log line:
+ *
+ *   - the ACCOUNT refused it → the next account in the chain;
+ *   - no account is left → back on the original account, resume armed for its reset;
+ *   - anything else (a locked record, a missing project) → the same account again,
+ *     a bounded number of times ({@link RETRY_DELAYS_MS}), then a notice that says
+ *     it has given up.
  */
 import {
+  accountLabel,
   parseSessionLimit,
   type Chat,
   type MessagePart,
@@ -25,7 +38,9 @@ import {
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import type { HarnessLimitHit } from "../harness/types.js";
-import type { FailoverResult } from "./failover.js";
+import type { FailoverResult, FailoverService } from "./failover.js";
+import { RETRY_DELAYS_MS, UNKNOWN_RESET_MS, accountRefused, isSignInFailure, isoTime } from "./limit-recovery.js";
+import { drainWithin } from "./sweep-timer.js";
 import { logger } from "../log.js";
 
 const log = logger("resume");
@@ -54,6 +69,21 @@ export const FAILOVER_PROMPT =
   "fallback account. Continue where you left off — pick up the task you were " +
   "working on when the session was interrupted.";
 
+/** The usage limit a chat stopped on. */
+interface LimitHit {
+  /** The limit sentence, or the runtime's own reason. */
+  text: string;
+  resetsAt: number | undefined;
+}
+
+/** What became of one continuation, once every account that might take it was asked. */
+type Continued =
+  | "sent"
+  /** Every account in the chain refused; the chat is back on its original one. */
+  | "refused"
+  /** It failed for a reason that has nothing to do with the account. */
+  | "broken";
+
 export interface ResumeSchedulerDeps {
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -78,14 +108,10 @@ export interface ResumeSchedulerOpts {
    * Optional, and absent behaves exactly as this service did before failover
    * existed. It is consulted FIRST: parking a chat for four hours when a second
    * login is sitting idle is the worse answer, and it is the one we used to
-   * always give. Resolving null means there was nowhere to go, and the window
-   * timer is armed as usual.
+   * always give. `onLimit` resolving null means there was nowhere to go, and the
+   * window timer is armed as usual.
    */
-  failover?: (
-    chatId: string,
-    reason: string,
-    resetsAt: number | undefined,
-  ) => Promise<FailoverResult | null>;
+  failover?: Pick<FailoverService, "onLimit" | "onContinueFailed" | "currentAccount">;
   deps?: ResumeSchedulerDeps;
 }
 
@@ -103,8 +129,19 @@ export class ResumeScheduler {
   private readonly clearTimer: (handle: unknown) => void;
   private readonly genId: () => string;
   private readonly timers = new Map<string, unknown>();
-  /** In-flight fires, so shutdown (and tests) can wait one out. */
-  private readonly inflight = new Set<Promise<void>>();
+  /** In-flight fires and recoveries, so shutdown (and tests) can wait one out. */
+  private readonly inflight = new Set<Promise<unknown>>();
+  /**
+   * Chats being continued right now. `deciding` until the continuation is handed
+   * over, `handing-over` from then until it is accepted or refused.
+   */
+  private readonly recovering = new Map<string, { phase: "deciding" | "handing-over"; done: Promise<unknown> }>();
+  /**
+   * Chats running on a fallback account, with the limit that put them there: what
+   * a turn that dies on that account's login needs in order to go back or move on.
+   * In memory only, because losing it costs what an ordinary failed turn costs.
+   */
+  private readonly movedBy = new Map<string, { move: FailoverResult; limit: LimitHit }>();
   private disposed = false;
 
   constructor(opts: ResumeSchedulerOpts) {
@@ -124,6 +161,15 @@ export class ResumeScheduler {
     this.clearTimer =
       opts.deps?.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
     this.genId = opts.deps?.genId ?? (() => Math.random().toString(36).slice(2, 11));
+  }
+
+  /**
+   * Is this chat at rest only because it is between accounts? Choosing one means a
+   * login probe and a usage read, several seconds during which the chat looks
+   * finished to anything watching its status.
+   */
+  isRecovering(chatId: string): boolean {
+    return this.recovering.has(chatId);
   }
 
   /** Is a live (un-cancelled, un-fired) plan armed for this chat? */
@@ -151,39 +197,213 @@ export class ResumeScheduler {
     hit?: HarnessLimitHit,
   ): Promise<ResumePlan | null> {
     if (this.disposed) return null;
+    // One limit can end a turn twice, milliseconds apart (see failover.ts). While
+    // the first report is still choosing an account the second is that echo: the
+    // chat has not run anywhere else yet, so there is no newer limit to hear about.
+    // Without this both picked, both moved the chat and both sent a continuation.
+    if (this.recovering.get(chatId)?.phase === "deciding") {
+      log.debug("turn error during a recovery ignored", { chatId });
+      return null;
+    }
     const parsed = parseSessionLimit(reason, this.now());
     const text = reason ?? hit?.reason;
     // A limit at all: either the runtime said so outright, or the sentence parsed.
-    const resetsAt = hit?.resetsAt ?? parsed?.resetsAt;
-    if (!text || (!parsed && !hit)) return null;
+    if (text && (parsed || hit)) {
+      const limit: LimitHit = { text, resetsAt: hit?.resetsAt ?? parsed?.resetsAt };
+      return this.recover(chatId, () => this.onLimit(chatId, limit));
+    }
+    const moved = this.movedBy.get(chatId);
+    if (!moved || !isSignInFailure(reason)) return null;
+    return this.recover(chatId, () => this.onSignInLost(chatId, reason ?? "", moved));
+  }
 
-    const moved = await this.failover?.(chatId, text, resetsAt).catch(log.fallback(null, "account failover failed", { chatId }));
-    if (moved) {
-      // `setSubscription` has already re-registered the session on the new
-      // account, so this send lands there. A `brief` for the same reason the
-      // window-reopened one is: nobody typed it.
+  /** The chat ran out: another account if one will have it, else wait for the reset. */
+  private async onLimit(chatId: string, limit: LimitHit): Promise<ResumePlan | null> {
+    // Already on a fallback when it ran out, so it is this chat's continuation that
+    // has failed, and "no reset time" is no longer a reason to arm nothing.
+    const wasMoved = this.movedBy.delete(chatId);
+    const move = await this.failover
+      ?.onLimit(chatId, limit.text, limit.resetsAt)
+      .catch(log.fallback(null, "account failover failed", { chatId }));
+    // Nowhere to fall back to. Wait the window out — which needs a reset time,
+    // so a first limit whose reset we could not read stays an ordinary error.
+    if (!move) return this.park(chatId, limit, limit.resetsAt ?? (wasMoved ? this.now() + UNKNOWN_RESET_MS : undefined));
+    return this.continueAfterMove(chatId, move, limit);
+  }
+
+  /**
+   * The fallback account took the chat, and then its first turn there (or a later
+   * one) could not sign in. Same recovery as a refused continue, which is what it
+   * is: the login probe had said yes. See `isSignInFailure`.
+   */
+  private async onSignInLost(
+    chatId: string,
+    reason: string,
+    { move, limit }: { move: FailoverResult; limit: LimitHit },
+  ): Promise<ResumePlan | null> {
+    this.movedBy.delete(chatId);
+    // Somebody may have moved the chat by hand since. Their choice stands, and its
+    // failure is an ordinary one they are already looking at.
+    if ((await this.failover?.currentAccount(chatId))?.id !== move.to.id) return null;
+    log.warn("fallback account could not sign in", { chatId, account: move.to.id });
+    const next = await this.nextAccount(chatId, new Error(reason), move);
+    return next ? this.continueAfterMove(chatId, next, limit) : this.parkOnOriginal(chatId, limit);
+  }
+
+  private async continueAfterMove(
+    chatId: string,
+    move: FailoverResult,
+    limit: LimitHit,
+  ): Promise<ResumePlan | null> {
+    // `setSubscription` has already re-registered the session on the new account,
+    // so this send lands there.
+    const outcome = await this.carryOn(chatId, FAILOVER_PROMPT, { move, limit });
+    if (outcome === "sent") return null;
+    if (outcome === "refused") return this.parkOnOriginal(chatId, limit);
+    return this.retryLater(chatId, { reason: limit.text, prompt: FAILOVER_PROMPT });
+  }
+
+  /**
+   * Deliver a continuation, asking the next account each time one refuses it.
+   *
+   * A `brief`, not bare text: nobody typed this. Rendered flat it landed in the
+   * human's own speech bubble, so a chat that resumed itself read as though they
+   * had come back and asked it to carry on. A lone brief composes to its own text,
+   * so the model gets exactly the prompt it did before.
+   */
+  private async carryOn(
+    chatId: string,
+    prompt: string,
+    ctx: { move?: FailoverResult; limit: LimitHit; label?: string },
+  ): Promise<Continued> {
+    let move = ctx.move;
+    let text = prompt;
+    for (;;) {
+      // Shutting down: the broker is about to go. `broken` persists a retry, which
+      // the next boot arms.
+      if (this.disposed) return "broken";
+      const label = move ? `Usage limit — continuing on ${move.to.name}` : (ctx.label ?? "Usage limit lifted — continuing");
+      const account = move?.to.id ?? (await this.failover?.currentAccount(chatId))?.id;
+      this.setPhase(chatId, "handing-over");
+      // Before the send, not after: the turn it opens can die before `send` returns.
+      if (move) this.movedBy.set(chatId, { move, limit: ctx.limit });
       try {
-        await this.send(chatId, FAILOVER_PROMPT, [
-          { kind: "brief", label: `Usage limit — continuing on ${moved.to.name}`, text: FAILOVER_PROMPT },
-        ]);
+        await this.send(chatId, text, [{ kind: "brief", label, text }]);
+        log.info("chat continued", { chatId, account });
+        return "sent";
       } catch (err) {
+        this.movedBy.delete(chatId);
+        this.setPhase(chatId, "deciding");
+        log.warn("chat could not be continued", { chatId, account, err });
         await this.notice(
           chatId,
-          `Could not continue on ${moved.to.name}: ${err instanceof Error ? err.message : String(err)}`,
+          `Could not continue ${move ? `on ${move.to.name}` : "automatically"}: ${err instanceof Error ? err.message : String(err)}`,
           "error",
         );
+        if (!accountRefused(err)) return "broken";
+        const next = await this.nextAccount(chatId, err, move);
+        if (!next) return "refused";
+        move = next;
+        text = FAILOVER_PROMPT;
       }
+    }
+  }
+
+  private async nextAccount(
+    chatId: string,
+    err: unknown,
+    move: FailoverResult | undefined,
+  ): Promise<FailoverResult | null> {
+    return (
+      (await this.failover
+        ?.onContinueFailed(chatId, err, move)
+        .catch(log.fallback(null, "account failover failed", { chatId }))) ?? null
+    );
+  }
+
+  /**
+   * Every fallback refused and the chat is back where it started. Unlike a limit
+   * that was never acted on, this one ALWAYS gets a resume: with no reset time to
+   * go by, look again after the hour the ledger assumes.
+   */
+  private async parkOnOriginal(chatId: string, limit: LimitHit): Promise<ResumePlan | null> {
+    const plan = await this.park(chatId, limit, limit.resetsAt ?? this.now() + UNKNOWN_RESET_MS);
+    if (!plan) return null;
+    const account = await this.failover?.currentAccount(chatId);
+    await this.notice(
+      chatId,
+      `No other account could take this chat. It stays on ${account ? accountLabel(account) : "its account"} and continues by itself when the limit lifts.`,
+    );
+    return plan;
+  }
+
+  /** Persist and arm a resume for `at`, or record that there is no time to arm one for. */
+  private async park(chatId: string, limit: LimitHit, at: number | undefined): Promise<ResumePlan | null> {
+    if (at === undefined) {
+      log.warn("usage limit named no reset time, no resume armed", { chatId });
       return null;
     }
+    return this.schedule(chatId, { at, reason: limit.text, prompt: RESUME_PROMPT });
+  }
 
-    // Nowhere to fall back to. Wait the window out — which needs a reset time,
-    // so a limit whose reset we could not read stays an ordinary error.
-    if (resetsAt === undefined) return null;
-    const plan: ResumePlan = { at: resetsAt, reason: text, prompt: RESUME_PROMPT };
+  /** Try the same continuation again on the same account, or say that we have stopped trying. */
+  private async retryLater(
+    chatId: string,
+    plan: Pick<ResumePlan, "reason" | "prompt" | "attempts">,
+  ): Promise<ResumePlan | null> {
+    const attempts = plan.attempts ?? 0;
+    const delay = RETRY_DELAYS_MS[attempts];
+    if (delay === undefined) {
+      log.error("gave up continuing the chat", { chatId, attempts });
+      await this.notice(
+        chatId,
+        `Gave up continuing automatically after ${attempts} more tries. Send a message to pick the work back up.`,
+        "error",
+      );
+      return null;
+    }
+    return this.schedule(chatId, {
+      at: this.now() + delay,
+      reason: plan.reason,
+      prompt: plan.prompt,
+      attempts: attempts + 1,
+    });
+  }
+
+  private async schedule(chatId: string, plan: ResumePlan): Promise<ResumePlan | null> {
     const chat = await this.patch(chatId, plan);
     if (!chat) return null;
     this.arm(chatId, plan);
+    log.info("resume armed", {
+      chatId,
+      account: (await this.failover?.currentAccount(chatId))?.id,
+      resumeAt: isoTime(plan.at),
+      ...(plan.attempts ? { attempt: plan.attempts } : {}),
+    });
     return plan;
+  }
+
+  /**
+   * Run one recovery: marked from the first tick, waited for by {@link drain}, and
+   * queued behind one already running for the chat. The turn a continuation opens
+   * can die (on the new account's own limit, say) before the send that opened it
+   * has returned, and two recoveries at once would each move the chat.
+   */
+  private recover<T>(chatId: string, run: () => Promise<T>): Promise<T> {
+    const prior = this.recovering.get(chatId)?.done;
+    const p = prior ? prior.then(run) : run();
+    const entry = { phase: "deciding" as const, done: p.then(() => undefined, () => undefined) };
+    this.recovering.set(chatId, entry);
+    this.inflight.add(p);
+    return p.finally(() => {
+      this.inflight.delete(p);
+      if (this.recovering.get(chatId) === entry) this.recovering.delete(chatId);
+    });
+  }
+
+  private setPhase(chatId: string, phase: "deciding" | "handing-over"): void {
+    const entry = this.recovering.get(chatId);
+    if (entry) entry.phase = phase;
   }
 
   /** Cancel a pending resume. Idempotent; returns the chat when one changed. */
@@ -214,11 +434,15 @@ export class ResumeScheduler {
    * Wait for any resume already in flight. A fire spans several awaits (store
    * read, patch, send), so both shutdown and tests need a way to let one land
    * rather than yanking the store out from under it.
+   *
+   * Bounded, because a recovery can be waiting on a login probe that has fifteen
+   * seconds before its own deadline, and shutdown has twenty for everything.
    */
   async drain(): Promise<void> {
-    while (this.inflight.size > 0) {
-      await Promise.allSettled([...this.inflight]);
-    }
+    const settle = async (): Promise<void> => {
+      while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
+    };
+    await drainWithin(settle(), "resume");
   }
 
   dispose(): void {
@@ -248,10 +472,7 @@ export class ResumeScheduler {
       // writes and a bus publish, and this runs from a timer callback with no
       // caller. `drain()` only attaches a handler on dispose, so until then a
       // rejection here was an unhandled one — i.e. fatal to the process.
-      const p = this.fire(chatId)
-        .catch(log.swallow("resume failed", { chatId }))
-        .finally(() => this.inflight.delete(p));
-      this.inflight.add(p);
+      void this.recover(chatId, () => this.fire(chatId)).catch(log.swallow("resume failed", { chatId }));
     }, Math.min(delay, MAX_TIMER_MS));
     this.timers.set(chatId, handle);
   }
@@ -284,24 +505,28 @@ export class ResumeScheduler {
       this.arm(chatId, plan);
       return;
     }
-    await this.patch(chatId, { ...plan, firedAt: this.now() });
-    await this.notice(chatId, "Usage limit lifted — continuing automatically.");
-    try {
-      // A `brief`, not bare text: nobody typed this. Rendered flat it landed in
-      // the human's own speech bubble, so a chat that resumed itself read as
-      // though they had come back and asked it to carry on. A lone brief
-      // composes to its own text, so the model gets exactly the prompt it did
-      // before.
-      await this.send(chatId, plan.prompt, [
-        { kind: "brief", label: "Usage limit lifted — continuing", text: plan.prompt },
-      ]);
-    } catch (err) {
-      await this.notice(
-        chatId,
-        `Could not continue automatically: ${err instanceof Error ? err.message : String(err)}`,
-        "error",
-      );
+    // A retry follows a failure somebody may have seen and dealt with themselves. A
+    // message the chat accepted since then means it is no longer stopped, and a
+    // second "continue" would land in the middle of what they asked for.
+    const since = plan.attempts ? plan.at - (RETRY_DELAYS_MS[plan.attempts - 1] ?? 0) : undefined;
+    if (since !== undefined && (chat.lastUserMessageAt ?? 0) > since) {
+      await this.patch(chatId, { ...plan, cancelledAt: this.now() });
+      log.info("retry dropped, the chat was picked up since", { chatId });
+      return;
     }
+    await this.patch(chatId, { ...plan, firedAt: this.now() });
+    await this.notice(
+      chatId,
+      plan.attempts ? "Trying again to continue." : "Usage limit lifted — continuing automatically.",
+    );
+    const outcome = await this.carryOn(chatId, plan.prompt, {
+      limit: { text: plan.reason, resetsAt: undefined },
+      ...(plan.attempts ? { label: "Trying again to continue" } : {}),
+    });
+    // Refused everywhere is worth retrying here too, though not on another account:
+    // the window has reopened, so what is missing is a login, and logging in is all
+    // it takes for the next try to work.
+    if (outcome !== "sent") await this.retryLater(chatId, plan);
   }
 
   /** Drop a transcript marker so the resumed turn has a visible cause. */
@@ -320,8 +545,9 @@ export class ResumeScheduler {
         text,
       });
       this.bus.publish({ type: "chat-message", chatId, message: row });
-    } catch {
-      /* a missing transcript must not break the resume itself */
+    } catch (err) {
+      // A missing transcript must not break the resume itself.
+      log.warn("resume notice not written", { chatId, err });
     }
   }
 }

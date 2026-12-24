@@ -2,9 +2,11 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Chat, UsageSnapshot } from "@dispatch/shared";
+import type { Chat, RuntimeLoginStatus, UsageSnapshot } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { EventBus } from "../bus.js";
+import { captureLogs } from "../log.js";
+import { ProviderUnavailableError } from "../harness/index.js";
 import { FailoverService, nextReset } from "./failover.js";
 import { usageExhausted, type AccountUsage } from "./usage-read.js";
 import { registerProvider } from "@dispatch/shared";
@@ -91,6 +93,8 @@ describe("FailoverService", () => {
   let clock: number;
   let switched: { chatId: string; subscriptionId: string }[];
   let switchFails: string | null;
+  /** One account whose switch throws while the others work. */
+  let switchFailsTo: string | null;
   /** subscription id → the usage its account reports. */
   let usage: Record<string, AccountUsage>;
   let reads: string[];
@@ -120,6 +124,10 @@ describe("FailoverService", () => {
       return { ...a, configDir };
     });
   }
+
+  /** subscription id → what its login probe answers. Missing: the probe could not run. */
+  let logins: Record<string, RuntimeLoginStatus>;
+  let probes: string[];
 
   function makeService(opts: { installed?: string[] } = {}) {
     const installed = opts.installed ?? ["claude", "codex"];
@@ -154,7 +162,15 @@ describe("FailoverService", () => {
       harnesses: harnesses as never,
       switchTo: async (chatId, subscriptionId) => {
         if (switchFails) throw new Error(switchFails);
+        if (switchFailsTo === subscriptionId) throw new Error("that account's directory is gone");
         switched.push({ chatId, subscriptionId });
+        await store.patchChat(chatId, { subscriptionId });
+      },
+      logins: {
+        refresh: async (_kind, account) => {
+          probes.push(account!.subscriptionId);
+          return logins[account!.subscriptionId] ?? { checked: false, loggedIn: false };
+        },
       },
       now: () => clock,
     });
@@ -180,6 +196,9 @@ describe("FailoverService", () => {
     clock = NOW;
     switched = [];
     switchFails = null;
+    switchFailsTo = null;
+    logins = {};
+    probes = [];
     usage = {};
     reads = [];
     notices = [];
@@ -242,6 +261,121 @@ describe("FailoverService", () => {
     rmSync(join(dir, "claude2", ".credentials.json"));
     const f = makeService();
     expect(await f.onLimit("c1", "You've hit your session limit", NOW + 600_000)).toBeNull();
+  });
+
+  const LOGGED_IN: RuntimeLoginStatus = { checked: true, loggedIn: true };
+  const LOGGED_OUT: RuntimeLoginStatus = { checked: true, loggedIn: false };
+  const refusal = () =>
+    new ProviderUnavailableError({
+      code: "provider-unavailable",
+      provider: "claude",
+      reason: "logged-out",
+      message: 'Claude Code is not logged in — run "claude auth login", then send again.',
+    });
+
+  describe("whether an account is logged in", () => {
+    it("believes the login probe over a credentials file that is still there", async () => {
+      // 2026-12-24: claude2's file was on disk (Claude Code blanks the tokens and
+      // leaves the file), so three chats were moved onto it and refused.
+      logins = { claude2: LOGGED_OUT };
+      const logs = captureLogs({ level: "info" });
+      try {
+        const f = makeService();
+        expect(await f.onLimit("c1", "limit", NOW + 600_000)).toBeNull();
+        expect(switched).toEqual([]);
+        expect(logs.records.find((r) => r.msg === "fallback accounts passed over")).toMatchObject({
+          level: "warn",
+          chatId: "c1",
+          account: "claude1",
+          skipped: "claude2: not logged in",
+        });
+      } finally {
+        logs.restore();
+      }
+    });
+
+    it("believes the probe over a MISSING file too, for a login kept in a keychain", async () => {
+      rmSync(join(dir, "claude2", ".credentials.json"));
+      logins = { claude2: LOGGED_IN };
+      expect((await makeService().onLimit("c1", "limit", NOW + 600_000))?.to.id).toBe("claude2");
+    });
+
+    it("goes by the file when the probe could not run", async () => {
+      expect((await makeService().onLimit("c1", "limit", NOW + 600_000))?.to.id).toBe("claude2");
+      expect(probes).toEqual(["claude2"]);
+    });
+  });
+
+  describe("onContinueFailed", () => {
+    it("tries the next account in the ORIGINAL account's chain", async () => {
+      await store.saveChat(chat("c2", { harness: "codex", subscriptionId: "codex1" }));
+      const f = makeService();
+      const first = await f.onLimit("c2", "limit", NOW + 3_600_000);
+      expect(first?.to.id).toBe("claude1");
+      const next = await f.onContinueFailed("c2", refusal(), first!);
+      expect(next).toMatchObject({ from: { id: "codex1" }, to: { id: "claude2" } });
+      // …and with that one gone as well, back to where it started.
+      expect(await f.onContinueFailed("c2", refusal(), next!)).toBeNull();
+      expect(switched.map((s) => s.subscriptionId)).toEqual(["claude1", "claude2", "codex1"]);
+    });
+
+    it("keeps the next chat off an account that just refused one", async () => {
+      await store.saveChat(chat("c2", { subscriptionId: "claude1" }));
+      const f = makeService();
+      const moved = await f.onLimit("c1", "limit", NOW + 3_600_000);
+      await f.onContinueFailed("c1", refusal(), moved!);
+      clock += 30_000;
+      expect(await f.onLimit("c2", "limit", NOW + 3_600_000)).toBeNull();
+      expect(switched.filter((s) => s.chatId === "c2")).toEqual([]);
+    });
+
+    it("uses the account again as soon as a probe says somebody has logged in", async () => {
+      await store.saveChat(chat("c2", { subscriptionId: "claude1" }));
+      const f = makeService();
+      const moved = await f.onLimit("c1", "limit", NOW + 3_600_000);
+      await f.onContinueFailed("c1", refusal(), moved!);
+      logins = { claude2: LOGGED_IN };
+      clock += 30_000;
+      expect((await f.onLimit("c2", "limit", NOW + 3_600_000))?.to.id).toBe("claude2");
+    });
+
+    it("does not take the probe's word after a turn that could not sign in", async () => {
+      // The probe says yes about an expired token until a turn has tried it, so
+      // here only time ends the hold.
+      logins = { claude2: LOGGED_IN };
+      await store.saveChat(chat("c2", { subscriptionId: "claude1" }));
+      await store.saveChat(chat("c3", { subscriptionId: "claude1" }));
+      const f = makeService();
+      const moved = await f.onLimit("c1", "limit", NOW + 3_600_000);
+      await f.onContinueFailed("c1", new Error("Failed to authenticate: OAuth session expired"), moved!);
+      expect(await f.onLimit("c2", "limit", NOW + 3_600_000)).toBeNull();
+      clock += 10 * 60_000;
+      expect((await f.onLimit("c3", "limit", NOW + 3_600_000))?.to.id).toBe("claude2");
+    });
+
+    it("survives a chat that cannot be moved back", async () => {
+      const f = makeService();
+      const moved = await f.onLimit("c1", "limit", NOW + 3_600_000);
+      switchFailsTo = "claude1";
+      expect(await f.onContinueFailed("c1", refusal(), moved!)).toBeNull();
+    });
+  });
+
+  it("goes on to the next tier when the switch itself fails", async () => {
+    await store.saveChat(chat("c2", { harness: "codex", subscriptionId: "codex1" }));
+    switchFailsTo = "claude1";
+    const f = makeService();
+    expect((await f.onLimit("c2", "limit", NOW + 600_000))?.to.id).toBe("claude2");
+  });
+
+  it("counts a real second limit against the new account, however soon it comes", async () => {
+    // An account that is already out refuses its first turn in well under a second.
+    await store.saveChat(chat("c2", { harness: "codex", subscriptionId: "codex1" }));
+    const f = makeService();
+    expect((await f.onLimit("c2", "limit", NOW + 600_000))?.to.id).toBe("claude1");
+    await store.saveChat(chat("c2", { subscriptionId: "claude1" }));
+    clock += 2_000;
+    expect((await f.onLimit("c2", "limit", NOW + 600_000))?.to.id).toBe("claude2");
   });
 
   it("does not bounce back to an account it just failed over AWAY from", async () => {

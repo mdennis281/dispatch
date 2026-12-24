@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { isLimitSentence, parseSessionLimit, composeMessageText, type Chat, type MessagePart } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { EventBus } from "../bus.js";
+import { captureLogs } from "../log.js";
+import { RETRY_DELAYS_MS } from "./limit-recovery.js";
 import { ResumeScheduler, RESUME_PROMPT, RESUME_READ_RETRY_MS, FAILOVER_PROMPT } from "./resume-scheduler.js";
 
 /** The sentence the SDK actually ends the turn with (verbatim from a transcript). */
@@ -283,6 +285,66 @@ describe("ResumeScheduler", () => {
     });
   });
 
+  it("tries a failed continuation again, a bounded number of times, and says when it stops", async () => {
+    const s = makeScheduler();
+    const logs = captureLogs({ level: "info" });
+    try {
+      const plan = await s.onTurnError("c1", LIMIT);
+      sendFails = "session is gone";
+      clock = plan!.at;
+      await tick(s);
+      for (const [i, delay] of RETRY_DELAYS_MS.entries()) {
+        expect(s.isArmed("c1")).toBe(true);
+        expect(timers[0]!.ms).toBe(delay);
+        // Persisted un-fired, so a restart between two tries keeps both the plan
+        // and the count.
+        const saved = (await store.getChat("c1"))?.resume;
+        expect(saved).toMatchObject({ attempts: i + 1, at: clock + delay });
+        expect(saved?.firedAt).toBeUndefined();
+        clock += delay;
+        await tick(s);
+      }
+      expect(s.isArmed("c1")).toBe(false);
+      expect((await store.readMessages("c1")).at(-1)).toMatchObject({
+        level: "error",
+        text: expect.stringContaining("Gave up continuing automatically"),
+      });
+      expect(logs.records.filter((r) => r.msg === "gave up continuing the chat")).toMatchObject([
+        { level: "error", chatId: "c1" },
+      ]);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  it("continues on the retry once the fault has cleared", async () => {
+    const s = makeScheduler();
+    const plan = await s.onTurnError("c1", LIMIT);
+    sendFails = "EBUSY";
+    clock = plan!.at;
+    await tick(s);
+    sendFails = null;
+    clock += RETRY_DELAYS_MS[0]!;
+    await tick(s);
+    expect(sent).toMatchObject([{ chatId: "c1", text: RESUME_PROMPT, parts: [{ label: "Trying again to continue" }] }]);
+    expect(s.isArmed("c1")).toBe(false);
+  });
+
+  it("drops a retry when somebody has already picked the chat up", async () => {
+    const s = makeScheduler();
+    const plan = await s.onTurnError("c1", LIMIT);
+    sendFails = "EBUSY";
+    clock = plan!.at;
+    await tick(s);
+    sendFails = null;
+    // What `sendMessage` stamps when it accepts a message.
+    await store.patchChat("c1", { lastUserMessageAt: clock + 5_000 });
+    clock += RETRY_DELAYS_MS[0]!;
+    await tick(s);
+    expect(sent).toEqual([]);
+    expect((await store.getChat("c1"))?.resume?.cancelledAt).toBe(clock);
+  });
+
   /* ------------------------------------------------------ the cancel path */
 
   it("cancels: disarms the timer, records it, and never sends", async () => {
@@ -387,9 +449,13 @@ describe("ResumeScheduler — falling back instead of waiting", () => {
       store,
       bus,
       send: async (_chatId, text, parts) => void sent.push({ text, parts }),
-      failover: async (_chatId, reason, resetsAt) => {
-        calls.push({ reason, resetsAt });
-        return result as never;
+      failover: {
+        onLimit: async (_chatId, reason, resetsAt) => {
+          calls.push({ reason, resetsAt });
+          return result as never;
+        },
+        onContinueFailed: async () => null,
+        currentAccount: async () => null,
       },
       deps: {
         now: () => NOW,
@@ -499,8 +565,12 @@ describe("ResumeScheduler — falling back instead of waiting", () => {
       store,
       bus,
       send: async (_c, text, parts) => void sent.push({ text, parts }),
-      failover: async () => {
-        throw new Error("usage endpoint down");
+      failover: {
+        onLimit: async () => {
+          throw new Error("usage endpoint down");
+        },
+        onContinueFailed: async () => null,
+        currentAccount: async () => null,
       },
       deps: { now: () => NOW, setTimer: () => 1, clearTimer: () => {}, genId: () => "n1" },
     });

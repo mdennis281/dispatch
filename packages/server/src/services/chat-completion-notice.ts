@@ -34,6 +34,8 @@ import { isChatWorking } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import { AT_REST, ChatSettleWatcher } from "./chat-settle.js";
 import { admitNotice, type NoticeGate } from "./queued-notice.js";
+import type { RunOutcome } from "./run-outcome.js";
+import { isoTime } from "./limit-recovery.js";
 import { logger } from "../log.js";
 
 const log = logger("chat-notices");
@@ -71,6 +73,12 @@ export interface ChatCompletionNoticeOpts {
   getTarget(chatId: string): Promise<string | undefined>;
   /** The child's CURRENT title, read when the notice fires. Optional. */
   getTitle?(chatId: string): Promise<string | undefined>;
+  /**
+   * How the run ended and whether anything will restart it. The status alone calls
+   * a chat that stopped on a usage limit `idle` once failover has touched it, so
+   * without this the notice says "finished" about work that stopped half way.
+   */
+  getOutcome(chatId: string, status: ChatStatus): Promise<RunOutcome>;
   /** Live broker status, re-read after the settle window. See ChatSettleWatcher. */
   getStatus?(chatId: string): ChatStatus | undefined;
   /**
@@ -99,6 +107,7 @@ export class ChatCompletionNotices {
   private readonly sendFn: ChatCompletionNoticeOpts["send"];
   private readonly getTarget: ChatCompletionNoticeOpts["getTarget"];
   private readonly getTitle?: ChatCompletionNoticeOpts["getTitle"];
+  private readonly getOutcome: ChatCompletionNoticeOpts["getOutcome"];
   private readonly isWaitingOn?: ChatCompletionNoticeOpts["isWaitingOn"];
   private readonly gate?: NoticeGate;
   private readonly watcher: ChatSettleWatcher;
@@ -121,6 +130,7 @@ export class ChatCompletionNotices {
     this.sendFn = opts.send;
     this.getTarget = opts.getTarget;
     this.getTitle = opts.getTitle;
+    this.getOutcome = opts.getOutcome;
     this.isWaitingOn = opts.isWaitingOn;
     this.gate = opts.gate;
     this.watcher = new ChatSettleWatcher({
@@ -244,22 +254,28 @@ export class ChatCompletionNotices {
     // only signal, so it goes out.
     const waited = this.waitedAtRest.delete(chatId);
     const answered = this.answered.delete(chatId);
-    if (answered || (waited && !this.isWaitingOn?.(to, chatId))) return;
-    void this.fire(chatId, to, status);
+    void this.fire(chatId, to, status, answered || (waited && !this.isWaitingOn?.(to, chatId)));
   }
 
-  private async fire(chatId: string, to: string, status: ChatStatus): Promise<void> {
+  /** `told`: the parent already has this run's outcome, as far as a status can carry it. */
+  private async fire(chatId: string, to: string, status: ChatStatus, told: boolean): Promise<void> {
     try {
+      const outcome = await this.getOutcome(chatId, status);
+      // The one outcome a wait does not carry: it answers `idle` for a chat that
+      // stopped on a limit, and the parent takes that for finished.
+      if (told && outcome.ended !== "limit") return;
       const title = (await this.getTitle?.(chatId).catch(() => undefined)) ?? this.titles.get(chatId);
-      const message = completionNotice({ chatId, title }, status);
+      const message = completionNotice({ chatId, title }, outcome);
       if (!(await admitNotice(this.gate, { kind: "child-run-ended", chatId: to, fromChatId: chatId, status, text: message }))) {
         return;
       }
       await this.sendFn({ from: chatId, to, message });
-    } catch {
+    } catch (err) {
       // Best-effort by design. A notice that cannot be delivered — the parent
       // was deleted, the rate limit refused it — must not become an unhandled
-      // rejection, and there is nobody left to report it to.
+      // rejection. The log is the only place left to say that a parent which
+      // ended its turn to wait for this will not be woken by it.
+      log.warn("completion notice not delivered", { chatId, parentChatId: to, err });
     }
   }
 }
@@ -273,17 +289,27 @@ export class ChatCompletionNotices {
  */
 export function completionNotice(
   notice: Pick<ChatCompletionNotice, "chatId" | "title">,
-  status: ChatStatus,
+  outcome: RunOutcome,
 ): string {
   const name = notice.title ? `"${notice.title}"` : "the chat";
-  const outcome =
-    status === "error" || status === "failed"
-      ? "stopped on an error and may not have finished the work"
-      : "finished a run and is now idle";
+  const read = `Read what it actually did with chat_read({ chatId: "${notice.chatId}" }) before acting on this`;
   return (
-    `${name} — a chat you spawned — ${outcome}. Nothing is running in it now.\n` +
-    `Read what it actually did with chat_read({ chatId: "${notice.chatId}" }) before ` +
-    "acting on this; send it more work with chat_send, or carry on with your own.\n" +
+    `${name} — a chat you spawned — ${endedHow(outcome)}. Nothing is running in it now.\n` +
+    (outcome.resumesAt !== undefined
+      ? `It continues BY ITSELF at ${isoTime(outcome.resumesAt)}, so its work is paused, not finished. ` +
+        `${read}. Send it a message with chat_send only if you want it to go on sooner.\n`
+      : outcome.ended === "ok"
+        ? `${read}; send it more work with chat_send, or carry on with your own.\n`
+        : `Nothing is scheduled to restart it. ${read}; if the work is unfinished, chat_send it a message to carry on.\n`) +
     "(You hear about every run it finishes because you spawned it with notifyWhenComplete.)"
   );
+}
+
+function endedHow(outcome: RunOutcome): string {
+  if (outcome.ended === "ok") return "finished a run and is now idle";
+  if (outcome.ended === "error") return "stopped on an error and may not have finished the work";
+  // The provider's own sentence, which names the reset in its own words. One line
+  // and bounded, because it is quoted into another chat's transcript.
+  const said = outcome.reason?.replace(/\s+/g, " ").trim().slice(0, 200);
+  return `stopped on a USAGE LIMIT before finishing the work${said ? ` ("${said}")` : ""}`;
 }
