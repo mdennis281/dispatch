@@ -1,50 +1,23 @@
 import { EditorContent } from "@tiptap/react";
 import { Suspense, lazy, useRef, useState } from "react";
-import {
-  Paperclip,
-  ArrowUp,
-  Bot,
-  SlidersHorizontal,
-  Settings2,
-  Cpu,
-  ChevronsUpDown,
-  Square,
-  Mic,
-  Drama,
-} from "lucide-react";
 import type { Chat, AgentConfig, ModeConfig } from "@dispatch/shared";
-import { PTT_LABEL } from "../../lib/useDictation.js";
 import { SlashMenu } from "./SlashMenu.js";
-import { IconButton } from "../ui/IconButton.js";
-import { Button } from "../ui/Button.js";
-import { Select } from "../ui/Select.js";
-import { EffortGauge } from "../ui/EffortGauge.js";
-import { Tooltip } from "../ui/Tooltip.js";
-import { Popover } from "../ui/Popover.js";
 import { cn } from "../../lib/cn.js";
-import { SEND_MODE_LABEL, sendModeKeyHint } from "../../lib/sendMode.js";
-import { SendModeMenu, SEND_MODE_ICON } from "./SendModeMenu.js";
 import { useKeybindMap } from "../../stores/keybinds.js";
 import { useChats } from "../../stores/chats.js";
-import { useSubscriptions } from "../../stores/subscriptions.js";
 import { useLayoutMode } from "../../stores/layout.js";
-import { actions } from "../../lib/actions.js";
 import { useComposerPrefs, useComposerRegistry } from "../../lib/composerPrefs.js";
-import { PluginSlot } from "../../plugins/PluginSlot.js";
-import { EffortChip } from "../agents/runVisuals.js";
-import { ContextMeter } from "./ContextMeter.js";
-import { usePersonaPicker, PersonaRows, PersonaConfigureDialog } from "./PersonaControl.js";
-import { ModeControl, modeLabel } from "./ModeControl.js";
+import { usePersonaPicker, PersonaConfigureDialog } from "./PersonaControl.js";
+import { modeLabel } from "./ModeControl.js";
 import { AttachmentStrip } from "./composer/AttachmentStrip.js";
 import { ComposerErrors } from "./composer/ComposerErrors.js";
 import { ProviderUnavailableNotice, QueuedNotices } from "./composer/ComposerNotices.js";
 import { DropOverlay } from "./composer/DropOverlay.js";
 import { StandDownRow } from "./composer/StandDownRow.js";
-import { BrainRows } from "./composer/options/BrainRows.js";
-import { OptionsMenu, type OptionsMenuProps } from "./composer/options/OptionsMenu.js";
+import type { OptionsMenuProps } from "./composer/options/OptionsMenu.js";
 import { OptionsSheet } from "./composer/options/OptionsSheet.js";
-import { attachRows } from "./composer/options/rows.js";
 import { useOptionsMenu } from "./composer/options/useOptionsMenu.js";
+import { ComposerToolbar } from "./composer/toolbar/ComposerToolbar.js";
 import { useChatConfig } from "./composer/useChatConfig.js";
 import { useComposerAttachments } from "./composer/useComposerAttachments.js";
 import { useComposerDraft } from "./composer/useComposerDraft.js";
@@ -84,15 +57,8 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
     switchable,
     switchProvider,
     model,
-    modelLabelOf,
     effort,
-    effectiveEffort,
-    effortOptions,
-    effortInherit,
-    setEffort,
     modeId,
-    modeInherit,
-    setMode,
     currentAgent,
   } = config;
   // Which chat-config controls this browser draws. Hiding one never changes the
@@ -279,393 +245,23 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
           {dictation.listening ? "Dictating" : ""}
         </span>
 
-        {/* toolbar — flex-nowrap + non-shrinking children so an over-wide full
-            layout genuinely overflows (which `measure` detects and collapses to
-            icons); overflow-hidden guarantees it never spills past the rounded
-            border even during the brief debounce window. */}
-        <div
-          ref={toolbarRef}
-          className="flex flex-nowrap items-center gap-1.5 overflow-hidden border-t border-line-soft px-2 py-2 [&>*]:shrink-0"
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              const picked = Array.from(e.target.files ?? []);
-              if (picked.length) files.addFiles(picked);
-              e.target.value = "";
-            }}
-          />
-          {/* Attach: an image (uploaded, sent with the message) or a file PATH
-              (inserted as text). They're split because the OS dialog can only
-              ever return an image's CONTENT — never a path — so a path has to
-              come from the server-backed picker instead.
-
-              Icon-only at every width: there is no value to display, so a
-              labelled form would just be a wider paperclip. */}
-          {sizes.attach !== "off" && (
-          <Popover
-            align="start"
-            width={210}
-            className="p-1"
-            trigger={({ open, toggle }) => (
-              <IconButton size={phone ? "md" : "sm"} tip="Attach" active={open} onClick={toggle}>
-                <Paperclip />
-              </IconButton>
-            )}
-          >
-            {(close) =>
-              attachRows({
-                onUpload: options.onUpload,
-                onInsertPath: options.onInsertPath,
-                close,
-                dense: !phone,
-              })
-            }
-          </Popover>
-          )}
-
-          {/* Dictation. One control, two gestures: tap to latch the mic on, or
-              press and hold to talk only while held (as does holding the
-              push-to-talk key anywhere). `onPointerDown` rather than `onClick`
-              is what makes the
-              hold gesture possible at all — and it starts capturing on the way
-              down, so holding doesn't clip the first word.
-
-              This is also why Dictate is the LAST control the row gives up when
-              it runs out of width: press-and-hold cannot survive a menu that
-              closes on selection, so the menu's copy of it is a plain toggle and
-              the gesture only exists here. */}
-          {sizes.dictate !== "off" && (
-          <IconButton
-            size={phone ? "md" : "sm"}
-            tip={
-              dictation.unavailable
-                ? "Dictation unavailable"
-                : dictation.listening
-                  ? "Stop dictating (or release)"
-                  : `Dictate — tap to toggle, hold to talk (${PTT_LABEL})`
-            }
-            aria-pressed={dictation.listening}
-            disabled={!!dictation.unavailable}
-            active={dictation.listening}
-            onPointerDown={(e) => {
-              // Keep the caret in the message box; a focus jump to the button
-              // would land the dictated text nowhere.
-              e.preventDefault();
-              dictation.pressStart();
-            }}
-            onPointerUp={dictation.pressEnd}
-            onPointerCancel={dictation.pressEnd}
-            onPointerLeave={dictation.pressEnd}
-            className={cn(dictation.listening && "text-danger")}
-          >
-            <Mic className={cn(dictation.listening && "animate-pulse")} />
-          </IconButton>
-          )}
-
-          {/* Mode AND posture — one control over one field (see ModeControl). */}
-          {sizes.mode !== "off" && (
-            <ModeControl
-              modes={modes}
-              value={modeId}
-              onChange={setMode}
-              size={sizes.mode as "lg" | "md" | "sm"}
-              inherit={modeInherit}
-            />
-          )}
-
-          {sizes.effort !== "off" && (
-            <>
-              <Select
-                options={effortOptions}
-                value={effort}
-                onChange={setEffort}
-                inherit={effortInherit}
-                leftIcon={<EffortGauge effort={effort} />}
-                label="effort"
-                width={196}
-                size={sizes.effort as "lg" | "md" | "sm"}
-                touch={phone}
-              />
-
-              {/* Only shown when the level that RAN differs from the one picked — an
-                  agent pinning its own, or a model silently downgrading it. Silent
-                  otherwise, so the row stays quiet in the normal case. Dropped
-                  once effort itself is down to an icon: it is a disclosure, and a
-                  row this cramped has no width to spend on one. */}
-              {sizes.effort === "lg" && effectiveEffort && effectiveEffort !== effort && (
-                <EffortChip effort={effectiveEffort} label="running at" />
-              )}
-            </>
-          )}
-
-          {/* model / agent — the session "brain": a custom agent's name when one
-              is picked (secondary state), otherwise the active model label so it
-              never misleadingly reads "No agent" while a model is running. */}
-          {sizes.brain !== "off" && (
-          <Popover
-            align="start"
-            width={210}
-            className="p-1"
-            trigger={({ open, toggle }) => {
-              const onClick = () => {
-                if (!open) {
-                  menu.setBrainProvider(null);
-                  // Re-read on open: whether an account is logged in is a fact
-                  // about a directory, and it changes when someone runs a login.
-                  void useSubscriptions.getState().load();
-                }
-                toggle();
-              };
-              const btn = (
-                <button
-                  onClick={onClick}
-                  aria-expanded={open}
-                  aria-label={currentAgent ? "Agent" : "Model"}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md border text-sm " +
-                      "font-medium transition-colors [&_svg]:size-3.5",
-                    phone ? "h-8" : "h-6",
-                    sizes.brain === "sm" ? "justify-center px-1.5" : "px-2",
-                    // Violet, not amber: a custom agent is machine chrome, and
-                    // amber in this row means "live / yours" (see ui/Chip).
-                    currentAgent
-                      ? "border-accent-2-line bg-accent-2-ghost text-accent-2-hi hover:border-accent-2-line"
-                      : "border-line bg-panel-2 text-secondary hover:border-line-strong hover:text-primary",
-                    open && !currentAgent && "border-line-strong text-primary",
-                  )}
-                >
-                  <span className={currentAgent ? "text-accent-2-hi" : "text-muted"}>
-                    {currentAgent ? <Bot /> : <Cpu />}
-                  </span>
-                  {sizes.brain !== "sm" && (
-                    <>
-                      {/* A model id is long and an agent name can be longer, so
-                          `md` gives the name half the room `lg` does rather than
-                          dropping it — a truncated name still says which. */}
-                      <span
-                        className={cn(
-                          "truncate",
-                          sizes.brain === "md" ? "max-w-[68px]" : "max-w-[120px]",
-                        )}
-                      >
-                        {currentAgent ? currentAgent.name : modelLabelOf(model)}
-                      </span>
-                      {sizes.brain === "lg" && <ChevronsUpDown className="ml-auto text-faint" />}
-                    </>
-                  )}
-                </button>
-              );
-              return sizes.brain === "lg" ? (
-                btn
-              ) : (
-                <Tooltip
-                  label={
-                    currentAgent
-                      ? `Agent — ${currentAgent.name}`
-                      : `Model — ${modelLabelOf(model)}`
-                  }
-                >
-                  {btn}
-                </Tooltip>
-              );
-            }}
-          >
-            {(close) => (
-              <div className="flex flex-col">
-                <BrainRows
-                  config={config}
-                  drilled={menu.brainProvider}
-                  onDrill={menu.setBrainProvider}
-                  close={close}
-                  dense={!phone}
-                />
-              </div>
-            )}
-          </Popover>
-          )}
-
-          {/* Persona sits beside the brain because it is the same kind of
-              choice — who is answering — and its icon borrows the agent's violet
-              when one is set. Off is the normal case, so off is just the icon. */}
-          {sizes.persona !== "off" && (
-          <Popover
-            align="start"
-            width={240}
-            className="p-1"
-            trigger={({ open, toggle }) => {
-              const onClick = () => {
-                if (!open) void persona.refresh();
-                toggle();
-              };
-              // Colour on the svg, not the button: `cn` doesn't resolve class
-              // conflicts, so a text colour beside the primitive's own is a coin
-              // toss on Tailwind's emit order.
-              const icon = <Drama className={cn(persona.label && "text-accent-2-hi")} />;
-              return sizes.persona === "md" && persona.label ? (
-                <Tooltip label={`Persona — ${persona.label}`}>
-                  <Button
-                    variant="subtle"
-                    size={phone ? "md" : "sm"}
-                    leftIcon={icon}
-                    aria-expanded={open}
-                    aria-label={`Persona: ${persona.label}`}
-                    onClick={onClick}
-                  >
-                    <span className="max-w-[96px] truncate">{persona.label}</span>
-                  </Button>
-                </Tooltip>
-              ) : (
-                <IconButton
-                  size={phone ? "md" : "sm"}
-                  tip={persona.label ? `Persona — ${persona.label}` : "Persona — off"}
-                  active={open}
-                  aria-expanded={open}
-                  onClick={onClick}
-                >
-                  {icon}
-                </IconButton>
-              );
-            }}
-          >
-            {(close) => <PersonaRows picker={persona} close={close} dense={!phone} />}
-          </Popover>
-          )}
-
-          {/* Plugin controls, after the built-ins and before the options menu.
-              Each is an icon the ladder sized like any other (`sm` or `off`);
-              what the icon IS is the plugin's `render`. */}
-          {runtimeControls.map(
-            (c) =>
-              sizes[c.id] !== "off" && (
-                <PluginSlot
-                  key={c.id}
-                  pluginId={c.owner ?? c.id}
-                  slot={`${c.label} control`}
-                  resetKey={chat.id}
-                  render={c.render}
-                  args={["sm"]}
-                />
-              ),
-          )}
-
-          <div className="ml-auto flex items-center gap-2">
-            {/* The options menu, and the one control that is never optional: it
-                holds every control at every width, so it is both the way back
-                from a toolbar you've emptied and the home of whatever the row
-                couldn't fit. Same content either way — a sheet on touch, a
-                popover on a pointer. */}
-            {phone ? (
-              <IconButton
-                size="md"
-                tip="Composer options"
-                active={menu.moreOpen}
-                onClick={() => {
-                  menu.setMoreView("root");
-                  menu.setMoreOpen(true);
-                }}
-              >
-                <SlidersHorizontal />
-              </IconButton>
-            ) : (
-              <Popover
-                align="end"
-                width={280}
-                className="p-1"
-                trigger={({ open, toggle }) => (
-                  <IconButton
-                    tip={
-                      evicted
-                        ? `Composer options — ${evicted} won't fit`
-                        : "Composer options"
-                    }
-                    active={open}
-                    onClick={() => {
-                      // Always reopen on the root list; a menu that remembers it
-                      // was left three levels deep is a menu you have to escape.
-                      menu.setMoreView("root");
-                      toggle();
-                    }}
-                  >
-                    <Settings2 />
-                  </IconButton>
-                )}
-              >
-                {(close) => <OptionsMenu {...options} close={close} dense />}
-              </Popover>
-            )}
-            {sizes.context !== "off" && (
-              <ContextMeter
-                chatId={chat.id}
-                model={model}
-                size={sizes.context as "md" | "sm"}
-                touch={phone}
-              />
-            )}
-            {/* Stop the live turn — interrupts the running query server-side.
-                Shown only mid-run, right beside Send so it's where the eye is. */}
-            {running && (
-              <Button
-                type="button"
-                variant="danger"
-                size="md"
-                circle={phone}
-                leftIcon={<Square />}
-                onClick={() => actions.interrupt(chat.id)}
-                title="Stop the current turn"
-                aria-label={phone ? "Stop the current turn" : undefined}
-              >
-                {phone ? null : "Stop"}
-              </Button>
-            )}
-            {/* Gate by look, not the native `disabled` attribute: a disabled
-                button swallows the click that lands in the same frame as the last
-                keystroke (React commits `canSend` a tick later), which is why
-                clicking Send used to no-op while ⌘↵ — which bypasses the button —
-                worked. `submit` reads the live editor text and self-guards, so the
-                click now always takes the exact same path as the shortcut. */}
-            {/* Mid-turn the button is no longer just "Send": it names which of
-                the three things it will do, because the default is settable and a
-                button that said Send while quietly interrupting would be a trap.
-                Idle it goes back to Send — none of the modes mean anything to a
-                chat with no turn to act on. */}
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              // The bug this whole layout exists for: at 390px the labelled
-              // button was the last thing in an `overflow-hidden` row, so "Send"
-              // as a word was clipped off the right edge and the primary action
-              // was unreachable on every phone.
-              circle={phone}
-              rightIcon={running ? SEND_MODE_ICON[appSendMode] : <ArrowUp />}
-              onClick={() => submit()}
-              aria-disabled={!canSend}
-              title={
-                running
-                  ? [SEND_MODE_LABEL[appSendMode], sendModeKeyHint(appSendMode, undefined, keybinds)]
-                      .filter(Boolean)
-                      .join(" — ")
-                  : undefined
-              }
-              aria-label={phone ? (running ? SEND_MODE_LABEL[appSendMode] : "Send") : undefined}
-              className={cn(!canSend && "opacity-45")}
-            >
-              {phone ? null : running ? SEND_MODE_LABEL[appSendMode] : "Send"}
-            </Button>
-            {running && (
-              <SendModeMenu
-                appDefault={appSendMode}
-                onSend={submit}
-                onPinDefault={pinSendMode}
-                phone={phone}
-              />
-            )}
-          </div>
-        </div>
+        <ComposerToolbar
+          toolbarRef={toolbarRef}
+          fileInputRef={fileInputRef}
+          sizes={sizes}
+          options={options}
+          send={{
+            chatId: chat.id,
+            running,
+            phone,
+            canSend,
+            submit,
+            appSendMode,
+            pinSendMode,
+            keybinds,
+          }}
+          addFiles={files.addFiles}
+        />
       </div>
 
       </div>
