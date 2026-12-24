@@ -27,8 +27,11 @@ import {
   matchesLogFilter,
   mayMatchLine,
   parseLevelSpec,
+  type LogFileInfo,
   type LogFilter,
+  type LogPage,
   type LogRecord,
+  type LogTail,
 } from "@dispatch/shared";
 import { CmError } from "./manifest.js";
 
@@ -46,12 +49,7 @@ export function serverLogFiles(dataDir: string, generations = SERVER_LOG_GENERAT
 /** The purpose-built diagnostics that predate server.log, which still write their own files. */
 export const LEGACY_LOG_FILES = ["crash.log", "perf.log", "requests.log"] as const;
 
-export interface LogFileInfo {
-  name: string;
-  path: string;
-  bytes: number;
-  modified: string;
-}
+export type { LogFileInfo };
 
 /** What exists in `dataDir`, for `dispatch logs files` and the viewer's footer. */
 export async function listLogFiles(dataDir: string): Promise<LogFileInfo[]> {
@@ -132,14 +130,8 @@ export interface ReadLogOptions extends LogFilter {
   limit?: number;
 }
 
-export interface ReadLogResult {
-  /** Oldest first, so a terminal reads top to bottom. */
-  records: LogRecord[];
-  /** True when `limit` cut the result — there are older matches. */
-  truncated: boolean;
-  /** Pass to {@link readLogSince} to continue from the end of the log. */
-  cursor: string;
-}
+/** Oldest first, so a terminal reads top to bottom; `cursor` continues in {@link readLogSince}. */
+export type ReadLogResult = LogPage;
 
 /**
  * The newest `limit` records matching `filter`, across the whole rotation set.
@@ -235,12 +227,7 @@ async function readForward(file: string, offset: number, maxBytes: number): Prom
   }
 }
 
-export interface ReadSinceResult {
-  records: LogRecord[];
-  cursor: string;
-  /** The cursor pointed at a file that no longer exists (rotated twice over, or deleted). */
-  reset?: boolean;
-}
+export type ReadSinceResult = LogTail;
 
 /**
  * Records appended after `cursor`, matching `filter` — the live tail behind

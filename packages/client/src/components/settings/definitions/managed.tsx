@@ -20,6 +20,7 @@ import { TokensBlock } from "../sections/IntegrationsSection.js";
 import { OAuthGrantsBlock } from "../sections/OAuthGrantsBlock.js";
 import { PermissionsSection } from "../sections/PermissionsSection.js";
 import { PluginsSection } from "../sections/PluginsSection.js";
+import { LogsSection } from "../sections/LogsSection.js";
 import { SshKeysSection } from "../sections/SshKeysSection.js";
 import { WebhooksBlock } from "../sections/WebhooksBlock.js";
 import { custom, group, type SectionSettings } from "../schema/types.js";
@@ -206,6 +207,23 @@ export const systemSettings = (): SectionSettings => ({
         scope: "instant",
         layout: "bare",
         Component: StopDispatch,
+      }),
+    ]),
+  ],
+});
+
+export const logsSettings = (): SectionSettings => ({
+  section: "logs",
+  groups: [
+    group(undefined, [
+      custom({
+        id: "logs.viewer",
+        label: "Server log",
+        description: "Read and search the server log, follow it live, and raise its level for a while.",
+        keywords: "log logs server.log level debug tail follow errors warnings diagnostics scope exec broker",
+        scope: "instant",
+        layout: "bare",
+        Component: LogsSection,
       }),
     ]),
   ],

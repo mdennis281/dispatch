@@ -31,6 +31,7 @@ import {
   GitPullRequest,
   Activity,
   Wand2,
+  ScrollText,
 } from "lucide-react";
 import type { AppSettingsSection } from "../../stores/view.js";
 import { useSlots, type Registered } from "../../plugins/slots.js";
@@ -225,6 +226,16 @@ export const APP_SECTIONS: AppSectionDef[] = [
     explainer:
       "Restart or stop the server. Both interrupt every running chat.",
     keywords: "restart stop shutdown server quit",
+  },
+  {
+    id: "logs",
+    icon: ScrollText,
+    label: "Server log",
+    blurb: "What the server recorded, live",
+    explainer:
+      "The server's own log: failures, background sweeps, sessions starting and ending. Owner only. " +
+      "Ids and metadata, never message text or secrets.",
+    keywords: "log logs server.log diagnostics debug errors warnings tail level troubleshoot",
   },
 ];
 
