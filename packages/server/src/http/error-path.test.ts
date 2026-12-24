@@ -125,6 +125,16 @@ describe("what the log keeps", () => {
     expect(lineFor(ids[1])).toMatchObject({ level: "error", repeat: true });
   });
 
+  it("tells apart two faults wrapped in the same words, and keeps the cause on a repeat", async () => {
+    const thrown = [new Error("A broke"), new Error("B broke"), new Error("B broke")];
+    app.post("/api/wrapped", async () => { throw new HttpError(500, "The plugin failed.", { cause: thrown.shift() }); });
+    const lines = [];
+    for (let i = 0; i < 3; i++) lines.push(lineFor((await app.inject({ method: "POST", url: "/api/wrapped" })).headers[REQUEST_ID_HEADER]));
+    expect(lines.map((l) => [l?.err?.cause?.message, !!l?.err?.cause?.stack])).toEqual([
+      ["A broke", true], ["B broke", true], ["B broke", false],
+    ]);
+  });
+
   it("records a refused action at info by its error's name, and a refused read at debug", async () => {
     const acted = await app.inject({ method: "POST", url: "/api/conflict" });
     const line = lineFor(acted.headers[REQUEST_ID_HEADER]);

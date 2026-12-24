@@ -48,6 +48,14 @@ describe("the sentence for a refused request", () => {
     expect(body(Run, "hello")).toBe("the request body must be an object");
   });
 
+  it("reads null as absent, except where the schema takes it", () => {
+    const Opt = z.object({ name: requiredText, timeoutMs: z.number().optional(), spec: z.string().nullable() });
+    expect(parseBody({ body: { name: "x", timeoutMs: null, spec: null } }, Opt)).toEqual({ name: "x", spec: null });
+    expect(body(Opt, { name: null, timeoutMs: null, spec: "a" })).toBe("name required");
+    // Inside a field it is a value like any other, and the wrong one.
+    expect(body(z.object({ tags: z.array(z.string()) }), { tags: ["a", null] })).toBe("tags[1] must be text");
+  });
+
   it("uses a schema's own words where it has them", () => {
     const Hook = z.object({ url: z.string().refine((v) => v.startsWith("https:"), { error: "must be an https URL" }) });
     expect(body(Hook, { url: "http://x" })).toBe("url must be an https URL");

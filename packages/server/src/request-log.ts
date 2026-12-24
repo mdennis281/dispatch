@@ -173,10 +173,26 @@ function stamp(): string {
  * Takes the SERIALISED error, so this file keeps to the same rules as
  * server.log. It used to print `err.message`, which for a failed git command is
  * the whole command line: `git commit -m <the message>`.
+ *
+ * With its causes. An error thrown in place of another has fixed words ("The
+ * plugin "x" failed to answer"), so on its own it says the same thing about two
+ * unrelated faults.
  */
 function describe(err: LogError): string {
   const code = String(err.code ?? err.name);
-  return err.message.startsWith(code) ? err.message : `${code}: ${err.message}`;
+  const own = err.message.startsWith(code) ? err.message : `${code}: ${err.message}`;
+  return err.cause ? `${own} <- ${describe(err.cause)}` : own;
+}
+
+/** The same error and causes without their stacks. */
+function withoutStacks(err: LogError): LogError {
+  return { name: err.name, message: err.message, ...(err.code === undefined ? {} : { code: err.code }),
+    ...(err.cause ? { cause: withoutStacks(err.cause) } : {}) };
+}
+
+/** Where it actually broke: the stack of the innermost cause that has one. */
+function rootStack(err: LogError): string {
+  return (err.cause && rootStack(err.cause)) || (err.stack ?? "");
 }
 
 /**
@@ -247,7 +263,7 @@ export function registerRequestLog(
     // Same request, as fields, with the stack — `route` is the redacted form
     // (pattern, query KEYS only), never the interpolated URL.
     const fields = { status: reply.statusCode, ms, route, reqId: req.id, ...(err ? { err: thrown.get(req) } : {}) };
-    const key = `${route}|${reply.statusCode}|${err?.message ?? ""}`;
+    const key = `${route}|${reply.statusCode}|${err ? describe(err) : ""}`;
     if (what === "slow" || PROBES.has(req.routeOptions?.url ?? "")) {
       // Once a minute. A degraded `/api/health` answers 503 to every probe,
       // and that is one fact, not hundreds; requests.log keeps every one.
@@ -260,7 +276,7 @@ export function registerRequestLog(
       // dropped: the one from the first time is seconds above. The logger's own
       // flood guard (60 a minute per key) still bounds a view that polls.
       httpLog.log("error", "request failed",
-        { ...fields, repeat: true, ...(err ? { err: { name: err.name, message: err.message, code: err.code } } : {}) }, { key });
+        { ...fields, repeat: true, ...(err ? { err: withoutStacks(err) } : {}) }, { key });
     } else {
       httpLog.log("error", "request failed", fields, { key });
     }
@@ -269,7 +285,7 @@ export function registerRequestLog(
         route +
         (err
           ? ` - ${describe(err)}\n    ` +
-            (err.stack ?? "").split("\n").join("\n    ").trimEnd()
+            rootStack(err).split("\n").join("\n    ").trimEnd()
           : ""),
     );
   });
