@@ -183,7 +183,8 @@ export default defineConfig(
   // released an issue claim or deleted at the wrong retention window. All are
   // converted; packages/server/src/store/read-fault.ts says which read to call.
   // Matches only a handler that ignores its error, so `.catch(log.fallback(…))`
-  // and `.catch((err) => …)` stay allowed.
+  // and `.catch((err) => …)` stay allowed. The second half is for a `.then()`
+  // between the read and the catch, which is how two sites got past the first draft.
   {
     files: ["packages/server/src/**/*.ts"],
     ignores: ["**/*.test.ts"],
@@ -193,8 +194,10 @@ export default defineConfig(
         {
           selector:
             "CallExpression[callee.property.name='catch']" +
-            "[callee.object.callee.property.name=/^get(Chat|Project|Settings)$/]" +
-            "[arguments.0.type='ArrowFunctionExpression'][arguments.0.params.length=0]",
+            "[arguments.0.type='ArrowFunctionExpression'][arguments.0.params.length=0]" +
+            ":matches([callee.object.callee.property.name=/^get(Chat|Project|Settings)$/], " +
+            "[callee.object.callee.property.name='then']" +
+            "[callee.object.callee.object.callee.property.name=/^get(Chat|Project|Settings)$/])",
           message:
             "This hides a store fault as \"not found\". Use store.chatOrNull / projectOrNull / " +
             "settingsOrNull (they log it), or let it throw if absence decides something.",

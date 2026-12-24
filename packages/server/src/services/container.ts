@@ -1635,11 +1635,8 @@ export function createServices(
     new ChatCompletionNotices({
       bus,
       gate: noticeGate,
-      getTarget: (chatId) =>
-        store
-          .getChat(chatId)
-          .then((c) => c?.notifyChatId)
-          .catch(() => undefined),
+      // Strict: `lookup` caches "reports to nobody" but asks again after a rejection.
+      getTarget: async (chatId) => (await store.getChat(chatId))?.notifyChatId,
       // A parent parked in wait_for_chat / chat_ask on the child is handed the
       // outcome by that call; the notice would be the same news twice.
       isWaitingOn: (waiter, chatId) => broker.isWaitingOn(waiter, chatId),
@@ -1652,11 +1649,7 @@ export function createServices(
       // a turn about to open under an `idle` status.
       hasPendingWork: (chatId) =>
         broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId),
-      getTitle: (chatId) =>
-        store
-          .getChat(chatId)
-          .then((c) => c?.title)
-          .catch(() => undefined),
+      getTitle: async (chatId) => (await store.chatOrNull(chatId))?.title,
       send: ({ from, to, message }) =>
         // `queue`, never `interrupt`: a parent mid-turn on something else must
         // not have that turn derailed by news it did not ask for right now.

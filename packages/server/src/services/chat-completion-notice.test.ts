@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { ChatStatus } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
+import { captureLogs } from "../log.js";
 import {
   ChatCompletionNotices,
   NOTICE_QUIESCE_TRIES,
@@ -29,6 +30,8 @@ function harness(
     sendFails?: boolean;
     /** Persisted `Chat.notifyChatId`s — what a restarted process finds. */
     stored?: Record<string, string>;
+    /** How many target lookups fail before the store reads again. */
+    storeFaults?: number;
     gate?: NoticeGate;
   } = {},
 ) {
@@ -53,6 +56,7 @@ function harness(
     getTitle: async (chatId) => opts.titles?.[chatId],
     getTarget: async (chatId) => {
       lookups += 1;
+      if (lookups <= (opts.storeFaults ?? 0)) throw new Error("EBUSY: chat.json is locked");
       return opts.stored?.[chatId];
     },
     isWaitingOn: (waiter, chatId) => waiting.has(`${waiter}->${chatId}`),
@@ -381,6 +385,26 @@ describe("ChatCompletionNotices", () => {
     await h.settle();
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({ from: "child", to: "parent" });
+  });
+
+  it("asks again after a lookup that failed, and records the failure", async () => {
+    // The wiring used to turn the fault into "reports to nobody", which IS cached:
+    // one locked chat.json after a restart ended that child's notices for good.
+    const logs = captureLogs();
+    try {
+      const h = harness({ stored: { child: "parent" }, storeFaults: 1 });
+      h.status("child", "running");
+      await new Promise((r) => setImmediate(r));
+      expect(logs.records).toHaveLength(1);
+      expect(logs.records[0]).toMatchObject({ level: "warn", scope: "chat-notices", chatId: "child" });
+
+      h.status("child", "idle");
+      await new Promise((r) => setImmediate(r));
+      await h.settle();
+      expect(h.sent.map((s) => s.to)).toEqual(["parent"]);
+    } finally {
+      logs.restore();
+    }
   });
 
   it("looks a chat up once and then ignores it when nobody asked about it", async () => {
