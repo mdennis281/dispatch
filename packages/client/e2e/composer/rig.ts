@@ -496,9 +496,11 @@ export class Rig {
     });
     await expect.soft(this.page).toHaveScreenshot([this.scenario, `${name}.png`], {
       clip,
-      maxDiffPixels: 0,
-      // About five levels out of 255. Two runs of the same code already differ by up
-      // to three in the antialiased corners of a button.
+      // The same code does not always draw the same pixels: one run in twenty or so,
+      // five pixels in the edge of the paperclip come out up to seven levels of 255
+      // apart. A few pixels are forgiven rather than a looser colour, because the
+      // smallest real change, a tint or a border, is faint but never this small.
+      maxDiffPixels: 8,
       threshold: 0.02,
     });
   }
