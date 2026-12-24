@@ -318,9 +318,8 @@ export class WorktreeService {
     }
 
     // Generic flow: ensure the worktree root exists, fetch, then add.
-    await mkdir(resolve(project.repoPath, project.worktreeRoot), {
-      recursive: true,
-    });
+    const root = resolve(project.repoPath, project.worktreeRoot);
+    await mkdir(root, { recursive: true }).catch((err: unknown) => { throw fileFault("create", root, err); });
     if (!opts.noFetch) {
       const f = await this.exec("git", ["fetch", "origin", defaultBranch], {
         cwd: repo,

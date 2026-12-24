@@ -20,6 +20,15 @@ describe("GitCommandError", () => {
     expect(logged).toMatchObject({ name: "GitCommandError", message: "git commit failed: exit 128: error: gpg failed to sign the data" });
     expect(JSON.stringify(logged)).not.toContain("private");
   });
+
+  it("does not take a stack trace pasted into the commit message for its own frames", () => {
+    const pasted = new GitCommandError(["commit", "-m", "fix crash\n\n    at secretHandler (src/x.ts:1:1)\n    at y (z.ts:2:2)"], {
+      stdout: "", stderr: "hook declined", exitCode: 1,
+    });
+    const { stack } = serializeError(pasted);
+    expect(stack).toContain("git-errors.test");
+    expect(stack).not.toContain("secretHandler");
+  });
 });
 
 describe("fileFault", () => {

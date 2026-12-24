@@ -46,6 +46,9 @@ export class FileTooLargeError extends HttpError {
 }
 
 const FILE_REASON: Record<string, string> = {
+  EEXIST: "a file with that name is in the way",
+  ENOTDIR: "part of that path is a file, not a folder",
+  ENOENT: "that folder or drive does not exist",
   EACCES: "permission denied",
   EPERM: "permission denied",
   EBUSY: "another program has it open",
@@ -54,12 +57,12 @@ const FILE_REASON: Record<string, string> = {
 };
 
 /**
- * A read or write the OS refused, said in words. Declared rather than left to
+ * Something the OS refused to do with a file, said in words. Declared rather than left to
  * the generic 500, because the person saving the file can do something about
  * "another program has it open". Anything without an errno is a bug and is
  * handed back as it came.
  */
-export function fileFault(verb: "read" | "save", rel: string, err: unknown): unknown {
+export function fileFault(verb: "read" | "save" | "create", rel: string, err: unknown): unknown {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (typeof code !== "string") return err;
   if (code === "EISDIR") return new GitInputError(`${rel} is a folder`);

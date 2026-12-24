@@ -4,7 +4,7 @@
  * that already exists and git refusing were one status and none was logged.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -71,6 +71,14 @@ describe("worktree routes", () => {
     const taken = await create("feat/taken");
     expect(taken.statusCode).toBe(409);
     expect(taken.json().error).toMatch(/worktree already exists/);
+  });
+
+  it("says which folder it could not create, and why", async () => {
+    await writeFile(join(dir, "taken"), "");
+    await app.cm.store.saveProject({ id: "p2", name: "P", repoPath: dir, worktreeRoot: "taken", subApps: [], createdAt: 1 });
+    const res = await app.inject({ method: "POST", url: "/api/worktrees", payload: { projectId: "p2", branch: "feat/x" } });
+    expect(res.statusCode).toBe(500);
+    expect(res.json().error).toBe(`Could not create ${join(dir, "taken")}: a file with that name is in the way`);
   });
 
   it("answers a bug as a logged 500 without its message, not as git having failed", async () => {
