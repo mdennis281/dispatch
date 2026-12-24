@@ -35,6 +35,7 @@
  */
 import os from "node:os";
 import type { ProcRow, ProcTableFn, TerminalRoots } from "./processes.js";
+import { logger } from "../log.js";
 
 /** Which pids one chat holds, split by who reaps them. */
 export interface ChatOwnership {
@@ -311,7 +312,7 @@ export class ProcessTracker {
       const onSweep = this.onSweep;
       void Promise.resolve()
         .then(() => onSweep(snap))
-        .catch(() => {});
+        .catch(logger("processes").swallow("process sweep consumer failed", undefined, { every: 10 * 60_000 }));
     }
     return snap;
   }

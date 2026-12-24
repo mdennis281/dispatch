@@ -36,6 +36,9 @@ import type {
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import { envNames } from "../config.js";
+import { logger } from "../log.js";
+
+const log = logger("runner");
 
 /* ------------------------------------------------------- manager env quarantine */
 
@@ -779,14 +782,14 @@ export class RunnerService {
         typeof code === "number" ? code : null,
         typeof signal === "string" ? signal : null,
         false,
-      ).catch(() => {});
+      ).catch(log.swallow("runner exit handling failed", { runnerId: id }));
     });
     child.once("error", (...args: unknown[]) => {
       const e = args[0] as Error | undefined;
       this.pushLog(id, "stderr", `spawn error: ${e?.message ?? String(e)}`);
       out.flush();
       err.flush();
-      void this.onExit(id, null, null, true).catch(() => {});
+      void this.onExit(id, null, null, true).catch(log.swallow("runner exit handling failed", { runnerId: id }));
     });
   }
 
@@ -830,7 +833,7 @@ export class RunnerService {
     live.detectedPort = port; // latch: only reconcile once
     // Same reason as `onExit` above — called from a stdout data handler, so a
     // rejection would surface as an unhandled one rather than to any caller.
-    void this.reconcilePort(id, port, live.urlTemplate).catch(() => {});
+    void this.reconcilePort(id, port, live.urlTemplate).catch(log.swallow("runner port reconcile failed", { runnerId: id }));
   }
 
   private async reconcilePort(
@@ -969,7 +972,8 @@ export class RunnerService {
     // StateDb is synchronous underneath this Promise, so insertion happens in
     // event order before appendRunnerLog returns. Catch only protects a noisy
     // child from turning a transient database failure into an unhandled rejection.
-    void this.store.appendRunnerLog(id, record, this.maxLogLines).catch(() => {});
+    void this.store.appendRunnerLog(id, record, this.maxLogLines)
+      .catch(log.swallow("runner log persist failed", { runnerId: id }, { every: 60_000, key: id }));
     this.emit({ type: "runner-log", runnerId: id, stream, line, ts });
   }
 

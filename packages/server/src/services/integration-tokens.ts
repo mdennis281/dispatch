@@ -41,6 +41,7 @@ import {
   type IntegrationTokenUpdateRefusal,
   type StoredIntegrationToken,
 } from "@dispatch/cli/core";
+import { logger } from "../log.js";
 
 /**
  * What the gate stamps on a request a token authenticated. `kind` is the
@@ -161,7 +162,7 @@ export class IntegrationTokenService {
     if (this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
-      void this.flushUsed().catch(() => {});
+      void this.flushUsed().catch(logger("auth").swallow("integration token last-used flush failed"));
     }, LAST_USED_FLUSH_MS);
     // Never hold the process open for a timestamp.
     this.flushTimer.unref?.();

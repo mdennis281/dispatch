@@ -45,6 +45,16 @@ const VALUE_FLAGS = new Set([
   "sdk",
   // `dispatch plugin add <collection>` — which member(s).
   "plugin",
+  // `dispatch logs` — which instance, the filters, and how long a raised level lasts.
+  "instance",
+  "level",
+  "chat",
+  "project",
+  "since",
+  "until",
+  "grep",
+  "limit",
+  "for",
 ]);
 
 /** Short aliases, expanded before dispatch. */

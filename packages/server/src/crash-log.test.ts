@@ -13,7 +13,9 @@ import {
   attachCrashBus,
   CRASH_LOG_NAME,
   CRASH_LOG_MAX_BYTES,
+  recordFault,
 } from "./crash-log.js";
+import { captureLogs } from "./log.js";
 import { EventBus } from "./bus.js";
 import type { WsServerEvent } from "@dispatch/shared";
 
@@ -48,6 +50,18 @@ describe("installCrashNet", () => {
     expect(text).toContain("crash-log.test");
     // And it was loud on stderr too.
     expect(logged.join("\n")).toContain("stray rejection");
+  });
+
+  it("also files the fault in the unified log, so one place shows everything", async () => {
+    uninstall = installCrashNet({ dataDir: dir, log: (m) => logged.push(m) });
+    const logs = captureLogs({ level: "error" });
+    process.emit("unhandledRejection", new Error("stray rejection"), Promise.resolve());
+    recordFault("plugin activate", new Error("plugin threw"));
+    logs.restore();
+    expect(logs.records.map((r) => [r.scope, r.msg, r.err?.message])).toEqual([
+      ["crash", "unhandledRejection", "stray rejection"],
+      ["crash", "plugin activate", "plugin threw"],
+    ]);
   });
 
   it("records an uncaught exception and appends rather than truncating", async () => {

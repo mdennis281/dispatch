@@ -39,6 +39,7 @@ import { resolveReviewer } from "../services/reviewer.js";
 import type { Services } from "../services/container.js";
 import type { PermissionActor } from "../services/session-broker.js";
 import { ProviderUnavailableError } from "../harness/index.js";
+import { logger } from "../log.js";
 
 /* ----------------------------------------------------------------- helpers */
 
@@ -664,7 +665,8 @@ export async function dispatchClientAction(
         // Best-effort + async: don't block the socket on a title round-trip.
         // `void` escapes this function's try/catch, so it needs its own handler —
         // without one a failed regenerate was an unhandled rejection, i.e. fatal.
-        void services.title.regenerate(action.chatId).catch(() => {});
+        void services.title.regenerate(action.chatId)
+          .catch(logger("titles").swallow("title regeneration failed", { chatId: action.chatId }));
         return;
 
       case "set-title": {

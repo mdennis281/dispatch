@@ -44,6 +44,9 @@ import {
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { clearSweepTimer, setSweepTimer } from "./sweep-timer.js";
+import { alreadyLogged, logger, traced } from "../log.js";
+
+const log = logger("schedules");
 
 /** How often the timer ticks. Each schedule then decides whether it is due. */
 export const SCHEDULE_TICK_MS = 30_000;
@@ -126,10 +129,10 @@ export class ScheduleRunner {
   start(): void {
     if (this.running || this.disposed) return;
     this.running = true;
-    this.timer = this.setTimer(() => void this.sweep().catch(() => {}), this.tickMs);
+    this.timer = this.setTimer(() => void this.sweep().catch(alreadyLogged), this.tickMs);
     // First pass now rather than a tick from now: it is the one that notices
     // slots missed while the app was off, and catch-up should not wait.
-    void this.sweep().catch(() => {});
+    void this.sweep().catch(alreadyLogged);
   }
 
   stop(): void {
@@ -155,7 +158,11 @@ export class ScheduleRunner {
 
   /** One pass over every project's schedules. */
   sweep(): Promise<ScheduleOutcome[]> {
-    return this.serial(() => this.runSweep());
+    return this.serial(() => traced(log, "schedule sweep", () => this.runSweep(), (out) => ({
+      checked: out.length,
+      fired: out.filter((o) => o.action === "fired").length,
+      failed: out.filter((o) => o.action === "failed").length,
+    })));
   }
 
   /**
@@ -211,7 +218,15 @@ export class ScheduleRunner {
       );
       for (const schedule of schedules) {
         if (this.disposed) return out;
-        out.push(await this.check(project.id, schedule, states.get(schedule.id) ?? null));
+        const outcome = await this.check(project.id, schedule, states.get(schedule.id) ?? null);
+        // The two outcomes anyone would ask about later: a run that started,
+        // and one that should have and didn't.
+        if (outcome.action === "fired") {
+          log.info("scheduled run started", { projectId: project.id, scheduleId: schedule.id, chatId: outcome.chatId });
+        } else if (outcome.action === "failed") {
+          log.warn("scheduled run failed", { projectId: project.id, scheduleId: schedule.id, why: outcome.reason });
+        }
+        out.push(outcome);
       }
     }
     return out;

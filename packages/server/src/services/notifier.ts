@@ -24,6 +24,7 @@ import { showsInQueue } from "@dispatch/shared";
 import type { AttentionItem } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { AppSettings, Store } from "../store/index.js";
+import { logger } from "../log.js";
 
 /** The (enabled) webhook config block from AppSettings. */
 export type WebhookConfig = NonNullable<AppSettings["webhook"]>;
@@ -154,10 +155,7 @@ export class Notifier {
       deps.fetch ?? ((url, init) => fetch(url, init));
     this.onError =
       deps.onError ??
-      ((err) => {
-        // eslint-disable-next-line no-console
-        console.error("[notifier] webhook delivery failed:", err);
-      });
+      ((err) => logger("notifier").warn("webhook delivery failed", { err }));
   }
 
   /** Begin listening for attention events. Idempotent. */

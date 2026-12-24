@@ -46,6 +46,9 @@ import {
   type ManagerCategory,
   PLUGIN_TOOL_SERVER_PREFIX,
 } from "@dispatch/shared";
+import { logger } from "../../log.js";
+
+const closeLog = logger("manager-mcp");
 
 /** A minted grant: which chat's manager tools a token unlocks. */
 interface Grant {
@@ -290,8 +293,8 @@ export class ManagerMcpBridge {
     // socket 'close' handler there is no caller to receive that — it surfaced as
     // an unhandled rejection and killed the process.
     res.on("close", () => {
-      void transport.close().catch(() => {});
-      void instance.close().catch(() => {});
+      void transport.close().catch(closeLog.swallow("manager MCP transport close failed", undefined, { level: "debug" }));
+      void instance.close().catch(closeLog.swallow("manager MCP server close failed", undefined, { level: "debug" }));
     });
     await instance.connect(transport);
     await transport.handleRequest(req, res, body);

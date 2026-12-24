@@ -50,6 +50,7 @@ import { registerPauseRoutes } from "./pause.js";
 import { registerAuthRoutes } from "./auth.js";
 import { registerSetupRoutes } from "./setup.js";
 import { registerDebugTraceRoutes } from "./debug-trace.js";
+import { registerLogRoutes } from "./logs.js";
 import { registerIntegrationRoutes } from "./integration.js";
 import { registerPluginRoutes } from "./plugins.js";
 import { registerPluginCatalogRoutes } from "./plugin-catalogs.js";
@@ -103,6 +104,7 @@ export function registerRoutes(app: FastifyInstance): void {
   registerRestartResumeRoutes(app);
   registerPauseRoutes(app);
   registerDebugTraceRoutes(app);
+  registerLogRoutes(app);
   registerIntegrationRoutes(app);
   registerPluginRoutes(app);
   registerPluginCatalogRoutes(app);

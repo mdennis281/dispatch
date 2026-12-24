@@ -29,6 +29,9 @@ import type { HarnessAccount } from "../harness/types.js";
 import type { HarnessRegistry } from "../harness/index.js";
 import { probeRuntimeLogins } from "./runtime-login.js";
 import { accountOf } from "./subscriptions.js";
+import { logger } from "../log.js";
+
+const log = logger("logins");
 
 /**
  * How long a probe's answer stands. Long enough that a busy install probes a
@@ -87,7 +90,9 @@ export class ProviderLogins {
     const dir = account?.configDir ?? this.defaultDirs.get(kind);
     const entry = dir !== undefined ? this.entries.get(keyOf(kind, dir)) : undefined;
     const ttl = entry && isLoggedOut(entry.status) ? this.negativeTtl : this.ttl;
-    if (!entry || this.now() - entry.at > ttl) void this.refresh(kind, account).catch(() => {});
+    if (!entry || this.now() - entry.at > ttl) {
+      void this.refresh(kind, account).catch(log.swallow("provider login probe failed", { harness: kind }));
+    }
     return entry?.status;
   }
 
@@ -157,7 +162,9 @@ export class ProviderLogins {
 
   /** Probe every registered provider's default account, in the background. */
   warm(): void {
-    for (const harness of this.opts.harnesses.list()) void this.refresh(harness.kind).catch(() => {});
+    for (const harness of this.opts.harnesses.list()) {
+      void this.refresh(harness.kind).catch(log.swallow("provider login probe failed", { harness: harness.kind }));
+    }
   }
 
   /** Forget a provider whose plugin went away; a re-enabled one probes afresh. */

@@ -62,6 +62,7 @@ import {
   type HostResolver,
   type WebhookCaller,
 } from "./webhook-policy.js";
+import { logger } from "../log.js";
 
 /** The envelope `type` of a test fire. Not a subscribable event. */
 export const WEBHOOK_TEST_EVENT = "webhook-test";
@@ -188,7 +189,9 @@ export class WebhookService {
     this.fetchImpl = deps.fetch ?? ((url, init) => fetch(url, init));
     this.resolveHost = deps.resolveHost ?? resolveHostAddresses;
     this.now = deps.now ?? Date.now;
-    this.log = deps.log ?? ((line) => console.log(`[Dispatch] webhooks: ${line}`));
+    // A plain-line interface (the tests collect the lines); an `error:` line is a warn.
+    this.log = deps.log ??
+      ((line) => (line.startsWith("error:") ? logger("webhooks").warn(line) : logger("webhooks").info(line)));
     this.setTimer =
       deps.setTimer ??
       ((fn, ms) => {

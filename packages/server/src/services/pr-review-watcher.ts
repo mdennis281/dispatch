@@ -47,6 +47,12 @@ import type { Store } from "../store/index.js";
 import type { PrPollSnapshot } from "./github.js";
 import type { PrScope } from "./pr-registry.js";
 import { clearSweepTimer, setSweepTimer } from "./sweep-timer.js";
+import { alreadyLogged, logger, traced, type LogFields } from "../log.js";
+
+const log = logger("pr-watcher");
+/** A PR read that failed: one line per PR per 10 minutes — the sweep retries every 90s. */
+const prFailed = (msg: string, f: LogFields & { repo?: string; number: number }) =>
+  log.fallback(null, msg, f, { every: 10 * 60_000, key: `${f.repo}#${f.number}` });
 
 /** How often the watcher sweeps every chat's open PRs. */
 export const PR_REVIEW_POLL_MS = 90_000;
@@ -383,7 +389,7 @@ export class PrReviewWatcher {
   start(): void {
     if (this.running || this.disposed) return;
     this.running = true;
-    this.timer = this.setTimer(() => void this.sweep().catch(() => {}), this.intervalMs);
+    this.timer = this.setTimer(() => void this.sweep().catch(alreadyLogged), this.intervalMs);
   }
 
   stop(): void {
@@ -545,7 +551,7 @@ export class PrReviewWatcher {
    * tests (and a future manual "check now" button) can assert on it directly.
    */
   async sweep(): Promise<PrReviewActivity[]> {
-    const p = this.runSweep();
+    const p = traced(log, "PR sweep", () => this.runSweep(), (out) => ({ activity: out.length }));
     this.inflight = p.then(
       () => undefined,
       () => undefined,
@@ -558,7 +564,7 @@ export class PrReviewWatcher {
   private async runSweep(): Promise<PrReviewActivity[]> {
     // Discovery FIRST, so a PR found this pass is polled on this pass rather
     // than waiting a full interval to be looked at.
-    await this.discoverUnowned().catch(() => undefined);
+    await this.discoverUnowned().catch(log.swallow("PR discovery failed"));
 
     const chats = await this.store.listChats().catch(() => [] as Chat[]);
     /** Every PR an owning chat covered — so the unowned pass doesn't re-poll it. */
@@ -593,10 +599,11 @@ export class PrReviewWatcher {
 
     const out: PrReviewActivity[] = [];
     for (const { chat, ref, scope } of work) {
-      const activity = await this.checkOne(chat, ref, scope, due?.keys ?? null).catch(() => null);
+      const activity = await this.checkOne(chat, ref, scope, due?.keys ?? null)
+        .catch(prFailed("PR check failed", { chatId: chat.id, repo: ref.repo, number: ref.number }));
       if (activity) out.push(activity);
     }
-    await this.pollUnowned(owned, due?.rows ?? []).catch(() => undefined);
+    await this.pollUnowned(owned, due?.rows ?? []).catch(log.swallow("unowned PR refresh failed"));
     return out;
   }
 
@@ -646,7 +653,9 @@ export class PrReviewWatcher {
       if (covered.has(`${row.repo}#${row.number}`)) continue;
       const registry = this.registry;
       await this.withPrLock(row.repo, row.number, async () => {
-        const snap = await this.github.pollPrState(row.repo, row.number).catch(() => null);
+        const snap = await this.github.pollPrState(row.repo, row.number).catch(
+          prFailed("PR poll failed", { repo: row.repo, number: row.number, projectId: row.projectId }),
+        );
         if (!snap) {
           await registry
             .noteError(row.repo, row.number, "GitHub could not be read for this PR")
@@ -654,7 +663,8 @@ export class PrReviewWatcher {
           return;
         }
         await registry.record(snap, { projectId: row.projectId }).catch(() => undefined);
-        await this.maybeSpawnReview(snap, { projectId: row.projectId }).catch(() => undefined);
+        await this.maybeSpawnReview(snap, { projectId: row.projectId })
+          .catch(log.swallow("reviewer spawn check failed", { repo: row.repo, number: row.number }));
       });
     }
   }
@@ -835,7 +845,8 @@ export class PrReviewWatcher {
     }
 
     const snap = await this.withPrLock(repo, ref.number, async () => {
-      const polled = await this.github.pollPrState(repo, ref.number).catch(() => null);
+      const polled = await this.github.pollPrState(repo, ref.number)
+        .catch(prFailed("PR poll failed", { chatId: chat.id, repo, number: ref.number }));
       // Unreadable this pass → say nothing. A badge raised on a failed read is a
       // false alarm, and false alarms are how a queue stops being read.
       if (!polled) {
@@ -853,7 +864,8 @@ export class PrReviewWatcher {
         if (prior) seedFromRow(st, prior);
       }
       await this.registry?.record(polled, scope).catch(() => undefined);
-      await this.maybeSpawnReview(polled, scope).catch(() => undefined);
+      await this.maybeSpawnReview(polled, scope)
+        .catch(log.swallow("reviewer spawn check failed", { chatId: chat.id, repo, number: ref.number }));
       return polled;
     });
     if (!snap) return null;

@@ -40,6 +40,7 @@ import { createInterface } from "node:readline";
 import type { Store } from "../store/index.js";
 import type { MetricsService, MetricInput } from "./metrics.js";
 import { classifyTool } from "./metrics-classify.js";
+import { logger } from "../log.js";
 
 /**
  * Bump to re-run the import against every chat — e.g. after a classifier fix.
@@ -164,7 +165,7 @@ export class MetricsBackfill {
         rows += this.metrics.flush();
       } catch (err) {
         // One unreadable transcript must not abort the import of every other.
-        console.error(`[Dispatch] metrics: backfill skipped chat ${chat.id}:`, err);
+        logger("metrics").warn("metrics backfill skipped a chat", { chatId: chat.id, err });
       }
       // Between EVERY chat, not every N: the server has not started listening
       // yet, and one large transcript is already long enough to notice.

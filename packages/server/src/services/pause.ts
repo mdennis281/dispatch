@@ -27,6 +27,9 @@ import {
 } from "@dispatch/shared";
 import { readJson, writeJsonAtomic } from "../store/fsq.js";
 import type { SessionBroker } from "./session-broker.js";
+import { logger } from "../log.js";
+
+const log = logger("pause");
 
 export interface PauseServiceDeps {
   broker: SessionBroker;
@@ -77,7 +80,7 @@ export class PauseService {
     } catch (err) {
       // An unreadable file must not wedge boot; an un-restored pause is
       // recoverable by clicking Pause again, a dead server is not.
-      console.error("[Dispatch] pause state unreadable (starting unpaused):", err);
+      log.error("pause state unreadable (starting unpaused)", { err });
     }
   }
 
@@ -205,7 +208,7 @@ export class PauseService {
       } catch (err) {
         // A deleted chat, or one whose project is gone. Resuming the rest
         // matters more than this one note.
-        console.error(`[Dispatch] resume note to ${chatId} failed:`, err);
+        log.warn("resume note failed", { chatId, err });
       }
     }
     return notified;
@@ -222,8 +225,8 @@ export class PauseService {
       projects: this.deps.broker.projectPauseStates,
       chats: this.deps.broker.chatPauseStates,
     };
-    await writeJsonAtomic(this.deps.file, file).catch((err: unknown) => {
-      console.error("[Dispatch] failed to persist pause state:", err);
-    });
+    await writeJsonAtomic(this.deps.file, file).catch(
+      log.swallow("failed to persist pause state", undefined, { level: "error" }),
+    );
   }
 }

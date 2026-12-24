@@ -61,6 +61,9 @@ import {
   publicKeyLine,
   type SshPrivateKey,
 } from "./openssh.js";
+import { logger } from "../../log.js";
+
+const log = logger("ssh-keys");
 
 const KeyEntrySchema = SshKeySummarySchema.extend({ iv: z.string(), tag: z.string(), data: z.string() });
 const PluginGrantsFileSchema = z.object({ version: z.literal(1), grants: z.array(SshKeyPluginGrantSchema) });
@@ -138,12 +141,12 @@ export class SshKeyStore {
 
   async start(opts: { watch?: boolean } = {}): Promise<void> {
     await this.locked(() => this.sync()).catch((err) => {
-      console.warn(`[Dispatch] SSH keys could not be loaded: ${err instanceof Error ? err.message : err}`);
+      log.warn("SSH keys could not be loaded", { err });
     });
     if (opts.watch) {
       for (const f of [this.file, this.pluginFile]) {
         watchFile(f, { interval: 2_000, persistent: false }, () => {
-          void this.locked(() => this.sync(true)).catch(() => {});
+          void this.locked(() => this.sync(true)).catch(log.swallow("SSH keys reload failed"));
         });
       }
       this.watching = true;
@@ -379,7 +382,7 @@ export class SshKeyStore {
     if (this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
-      void this.flushUse().catch(() => {});
+      void this.flushUse().catch(log.swallow("SSH key last-used flush failed"));
     }, USE_FLUSH_MS);
     this.flushTimer.unref?.();
   }
@@ -451,7 +454,7 @@ export class SshKeyStore {
         try {
           loaded.set(e.id, loadPrivate(unseal(dataKey, aad(e.id), e)));
         } catch {
-          console.warn(`[Dispatch] SSH key "${e.name}" could not be decrypted and is unavailable.`);
+          log.warn("an SSH key could not be decrypted and is unavailable", { key: e.name });
         }
       }
     }
@@ -474,7 +477,9 @@ export class SshKeyStore {
     if (this.synced && mtime === this.pluginMtimeMs) return false;
     const raw = st ? await readJson(this.pluginFile).catch(() => undefined) : undefined;
     const parsed = raw === undefined ? undefined : PluginGrantsFileSchema.safeParse(raw).data;
-    if (st && !parsed) console.warn(`[Dispatch] ${this.pluginFile} is not a valid plugin grant list; no plugin can use an SSH key until it is fixed.`);
+    if (st && !parsed) {
+      log.warn("not a valid plugin grant list; no plugin can use an SSH key until it is fixed", { file: this.pluginFile });
+    }
     this.pluginGrants = parsed?.grants ?? [];
     this.pluginMtimeMs = mtime;
     return true;
@@ -485,7 +490,7 @@ export class SshKeyStore {
       try {
         l();
       } catch (err) {
-        console.warn(`[Dispatch] SSH key change listener failed: ${err instanceof Error ? err.message : err}`);
+        log.warn("SSH key change listener failed", { err });
       }
     }
   }

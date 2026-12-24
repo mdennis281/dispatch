@@ -96,6 +96,9 @@ import type {
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import type { WorktreeService } from "./worktree.js";
+import { logger, traced } from "../log.js";
+
+const log = logger("worktree-detector");
 
 export interface WorktreeDetectorDeps {
   store: Store;
@@ -433,7 +436,7 @@ export class WorktreeDetector {
     // that DERIVED promise had none — so a single failed pass became an unhandled
     // rejection, which Node treats as fatal. Settle both ways instead, so the
     // flag clears without ever leaving an unobserved rejection behind.
-    void this.enqueue(() => this.pollActiveProjects()).then(
+    void this.enqueue(() => traced(log, "worktree poll", () => this.pollActiveProjects())).then(
       () => {
         this.pollInFlight = false;
       },
@@ -460,7 +463,10 @@ export class WorktreeDetector {
       // project failing (a throwing bus subscriber on `chat-update`, a store
       // write losing a race) rejected the entire pass and killed the process,
       // and the still-healthy project's reconcile never ran either.
-      if (project) await this.reconcileProject(project).catch(() => undefined);
+      if (project) {
+        await this.reconcileProject(project)
+          .catch(log.swallow("worktree reconcile failed", { projectId: project.id }, { every: 10 * 60_000 }));
+      }
     }
   }
 
@@ -522,7 +528,8 @@ export class WorktreeDetector {
       return;
     }
     for (const project of projects) {
-      await this.reconcileProject(project).catch(() => undefined);
+      await this.reconcileProject(project)
+        .catch(log.swallow("worktree reconcile failed", { projectId: project.id }, { every: 10 * 60_000 }));
     }
   }
 

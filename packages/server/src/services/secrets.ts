@@ -33,6 +33,9 @@ import {
 } from "@dispatch/shared";
 import { KeyedMutex, readJson, writeJsonAtomic } from "../store/fsq.js";
 import { DataKeyFile, defaultKeyProtector, type KeyProtector, seal, unseal } from "./data-key.js";
+import { logger } from "../log.js";
+
+const log = logger("secrets");
 
 export { dpapiKeyProtector, type KeyProtector, plainKeyProtector } from "./data-key.js";
 
@@ -98,12 +101,10 @@ export class SecretsService {
    * `fs.watch` loses track of on Windows.
    */
   async start(opts: { watch?: boolean } = {}): Promise<void> {
-    await this.sync().catch((err) => {
-      console.warn(`[Dispatch] secrets could not be loaded: ${err instanceof Error ? err.message : err}`);
-    });
+    await this.sync().catch(log.swallow("secrets could not be loaded"));
     if (opts.watch) {
       watchFile(this.file, { interval: 2_000, persistent: false }, () => {
-        void this.mutex.run("secrets", () => this.sync()).catch(() => {});
+        void this.mutex.run("secrets", () => this.sync()).catch(log.swallow("secrets reload failed"));
       });
       this.watching = true;
     }
@@ -219,7 +220,7 @@ export class SecretsService {
         try {
           values.set(slot(e), unseal(dataKey, slot(e), e));
         } catch {
-          console.warn(`[Dispatch] secret ${e.name} (${e.scope}) could not be decrypted and is ignored.`);
+          log.warn("a secret could not be decrypted and is ignored", { name: e.name, secretScope: e.scope });
         }
       }
     }
@@ -240,7 +241,7 @@ export class SecretsService {
       try {
         await listener(changed);
       } catch (err) {
-        console.warn(`[Dispatch] secret change listener failed: ${err instanceof Error ? err.message : err}`);
+        log.warn("secret change listener failed", { err });
       }
     }
   }

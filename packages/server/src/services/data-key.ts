@@ -15,6 +15,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import * as z from "zod";
 import { readJson, writeJsonAtomic } from "../store/fsq.js";
+import { logger } from "../log.js";
 
 const KeyFileSchema = z.object({
   version: z.literal(1),
@@ -104,10 +105,11 @@ export class DataKeyFile {
     try {
       stored = await protection.protect(fresh);
     } catch (err) {
-      console.warn(
-        `[Dispatch] could not protect the ${this.label} key with ${protection.kind} ` +
-          `(${err instanceof Error ? err.message : err}); storing it as a 0600 file instead.`,
-      );
+      logger("secrets").warn("could not protect a data key; storing it as a 0600 file instead", {
+        key: this.label,
+        protector: protection.kind,
+        err,
+      });
       protection = plainKeyProtector;
       stored = await protection.protect(fresh);
     }

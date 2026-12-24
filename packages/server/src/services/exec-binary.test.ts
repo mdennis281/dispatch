@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { captureLogs } from "../log.js";
 import {
   configureSpawnGate,
   execBinary,
@@ -107,6 +108,55 @@ describe("execBinary", () => {
     expect(execStats()[0]).toMatchObject({ file: "node", count: 2 });
     resetExecStats();
     expect(execStats()).toEqual([]);
+  });
+});
+
+/* --------------------------------------------------------------- logging */
+
+describe("the spawn log point", () => {
+  afterEach(() => setSpawnImplForTest(null));
+
+  it("names a child that could not start at warn — the subcommand, never the arguments", async () => {
+    setSpawnImplForTest(async () => {
+      throw Object.assign(new Error("spawn git ENOENT"), {
+        code: "ENOENT", command: "git commit -m private words", isCanceled: false,
+      });
+    });
+    const logs = captureLogs({ level: "warn" });
+    await expect(execBinary("git", ["commit", "-m", "private words"], { cwd: "C:/repo" })).rejects.toThrow();
+    logs.restore();
+    expect(logs.records).toHaveLength(1);
+    expect(logs.records[0]).toMatchObject({ scope: "exec", level: "warn", msg: "spawn could not start",
+      cmd: "git commit", cwd: "C:/repo" });
+    expect(JSON.stringify(logs.records)).not.toContain("private words");
+  });
+
+  it("keeps a routine non-zero exit at debug, and a healthy spawn out of the default level", async () => {
+    setSpawnImplForTest(async (_bin, args) =>
+      args[0] === "merge-base"
+        ? { exitCode: 1, failed: true, stderr: "" }
+        : { exitCode: 0, failed: false, stdout: "ok" });
+    const atInfo = captureLogs({ level: "info" });
+    await execBinary("git", ["status"], { reject: false });
+    await execBinary("git", ["merge-base", "--is-ancestor", "a", "b"], { reject: false });
+    atInfo.restore();
+    expect(atInfo.records).toEqual([]);
+
+    const atDebug = captureLogs({ level: "debug" });
+    await execBinary("git", ["merge-base", "--is-ancestor", "a", "b"], { reject: false });
+    atDebug.restore();
+    expect(atDebug.records[0]).toMatchObject({ level: "debug", msg: "spawn exited non-zero", cmd: "git merge-base",
+      exitCode: 1 });
+  });
+
+  it("names a timed-out child at warn", async () => {
+    setSpawnImplForTest(async () => {
+      throw Object.assign(new Error("timed out"), { command: "gh pr view 12", timedOut: true, signal: "SIGTERM" });
+    });
+    const logs = captureLogs({ level: "warn" });
+    await expect(execBinary("gh", ["pr", "view", "12"])).rejects.toThrow();
+    logs.restore();
+    expect(logs.records[0]).toMatchObject({ msg: "spawn timed out", cmd: "gh pr view", timedOut: true });
   });
 });
 

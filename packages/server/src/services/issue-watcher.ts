@@ -41,6 +41,9 @@ import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { clearSweepTimer, setSweepTimer } from "./sweep-timer.js";
 import type { BoundIssueTracker } from "./issues/service.js";
+import { alreadyLogged, logger, traced } from "../log.js";
+
+const log = logger("issue-watcher");
 
 /** How often the timer ticks. Each project then decides whether it is due. */
 export const ISSUE_TICK_MS = 60_000;
@@ -166,12 +169,12 @@ export class IssueWatcher {
   start(): void {
     if (this.running || this.disposed) return;
     this.running = true;
-    this.timer = this.setTimer(() => void this.sweep().catch(() => {}), this.tickMs);
+    this.timer = this.setTimer(() => void this.sweep().catch(alreadyLogged), this.tickMs);
     // A deleted chat releases what it was holding. The claim row stays, marked
     // released, so the poll does not hand the same issue straight back out —
     // deleting the chat was the human saying stop.
     this.unsubscribe = this.bus.on("chat-deleted", (evt) => {
-      void this.releaseChat(evt.chatId).catch(() => {});
+      void this.releaseChat(evt.chatId).catch(log.swallow("issue claim release failed", { chatId: evt.chatId }));
     });
   }
 
@@ -194,7 +197,11 @@ export class IssueWatcher {
 
   /** One pass over every project. Serialised behind any pass already running. */
   async sweep(): Promise<IssuePollResult[]> {
-    const run = this.chain.then(() => this.runSweep());
+    const run = this.chain.then(() => traced(log, "issue sweep", () => this.runSweep(), (out) => ({
+      projects: out.length,
+      taken: out.reduce((n, r) => n + r.taken.length, 0),
+      errors: out.filter((r) => r.error).length,
+    })));
     this.chain = run.catch(() => undefined);
     this.inflight = this.chain.then(() => undefined);
     return run;
@@ -217,7 +224,13 @@ export class IssueWatcher {
     const out: IssuePollResult[] = [];
     for (const project of realProjects(await this.store.listProjects().catch(() => []))) {
       if (this.disposed) break;
-      out.push(await this.pollProject(project.id, { force: false }));
+      const result = await this.pollProject(project.id, { force: false });
+      // A project whose poll failed reports it in the result rather than
+      // throwing, so the sweep carries on — and nothing else would say so.
+      if (result.error) {
+        log.log("warn", "issue poll failed", { projectId: project.id, why: result.error }, { every: 10 * 60_000 });
+      }
+      out.push(result);
     }
     return out;
   }

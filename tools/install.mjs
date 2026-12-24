@@ -638,7 +638,7 @@ export function resolveAutostart(flag, previousStamp) {
 }
 
 /** The `dispatch` CLI's subcommands — see the switch in packages/cli/src/index.ts. */
-export const CLI_COMMANDS = ["mcp", "auth", "token", "plugin", "plugins"];
+export const CLI_COMMANDS = ["mcp", "auth", "token", "plugin", "plugins", "logs", "log"];
 
 function createPosixLauncher(root, python) {
   const bin = join(homedir(), ".local", "bin");

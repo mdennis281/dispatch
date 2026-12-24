@@ -42,6 +42,7 @@ import type { EventBus } from "../bus.js";
 import type { StateDb } from "../store/db.js";
 import type { Store } from "../store/index.js";
 import { ChatSettleWatcher, lastAssistantText } from "./chat-settle.js";
+import { logger } from "../log.js";
 
 /** A settled turn's last words are a preview, not the transcript. */
 export const EVENT_TEXT_CLIP = 600;
@@ -153,7 +154,7 @@ export class EventFeedService {
     this.db = deps.db;
     this.store = deps.store;
     this.now = deps.now ?? Date.now;
-    this.log = deps.log ?? ((line) => console.warn(`[Dispatch] event feed: ${line}`));
+    this.log = deps.log ?? ((line) => logger("event-feed").warn(line));
     this.settle = new ChatSettleWatcher({
       getStatus: deps.getStatus,
       hasPendingWork: deps.hasPendingWork,

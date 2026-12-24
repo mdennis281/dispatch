@@ -48,6 +48,9 @@ import type {
 } from "../mcp/ssh-key-tools.js";
 import { AgentServer, type AgentBackend, type AgentEndpoints } from "./agent.js";
 import { SshKeyNameTaken, SshKeyStore } from "./store.js";
+import { logger } from "../../log.js";
+
+const log = logger("ssh-keys");
 
 /** For the broker, which already imports this module: see ssh-key-tool-names.ts. */
 export { SSH_SELF_GATED_TOOLS } from "../mcp/ssh-key-tool-names.js";
@@ -276,9 +279,7 @@ export class SshKeysService implements PluginSshHost {
   /** A deleted chat: agent closed, chat grants removed. */
   async chatDeleted(chatId: string): Promise<void> {
     await this.releaseChat(chatId);
-    await this.store.revokeChat(chatId).catch((err) => {
-      console.warn(`[Dispatch] could not drop SSH grants of deleted chat ${chatId}: ${err instanceof Error ? err.message : err}`);
-    });
+    await this.store.revokeChat(chatId).catch(log.swallow("could not drop SSH grants of a deleted chat", { chatId }));
   }
 
   /** The `dispatch-ssh` tool surface for one chat. */
@@ -308,7 +309,7 @@ export class SshKeysService implements PluginSshHost {
     let p = this.agents.get(slot);
     if (!p) {
       p = AgentServer.start(backend, { runDir: this.runDir, platform: this.platform, ...opts }).catch((err) => {
-        console.warn(`[Dispatch] SSH agent for ${slot} could not start: ${err instanceof Error ? err.message : err}`);
+        log.warn("SSH agent could not start", { slot, err });
         if (this.agents.get(slot) === p) this.agents.delete(slot);
         return null;
       });
@@ -492,7 +493,7 @@ export class SshKeysService implements PluginSshHost {
       }
       return dir;
     })().catch((err) => {
-      console.warn(`[Dispatch] SSH PowerShell shims could not be written: ${err instanceof Error ? err.message : err}`);
+      log.warn("SSH PowerShell shims could not be written", { err });
       return null;
     });
     return this.shimDir;

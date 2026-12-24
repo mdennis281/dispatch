@@ -136,6 +136,9 @@ import { PluginOAuthService } from "../plugins/oauth.js";
 import { PluginCleanupQueue } from "../plugins/cleanup.js";
 import { pluginMcpServersUsingSecret } from "../plugins/contributions.js";
 import { resolveInstance } from "./instance.js";
+import { logger } from "../log.js";
+
+const log = logger("services");
 
 /** The shared base every service hangs off. */
 export interface ServiceBase {
@@ -439,7 +442,7 @@ export function createServices(
   const pluginCleanups = new PluginCleanupQueue({
     db: store.stateDb,
     run: (row) => terminalBackends.runChatDeleted(row.target, { chatId: row.chatId, projectId: row.projectId }),
-    log: (message, err) => console.warn(`[plugins] ${message}`, err ?? ""),
+    log: (message, err) => logger("plugins").warn(message, err === undefined ? undefined : { err }),
   });
   const terminalBackends: TerminalBackendRegistry =
     overrides.terminalBackends ??
@@ -465,7 +468,7 @@ export function createServices(
       repoPath: async (projectId) => (await store.getProject(projectId).catch(() => null))?.repoPath,
       // `git` is assigned further down; only called once a backend shell opens.
       branchOf: async (dir) => git.currentBranch(dir),
-      log: (message, err) => console.warn(`[terminals] ${message}`, err ?? ""),
+      log: (message, err) => logger("terminals").warn(message, err === undefined ? undefined : { err }),
       // `plugins` is assigned further down; only called once a chat opens a shell.
       settled: () => plugins.activationSettled(),
     });
@@ -505,7 +508,7 @@ export function createServices(
       spawnProcess: (id, info) => terminalBackends.spawnProcess(id, info),
       labelOf: (id) => terminalBackends.labelOf(id) ?? terminalBackends.recall(id)?.label,
     },
-    log: (message, err) => console.warn(`[mcp-placement] ${message}`, err ?? ""),
+    log: (message, err) => logger("mcp-placement").warn(message, err === undefined ? undefined : { err }),
   });
   terminalBackends.onDetach((id) => mcpPlacement.backendDetached(id));
   bus.on("chat-deleted", (e) => mcpPlacement.chatDeleted(e.chatId));
@@ -774,7 +777,7 @@ export function createServices(
         void refreshKnownChats();
         const retired = reapIdleShells(snap, terminals, broker.idleTimeoutMinutes, Date.now());
         if (retired.length) {
-          console.log(`[Dispatch] retired ${retired.length} idle shell(s): ${retired.join(", ")}`);
+          log.info("retired idle shells", { count: retired.length, terminals: retired });
         }
       },
     });
@@ -919,7 +922,7 @@ export function createServices(
       bus,
       configDir: config.configDir ?? config.dataDir,
       dataDir: config.dataDir,
-      onError: (err) => console.error("[Dispatch] web push failed:", err),
+      onError: (err) => log.warn("web push failed", { err }),
     });
   const attention = overrides.attention ?? new AttentionQueue({ bus });
   // The homepage rollup. Reads the ledger and the (already in-memory) chat
@@ -1006,7 +1009,7 @@ export function createServices(
       failover: (chatId, reason, resetsAt) => failover.onLimit(chatId, reason, resetsAt),
     });
   broker.onTurnError = (chatId, reason, hit) => {
-    void resume.onTurnError(chatId, reason, hit).catch(() => {});
+    void resume.onTurnError(chatId, reason, hit).catch(log.swallow("auto-resume arm failed", { chatId }));
   };
   // Auto-resume across a DELIBERATE restart — an update, `app:stop`, Settings →
   // Stop. Same lazy-session `send` as above for the same reason. `interrupt`
@@ -1058,7 +1061,7 @@ export function createServices(
   const trunkSync =
     overrides.trunkSync ?? new TrunkSyncService({ store, bus, projectConfig });
   github.onMerged = ({ chatId }) => {
-    void trunkSync.syncForChat(chatId, "merge").catch(() => {});
+    void trunkSync.syncForChat(chatId, "merge").catch(log.swallow("trunk sync failed", { chatId }));
   };
   // Review activity → the Attention Queue, and a nudge for the chat that OWNS the
   // PR. `watch_pr` only notices while an agent keeps calling it; the run that
@@ -1079,7 +1082,7 @@ export function createServices(
   // polls far more tightly than the background sweep can afford to; before this
   // that answer was read once and discarded.
   broker.onPrSnapshot = (chatId, snapshot) => {
-    void prRegistry.record(snapshot, { chatId }).catch(() => {});
+    void prRegistry.record(snapshot, { chatId }).catch(log.swallow("PR snapshot record failed", { chatId }));
   };
   // Every PR tool reads the catalog to freeze a card into its result, and
   // `watch_pr` writes back through it to keep the sweep on its fast cadence
@@ -1299,7 +1302,7 @@ export function createServices(
   // (or fail from) a dedup optimisation. A rejection here is already swallowed
   // inside `arm`; the `.catch` is belt-and-braces against an unhandled rejection.
   broker.armPrWatch = (chatId, ref) => {
-    void prReviewWatcher.arm(chatId, ref).catch(() => {});
+    void prReviewWatcher.arm(chatId, ref).catch(log.swallow("PR watch arm failed", { chatId }));
     // The tracking hook for `create_pr`. Separate from arming because they want
     // different things: arming reads GitHub to SUPPRESS pre-existing activity,
     // this records the row so the PR is in the catalog the instant it is opened
@@ -1469,7 +1472,7 @@ export function createServices(
       try {
         instance = resolveInstance({ dataDir: config.dataDir, ...(base.dev ? { dev: true } : {}) });
       } catch (err) {
-        console.error("[Dispatch] instance identity unavailable; plugins get no ctx.instance:", err);
+        log.error("instance identity unavailable; plugins get no ctx.instance", { err });
         instance = null;
       }
     }
@@ -1531,7 +1534,8 @@ export function createServices(
             // Learn its login in the background, before anyone sends: a probe
             // only for a provider that is registered, so a disabled plugin's
             // CLI is never spawned (#422).
-            void logins.refresh(harness.kind).catch(() => {});
+            void logins.refresh(harness.kind)
+              .catch(log.swallow("provider login probe failed", { harness: harness.kind }));
           },
           unregister: async (kind) => {
             await harnesses.unregister(kind);
@@ -1830,7 +1834,8 @@ export function createServices(
   });
   // A secret saved by the OTHER instance (they share config/) refreshes this
   // one's consumers too; our own saves are refreshed by whoever made them.
-  secrets.onExternalChange((keys) => void secretRefresher.refresh(keys).catch(() => {}));
+  secrets.onExternalChange((keys) =>
+    void secretRefresher.refresh(keys).catch(log.swallow("secret refresh failed", { count: keys.length })));
 
   let offCheckpoint: (() => void) | undefined;
   let offTitle: (() => void) | undefined;
@@ -1850,7 +1855,7 @@ export function createServices(
     try {
       fn();
     } catch (err) {
-      console.error(`[Dispatch] ${label}.start() failed (continuing):`, err);
+      log.error("service start failed (continuing)", { service: label, err });
     }
   };
 
@@ -1859,6 +1864,7 @@ export function createServices(
    * `warm()` can memoise it into `warming` and `dispose()` can await that.
    */
   const warmOnce = async (): Promise<void> => {
+    const warmStarted = Date.now();
     // Agent-created worktree detection goes first: its per-project baseline is
     // what stops worktrees that already existed being reported as newly
     // created, and a resumed turn is the first thing that can complete and ask.
@@ -1867,12 +1873,12 @@ export function createServices(
     // it ahead of `resume.restore()` keeps that true without relying on either.
     // Best-effort, like everything here — a git/seed failure just means no
     // detection this boot.
-    await worktreeDetector.start().catch(() => {});
+    await worktreeDetector.start().catch(log.swallow("worktree detection failed to start"));
     if (disposed) return;
 
     // Re-arm auto-resumes persisted before the last shutdown, so a restart
     // never strands a chat waiting on a limit that has since lifted.
-    await resume.restore().catch(() => {});
+    await resume.restore().catch(log.swallow("auto-resume restore failed"));
     if (disposed) return;
 
     // Adopt the persisted terminal roster (as archived — this process owns no
@@ -1881,12 +1887,12 @@ export function createServices(
     try {
       await terminals.reconcile();
       await terminals.sweep();
-    } catch {
-      /* an unreadable terminals.json must never block boot either */
+    } catch (err) {
+      log.warn("terminal roster unreadable; boot carries on without it", { err });
     }
     if (disposed) return;
     terminalSweep = setInterval(() => {
-      void terminals.sweep().catch(() => {});
+      void terminals.sweep().catch(log.swallow("terminal retention sweep failed"));
     }, TERMINAL_SWEEP_MS);
     terminalSweep.unref?.();
 
@@ -1895,7 +1901,7 @@ export function createServices(
     // anything. No GitHub calls — the rows come from the pointers a chat
     // already holds, and the first sweep fills in live state.
     await prRegistry.backfill().catch((err: unknown) => {
-      console.error("[Dispatch] PR catalog backfill failed (continuing):", err);
+      log.error("PR catalog backfill failed (continuing)", { err });
     });
     if (disposed) return;
     // Notices review rounds on PRs chats own — the half of the loop that
@@ -1916,8 +1922,8 @@ export function createServices(
     // the case that matters most, not the only guard.
     try {
       await runner.reconcile();
-    } catch {
-      /* a missing runners.json / dead pid probe must never block boot */
+    } catch (err) {
+      log.warn("runner reconcile failed (a missing runners.json or dead pid); boot carries on", { err });
     }
     if (disposed) return;
 
@@ -1931,8 +1937,9 @@ export function createServices(
     // minute, and nothing in boot should wait a minute for it.
     // `plugins.dispose()` joins whatever is still in flight.
     void plugins.activateAll().catch((err: unknown) => {
-      console.error("[Dispatch] plugin activation failed (continuing):", err);
+      log.error("plugin activation failed (continuing)", { err });
     });
+    log.info("warm pass complete", { ms: Date.now() - warmStarted });
   };
 
   const services: Services = {
@@ -2014,10 +2021,11 @@ export function createServices(
     pause,
 
     async start(): Promise<void> {
+      const started = Date.now();
       // This runs before clients hydrate. Graceful shutdowns have already
       // persisted `done`; only a killed/crashed process leaves a live status.
       await recoverInterruptedChatStatuses(store).catch((err) => {
-        console.error("[Dispatch] chat status recovery failed (continuing):", err);
+        log.error("chat status recovery failed (continuing)", { err });
       });
 
       // Before the port opens, so before anything can open a shell: which chats
@@ -2035,7 +2043,7 @@ export function createServices(
       // Before any session is built: a placed server's shim attaches here.
       // Failing to listen costs placement (every server stays local), never the boot.
       await mcpPlacement.start().catch((err) => {
-        console.error("[Dispatch] MCP placement relay failed to start; every MCP server stays local:", err);
+        log.error("MCP placement relay failed to start; every MCP server stays local", { err });
       });
 
       // Before anything can send: `restartResume.restore()` (start.ts) and the
@@ -2073,7 +2081,8 @@ export function createServices(
       // so the per-project load events it fires drive migration on boot too.
       // Idempotent + best-effort.
       offMemoryMigrate = bus.on("project-config-update", (evt) => {
-        if (evt.config) void memory.migrateProject(evt.projectId).catch(() => {});
+        if (evt.config) void memory.migrateProject(evt.projectId)
+          .catch(log.swallow("memory migration failed", { projectId: evt.projectId }));
       });
 
       // Discover + sync every project's `.dispatch/` config FIRST so the
@@ -2082,7 +2091,7 @@ export function createServices(
       // Before project config: its first load expands `${secret:NAME}`.
       await secrets.start({ watch: true });
       await sshKeys.start().catch((err) => {
-        console.warn(`[Dispatch] SSH keys failed to start: ${err instanceof Error ? err.message : err}`);
+        log.warn("SSH keys failed to start", { err });
       });
       await projectConfig.start().catch(() => {});
 
@@ -2101,9 +2110,7 @@ export function createServices(
       void metricsBackfill.run().then(
         (r) => {
           if (r.ran) {
-            console.log(
-              `[Dispatch] metrics: imported ${r.rows} row(s) from ${r.chats} chat(s).`,
-            );
+            log.info("metrics backfill imported rows", { rows: r.rows, chats: r.chats });
             // The homepage warm-up below starts while this is still importing,
             // so whatever it cached was taken mid-import — on a fresh install,
             // of an empty ledger. The page fetches once on arrival and never
@@ -2113,15 +2120,13 @@ export function createServices(
             home.invalidate();
           }
         },
-        (err: unknown) => console.error("[Dispatch] metrics backfill failed:", err),
+        (err: unknown) => log.error("metrics backfill failed", { err }),
       );
       // Same deal for token history, under its own watermark. Not awaited.
       void tokenBackfill.run().then(
         (r) => {
           if (r.ran) {
-            console.log(
-              `[Dispatch] metrics: imported ${r.rows} token row(s) from ${r.chats} chat(s).`,
-            );
+            log.info("token backfill imported rows", { rows: r.rows, chats: r.chats });
           }
           // After the import, so rows it just wrote are already complete and
           // only older live rows are left to fill.
@@ -2131,13 +2136,11 @@ export function createServices(
           return tokenBackfill
             .fillDurations()
             .then((n) => {
-              if (n) console.log(`[Dispatch] metrics: filled ${n} token row duration(s).`);
+              if (n) log.info("token backfill filled durations", { rows: n });
             })
-            .catch((err: unknown) =>
-              console.error("[Dispatch] token duration backfill failed:", err),
-            );
+            .catch((err: unknown) => log.error("token duration backfill failed", { err }));
         },
-        (err: unknown) => console.error("[Dispatch] token backfill failed:", err),
+        (err: unknown) => log.error("token backfill failed", { err }),
       );
 
       safeStart("attention", () => attention.start());
@@ -2149,11 +2152,11 @@ export function createServices(
       // Resumes deliveries a shutdown left pending. Async, but awaited inside
       // safeStart's try so a corrupt row is logged rather than fatal.
       safeStart("webhooks", () => void webhooks.start().catch((err: unknown) =>
-        console.error("[Dispatch] webhooks failed to start:", err)));
+        log.error("webhooks failed to start", { err })));
       // Seeds each tracked PR's last state first, so a boot never announces
       // every open PR as newly opened.
       safeStart("eventFeed", () => void eventFeed.start().catch((err: unknown) =>
-        console.error("[Dispatch] event feed failed to start:", err)));
+        log.error("event feed failed to start", { err })));
       safeStart("chatStream", () => chatStream.start());
       safeStart("push", () => push.start());
       // Ahead of the limit sampler, so its first pass already sees the
@@ -2163,7 +2166,7 @@ export function createServices(
       // and `GET /api/plugins` can answer from the first request. No
       // INSTALLED plugin's code runs until `warm()`.
       await plugins.load().catch((err: unknown) => {
-        console.error("[Dispatch] plugin discovery failed (continuing):", err);
+        log.error("plugin discovery failed (continuing)", { err });
       });
       // The other instance shares config/: a plugin setting it stores must
       // reach this one's `ctx.settings.get()` without a restart.
@@ -2172,7 +2175,7 @@ export function createServices(
       // see the header of plugins/service.ts. A failure is the plugin's row,
       // not the boot's: chats on it show "provider unavailable", the pane says why.
       await plugins.activateShipped().catch((err: unknown) => {
-        console.error("[Dispatch] built-in plugin activation failed (continuing):", err);
+        log.error("built-in plugin activation failed (continuing)", { err });
       });
       // Every account's limit windows, on one schedule — which is also what
       // keeps the header meter's usage snapshots fresh (a missing token /
@@ -2202,7 +2205,8 @@ export function createServices(
         // Caught, unlike every other `void` in this file, because it wasn't: a
         // rejection here had no handler, and an unhandled rejection is fatal to
         // the whole process. Titling is best-effort; it must never be terminal.
-        void title.maybeGenerateInitialTitle(evt.chatId).catch(() => {});
+        void title.maybeGenerateInitialTitle(evt.chatId)
+          .catch(log.swallow("initial title failed", { chatId: evt.chatId }));
       });
 
       // Auto-checkpoint: after each assistant message, snapshot the owning
@@ -2260,8 +2264,10 @@ export function createServices(
       worktreeReaper.start(WORKTREE_SWEEP_MS);
       offReap = bus.on("chat-status", (evt) => {
         if (evt.status !== "idle" && evt.status !== "done") return;
-        void worktreeReaper.sweepChat(evt.chatId).catch(() => {});
+        void worktreeReaper.sweepChat(evt.chatId)
+          .catch(log.swallow("worktree cleanup for chat failed", { chatId: evt.chatId }));
       });
+      log.info("services started", { ms: Date.now() - started });
     },
 
     /**
@@ -2303,7 +2309,7 @@ export function createServices(
       // session with it (see crash-log.ts). Every step below already handles its
       // own failure; this covers whatever none of them anticipated.
       warming ??= warmOnce().catch((err: unknown) => {
-        console.error("[Dispatch] warm boot pass failed (server stays up):", err);
+        log.error("warm boot pass failed (server stays up)", { err });
       });
       return warming;
     },
@@ -2316,6 +2322,8 @@ export function createServices(
       // the store it was spawned against — same reasoning as the `drain()`
       // calls below.
       disposed = true;
+      const disposing = Date.now();
+      log.info("services disposing");
       // Resume tickets FIRST, provisionally, before anything below can wait.
       // The authoritative capture sits just before `broker.dispose()`. Everything
       // ahead of it is an unbounded drain: the warm pass, PR and issue sweeps,
@@ -2446,6 +2454,7 @@ export function createServices(
       // the teardowns that don't come through there (a test's `dispose()`, an
       // embedded server), and `reap()` is idempotent.
       await terminals.reap().catch(() => {});
+      log.info("services disposed", { ms: Date.now() - disposing });
     },
   };
 

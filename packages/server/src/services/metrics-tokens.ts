@@ -34,6 +34,9 @@ import {
 } from "@dispatch/shared";
 import type { StateDb } from "../store/db.js";
 import { bucketSql, fillBuckets } from "./metrics.js";
+import { logger } from "../log.js";
+
+const log = logger("metrics");
 
 /** One model's share of one turn, on the way in. */
 export interface TokenLine extends TokenFigures {
@@ -171,7 +174,7 @@ export class TokenLedger {
       }
       return written;
     } catch (err) {
-      console.error("[Dispatch] metrics: token write failed:", err);
+      log.error("token write failed", { err });
       return 0;
     }
   }
@@ -229,7 +232,7 @@ export class TokenLedger {
         return changed;
       });
     } catch (err) {
-      console.error("[Dispatch] metrics: duration backfill write failed:", err);
+      log.error("duration backfill write failed", { err });
       return 0;
     }
   }

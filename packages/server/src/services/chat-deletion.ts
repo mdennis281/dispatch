@@ -10,6 +10,7 @@
  * showing the row. Each step below exists because one of those happened.
  */
 import type { Services } from "./container.js";
+import { logger } from "../log.js";
 
 /** What deleting a chat reaches into. */
 export type ChatDeletionDeps = Pick<
@@ -41,7 +42,8 @@ export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<vo
   // takes a minute to destroy a container must not hold the delete open. Not
   // forgotten either — the registry awaits each hook, and a failure becomes a
   // `plugin_cleanup` row retried until it succeeds (plugins/cleanup.ts).
-  void deps.terminalBackends?.chatDeleted({ chatId: id, projectId: existing?.projectId }).catch(() => {});
+  void deps.terminalBackends?.chatDeleted({ chatId: id, projectId: existing?.projectId })
+    .catch(logger("terminals").swallow("terminal backend cleanup for a deleted chat failed", { chatId: id }));
   broker.drop(id);
   // Authoritatively resolve every attention item this chat published — incl.
   // the "Session ended" one `stop()`→`onDone` just emitted — so no connected

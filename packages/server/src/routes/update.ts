@@ -30,6 +30,7 @@ import { UpdateChannelSchema, type UpdateProgress } from "@dispatch/shared";
 import { launchUpdate } from "../services/update-install.js";
 import { readUpdateProgress } from "../services/update-progress.js";
 import { payloadAppDir } from "../services/release.js";
+import { logger } from "../log.js";
 
 /** Breathing room after the response is on the wire — mirrors shutdown.ts. */
 const SETTLE_MS = 150;
@@ -174,7 +175,7 @@ export function registerUpdateRoutes(app: FastifyInstance): void {
           release.clearInstalling();
           // Nothing left to tell the client directly — it is already polling
           // /api/health. The server log is the only place this can be said.
-          console.error("[Dispatch] update install failed to launch:", err);
+          logger("update").error("update install failed to launch", { err });
         });
       }, SETTLE_MS).unref?.();
     });

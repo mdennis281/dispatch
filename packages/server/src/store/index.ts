@@ -140,6 +140,7 @@ import {
   isMissing,
 } from "./fsq.js";
 import { StateDb, assertStateMigrated } from "./db.js";
+import { logger } from "../log.js";
 
 /** Global app settings (config.json). Kept permissive by design. */
 export const AppSettingsSchema = z.object({
@@ -1023,7 +1024,7 @@ export class Store {
             this.chatCache.delete(entry.name);
           } catch (err) {
             failed += 1;
-            console.error(`[Dispatch] provider backfill skipped chat ${entry.name}:`, err);
+            logger("store").warn("provider backfill skipped a chat", { chatId: entry.name, err });
           }
         }
       }

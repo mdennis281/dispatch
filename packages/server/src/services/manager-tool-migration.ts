@@ -37,6 +37,7 @@ import {
   migrateToolList,
   type AgentConfig,
 } from "@dispatch/shared";
+import { logger } from "../log.js";
 
 /** The slice of the store this migration needs. */
 export interface ManagerToolMigrationStore {
@@ -155,7 +156,7 @@ export async function findForeignStaleToolNames(
 export async function migrateManagerToolNames(
   store: ManagerToolMigrationStore,
   repoPaths: readonly string[],
-  log: (message: string) => void = (m) => console.warn(m), // eslint-disable-line no-console
+  log: (message: string) => void = (m) => logger("migration").warn(m),
   home?: string,
   /**
    * Scan the files we do NOT own. Every one of them is Claude Code's

@@ -50,6 +50,7 @@ import {
 import type { Store } from "../store/index.js";
 import type { MetricsService } from "./metrics.js";
 import type { AttentionQueue } from "./attention.js";
+import { logger } from "../log.js";
 
 /**
  * How long a snapshot is served before a refresh is scheduled behind it, PER
@@ -116,7 +117,7 @@ export class HomeService {
     this.attention = deps.attention;
     this.now = deps.now ?? (() => Date.now());
     this.onError =
-      deps.onError ?? ((err) => console.error("[Dispatch] home overview failed:", err));
+      deps.onError ?? ((err) => logger("home").error("home overview failed", { err }));
   }
 
   /**

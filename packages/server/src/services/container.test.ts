@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { captureLogs } from "../log.js";
 import type { Chat, PeerSender, WsServerEvent } from "@dispatch/shared";
 import type { ServerConfig } from "../config.js";
 import type { Store } from "../store/index.js";
@@ -83,8 +84,8 @@ describe("createServices().start() resilience", () => {
       }),
     };
 
-    // Silence the expected "attention.start() failed" console.error the guard logs.
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // The guard records "attention.start() failed" in the log; capture it.
+    const logs = captureLogs({ level: "error" });
 
     const services = createServices(
       { config: { maxActiveSessions: 4 } as unknown as ServerConfig, store: stub<Store>(), bus },
@@ -103,9 +104,10 @@ describe("createServices().start() resilience", () => {
 
     expect(maybeGenerateInitialTitle).toHaveBeenCalledWith("c1");
     // The failure was surfaced (logged), not swallowed silently.
-    expect(errSpy).toHaveBeenCalled();
-
-    errSpy.mockRestore();
+    logs.restore();
+    expect(logs.records).toContainEqual(expect.objectContaining({
+      scope: "services", msg: "service start failed (continuing)", service: "attention",
+    }));
   });
 
   it("applies the SAVED concurrency cap at boot, over the env default", async () => {
@@ -378,7 +380,7 @@ describe("the boot split: start() vs warm()", () => {
     // in a way no step anticipates: a `backfill()` that returns a non-promise
     // makes warm's own `.catch()` the thing that throws, outside every guard.
     const order: string[] = [];
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logs = captureLogs({ level: "error" });
     const services = build(order, {
       prRegistry: stub({ backfill: () => undefined }),
     });
@@ -386,8 +388,8 @@ describe("the boot split: start() vs warm()", () => {
 
     await expect(services.warm()).resolves.toBeUndefined();
     // Surfaced, not swallowed: a skipped warm pass must be findable in the log.
-    expect(errSpy).toHaveBeenCalled();
-    errSpy.mockRestore();
+    logs.restore();
+    expect(logs.records.some((r) => r.msg === "warm boot pass failed (server stays up)")).toBe(true);
   });
 
   it("abandons an in-flight warm when the server shuts down under it", async () => {

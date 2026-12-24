@@ -31,6 +31,7 @@ import {
 } from "@dispatch/shared";
 import type { StateDb } from "../store/db.js";
 import { classifyStep, readingChanged, type Seen } from "./limit-detect.js";
+import { logger } from "../log.js";
 
 /** Longest an unchanged reading goes unstored. */
 export const HOLD_MS = 30 * 60_000;
@@ -131,7 +132,7 @@ export class LimitLedger {
     try {
       return this.db.tx(() => this.observeTx(obs));
     } catch (err) {
-      console.error("[Dispatch] limits: write failed:", err);
+      logger("limits").error("limit ledger write failed", { err });
       // The in-memory state may now be ahead of the table; drop it so the next
       // read re-hydrates from what was actually committed.
       this.accounts.delete(obs.subscriptionId);

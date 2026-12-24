@@ -59,6 +59,9 @@ import type { Store } from "../store/index.js";
 import type { CheckpointService } from "./checkpoint.js";
 import type { ArtifactService } from "./artifacts.js";
 import { formatBytes, mediaTypeFromName } from "./media-types.js";
+import { alreadyLogged, logger, traced } from "../log.js";
+
+const log = logger("retention");
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -100,7 +103,7 @@ export interface RetentionDeps {
   /** True while a chat has a live turn — a busy chat is never deleted under itself. */
   isBusy: (chatId: string) => boolean;
   now?: () => number;
-  log?: (line: string) => void;
+  log?: (line: string, err?: unknown) => void;
 }
 
 export interface RetentionReport {
@@ -122,7 +125,7 @@ export class RetentionService {
   private readonly deleteChat: RetentionDeps["deleteChat"];
   private readonly isBusy: RetentionDeps["isBusy"];
   private readonly now: () => number;
-  private readonly log: (line: string) => void;
+  private readonly log: (line: string, err?: unknown) => void;
 
   private timer?: ReturnType<typeof setInterval>;
   private firstTimer?: ReturnType<typeof setTimeout>;
@@ -146,7 +149,9 @@ export class RetentionService {
     this.deleteChat = deps.deleteChat;
     this.isBusy = deps.isBusy;
     this.now = deps.now ?? Date.now;
-    this.log = deps.log ?? ((line) => console.log(`[Dispatch] retention: ${line}`));
+    // A line with an error is a failed rule (warn, with the error's stack);
+    // anything else is a summary of what a pass removed.
+    this.log = deps.log ?? ((line, err) => (err === undefined ? log.info(line) : log.warn(line, { err })));
   }
 
   /* ----------------------------------------------------------- lifecycle */
@@ -154,7 +159,7 @@ export class RetentionService {
   /** Arm the sweep. `unref`ed so neither timer can hold the process open. */
   start(intervalMs = RETENTION_SWEEP_MS, firstDelayMs = RETENTION_FIRST_SWEEP_MS): void {
     if (this.timer) return;
-    const run = () => void this.sweep().catch((err: unknown) => this.log(`pass failed: ${String(err)}`));
+    const run = () => void this.sweep().catch(alreadyLogged);
     this.firstTimer = setTimeout(run, firstDelayMs);
     this.firstTimer.unref?.();
     this.timer = setInterval(run, intervalMs);
@@ -175,7 +180,7 @@ export class RetentionService {
 
   /** One pass of every rule. Serialized: a slow pass is never overlapped. */
   sweep(): Promise<RetentionReport> {
-    const next = this.chain.then(() => this.runPass());
+    const next = this.chain.then(() => traced(log, "retention pass", () => this.runPass()));
     this.chain = next.catch(() => {});
     return next;
   }
@@ -196,7 +201,7 @@ export class RetentionService {
     const checkpoints = await this.checkpoints
       .sweepMissingWorktrees(async (chatId) => repoByChat.get(chatId) ?? null)
       .catch((err: unknown) => {
-        this.log(`checkpoint sweep failed: ${String(err)}`);
+        this.log(`checkpoint sweep failed: ${String(err)}`, err);
         return { rows: 0, refs: 0, skipped: 0 };
       });
     if (checkpoints.rows) {
@@ -207,7 +212,7 @@ export class RetentionService {
     }
 
     const deleted = await this.sweepReviewerChats(chats, policy.reviewerChatMs).catch((err: unknown) => {
-      this.log(`reviewer-chat sweep failed: ${String(err)}`);
+      this.log(`reviewer-chat sweep failed: ${String(err)}`, err);
       return [] as string[];
     });
     if (deleted.length) {
@@ -219,7 +224,7 @@ export class RetentionService {
       chats.filter((c) => !gone.has(c.id)),
       policy.chatDeleteMs,
     ).catch((err: unknown) => {
-      this.log(`aged-chat sweep failed: ${String(err)}`);
+      this.log(`aged-chat sweep failed: ${String(err)}`, err);
       return { deleted: [] as string[], skipped: 0 };
     });
     if (aged.deleted.length) {
@@ -235,7 +240,7 @@ export class RetentionService {
       policy.toolImageMs,
     ).catch(
       (err: unknown) => {
-        this.log(`image sweep failed: ${String(err)}`);
+        this.log(`image sweep failed: ${String(err)}`, err);
         return { files: 0, bytes: 0, chats: 0 };
       },
     );
@@ -250,7 +255,7 @@ export class RetentionService {
       .sweepWebhookDeliveries(this.now() - WEBHOOK_DELIVERY_RETENTION_MS)
       .then((deleted) => ({ deleted }))
       .catch((err: unknown) => {
-        this.log(`webhook delivery sweep failed: ${String(err)}`);
+        this.log(`webhook delivery sweep failed: ${String(err)}`, err);
         return { deleted: 0 };
       });
     if (webhookDeliveries.deleted) {
@@ -265,7 +270,7 @@ export class RetentionService {
             policy.artifactMs,
           )
           .catch((err: unknown) => {
-            this.log(`artifact sweep failed: ${String(err)}`);
+            this.log(`artifact sweep failed: ${String(err)}`, err);
             return noArtifacts;
           })
       : noArtifacts;

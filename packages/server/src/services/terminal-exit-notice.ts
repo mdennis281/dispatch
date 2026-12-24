@@ -40,6 +40,7 @@
 import { composeMessageText, type MessagePart } from "@dispatch/shared";
 import { admitNotice, type NoticeGate } from "./queued-notice.js";
 import type { BackgroundEnd } from "./terminal.js";
+import { logger } from "../log.js";
 
 /** How long to hold a chat's first exit for others to join it. */
 export const EXIT_NOTICE_COALESCE_MS = 2_000;
@@ -111,7 +112,7 @@ export class TerminalExitNotices {
     // loses a wake — the command's output is still in its terminal.
     void admitNotice(this.gate, { kind: "background-exit", chatId, ends: held.ends, midTurn, text })
       .then((ok) => (ok ? this.sendFn(chatId, text, parts) : undefined))
-      .catch(() => {});
+      .catch(logger("terminals").swallow("terminal exit notice failed", { chatId }));
   }
 
   dispose(): void {

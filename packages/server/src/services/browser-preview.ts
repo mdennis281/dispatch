@@ -39,6 +39,7 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import { browserOwnerDir, isBrowserMcpServer } from "./mcp/browser-mcp.js";
+import { logger } from "../log.js";
 
 /* ------------------------------------------------------------- descriptors */
 
@@ -346,7 +347,8 @@ class Attachment {
     // stream at the source instead of a queue growing in this process.
     this.broadcast(header, jpeg, () => {
       if (this.closed) return;
-      void this.cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+      void this.cdp.send("Page.screencastFrameAck", { sessionId })
+        .catch(logger("browser-preview").swallow("screencast frame ack failed", undefined, { level: "debug" }));
     });
   }
 
@@ -563,7 +565,8 @@ export class BrowserPreviewService {
     this.probeTimeoutMs = opts.probeTimeoutMs ?? 800;
     this.targetPollMs = opts.targetPollMs ?? 1_500;
     this.isAlive = opts.isAlive ?? pidAlive;
-    this.log = opts.log ?? ((msg, err) => console.warn(`[browser-preview] ${msg}`, err ?? ""));
+    this.log = opts.log ??
+      ((msg, err) => logger("browser-preview").warn(msg, err === undefined ? undefined : { err }));
   }
 
   start(): void {
