@@ -52,7 +52,7 @@ import {
 import { KeyedMutex } from "../store/fsq.js";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
-import { fileFault } from "./git-errors.js";
+import { faultOn } from "./git-errors.js";
 import { MemoryRefused } from "./memory-errors.js";
 import {
   MemoryStatsStore,
@@ -731,9 +731,9 @@ export class MemoryService {
     await this.mutex.run(`memory:${pid}`, async () => {
       const dir = this.dir(pid);
       await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, memory.file), serialize(memory), "utf8");
+      await writeFile(join(dir, memory.file), serialize(memory), "utf8").catch(faultOn("save", memory.file));
       await this.regenerateIndex(pid, dir);
-    }).catch((err: unknown) => { throw fileFault("save", memory.file, err); });
+    });
 
     this.bus.publish({ type: "memory-update", projectId: pid, memory });
     return memory;
@@ -752,10 +752,10 @@ export class MemoryService {
       const dir = this.dir(pid);
       const abs = join(dir, `${slug}.md`);
       if (!existsSync(abs)) return;
-      await rm(abs, { force: true });
+      await rm(abs, { force: true }).catch(faultOn("delete", `${slug}.md`));
       removed = true;
       await this.regenerateIndex(pid, dir);
-    }).catch((err: unknown) => { throw fileFault("delete", `${slug}.md`, err); });
+    });
     if (removed) {
       this.bus.publish({ type: "memory-deleted", projectId: pid, name: slug });
       // Drop the removed memory's access stats so a later slug reuse starts clean.
@@ -1407,6 +1407,6 @@ export class MemoryService {
       if (m) memories.push(m);
     }
     memories.sort((a, b) => a.name.localeCompare(b.name));
-    await writeFile(join(dir, INDEX_FILE), this.renderIndex(memories), "utf8");
+    await writeFile(join(dir, INDEX_FILE), this.renderIndex(memories), "utf8").catch(faultOn("save", INDEX_FILE));
   }
 }

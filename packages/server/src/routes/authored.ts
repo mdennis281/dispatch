@@ -27,7 +27,7 @@ import * as z from "zod";
 import { AuthoredKindSchema, AuthoredScopeSchema, HttpError } from "@dispatch/shared";
 import { optionalText, parseBody, parseParams, requiredText } from "../http/validate.js";
 import { createAuthoringEditor } from "../services/mcp/authoring-editor.js";
-import { fileFault } from "../services/git-errors.js";
+import { faultOn } from "../services/git-errors.js";
 import { parseFrontmatter } from "../services/project-config.js";
 
 const KindPath = z.object({ kind: AuthoredKindSchema });
@@ -101,8 +101,3 @@ export function registerAuthoredRoutes(app: FastifyInstance): void {
 
 const noneNamed = (scope: string, kind: string, name: string): HttpError =>
   new HttpError(404, `No ${scope} ${kind} named "${name}".`);
-
-/** For a `catch`: what the OS refused to do with the item's file, in words. */
-const faultOn = (verb: "save" | "delete", name: string) => (err: unknown): never => {
-  throw fileFault(verb, name, err);
-};

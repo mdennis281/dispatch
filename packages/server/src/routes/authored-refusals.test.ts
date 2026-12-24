@@ -268,14 +268,21 @@ describe("files the disk will not give up", () => {
     // A folder where the file has to go: the one refusal every platform makes.
     await mkdir(join(dir, "config", "global", "personas", "held.md"), { recursive: true });
     await mkdir(join(store.projectMemoryDir("p1"), "held.md"), { recursive: true });
+    // The memory itself saves here, and only the index beside it does not.
+    await store.saveProject(project("indexed"));
+    await mkdir(join(store.projectMemoryDir("indexed"), "MEMORY.md"), { recursive: true });
     expect(await ask([
       ["PUT /api/authored/persona/held", { body: "x" }],
       ["PUT /api/projects/p1/memory/held", { body: "x" }],
       "DELETE /api/projects/p1/memory/held",
+      ["PUT /api/projects/indexed/memory/fine", { body: "x" }],
+      "DELETE /api/projects/indexed/memory/fine",
     ])).toMatchInlineSnapshot(`
       "400 PUT /api/authored/persona/held {"body":"x"} | held is a folder
       400 PUT /api/projects/p1/memory/held {"body":"x"} | held.md is a folder
-      400 DELETE /api/projects/p1/memory/held | held.md is a folder"
+      400 DELETE /api/projects/p1/memory/held | held.md is a folder
+      400 PUT /api/projects/indexed/memory/fine {"body":"x"} | MEMORY.md is a folder
+      400 DELETE /api/projects/indexed/memory/fine | MEMORY.md is a folder"
     `);
   });
 });
