@@ -13,6 +13,7 @@ import {
   type McpEnablementLayers,
   type McpServerConfig,
   type Project,
+  type SentContextMcpServer,
 } from "@dispatch/shared";
 import { logger } from "../../log.js";
 import { mergeDeclaredMcpServers, selectPluginMcpServers } from "../../plugins/contributions.js";
@@ -23,6 +24,7 @@ import { placeSessionMcpServers, type PlacedMcpServer } from "../mcp/placement-s
 import { expandSecretsInMcpServers, type SecretsService } from "../secrets.js";
 import type { LiveSession } from "./live-session.js";
 import type { BrokerPluginContributions, SessionServices } from "./options.js";
+import { mcpTransportOf } from "./session-policy.js";
 
 const log = logger("broker");
 
@@ -208,6 +210,32 @@ export async function assembleMcpServers(input: SessionMcpInput): Promise<Sessio
       browserPreviewEnabled(name, browserCfg),
   ) as BrowserMcpServer[];
   return { configMcp, browserMcp, externalMcp, takeoverServers, placed: placement?.placed ?? [] };
+}
+
+/** Every server a session is handed, as "show sent context" lists them. */
+export function sentMcpServers(
+  mcp: Pick<SessionMcp, "browserMcp" | "externalMcp">,
+  /** Names the project itself declared (see `leadWithToolMap`). */
+  configuredNames: ReadonlySet<string>,
+  /** Dispatch's own servers, by name. */
+  managerServers: readonly string[],
+): SentContextMcpServer[] {
+  return [
+    ...Object.entries(mcp.externalMcp).map(
+      ([name, cfg]): SentContextMcpServer => ({
+        name,
+        origin: name in mcp.browserMcp && !configuredNames.has(name) ? "bundled" : "project",
+        // The transport only. Command lines, URLs and headers carry expanded
+        // secrets by this point, and the row is persisted and broadcast.
+        transport: mcpTransportOf(cfg),
+      }),
+    ),
+    // In-process as built; `startHarnessSession` rewrites these to what the
+    // runtime was actually handed (HTTP, or nothing without a grant).
+    ...managerServers.map(
+      (name): SentContextMcpServer => ({ name, origin: "dispatch", transport: "in-process" }),
+    ),
+  ];
 }
 
 /**
