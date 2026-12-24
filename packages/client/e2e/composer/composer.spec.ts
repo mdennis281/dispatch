@@ -456,6 +456,12 @@ scenario("controls", "mode, effort, model, account, agent and persona", {}, asyn
     await rig.openChat(BRAVO);
     await rig.openChat(ALPHA);
   });
+  await rig.step("then the model is changed from another window", () =>
+    rig.emit({
+      type: "chat-update",
+      chat: { ...fx.CHATS[0], modeId: undefined, effort: undefined, model: "opus[1m]" },
+    }),
+  );
   await rig.step("inherit the model", async () => {
     await brain();
     await rig.item(/^Use default/).click();
