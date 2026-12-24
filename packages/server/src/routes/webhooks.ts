@@ -20,7 +20,7 @@ import * as z from "zod";
 import { parseQuery, queryNumber } from "../http/validate.js";
 import { callerFromIdentity } from "../services/webhook-policy.js";
 
-const DeliveriesQuery = z.object({ limit: queryNumber({ min: 1 }) });
+const DeliveriesQuery = z.object({ limit: queryNumber({ min: 1, int: true }) });
 
 export function registerWebhookRoutes(app: FastifyInstance): void {
   const { webhooks } = app.services;

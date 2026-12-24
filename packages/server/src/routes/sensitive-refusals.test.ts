@@ -265,6 +265,7 @@ describe("webhooks", () => {
       ["GET /api/webhooks/nope/deliveries"],
       `GET /api/webhooks/${id}/deliveries?limit=abc`,
       `GET /api/webhooks/${id}/deliveries?limit=-1`,
+      `GET /api/webhooks/${id}/deliveries?limit=2.5`,
       [`POST /api/webhooks/${id}/deliveries/nope/redeliver`],
     ], { [id]: "<hook>" })).toMatchInlineSnapshot(`
       "400 POST /api/webhooks | Invalid input: expected object, received undefined
@@ -276,6 +277,7 @@ describe("webhooks", () => {
       404 GET /api/webhooks/nope/deliveries | No such webhook.
       400 GET /api/webhooks/<hook>/deliveries?limit=abc | limit must be a number
       400 GET /api/webhooks/<hook>/deliveries?limit=-1 | limit must be at least 1
+      400 GET /api/webhooks/<hook>/deliveries?limit=2.5 | limit must be a whole number
       404 POST /api/webhooks/<hook>/deliveries/nope/redeliver | No such delivery."
     `);
   });
