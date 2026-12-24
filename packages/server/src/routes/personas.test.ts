@@ -7,6 +7,7 @@ import { Store } from "../store/index.js";
 import { EventBus } from "../bus.js";
 import { AuthoredConfigService } from "../services/authored-config.js";
 import { SessionBroker } from "../services/session-broker.js";
+import { registerErrorPath } from "../http/error-path.js";
 import { registerPersonaRoutes } from "./personas.js";
 
 let root: string;
@@ -23,6 +24,7 @@ beforeEach(async () => {
   app = Fastify();
   app.decorate("cm", { store, bus } as FastifyInstance["cm"]);
   app.decorate("services", { store, bus, broker, authored } as FastifyInstance["services"]);
+  registerErrorPath(app, { isContractPath: () => false, ownsNotFound: true });
   registerPersonaRoutes(app);
   await store.saveProject({ id: "p1", name: "P", repoPath: root, worktreeRoot: join(root, "wt"), subApps: [], createdAt: 1 });
   await store.saveChat({ id: "c1", projectId: "p1", title: "C", modeId: "default", effort: "medium", harness: "codex", worktrees: [], prs: [], createdAt: 1 });

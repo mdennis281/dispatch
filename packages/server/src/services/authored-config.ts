@@ -479,14 +479,20 @@ function toInstructionItem(
 
 export { toSkillItem, toInstructionItem };
 
-/** Reject a name that would escape its directory or produce an untypable command. */
-export function assertName(name: string): string {
-  if (!AUTHORED_NAME_RE.test(name)) {
-    throw new Error(
+/** A name nothing can be written under. A 400, in words that say what one looks like. */
+class AuthoredNameError extends HttpError {
+  constructor(name: string) {
+    super(
+      400,
       `"${name}" is not a valid name — use lowercase letters, digits and dashes ` +
         "(starting with a letter or digit), up to 64 characters.",
     );
   }
+}
+
+/** Reject a name that would escape its directory or produce an untypable command. */
+export function assertName(name: string): string {
+  if (!AUTHORED_NAME_RE.test(name)) throw new AuthoredNameError(name);
   // A no-op for anything the regex admits. Returned (and used by the writers)
   // because CodeQL's js/path-injection accepts `basename` as a barrier but not
   // a regex test — the Settings page's HTTP route made these paths

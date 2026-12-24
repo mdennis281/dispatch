@@ -23,135 +23,81 @@
  * upgrade or reinstall overwrites the file).
  */
 import type { FastifyInstance } from "fastify";
-import {
-  AuthoredKindSchema,
-  AuthoredScopeSchema,
-  type AuthoredKind,
-} from "@dispatch/shared";
+import * as z from "zod";
+import { AuthoredKindSchema, AuthoredScopeSchema, HttpError } from "@dispatch/shared";
+import { optionalText, parseBody, parseParams, requiredText } from "../http/validate.js";
 import { createAuthoringEditor } from "../services/mcp/authoring-editor.js";
+import { faultOn } from "../services/git-errors.js";
 import { parseFrontmatter } from "../services/project-config.js";
-import { AuthoredConflictError } from "../services/authored-config.js";
 
-interface WriteBody {
-  body?: unknown;
-  description?: unknown;
-}
+const KindPath = z.object({ kind: AuthoredKindSchema });
+const ItemPath = KindPath.extend({ name: z.string() });
+// A project's own files have their own page, and its own routes.
+const ScopedPath = ItemPath.extend({ scope: AuthoredScopeSchema.exclude(["project"]) });
+
+const WriteBody = z.object({ body: requiredText, description: z.string().optional() });
+const CustomizeBody = z.object({ from: z.enum(["shipped", "plugin"]), plugin: optionalText });
 
 export function registerAuthoredRoutes(app: FastifyInstance): void {
-  const editor = () => {
-    const authored = app.services.authored;
-    if (!authored) return null;
-    return createAuthoringEditor({ authored, configPaths: null, getConfig: () => null });
-  };
-  const kindOf = (raw: string): AuthoredKind | null => {
-    const parsed = AuthoredKindSchema.safeParse(raw);
-    return parsed.success ? parsed.data : null;
-  };
+  const { authored } = app.services;
+  const editor = createAuthoringEditor({ authored, configPaths: null, getConfig: () => null });
 
-  app.get<{ Params: { kind: string } }>("/api/authored/:kind", async (req, reply) => {
-    const kind = kindOf(req.params.kind);
-    if (!kind) return reply.code(400).send({ error: `Unknown kind "${req.params.kind}".` });
-    const ed = editor();
-    if (!ed) return [];
-    return ed.list(kind);
+  app.get("/api/authored/:kind", async (req) => editor.list(parseParams(req, KindPath).kind));
+
+  app.get("/api/authored/:kind/:scope/:name", async (req) => {
+    const { kind, scope, name } = parseParams(req, ScopedPath);
+    const found = await editor.read(kind, name, scope);
+    if (!found) throw noneNamed(scope, kind, name);
+    // A skill's file is frontmatter + body, and the frontmatter is
+    // REGENERATED on write (renderSkill). Handing the raw file to an editor
+    // would have the save nest a second frontmatter block inside the body.
+    if (kind === "skill") {
+      let description: string | undefined;
+      let body = found.text;
+      try {
+        const fm = parseFrontmatter(found.text);
+        body = fm.body;
+        if (typeof fm.data.description === "string") description = fm.data.description;
+      } catch {
+        /* malformed frontmatter: show the raw file rather than nothing */
+      }
+      return { scope: found.scope, path: found.path, description, body };
+    }
+    return { scope: found.scope, path: found.path, body: found.text };
   });
 
-  app.get<{ Params: { kind: string; scope: string; name: string } }>(
-    "/api/authored/:kind/:scope/:name",
-    async (req, reply) => {
-      const kind = kindOf(req.params.kind);
-      const scope = AuthoredScopeSchema.safeParse(req.params.scope);
-      if (!kind || !scope.success || scope.data === "project") {
-        return reply.code(400).send({ error: "Unknown kind or scope." });
-      }
-      const found = await editor()?.read(kind, req.params.name, scope.data);
-      if (!found) return reply.code(404).send({ error: `No ${scope.data} ${kind} named "${req.params.name}".` });
-      // A skill's file is frontmatter + body, and the frontmatter is
-      // REGENERATED on write (renderSkill). Handing the raw file to an editor
-      // would have the save nest a second frontmatter block inside the body.
-      if (kind === "skill") {
-        let description: string | undefined;
-        let body = found.text;
-        try {
-          const fm = parseFrontmatter(found.text);
-          body = fm.body;
-          if (typeof fm.data.description === "string") description = fm.data.description;
-        } catch {
-          /* malformed frontmatter: show the raw file rather than nothing */
-        }
-        return { scope: found.scope, path: found.path, description, body };
-      }
-      return { scope: found.scope, path: found.path, body: found.text };
-    },
-  );
-
-  app.put<{ Params: { kind: string; name: string }; Body: WriteBody }>(
-    "/api/authored/:kind/:name",
-    async (req, reply) => {
-      const kind = kindOf(req.params.kind);
-      if (!kind) return reply.code(400).send({ error: `Unknown kind "${req.params.kind}".` });
-      const ed = editor();
-      if (!ed) return reply.code(503).send({ error: "Authored config is unavailable on this server." });
-      const { body, description } = req.body ?? {};
-      if (typeof body !== "string" || !body.trim()) {
-        return reply.code(400).send({ error: "body must be non-empty text." });
-      }
-      if (description !== undefined && typeof description !== "string") {
-        return reply.code(400).send({ error: "description must be text." });
-      }
-      try {
-        await ed.write({ kind, scope: "global", name: req.params.name, description, body });
-      } catch (err) {
-        // assertName's message is written for a human ("use lowercase letters…").
-        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
-      }
-      const item = (await ed.list(kind)).find((i) => i.scope === "global" && i.name === req.params.name);
-      return item ?? reply.code(500).send({ error: "Written, but not found on re-read." });
-    },
-  );
+  app.put("/api/authored/:kind/:name", async (req) => {
+    const { kind, name } = parseParams(req, ItemPath);
+    const { body, description } = parseBody(req, WriteBody);
+    await editor.write({ kind, scope: "global", name, description, body }).catch(faultOn("save", name));
+    const item = (await editor.list(kind)).find((i) => i.scope === "global" && i.name === name);
+    if (!item) throw new HttpError(500, "Written, but not found on re-read.");
+    return item;
+  });
 
   // Customize: copy a shipped/plugin item into global, whole — see
   // AuthoredConfigService.customize for why this is not a PUT of the body.
-  app.post<{ Params: { kind: string; name: string }; Body: { from?: unknown; plugin?: unknown } }>(
-    "/api/authored/:kind/:name/customize",
-    async (req, reply) => {
-      const kind = kindOf(req.params.kind);
-      const { from, plugin } = req.body ?? {};
-      if (!kind || (from !== "shipped" && from !== "plugin")) {
-        return reply.code(400).send({ error: "Customize needs a kind and from: shipped | plugin." });
-      }
-      const authored = app.services.authored;
-      const source = (await authored.list(kind)).find(
-        (i) =>
-          i.scope === from &&
-          i.name === req.params.name &&
-          (from !== "plugin" || plugin === undefined || i.plugin === plugin),
-      );
-      if (!source) return reply.code(404).send({ error: `No ${from} ${kind} named "${req.params.name}".` });
-      try {
-        await authored.customize(kind, req.params.name, source.path);
-      } catch (err) {
-        const code = err instanceof AuthoredConflictError ? 409 : 400;
-        return reply.code(code).send({ error: err instanceof Error ? err.message : String(err) });
-      }
-      const item = (await authored.list(kind)).find((i) => i.scope === "global" && i.name === req.params.name);
-      return item ?? reply.code(500).send({ error: "Copied, but not found on re-read." });
-    },
-  );
+  app.post("/api/authored/:kind/:name/customize", async (req) => {
+    const { kind, name } = parseParams(req, ItemPath);
+    const { from, plugin } = parseBody(req, CustomizeBody);
+    const source = (await authored.list(kind)).find(
+      (i) => i.scope === from && i.name === name && (from !== "plugin" || !plugin || i.plugin === plugin),
+    );
+    if (!source) throw noneNamed(from, kind, name);
+    await authored.customize(kind, name, source.path).catch(faultOn("save", name));
+    const item = (await authored.list(kind)).find((i) => i.scope === "global" && i.name === name);
+    if (!item) throw new HttpError(500, "Copied, but not found on re-read.");
+    return item;
+  });
 
-  app.delete<{ Params: { kind: string; name: string } }>(
-    "/api/authored/:kind/:name",
-    async (req, reply) => {
-      const kind = kindOf(req.params.kind);
-      if (!kind) return reply.code(400).send({ error: `Unknown kind "${req.params.kind}".` });
-      const ed = editor();
-      if (!ed) return reply.code(404).send({ error: "Not found." });
-      try {
-        const removed = await ed.remove(kind, req.params.name, "global");
-        return removed ? reply.code(204).send() : reply.code(404).send({ error: "Not found." });
-      } catch (err) {
-        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.delete("/api/authored/:kind/:name", async (req, reply) => {
+    const { kind, name } = parseParams(req, ItemPath);
+    if (!(await editor.remove(kind, name, "global").catch(faultOn("delete", name)))) {
+      throw noneNamed("global", kind, name);
+    }
+    return reply.code(204).send();
+  });
 }
+
+const noneNamed = (scope: string, kind: string, name: string): HttpError =>
+  new HttpError(404, `No ${scope} ${kind} named "${name}".`);

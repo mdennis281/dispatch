@@ -1,28 +1,32 @@
 import type { FastifyInstance } from "fastify";
-import { ChatSchema } from "@dispatch/shared";
+import * as z from "zod";
+import { AUTHORED_NAME_RE } from "@dispatch/shared";
+import { chatOr404, projectOr404 } from "../http/lookups.js";
+import { parseBody } from "../http/validate.js";
 import { configPathsFor } from "../services/config-location.js";
 import { listPersonas } from "../services/personas.js";
 import { ensureSession } from "../services/chat-creation.js";
 
+/** Null turns it off, so it has to be said: a body without the key is refused. */
+const PERSONA_RULE = "personaId must be a persona name or null (off)";
+const PersonaBody = z.object({
+  personaId: z.string({ error: PERSONA_RULE }).regex(AUTHORED_NAME_RE, PERSONA_RULE).nullable(),
+});
+
 export function registerPersonaRoutes(app: FastifyInstance): void {
-  app.get<{ Params: { id: string } }>("/api/projects/:id/personas", async (req, reply) => {
-    const project = await app.cm.store.getProject(req.params.id);
-    if (!project) return reply.code(404).send({ error: "Project not found" });
-    const paths = configPathsFor(project, app.cm.store.projectConfigDir(project.id));
+  const { store } = app.cm;
+
+  app.get<{ Params: { id: string } }>("/api/projects/:id/personas", async (req) => {
+    const project = await projectOr404(store, req.params.id);
+    const paths = configPathsFor(project, store.projectConfigDir(project.id));
     return listPersonas(app.services.authored, paths?.configDir);
   });
-  app.put<{ Params: { id: string } }>("/api/chats/:id/persona", async (req, reply) => {
-    const parsed = ChatSchema.shape.personaId.unwrap().nullable().safeParse(
-      (req.body as { personaId?: unknown } | null)?.personaId,
-    );
-    if (!parsed.success) return reply.code(400).send({ error: "personaId must be a persona name or null (off)." });
-    if (!await app.cm.store.getChat(req.params.id)) return reply.code(404).send({ error: "Chat not found" });
-    try {
-      await ensureSession(app.services, req.params.id);
-      await app.services.broker.setPersona(req.params.id, parsed.data);
-      return app.cm.store.getChat(req.params.id);
-    } catch (err) {
-      return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
-    }
+
+  app.put<{ Params: { id: string } }>("/api/chats/:id/persona", async (req) => {
+    const { personaId } = parseBody(req, PersonaBody);
+    await chatOr404(store, req.params.id);
+    await ensureSession(app.services, req.params.id);
+    await app.services.broker.setPersona(req.params.id, personaId);
+    return store.getChat(req.params.id);
   });
 }

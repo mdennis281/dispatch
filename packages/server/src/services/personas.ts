@@ -1,9 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AUTHORED_NAME_RE, type Persona } from "@dispatch/shared";
+import { AUTHORED_NAME_RE, HttpError, type Persona } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { type AuthoredConfigService, assertName, readInstructionsDir } from "./authored-config.js";
 import { configPathsFor } from "./config-location.js";
+
+/** A persona that cannot be put on, or not now. A 400 with the reason: picking again, or waiting, answers it. */
+export class PersonaRefused extends HttpError {
+  constructor(message: string) {
+    super(400, message);
+  }
+}
 
 /** Read broadest first, replacing by id so exactly one definition is injected. */
 export async function listPersonas(authored: AuthoredConfigService, configDir?: string): Promise<Persona[]> {
@@ -48,6 +55,6 @@ function toPersona(id: string, scope: Persona["scope"], instructions: string): P
 export async function resolvePersona(authored: AuthoredConfigService, id: string, configDir?: string): Promise<Persona> {
   assertName(id);
   const persona = (await listPersonas(authored, configDir)).find((p) => p.id === id);
-  if (!persona) throw new Error(`Persona "${id}" is unavailable. Choose another persona or turn it off.`);
+  if (!persona) throw new PersonaRefused(`Persona "${id}" is unavailable. Choose another persona or turn it off.`);
   return persona;
 }

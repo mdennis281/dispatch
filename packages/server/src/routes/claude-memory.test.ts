@@ -13,6 +13,7 @@ import { EventBus } from "../bus.js";
 import { HarnessRegistry } from "../harness/index.js";
 import { claudeOnlyRegistry } from "../harness/registry.testkit.js";
 import { ClaudeMemoryService } from "../services/claude-memory.js";
+import { registerErrorPath } from "../http/error-path.js";
 import { registerMemoryRoutes } from "./memory.js";
 
 let root: string;
@@ -27,6 +28,7 @@ async function boot(harnesses: HarnessRegistry): Promise<void> {
     // Pointed at an empty dir of our own, never the real ~/.claude.
     claudeMemory: new ClaudeMemoryService({ claudeRoot: join(root, "claude-home") }),
   } as unknown as FastifyInstance["services"]);
+  registerErrorPath(app, { isContractPath: () => false, ownsNotFound: true });
   registerMemoryRoutes(app);
 }
 

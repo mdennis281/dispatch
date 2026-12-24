@@ -52,6 +52,8 @@ import {
 import { KeyedMutex } from "../store/fsq.js";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
+import { faultOn } from "./git-errors.js";
+import { MemoryRefused } from "./memory-errors.js";
 import {
   MemoryStatsStore,
   usefulness,
@@ -634,9 +636,7 @@ export class MemoryService {
   /** Guard a projectId so it can't escape the data dir (no separators/traversal). */
   private safeProjectId(projectId: string): string {
     const id = String(projectId ?? "").trim();
-    if (!id || id !== basename(id) || id === "." || id === "..") {
-      throw new Error(`invalid projectId: ${JSON.stringify(projectId)}`);
-    }
+    if (!id || id !== basename(id) || id === "." || id === "..") throw new MemoryRefused("invalid project id");
     return id;
   }
 
@@ -717,7 +717,7 @@ export class MemoryService {
   async write(projectId: string, input: MemoryInput): Promise<ProjectMemory> {
     const pid = this.safeProjectId(projectId);
     const name = slugifyMemoryName(input.name);
-    if (!name) throw new Error("memory name must contain a letter or digit");
+    if (!name) throw new MemoryRefused("memory name must contain a letter or digit");
     const memory: ProjectMemory = ProjectMemorySchema.parse({
       projectId: pid,
       name,
@@ -731,7 +731,7 @@ export class MemoryService {
     await this.mutex.run(`memory:${pid}`, async () => {
       const dir = this.dir(pid);
       await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, memory.file), serialize(memory), "utf8");
+      await writeFile(join(dir, memory.file), serialize(memory), "utf8").catch(faultOn("save", memory.file));
       await this.regenerateIndex(pid, dir);
     });
 
@@ -752,7 +752,7 @@ export class MemoryService {
       const dir = this.dir(pid);
       const abs = join(dir, `${slug}.md`);
       if (!existsSync(abs)) return;
-      await rm(abs, { force: true });
+      await rm(abs, { force: true }).catch(faultOn("delete", `${slug}.md`));
       removed = true;
       await this.regenerateIndex(pid, dir);
     });
@@ -1407,6 +1407,6 @@ export class MemoryService {
       if (m) memories.push(m);
     }
     memories.sort((a, b) => a.name.localeCompare(b.name));
-    await writeFile(join(dir, INDEX_FILE), this.renderIndex(memories), "utf8");
+    await writeFile(join(dir, INDEX_FILE), this.renderIndex(memories), "utf8").catch(faultOn("save", INDEX_FILE));
   }
 }
