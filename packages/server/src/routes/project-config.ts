@@ -48,7 +48,7 @@ import { safeArchivePath } from "../services/project-config-archive.js";
 import { ProjectConfigError } from "../services/project-config-errors.js";
 import { fileFault } from "../services/git-errors.js";
 import { projectOr404 } from "../http/lookups.js";
-import { parseBody, parseQuery, requiredText, ValidationError } from "../http/validate.js";
+import { parseBody, parsePatch, parseQuery, requiredText, ValidationError } from "../http/validate.js";
 import { requestRole } from "./role-gate.js";
 import { redactConfigSecrets } from "../viewer-policy.js";
 
@@ -133,7 +133,7 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
   // one (else `.data`) — see workflow-writer: writing a manifest-backed project
   // to `.data` reverts on the next config reload, which reads as "it didn't save".
   app.put<ProjectParams>("/api/projects/:id/config/workflow", async (req) => {
-    const workflow = parseBody(req, WorkflowConfigSchema);
+    const workflow = parsePatch(req, WorkflowConfigSchema);
     return saveSetting(app, () => saveProjectWorkflow({ store, projectConfig }, req.params.id, workflow));
   });
 
@@ -149,7 +149,7 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
   // patch. `null` per key removes it (inherit from the app). Manifest-only: see
   // `saveProjectDefaults` for why there is no `.data` fallback here.
   app.put<ProjectParams>("/api/projects/:id/config/defaults", async (req) => {
-    const patch = parseBody(req, ProjectDefaultsPatchSchema);
+    const patch = parsePatch(req, ProjectDefaultsPatchSchema);
     return saveSetting(app, () => saveProjectDefaults({ store, projectConfig }, req.params.id, patch));
   });
 

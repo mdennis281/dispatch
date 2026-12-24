@@ -98,9 +98,22 @@ export function parseParams<S extends z.ZodType>(req: { params: unknown }, schem
  * would delete it: `{ subApps: null }` saved a project with no sub-apps.
  */
 export function parseMerged<S extends z.ZodType>(merged: Record<string, unknown>, schema: S): z.output<S> {
-  const read = schema.safeParse(merged);
+  return parseAsSent(merged, schema);
+}
+
+/**
+ * A body that changes only what it names, where null is how a field is cleared.
+ * One the schema will not clear is refused: read as absent, it would be left
+ * alone and the caller told that it worked.
+ */
+export function parsePatch<S extends z.ZodType>(req: { body: unknown }, schema: S): z.output<S> {
+  return parseAsSent(req.body ?? {}, schema);
+}
+
+function parseAsSent<S extends z.ZodType>(input: unknown, schema: S): z.output<S> {
+  const read = schema.safeParse(input);
   if (read.success) return read.data;
-  throw new ValidationError(describeIssues(read.error, merged, "the request body"));
+  throw new ValidationError(describeIssues(read.error, input, "the request body"));
 }
 
 /** Any object, for a body whose fields are checked once they are merged. */

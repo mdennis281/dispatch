@@ -45,6 +45,7 @@ beforeAll(async () => {
   await withManifest("broken", "name: [unclosed\n");
   await withManifest("wrong", "name: Wrong\nsubApps: 5\n");
   await withManifest("folder", null);
+  await withManifest("alias", "name: Alias\nshipCmd: *.log\n");
   await mkdir(join(dir, "plain"));
   await store.saveProject(project("plain", join(dir, "plain")));
   await store.saveProject(project("lost", join(dir, "not-there")));
@@ -123,6 +124,9 @@ describe("project config", () => {
     expect(await ask([
       ["PUT /api/projects/good/config/workflow", { profile: 5 }],
       ["PUT /api/projects/good/config/workflow", { profile: "no-such-profile" }],
+      ["PUT /api/projects/good/config/workflow", { profile: "review", ship: null }],
+      ["PUT /api/projects/good/config/workflow", { profile: "review", pr: { draft: null } }],
+      ["PUT /api/projects/good/config/defaults", { defaults: null }],
       ["PUT /api/projects/good/config/shell-filter"],
       ["PUT /api/projects/good/config/shell-filter", {}],
       ["PUT /api/projects/good/config/shell-filter", { shellFilter: "loud" }],
@@ -135,6 +139,9 @@ describe("project config", () => {
     ])).toMatchInlineSnapshot(`
       "400 PUT /api/projects/good/config/workflow {"profile":5} | profile must be none, commit or review
       400 PUT /api/projects/good/config/workflow {"profile":"no-such-profile"} | profile must be none, commit or review
+      400 PUT /api/projects/good/config/workflow {"profile":"review","ship":null} | ship must be text
+      400 PUT /api/projects/good/config/workflow {"profile":"review","pr":{"draft":null}} | pr.draft must be true or false
+      400 PUT /api/projects/good/config/defaults {"defaults":null} | defaults must be an object
       400 PUT /api/projects/good/config/shell-filter | shellFilter required
       400 PUT /api/projects/good/config/shell-filter {} | shellFilter required
       400 PUT /api/projects/good/config/shell-filter {"shellFilter":"loud"} | shellFilter must be a list
@@ -150,7 +157,7 @@ describe("project config", () => {
   it("answers a save the project cannot hold", async () => {
     const asks = (id: string) => BLOCKS.map(([leaf, body]): Ask => [`PUT /api/projects/${id}/config/${leaf}`, body]);
     expect(await ask([...asks("nope"), ...asks("plain"), ...asks("broken"), ...asks("wrong").slice(0, 3),
-      ...asks("folder").slice(0, 3)])).toMatchInlineSnapshot(`
+      ...asks("folder").slice(0, 3), ...asks("alias").slice(0, 3)])).toMatchInlineSnapshot(`
         "404 PUT /api/projects/nope/config/workflow {"profile":"review"} | project not found
         404 PUT /api/projects/nope/config/shell-filter {"shellFilter":null} | project not found
         404 PUT /api/projects/nope/config/defaults {"defaults":{"model":"opus"}} | project not found
@@ -174,7 +181,10 @@ describe("project config", () => {
         400 PUT /api/projects/wrong/config/defaults {"defaults":{"model":"opus"}} | <dir>/wrong/.dispatch/project.yaml is not a valid project manifest: subApps: Invalid input: expected array, received number
         400 PUT /api/projects/folder/config/workflow {"profile":"review"} | project.yaml is a folder
         400 PUT /api/projects/folder/config/shell-filter {"shellFilter":null} | project.yaml is a folder
-        400 PUT /api/projects/folder/config/defaults {"defaults":{"model":"opus"}} | project.yaml is a folder"
+        400 PUT /api/projects/folder/config/defaults {"defaults":{"model":"opus"}} | project.yaml is a folder
+        400 PUT /api/projects/alias/config/workflow {"profile":"review"} | <dir>/alias/.dispatch/project.yaml is not valid YAML: Unresolved alias (the anchor must be set before the alias): .log
+        400 PUT /api/projects/alias/config/shell-filter {"shellFilter":null} | <dir>/alias/.dispatch/project.yaml is not valid YAML: Unresolved alias (the anchor must be set before the alias): .log
+        400 PUT /api/projects/alias/config/defaults {"defaults":{"model":"opus"}} | <dir>/alias/.dispatch/project.yaml is not valid YAML: Unresolved alias (the anchor must be set before the alias): .log"
       `);
   });
 
@@ -207,7 +217,7 @@ describe("project config", () => {
       "200 PUT /api/projects/bare/config/shell-filter {"shellFilter":null} | ok
       200 PUT /api/projects/bare/config/defaults {"defaults":{"model":null},"spawnChat":{"autoApprove":null}} | ok
       200 PUT /api/projects/bare/config/workflow {"profile":"review","pr":{"reviewAgent":{"model":null}}} | ok
-      400 PUT /api/projects/bare/config/workflow {"profile":null} | profile required"
+      400 PUT /api/projects/bare/config/workflow {"profile":null} | profile must be none, commit or review"
     `);
   });
 
