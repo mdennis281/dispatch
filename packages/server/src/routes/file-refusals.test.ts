@@ -48,9 +48,6 @@ afterAll(async () => {
 
 const ask = (asks: Ask[]) => answers(app, asks, {
   [dir]: "<dir>",
-  [JSON.stringify(dir).slice(1, -1)]: "<dir>",
-  [wire]: "<dir>",
-  [encodeURIComponent(wire)]: "<dir>",
   [chatId]: "<chat>",
   [projectId]: "<project>",
 });

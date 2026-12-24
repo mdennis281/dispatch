@@ -63,7 +63,7 @@ export const FILE_REASON: Record<string, string> = {
  * "another program has it open". Anything without an errno is a bug and is
  * handed back as it came.
  */
-export function fileFault(verb: "read" | "save" | "create", rel: string, err: unknown): unknown {
+export function fileFault(verb: "read" | "save" | "create" | "delete", rel: string, err: unknown): unknown {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (typeof code !== "string") return err;
   if (code === "EISDIR") return new GitInputError(`${rel} is a folder`);

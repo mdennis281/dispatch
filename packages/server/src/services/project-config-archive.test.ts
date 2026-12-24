@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +17,16 @@ import {
   mcpConfigToTransport,
 } from "./project-config-archive.js";
 import { unzipSync } from "./zip.js";
+
+// Nothing on disk is unreadable on every platform (chmod does nothing here on
+// Windows, and nothing to root), so one file name stands for a held one.
+vi.mock("node:fs/promises", async (load) => {
+  const real = await load<typeof import("node:fs/promises")>();
+  const held = (path: unknown) => String(path).endsWith("held-elsewhere.md");
+  return { ...real, readFile: ((path: never, ...rest: never[]) => held(path)
+    ? Promise.reject(Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }))
+    : real.readFile(path, ...rest)) as typeof real.readFile };
+});
 
 let dataDir: string;
 let repoDir: string;
@@ -287,6 +297,20 @@ describe("ProjectConfigArchive — relocate", () => {
     expect(out?.moved).toBe(true);
     expect(out?.sourceDir).toBe(join(repoDir, ".dispatch"));
     expect(svc.getConfig("hivebreak")?.name).toBe("Moved");
+  });
+
+  it("names the file a move or an export could not read, and moves nothing", async () => {
+    await seedProject();
+    const ext = store.projectConfigDir("hivebreak");
+    await mkdir(join(ext, "memory"), { recursive: true });
+    await writeFile(join(ext, "project.yaml"), "name: Moved\n", "utf8");
+    await writeFile(join(ext, "memory", "held-elsewhere.md"), "x", "utf8");
+
+    const { archive } = makeArchive();
+    const said = "Could not read memory/held-elsewhere.md: another program has it open";
+    await expect(archive.relocate("hivebreak", "repo")).rejects.toThrow(said);
+    await expect(archive.exportArchive("hivebreak")).rejects.toThrow(said);
+    expect(existsSync(join(repoDir, ".dispatch"))).toBe(false);
   });
 
   it("does not carry runtime telemetry into the repo", async () => {
