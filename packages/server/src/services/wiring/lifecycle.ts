@@ -107,6 +107,28 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
     }
   };
 
+  // The two kinds of step in `dispose()`. Each runs whatever the ones before it
+  // did. A synchronous throw used to end the teardown right there, before
+  // `runner.stopAll()` and the resume tickets, and without a word: app.ts
+  // swallows what `dispose()` rejects with. `x.drain().catch()` does not cover
+  // it, because a `drain` that throws never returns a promise to catch on.
+  const stepFailed = (step: string, err: unknown): void =>
+    log.warn("shutdown step failed (continuing)", { step, err });
+  const step = (name: string, fn: () => void): void => {
+    try {
+      fn();
+    } catch (err) {
+      stepFailed(name, err);
+    }
+  };
+  const finish = async (name: string, fn: () => Promise<unknown>): Promise<void> => {
+    try {
+      await fn();
+    } catch (err) {
+      stepFailed(name, err);
+    }
+  };
+
   /**
    * The body of `services.warm()`. Out here, not in the object literal, so
    * `warm()` can memoise it into `warming` and `dispose()` can await that.
@@ -222,41 +244,37 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // Reconstruct history from the transcripts, ONCE (see MetricsBackfill
       // for the three guards). Deliberately not awaited: on a long-lived install
       // this walks every chat that ever existed, and boot must not wait for it.
-      void metricsBackfill.run().then(
-        (r) => {
-          if (r.ran) {
-            log.info("metrics backfill imported rows", { rows: r.rows, chats: r.chats });
-            // The homepage warm-up below starts while this is still importing,
-            // so whatever it cached was taken mid-import — on a fresh install,
-            // of an empty ledger. The page fetches once on arrival and never
-            // polls, so that snapshot is what the first visitor would see and
-            // keep seeing for the whole TTL. Throw it away now that the real
-            // history is in.
-            home.invalidate();
-          }
-        },
-        (err: unknown) => log.error("metrics backfill failed", { err }),
-      );
+      // The `catch` is on the whole pass, so it also covers a throw from what
+      // follows the import: a handler beside it would not, and an unhandled
+      // rejection is fatal to the process.
+      void (async () => {
+        const r = await metricsBackfill.run();
+        if (!r.ran) return;
+        log.info("metrics backfill imported rows", { rows: r.rows, chats: r.chats });
+        // The homepage warm-up below starts while this is still importing,
+        // so whatever it cached was taken mid-import — on a fresh install,
+        // of an empty ledger. The page fetches once on arrival and never
+        // polls, so that snapshot is what the first visitor would see and
+        // keep seeing for the whole TTL. Throw it away now that the real
+        // history is in.
+        home.invalidate();
+      })().catch((err: unknown) => log.error("metrics backfill failed", { err }));
       // Same deal for token history, under its own watermark. Not awaited.
-      void tokenBackfill.run().then(
-        (r) => {
-          if (r.ran) {
-            log.info("token backfill imported rows", { rows: r.rows, chats: r.chats });
-          }
-          // After the import, so rows it just wrote are already complete and
-          // only older live rows are left to fill.
-          // Its own catch: the rejection handler below only covers `run()`,
-          // not a promise returned from this one, and an uncaught failure here
-          // would be logged as a crash rather than as a failed backfill.
-          return tokenBackfill
-            .fillDurations()
-            .then((n) => {
-              if (n) log.info("token backfill filled durations", { rows: n });
-            })
-            .catch((err: unknown) => log.error("token duration backfill failed", { err }));
-        },
-        (err: unknown) => log.error("token backfill failed", { err }),
-      );
+      void (async () => {
+        const r = await tokenBackfill.run();
+        if (r.ran) {
+          log.info("token backfill imported rows", { rows: r.rows, chats: r.chats });
+        }
+        // After the import, so rows it just wrote are already complete and
+        // only older live rows are left to fill.
+        // Its own catch, so the log says which of the two failed.
+        try {
+          const n = await tokenBackfill.fillDurations();
+          if (n) log.info("token backfill filled durations", { rows: n });
+        } catch (err) {
+          log.error("token duration backfill failed", { err });
+        }
+      })().catch((err: unknown) => log.error("token backfill failed", { err }));
 
       safeStart("attention", () => attention.start());
       // Warms the default window so the first visit to the homepage doesn't
@@ -450,68 +468,69 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // finished in between (see `RestartResumeService.capture`). Disarm our own
       // boot timer first: a shutdown seconds after boot must not fire a resume
       // into a server that is going away.
-      restartResume.dispose();
-      await restartResume.capture(broker.interruptionSnapshot()).catch(log.swallow("restart tickets not written"));
+      step("restartResume.dispose", () => restartResume.dispose());
+      await finish("restartResume.capture", () =>
+        restartResume.capture(broker.interruptionSnapshot()).catch(log.swallow("restart tickets not written")));
       // Stopped before the wait, not after: a first heal reading a large store
       // would otherwise hold this shutdown until the grace timer killed it.
-      worktreeDetector.stop();
+      step("worktreeDetector.stop", () => worktreeDetector.stop());
       await warming?.catch(() => {});
-      secrets.stop();
-      offCheckpoint?.();
+      step("secrets.stop", () => secrets.stop());
+      step("offCheckpoint", () => offCheckpoint?.());
       offCheckpoint = undefined;
-      offTitle?.();
+      step("offTitle", () => offTitle?.());
       offTitle = undefined;
-      offReap?.();
+      step("offReap", () => offReap?.());
       offReap = undefined;
-      worktreeReaper.stop();
+      step("worktreeReaper.stop", () => worktreeReaper.stop());
       // Let an in-flight sweep land rather than tearing the store out from
       // under a removal that is halfway through updating the registry.
-      await worktreeReaper.drain().catch(() => {});
+      await finish("worktreeReaper.drain", () => worktreeReaper.drain());
       // Same shape: disarm, then let an in-flight pass finish deleting rather
       // than closing the store under a half-retired checkpoint batch.
-      retention.stop();
-      await retention.drain().catch(() => {});
-      offMemoryMigrate?.();
+      step("retention.stop", () => retention.stop());
+      await finish("retention.drain", () => retention.drain());
+      step("offMemoryMigrate", () => offMemoryMigrate?.());
       offMemoryMigrate = undefined;
       // Unsubscribe FIRST (so broker teardown's `done` events don't enqueue new
       // detection), then drain any in-flight pass so no `git` subprocess outlives
       // the dataDir/worktree it was spawned against.
-      worktreeDetector.stop();
-      await worktreeDetector.drain().catch(() => {});
-      projectConfig.stop();
+      step("worktreeDetector.stop", () => worktreeDetector.stop());
+      await finish("worktreeDetector.drain", () => worktreeDetector.drain());
+      step("projectConfig.stop", () => projectConfig.stop());
       // Unsubscribe first, then let an in-flight memory commit finish so no
       // `git` subprocess outlives the repo it was spawned against.
-      memoryCommitter.stop();
-      await memoryCommitter.drain().catch(() => {});
-      notifier.stop();
+      step("memoryCommitter.stop", () => memoryCommitter.stop());
+      await finish("memoryCommitter.drain", () => memoryCommitter.drain());
+      step("notifier.stop", () => notifier.stop());
       // Clears every retry timer; pending rows are resumed by the next boot.
-      webhooks.dispose();
-      eventFeed.dispose();
-      chatStream.dispose();
-      push.stop();
-      attention.stop();
+      step("webhooks.dispose", () => webhooks.dispose());
+      step("eventFeed.dispose", () => eventFeed.dispose());
+      step("chatStream.dispose", () => chatStream.dispose());
+      step("push.stop", () => push.stop());
+      step("attention.stop", () => attention.stop());
       // Unsubscribe first, then let an in-flight sweep land rather than yanking
       // the store out from under it.
-      prReviewWatcher.dispose();
-      await prReviewWatcher.drain().catch(() => {});
-      issueWatcher.dispose();
-      await issueWatcher.drain().catch(() => {});
-      scheduleRunner.dispose();
-      await scheduleRunner.drain().catch(() => {});
-      limitSampler.stop();
-      release.stop();
+      step("prReviewWatcher.dispose", () => prReviewWatcher.dispose());
+      await finish("prReviewWatcher.drain", () => prReviewWatcher.drain());
+      step("issueWatcher.dispose", () => issueWatcher.dispose());
+      await finish("issueWatcher.drain", () => issueWatcher.drain());
+      step("scheduleRunner.dispose", () => scheduleRunner.dispose());
+      await finish("scheduleRunner.drain", () => scheduleRunner.drain());
+      step("limitSampler.stop", () => limitSampler.stop());
+      step("release.stop", () => release.stop());
       // An auto-update mid-copy finishes rather than leaving a half-renamed slot.
-      pluginUpdates.stop();
-      await pluginUpdates.drain().catch(() => {});
-      pluginCatalogs.stop();
-      await pluginCatalogs.drain().catch(() => {});
+      step("pluginUpdates.stop", () => pluginUpdates.stop());
+      await finish("pluginUpdates.drain", () => pluginUpdates.drain());
+      step("pluginCatalogs.stop", () => pluginCatalogs.stop());
+      await finish("pluginCatalogs.drain", () => pluginCatalogs.drain());
       // Rows not yet retried stay in state.db; the next boot picks them up.
-      pluginCleanups.stop();
-      await pluginCleanups.drain().catch(() => {});
+      step("pluginCleanups.stop", () => pluginCleanups.stop());
+      await finish("pluginCleanups.drain", () => pluginCleanups.drain());
       // Disarm first so nothing new fires, then let an in-flight resume land
       // before the broker goes away under it.
-      resume.dispose();
-      await resume.drain().catch(() => {});
+      step("resume.dispose", () => resume.dispose());
+      await finish("resume.drain", () => resume.drain());
       // Releases every chat blocked in `chat_ask`. Before the broker goes away,
       // so a waiting session is told the answer is not coming rather than
       // hanging on a promise nothing is left to resolve.
@@ -520,17 +539,18 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // listeners should be gone before the broker's teardown floods the bus.
       // Placed MCP processes first, while the plugins whose transports carry
       // them are still up to deliver the stdin EOF that lets a browser close.
-      await mcpPlacement.dispose().catch(() => {});
-      await plugins.dispose().catch(() => {});
-      pluginShared?.close();
-      chatMessenger.dispose();
-      chatCompletionNotices.dispose();
-      terminalExitNotices.dispose();
-      await browserPreview.dispose().catch(() => {});
+      await finish("mcpPlacement.dispose", () => mcpPlacement.dispose());
+      await finish("plugins.dispose", () => plugins.dispose());
+      step("pluginShared.close", () => pluginShared?.close());
+      step("chatMessenger.dispose", () => chatMessenger.dispose());
+      step("chatCompletionNotices.dispose", () => chatCompletionNotices.dispose());
+      step("terminalExitNotices.dispose", () => terminalExitNotices.dispose());
+      await finish("browserPreview.dispose", () => browserPreview.dispose());
       // A sign-in CLI left running would hold its account's credentials file
       // open with nobody to finish it.
-      accountLogins.dispose();
-      await runner.stopAll().catch(log.swallow("sub-apps not all stopped"));
+      step("accountLogins.dispose", () => accountLogins.dispose());
+      await finish("runner.stopAll", () =>
+        runner.stopAll().catch(log.swallow("sub-apps not all stopped")));
       // ORDER IS LOAD-BEARING: this must read the broker's live sessions BEFORE
       // `dispose()` tears them down. Teardown overwrites every status with
       // `done` and empties every outbox, so one line later there is nothing left
@@ -540,27 +560,29 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // deliberate — a crash runs none of this and therefore, correctly, resumes
       // nothing. (The boot timer was disarmed at the top, with the provisional
       // capture.)
-      await restartResume.drain().catch(() => {});
-      await restartResume.capture(broker.interruptionSnapshot()).catch(log.swallow("restart tickets not written"));
-      await broker.dispose().catch(log.swallow("sessions not all closed"));
+      await finish("restartResume.drain", () => restartResume.drain());
+      await finish("restartResume.capture", () =>
+        restartResume.capture(broker.interruptionSnapshot()).catch(log.swallow("restart tickets not written")));
+      await finish("broker.dispose", () =>
+        broker.dispose().catch(log.swallow("sessions not all closed")));
       // After the broker: its sessions' shells were the agents' only clients.
-      await sshKeys.dispose().catch(() => {});
-      await harnesses.dispose().catch(() => {});
+      await finish("sshKeys.dispose", () => sshKeys.dispose());
+      await finish("harnesses.dispose", () => harnesses.dispose());
       // AFTER the broker: it is the thing still recording, and disarming the
       // flush earlier would strand the last turn's rows in the buffer. This only
       // flushes + disarms — the database handle belongs to `Store`, which closes
       // it in its own teardown.
-      metrics.dispose();
+      step("metrics.dispose", () => metrics.dispose());
       // After the final flush, so nothing is left for it to read; awaited so the
       // thread and its two connections are gone before `Store` closes the file
       // (an open handle makes `data/` unmovable on Windows).
-      await metricsReader.dispose().catch(() => {});
+      await finish("metricsReader.dispose", () => metricsReader.dispose());
       if (terminalSweep) clearInterval(terminalSweep);
       terminalSweep = undefined;
       // Before the shells are reaped below: a sweep landing mid-teardown would
       // run the idle reaper against a terminal service that is shutting down.
-      processTracker.stop();
-      procTableReader.dispose();
+      step("processTracker.stop", () => processTracker.stop());
+      step("procTableReader.dispose", () => procTableReader.dispose());
       // Kill any lingering persistent shells after the broker unwinds — flushing
       // their queued output first, because the tail of a transcript is usually
       // the part that explains why anyone is reading it.
@@ -571,7 +593,8 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // gets cut off and leaves a dev server holding its port. This stays for
       // the teardowns that don't come through there (a test's `dispose()`, an
       // embedded server), and `reap()` is idempotent.
-      await terminals.reap().catch(log.swallow("shells not all reaped"));
+      await finish("terminals.reap", () =>
+        terminals.reap().catch(log.swallow("shells not all reaped")));
       log.info("services disposed", { ms: Date.now() - disposing });
     },
   };

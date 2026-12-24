@@ -10,6 +10,8 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./e2e",
+  // Needs no server and shares one browser between workers: playwright.composer.config.ts.
+  testIgnore: "composer/**",
   fullyParallel: false,
   workers: 1,
   timeout: 90_000,

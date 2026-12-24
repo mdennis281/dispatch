@@ -33,6 +33,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, Copy, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "./ui/Button.js";
 import { LAYER } from "../lib/layers.js";
+import { reportRenderError } from "../lib/clientErrors.js";
 import { THEME_STORAGE_KEY } from "../stores/theme.js";
 
 const BUILD_VERSION = typeof __BUILD_VERSION__ === "string" ? __BUILD_VERSION__ : "dev";
@@ -74,6 +75,8 @@ class Boundary extends Component<Props, State> {
     // looking at the screen, and a bug report is usually written later from a
     // console copy-paste.
     console.error(`[dispatch] render error in ${this.props.scope}`, error, componentStack);
+    // And to the server log: a phone has no console to copy from.
+    reportRenderError(error, { where: this.props.scope, componentStack });
   }
 
   override render(): ReactNode {

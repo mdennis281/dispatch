@@ -1,0 +1,197 @@
+## a turn is running
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Auto"
+      - text: Auto
+    - button "effort Medium"
+      - text: effort Medium
+    - button "Model"
+      - text: Opus
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Stop"
+      - text: Stop
+    - button "Steer" [disabled]
+      - text: Steer
+    - button "Other send types"
+
+## Ctrl+Enter uses the default
+  ws {"type":"send-message","chatId":"chat_charlie","text":"steer it","effort":"medium","sendMode":"steer","clientId":"send-1"}
+
+## Shift+Enter queues
+  ws {"type":"send-message","chatId":"chat_charlie","text":"queue it","effort":"medium","sendMode":"queue","clientId":"send-2"}
+
+## Ctrl+Shift+Enter interrupts
+  ws {"type":"send-message","chatId":"chat_charlie","text":"interrupt it","effort":"medium","sendMode":"interrupt","clientId":"send-3"}
+
+## Enter is still a newline
+  editor:
+    <p>still here</p><p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    chat_charlie {"html":"<p>still here</p><p></p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: still here
+    + - paragraph
+    - - button "Steer" [disabled]
+    + - button "Steer"
+
+## open the other send types
+  focus:
+    composer: Other send types
+  screen:
+    + - menu:
+    +   - text: While this turn is running
+    +   - button "Steer Ctrl+↵"
+    +     - text: Steer Ctrl+↵
+    +   - button "Steer is the default" [disabled]
+    +   - button "Queue Shift+↵"
+    +     - text: Queue Shift+↵
+    +   - button "Make Queue the default"
+    +   - button "Interrupt Ctrl+Shift+↵"
+    +     - text: Interrupt Ctrl+Shift+↵
+    +   - button "Make Interrupt the default"
+
+## a row sends with that type
+  ws {"type":"send-message","chatId":"chat_charlie","text":"still here","effort":"medium","sendMode":"queue","clientId":"send-4"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    nothing
+  drafts:
+    (none)
+  screen:
+    - - paragraph: still here
+    - - paragraph
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Steer"
+    + - button "Steer" [disabled]
+    - - menu:
+    -   - text: While this turn is running
+    -   - button "Steer Ctrl+↵"
+    -     - text: Steer Ctrl+↵
+    -   - button "Steer is the default" [disabled]
+    -   - button "Queue Shift+↵"
+    -     - text: Queue Shift+↵
+    -   - button "Make Queue the default"
+    -   - button "Interrupt Ctrl+Shift+↵"
+    -     - text: Interrupt Ctrl+Shift+↵
+    -   - button "Make Interrupt the default"
+
+## pin Interrupt as the default
+  PUT /api/settings/send-mode {"mode":"interrupt"} -> 200
+  screen:
+    - - button "Steer" [disabled]
+    -   - text: Steer
+    + - button "Interrupt" [disabled]
+    +   - text: Interrupt
+    + - menu:
+    +   - text: While this turn is running
+    +   - button "Steer Ctrl+↵"
+    +     - text: Steer Ctrl+↵
+    +   - button "Make Steer the default"
+    +   - button "Queue Shift+↵"
+    +     - text: Queue Shift+↵
+    +   - button "Make Queue the default"
+    +   - button "Interrupt Ctrl+Shift+↵"
+    +     - text: Interrupt Ctrl+Shift+↵
+    +   - button "Interrupt is the default" [disabled]
+
+## close the menu and send with the new default
+  ws {"type":"send-message","chatId":"chat_charlie","text":"by the new default","effort":"medium","sendMode":"interrupt","clientId":"send-5"}
+  focus:
+    the box
+  screen:
+    - - menu:
+    -   - text: While this turn is running
+    -   - button "Steer Ctrl+↵"
+    -     - text: Steer Ctrl+↵
+    -   - button "Make Steer the default"
+    -   - button "Queue Shift+↵"
+    -     - text: Queue Shift+↵
+    -   - button "Make Queue the default"
+    -   - button "Interrupt Ctrl+Shift+↵"
+    -     - text: Interrupt Ctrl+Shift+↵
+    -   - button "Interrupt is the default" [disabled]
+
+## the button uses it too
+  ws {"type":"send-message","chatId":"chat_charlie","text":"by the button","effort":"medium","sendMode":"interrupt","clientId":"send-6"}
+  focus:
+    composer: Interrupt
+
+## a refused pin goes back and says so
+  PUT /api/settings/send-mode {"mode":"queue"} -> 409
+  focus:
+    nothing
+  screen:
+    + - alert: settings are read-only today
+    + - menu:
+    +   - text: While this turn is running
+    +   - button "Steer Ctrl+↵"
+    +     - text: Steer Ctrl+↵
+    +   - button "Make Steer the default"
+    +   - button "Queue Shift+↵"
+    +     - text: Queue Shift+↵
+    +   - button "Make Queue the default"
+    +   - button "Interrupt Ctrl+Shift+↵"
+    +     - text: Interrupt Ctrl+Shift+↵
+    +   - button "Interrupt is the default" [disabled]
+
+## sending clears the message
+  ws {"type":"send-message","chatId":"chat_charlie","text":"clears the error","effort":"medium","sendMode":"interrupt","clientId":"send-7"}
+  focus:
+    the box
+  screen:
+    - - alert: settings are read-only today
+    - - menu:
+    -   - text: While this turn is running
+    -   - button "Steer Ctrl+↵"
+    -     - text: Steer Ctrl+↵
+    -   - button "Make Steer the default"
+    -   - button "Queue Shift+↵"
+    -     - text: Queue Shift+↵
+    -   - button "Make Queue the default"
+    -   - button "Interrupt Ctrl+Shift+↵"
+    -     - text: Interrupt Ctrl+Shift+↵
+    -   - button "Interrupt is the default" [disabled]
+
+## two steering, one waiting
+  screen:
+    + - text: 2 steering messages will inject into the current turn
+    + - text: 1 waiting message will send when this turn finishes
+
+## one steering, two waiting
+  screen:
+    - - text: 2 steering messages will inject into the current turn
+    - - text: 1 waiting message will send when this turn finishes
+    + - text: 1 steering message will inject into the current turn
+    + - text: 2 waiting messages will send when this turn finishes
+
+## Stop
+  ws {"type":"interrupt","chatId":"chat_charlie"}
+  focus:
+    composer: Stop
+
+## the turn ends
+  focus:
+    nothing
+  screen:
+    - - text: 1 steering message will inject into the current turn
+    - - text: 2 waiting messages will send when this turn finishes
+    - - button "Stop"
+    -   - text: Stop
+    - - button "Interrupt" [disabled]
+    -   - text: Interrupt
+    - - button "Other send types"
+    + - button "Send" [disabled]
+    +   - text: Send

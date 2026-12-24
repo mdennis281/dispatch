@@ -1,0 +1,119 @@
+## an upload is refused
+  POST /api/chats/chat_alpha/assets {"data":"data:image/png;base64,(46 chars)","mimeType":"image/png","filename":"huge.png"} -> 413
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    the box
+  drafts:
+    (none)
+  screen:
+    - alert: "Couldn't attach huge.png: too big for the fixture"
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+
+## a slow upload clears the error and shows a spinner
+  screen:
+    - - alert: "Couldn't attach huge.png: too big for the fixture"
+    + - text: uploading…
+
+## nothing sends while it is going up
+  editor:
+    <p>wait for it</p>
+  drafts:
+    chat_alpha {"html":"<p>wait for it</p>","images":[]}
+  screen:
+    - - paragraph: Message agent — Ctrl+↵ to send
+    + - paragraph: wait for it
+
+## it lands
+  POST /api/chats/chat_alpha/assets {"data":"data:image/png;base64,(46 chars)","mimeType":"image/png","filename":"slow.png"} -> 200
+  drafts:
+    chat_alpha {"html":"<p>wait for it</p>","images":[{"id":"asset_2","path":"assets/2-slow.png","mimeType":"image/png","alt":"slow.png","width":24,"height":16}]}
+  screen:
+    - - text: uploading…
+    + - button "Edit image"
+    +   - img "slow.png"
+    + - text: slow.png 24×16
+    + - button "remove attachment"
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## now it sends
+  ws {"type":"send-message","chatId":"chat_alpha","text":"wait for it","images":[{"id":"asset_2","path":"assets/2-slow.png","mimeType":"image/png","alt":"slow.png","width":24,"height":16}],"effort":"high","sendMode":"steer","clientId":"send-1"}
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  drafts:
+    (none)
+  screen:
+    - - button "Edit image"
+    -   - img "slow.png"
+    - - text: slow.png 24×16
+    - - button "remove attachment"
+    - - paragraph: wait for it
+    + - paragraph: Message agent — Ctrl+↵ to send
+    - - button "Send"
+    + - button "Send" [disabled]
+
+## start another and leave for Bravo
+  screen:
+    - - button "Mode — Edit"
+    -   - text: Edit
+    - - button "effort High"
+    -   - text: effort High
+    + - button "Mode — Auto · built-in"
+    +   - text: Auto
+    + - button "effort Medium"
+    +   - text: effort Medium
+    -   - text: Sonnet
+    +   - text: Default
+
+## it lands while Bravo is open
+  POST /api/chats/chat_alpha/assets {"data":"data:image/png;base64,(46 chars)","mimeType":"image/png","filename":"left-behind.png"} -> 200
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_3","path":"assets/3-left-behind.png","mimeType":"image/png","alt":"left-behind.png","width":24,"height":16}]}
+
+## and is waiting in Alpha
+  screen:
+    + - button "Edit image"
+    +   - img "left-behind.png"
+    + - text: left-behind.png 24×16
+    + - button "remove attachment"
+    - - button "Mode — Auto · built-in"
+    -   - text: Auto
+    - - button "effort Medium"
+    -   - text: effort Medium
+    + - button "Mode — Edit"
+    +   - text: Edit
+    + - button "effort High"
+    +   - text: effort High
+    -   - text: Default
+    +   - text: Sonnet
+    - - button "Send" [disabled]
+    + - button "Send"
+
+## a folder is refused, the file beside it attached
+  POST /api/chats/chat_alpha/assets {"data":"data:text/markdown;base64,(38 chars)","mimeType":"text/markdown","filename":"beside.md"} -> 200
+  drafts:
+    chat_alpha {"html":"","images":[{"id":"asset_3","path":"assets/3-left-behind.png","mimeType":"image/png","alt":"left-behind.png","width":24,"height":16},{"id":"asset_4","path":"assets/4-beside.md","mimeType":"text/markdown","alt":"beside.md"}]}
+  screen:
+    + - text: beside.md MD
+    + - button "remove attachment"
+    + - alert: Folders can't be attached — drop the files inside.
+
+## two folders and nothing else
+  screen:
+    - - alert: Folders can't be attached — drop the files inside.
+    + - alert: Folders can't be attached — drop the files inside (2 folders skipped).

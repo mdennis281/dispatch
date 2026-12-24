@@ -44,9 +44,9 @@
       "count": 1
     }
   },
-  "packages/client/src/components/chat/Composer.tsx": {
+  "packages/client/src/components/chat/composer/useComposerDraft.ts": {
     "react-hooks/exhaustive-deps": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/client/src/components/chat/rows/MediaViewer.tsx": {

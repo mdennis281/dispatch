@@ -1,0 +1,806 @@
+## root
+  editor:
+    <p data-placeholder="Message agent — Ctrl+↵ to send" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    composer: Composer options
+  drafts:
+    (none)
+  screen:
+    - paragraph: Message agent — Ctrl+↵ to send
+    - status
+    - button "Attach"
+    - button "Dictate — tap to toggle, hold to talk (F9)"
+    - button "Mode — Edit"
+      - text: Edit
+    - button "effort High"
+      - text: effort High
+    - button "Model"
+      - text: Sonnet
+    - button "Persona — off"
+    - button "Composer options"
+    - button "Context window": —
+    - button "Send" [disabled]
+      - text: Send
+    - menu:
+      - button "Attach files / path"
+        - text: Attach files / path
+      - button "Dictate microphone"
+        - text: Dictate microphone
+      - button "Mode & posture Edit"
+        - text: Mode & posture Edit
+      - button "Effort High"
+      - button "Model Sonnet"
+        - text: Model Sonnet
+      - button "Persona off"
+        - text: Persona off
+      - button "Context —"
+        - text: Context —
+      - button "Speak replies off"
+        - text: Speak replies off
+      - button "Composer controls… all shown"
+        - text: Composer controls… all shown
+
+## into attach
+  focus:
+    menu: Attach files…upload
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Attach
+    +   - button "Attach files… upload"
+    +     - text: Attach files… upload
+    +   - button "Insert file path… as text"
+    +     - text: Insert file path… as text
+
+## out of attach
+  focus:
+    nothing
+  screen:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Attach
+    -   - button "Attach files… upload"
+    -     - text: Attach files… upload
+    -   - button "Insert file path… as text"
+    -     - text: Insert file path… as text
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## into mode
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Mode & posture
+    +   - button "Use default · Auto built-in"
+    +     - text: Use default · Auto built-in
+    +   - text: Mode
+    +   - button "Default"
+    +     - text: Default
+    +   - button "Plan"
+    +     - text: Plan
+    +   - button "Auto"
+    +     - text: Auto
+    +   - button "Edit"
+    +     - text: Edit
+    +   - text: Permission posture
+    +   - button "Careful reviewer plan"
+    +     - text: Careful reviewer plan
+    +   - button "Don't ask no prompts"
+    +     - text: Don't ask no prompts
+    +   - button "Bypass yolo"
+    +     - text: Bypass yolo
+
+## out of mode
+  screen:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Mode & posture
+    -   - button "Use default · Auto built-in"
+    -     - text: Use default · Auto built-in
+    -   - text: Mode
+    -   - button "Default"
+    -     - text: Default
+    -   - button "Plan"
+    -     - text: Plan
+    -   - button "Auto"
+    -     - text: Auto
+    -   - button "Edit"
+    -     - text: Edit
+    -   - text: Permission posture
+    -   - button "Careful reviewer plan"
+    -     - text: Careful reviewer plan
+    -   - button "Don't ask no prompts"
+    -     - text: Don't ask no prompts
+    -   - button "Bypass yolo"
+    -     - text: Bypass yolo
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## into effort
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Effort
+    +   - button "Use default · Medium built-in"
+    +     - text: Use default · Medium built-in
+    +   - button "Low fast"
+    +   - button "Medium"
+    +   - button "High"
+    +     - text: High
+    +   - button "Extra high"
+    +   - button "Max deepest"
+
+## out of effort
+  screen:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Effort
+    -   - button "Use default · Medium built-in"
+    -     - text: Use default · Medium built-in
+    -   - button "Low fast"
+    -   - button "Medium"
+    -   - button "High"
+    -     - text: High
+    -   - button "Extra high"
+    -   - button "Max deepest"
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## into model
+  GET /api/subscriptions -> 200
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Model Provider
+    +   - button "claude Personal"
+    +     - text: claude
+    +     - text: Personal
+    +   - button "codex 1.2.3"
+    +     - text: codex 1.2.3
+    +   - button "goose not installed" [disabled]
+    +     - text: goose not installed
+    +   - text: Model · Claude Code
+    +   - button "Use default · Provider default provider"
+    +     - text: Use default · Provider default provider
+    +   - button "Default recommended"
+    +     - text: Default recommended
+    +   - button "Opus deepest"
+    +     - text: Opus deepest
+    +   - button "Sonnet balanced"
+    +     - text: Sonnet
+    +     - text: balanced
+    +   - button "Haiku fast"
+    +     - text: Haiku fast
+
+## into its accounts
+  GET /api/subscriptions -> 200
+  screen:
+    -   - text: Model Provider
+    -   - button "claude Personal"
+    -     - text: claude
+    +   - text: Model
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Claude Code account
+    +   - button "Personal default"
+    -   - button "codex 1.2.3"
+    -     - text: codex 1.2.3
+    -   - button "goose not installed" [disabled]
+    -     - text: goose not installed
+    -   - text: Model · Claude Code
+    -   - button "Use default · Provider default provider"
+    -     - text: Use default · Provider default provider
+    -   - button "Default recommended"
+    -     - text: Default recommended
+    -   - button "Opus deepest"
+    -     - text: Opus deepest
+    -   - button "Sonnet balanced"
+    -     - text: Sonnet
+    -     - text: balanced
+    -   - button "Haiku fast"
+    -     - text: Haiku fast
+    +     - text: default
+    +   - button "Work"
+    +     - text: Work
+    +   - button "Expired not logged in" [disabled]
+    +     - text: Expired not logged in
+
+## out of the accounts
+  screen:
+    -   - text: Model
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Claude Code account
+    -   - button "Personal default"
+    +   - text: Model Provider
+    +   - button "claude Personal"
+    +     - text: claude
+    -     - text: default
+    -   - button "Work"
+    -     - text: Work
+    -   - button "Expired not logged in" [disabled]
+    -     - text: Expired not logged in
+    +   - button "codex 1.2.3"
+    +     - text: codex 1.2.3
+    +   - button "goose not installed" [disabled]
+    +     - text: goose not installed
+    +   - text: Model · Claude Code
+    +   - button "Use default · Provider default provider"
+    +     - text: Use default · Provider default provider
+    +   - button "Default recommended"
+    +     - text: Default recommended
+    +   - button "Opus deepest"
+    +     - text: Opus deepest
+    +   - button "Sonnet balanced"
+    +     - text: Sonnet
+    +     - text: balanced
+    +   - button "Haiku fast"
+    +     - text: Haiku fast
+
+## out of model
+  screen:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Model Provider
+    -   - button "claude Personal"
+    -     - text: claude
+    -     - text: Personal
+    -   - button "codex 1.2.3"
+    -     - text: codex 1.2.3
+    -   - button "goose not installed" [disabled]
+    -     - text: goose not installed
+    -   - text: Model · Claude Code
+    -   - button "Use default · Provider default provider"
+    -     - text: Use default · Provider default provider
+    -   - button "Default recommended"
+    -     - text: Default recommended
+    -   - button "Opus deepest"
+    -     - text: Opus deepest
+    -   - button "Sonnet balanced"
+    -     - text: Sonnet
+    -     - text: balanced
+    -   - button "Haiku fast"
+    -     - text: Haiku fast
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## into persona
+  GET /api/projects/proj/personas -> 200
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Persona Applies to the next turn
+    +   - button "Off"
+    +     - text: "Off"
+    +   - button "Product owner global"
+    +     - text: Product owner global
+    +   - button "Sceptic project"
+    +     - text: Sceptic project
+    +   - button "Configure a persona…"
+    +     - text: Configure a persona…
+
+## out of persona
+  screen:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Persona Applies to the next turn
+    -   - button "Off"
+    -     - text: "Off"
+    -   - button "Product owner global"
+    -     - text: Product owner global
+    -   - button "Sceptic project"
+    -     - text: Sceptic project
+    -   - button "Configure a persona…"
+    -     - text: Configure a persona…
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## into context
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Context Context window 0% 0 / 200k Live breakdown unavailable — run a turn, then reopen.
+    +   - button "Compact context Summarize the conversation, keep going smaller"
+    +     - text: Compact context Summarize the conversation, keep going smaller
+    +   - button "Clear context Reset the model's window; transcript is kept"
+    +     - text: Clear context Reset the model's window; transcript is kept
+
+## out of context
+  screen:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Context Context window 0% 0 / 200k Live breakdown unavailable — run a turn, then reopen.
+    -   - button "Compact context Summarize the conversation, keep going smaller"
+    -     - text: Compact context Summarize the conversation, keep going smaller
+    -   - button "Clear context Reset the model's window; transcript is kept"
+    -     - text: Clear context Reset the model's window; transcript is kept
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## into customize
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Composer controls Show in composer
+    +   - button "Attach upload files / insert a path"
+    +     - text: Attach upload files / insert a path
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Mode & posture Plan / Auto / Edit · bypass"
+    +     - text: Mode & posture Plan / Auto / Edit · bypass
+    +   - button "Effort reasoning depth"
+    +     - text: Effort reasoning depth
+    +   - button "Model provider · account · model"
+    +     - text: Model provider · account · model
+    +   - button "Persona chat role"
+    +     - text: Persona chat role
+    +   - button "Context meter window usage"
+    +     - text: Context meter window usage
+
+## out of customize
+  screen:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Composer controls Show in composer
+    -   - button "Attach upload files / insert a path"
+    -     - text: Attach upload files / insert a path
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    -   - button "Mode & posture Plan / Auto / Edit · bypass"
+    -     - text: Mode & posture Plan / Auto / Edit · bypass
+    -   - button "Effort reasoning depth"
+    -     - text: Effort reasoning depth
+    -   - button "Model provider · account · model"
+    -     - text: Model provider · account · model
+    -   - button "Persona chat role"
+    -     - text: Persona chat role
+    -   - button "Context meter window usage"
+    -     - text: Context meter window usage
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies off"
+    +     - text: Speak replies off
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## speak replies
+  focus:
+    menu: Speak repliesBrowser voice
+  screen:
+    -   - button "Speak replies off"
+    -     - text: Speak replies off
+    +   - button "Speak replies Browser voice"
+    +     - text: Speak replies Browser voice
+
+## hide Effort and Persona
+  focus:
+    menu: Personachat role
+  screen:
+    - - button "effort High"
+    -   - text: effort High
+    - - button "Persona — off"
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Composer controls Show in composer
+    +   - button "Attach upload files / insert a path"
+    +     - text: Attach upload files / insert a path
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies Browser voice"
+    -     - text: Speak replies Browser voice
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Mode & posture Plan / Auto / Edit · bypass"
+    +     - text: Mode & posture Plan / Auto / Edit · bypass
+    +   - button "Effort reasoning depth"
+    +   - button "Model provider · account · model"
+    +     - text: Model provider · account · model
+    +   - button "Persona chat role"
+    +   - button "Context meter window usage"
+    +     - text: Context meter window usage
+    +   - button "Show all"
+    +     - text: Show all
+
+## reopen: starts at the root, says two are hidden
+  focus:
+    composer: Composer options
+  screen:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Composer controls Show in composer
+    -   - button "Attach upload files / insert a path"
+    -     - text: Attach upload files / insert a path
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    -   - button "Mode & posture Plan / Auto / Edit · bypass"
+    -     - text: Mode & posture Plan / Auto / Edit · bypass
+    -   - button "Effort reasoning depth"
+    -   - button "Model provider · account · model"
+    -     - text: Model provider · account · model
+    -   - button "Persona chat role"
+    -   - button "Context meter window usage"
+    -     - text: Context meter window usage
+    -   - button "Show all"
+    -     - text: Show all
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "Speak replies Browser voice"
+    +     - text: Speak replies Browser voice
+    +   - button "Composer controls… 2 hidden"
+    +     - text: Composer controls… 2 hidden
+
+## pick an effort from in here
+  ws {"type":"set-effort","chatId":"chat_alpha","effort":"max"}
+  focus:
+    nothing
+  screen:
+    - - menu:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "Speak replies Browser voice"
+    -     - text: Speak replies Browser voice
+    -   - button "Composer controls… 2 hidden"
+    -     - text: Composer controls… 2 hidden
+
+## hidden across a reload
+  GET /api/subscriptions -> 200
+  GET /api/projects/proj/personas -> 200
+  GET /api/models?harness=claude -> 200
+  GET /api/projects/proj/personas -> 200
+  GET /api/models?harness=claude -> 200
+  focus:
+    the box
+
+## show all
+  focus:
+    nothing
+  screen:
+    + - button "effort High"
+    +   - text: effort High
+    + - button "Persona — off"
+    + - menu:
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Composer controls Show in composer
+    +   - button "Attach upload files / insert a path"
+    +     - text: Attach upload files / insert a path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Plan / Auto / Edit · bypass"
+    +     - text: Mode & posture Plan / Auto / Edit · bypass
+    +   - button "Effort reasoning depth"
+    +     - text: Effort reasoning depth
+    +   - button "Model provider · account · model"
+    +     - text: Model provider · account · model
+    +   - button "Persona chat role"
+    +     - text: Persona chat role
+    +   - button "Context meter window usage"
+    +     - text: Context meter window usage
+
+## a plugin adds two controls
+  screen:
+    + - text: "[menu][action]"
+    - - menu:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Composer controls Show in composer
+    -   - button "Attach upload files / insert a path"
+    -     - text: Attach upload files / insert a path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Plan / Auto / Edit · bypass"
+    -     - text: Mode & posture Plan / Auto / Edit · bypass
+    -   - button "Effort reasoning depth"
+    -     - text: Effort reasoning depth
+    -   - button "Model provider · account · model"
+    -     - text: Model provider · account · model
+    -   - button "Persona chat role"
+    -     - text: Persona chat role
+    -   - button "Context meter window usage"
+    -     - text: Context meter window usage
+
+## both are rows in the menu
+  focus:
+    composer: Composer options
+  screen:
+    + - menu:
+    +   - button "Attach files / path"
+    +     - text: Attach files / path
+    +   - button "Dictate microphone"
+    +     - text: Dictate microphone
+    +   - button "Mode & posture Edit"
+    +     - text: Mode & posture Edit
+    +   - button "Effort High"
+    +   - button "Model Sonnet"
+    +     - text: Model Sonnet
+    +   - button "Persona off"
+    +     - text: Persona off
+    +   - button "Context —"
+    +     - text: Context —
+    +   - button "* Demo menu from a plugin"
+    +   - button "* Demo action from a plugin"
+    +   - button "Speak replies Browser voice"
+    +     - text: Speak replies Browser voice
+    +   - button "Composer controls… all shown"
+    +     - text: Composer controls… all shown
+
+## one drills in
+  focus:
+    nothing
+  screen:
+    -   - button "Attach files / path"
+    -     - text: Attach files / path
+    -   - button "Dictate microphone"
+    -     - text: Dictate microphone
+    -   - button "Mode & posture Edit"
+    -     - text: Mode & posture Edit
+    -   - button "Effort High"
+    -   - button "Model Sonnet"
+    -     - text: Model Sonnet
+    -   - button "Persona off"
+    -     - text: Persona off
+    -   - button "Context —"
+    -     - text: Context —
+    -   - button "* Demo menu from a plugin"
+    -   - button "* Demo action from a plugin"
+    -   - button "Speak replies Browser voice"
+    -     - text: Speak replies Browser voice
+    -   - button "Composer controls… all shown"
+    -     - text: Composer controls… all shown
+    +   - button "Back"
+    +     - text: Back
+    +   - text: Demo menu The plugin's own menu.
+
+## the other runs and closes
+  screen:
+    - - menu:
+    -   - button "Back"
+    -     - text: Back
+    -   - text: Demo menu The plugin's own menu.
+
+## the plugin's action
+  ran
+
+## it goes away again
+  screen:
+    - - text: "[menu][action]"
+    + - text: "[menu]"

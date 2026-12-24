@@ -323,7 +323,7 @@ function LogViewer() {
               mono
               value={filters.scope}
               onChange={(e) => set("scope", e.target.value)}
-              placeholder="scope, e.g. exec,broker"
+              placeholder="scope, e.g. exec,client"
               aria-label="Scopes"
               className="min-w-0 flex-1 basis-full sm:basis-40"
             />
