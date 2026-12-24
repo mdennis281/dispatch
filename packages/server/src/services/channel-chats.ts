@@ -43,6 +43,7 @@
  *     as the sidebar's reap: a hidden chat must not keep a `pnpm dev` running
  *     where nobody can see it.
  */
+import { HttpError } from "@dispatch/shared";
 import type { Chat, Effort, HarnessKind, IntegrationTrust, PermissionMode } from "@dispatch/shared";
 import type { PeerSendResult } from "./chat-messenger.js";
 
@@ -78,13 +79,9 @@ export interface ChannelChat {
 }
 
 /** A refusal the caller caused — a 4xx on REST, a non-error answer on MCP. */
-export class ChannelChatRefusal extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-  ) {
-    super(message);
-    this.name = "ChannelChatRefusal";
+export class ChannelChatRefusal extends HttpError {
+  constructor(message: string, status = 400) {
+    super(status, message);
   }
 }
 

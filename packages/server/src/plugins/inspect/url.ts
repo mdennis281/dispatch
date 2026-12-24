@@ -17,16 +17,13 @@
  * shorthand is rewritten to its https clone URL rather than refused, because
  * that is what people copy from the green button.
  */
+import { HttpError } from "@dispatch/shared";
 import type { PluginRefKind, RemoteRefs } from "@dispatch/shared";
 
-export class PluginInspectError extends Error {
-  constructor(
-    message: string,
-    /** HTTP status the route answers with: 400 bad input, 404 not found, 413 too big, 502 upstream, 504 timeout. */
-    readonly status = 400,
-  ) {
-    super(message);
-    this.name = "PluginInspectError";
+export class PluginInspectError extends HttpError {
+  /** `status`: 400 bad input, 404 not found, 413 too big, 502 upstream, 504 timeout. */
+  constructor(message: string, status = 400) {
+    super(status, message);
   }
 }
 

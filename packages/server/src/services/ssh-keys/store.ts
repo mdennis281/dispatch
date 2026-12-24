@@ -39,6 +39,7 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod";
 import {
+  HttpError,
   type SshGrantScope,
   type SshKeyCreate,
   type SshKeyGrant,
@@ -104,12 +105,9 @@ export class SshKeyNameTaken extends Error {
 }
 
 /** Thrown for a request the caller got wrong (→ 400/404), as opposed to an I/O failure. */
-export class SshKeyError extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 404 | 409 = 400,
-  ) {
-    super(message);
+export class SshKeyError extends HttpError {
+  constructor(message: string, status: 400 | 404 | 409 = 400) {
+    super(status, message);
   }
 }
 

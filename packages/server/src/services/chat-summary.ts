@@ -20,6 +20,7 @@
  * payloads, no subagent internals, no thinking. Long chats keep their opening
  * ask and their most recent stretch; the middle is elided and the model is told.
  */
+import { HttpError } from "@dispatch/shared";
 import type { ChatMessage, HarnessKind } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { ProviderUnavailableError, type HarnessRegistry } from "../harness/index.js";
@@ -54,13 +55,12 @@ export interface ChatSummaryServiceOptions {
   now?: () => number;
 }
 
-export class SummaryRateLimitError extends Error {
+export class SummaryRateLimitError extends HttpError {
   constructor(
     readonly retryAfterMs: number,
     limit: number,
   ) {
-    super(`Summary limit reached (${limit} per hour) — try again in ${Math.ceil(retryAfterMs / 60_000)} min, or re-ask about a chat that has not changed (cached answers are free).`);
-    this.name = "SummaryRateLimitError";
+    super(429, `Summary limit reached (${limit} per hour) — try again in ${Math.ceil(retryAfterMs / 60_000)} min, or re-ask about a chat that has not changed (cached answers are free).`);
   }
 }
 

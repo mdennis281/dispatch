@@ -23,6 +23,7 @@
  * say why nothing came back.
  */
 import {
+  HttpError,
   providerFor,
   subscriptionFor,
   type CommitMessageAvailability,
@@ -50,11 +51,11 @@ export type CommitSettings = SubscriptionSettings & {
 };
 
 /** Thrown by {@link CommitMessageService.generate} when no provider can draft. */
-export class NoCommitProviderError extends Error {
+export class NoCommitProviderError extends HttpError {
   readonly code = "no_provider";
   constructor(reason: string) {
-    super(reason);
-    this.name = "NoCommitProviderError";
+    // 409, not 502: nothing upstream failed, there is nothing to ask.
+    super(409, reason, { detail: { code: "no_provider" } });
   }
 }
 

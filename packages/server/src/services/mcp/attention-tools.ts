@@ -16,6 +16,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { textResult } from "./tool-result.js";
 import * as z from "zod";
 import {
+  HttpError,
   AttentionItemSchema,
   DISMISSIBLE_ATTENTION_KINDS,
   formatLocalTime,
@@ -98,14 +99,13 @@ export interface AttentionAnswerResult {
  * carries it, or "exists in another project, and is a question" would leak
  * through the difference from a genuinely unknown id.
  */
-export class AttentionAnswerError extends Error {
+export class AttentionAnswerError extends HttpError {
   constructor(
-    readonly status: 400 | 404 | 409,
+    status: 400 | 404 | 409,
     message: string,
     readonly kind?: AttentionItem["kind"],
   ) {
-    super(message);
-    this.name = "AttentionAnswerError";
+    super(status, message, kind ? { detail: { kind } } : {});
   }
 }
 

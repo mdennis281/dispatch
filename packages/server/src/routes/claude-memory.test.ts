@@ -55,6 +55,6 @@ it("answers every route as absent while the Claude plugin is off", async () => {
   const del = await app.inject({ method: "DELETE", url: "/api/projects/p1/claude-memory/MEMORY.md" });
   for (const res of [list, put, del]) {
     expect(res.statusCode).toBe(404);
-    expect(res.json()).toEqual({ error: "the Claude provider is not enabled" });
+    expect(res.json()).toMatchObject({ error: "the Claude provider is not enabled" });
   }
 });

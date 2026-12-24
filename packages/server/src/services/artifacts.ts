@@ -19,6 +19,7 @@ import { copyFile, readdir, readFile, rename, rm, stat, utimes, writeFile, mkdir
 import { join } from "node:path";
 import { nanoid } from "nanoid";
 import {
+  HttpError,
   ARTIFACT_ASSET_MAX_BYTES,
   ARTIFACT_ASSETS_MAX_BYTES,
   ARTIFACT_ASSETS_MAX_FILES,
@@ -53,14 +54,21 @@ const ARTIFACT_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 export type ArtifactErrorCode = "not_found" | "expired" | "too_large" | "edit_failed" | "invalid";
 
-export class ArtifactError extends Error {
+const ARTIFACT_ERROR_STATUS: Record<ArtifactErrorCode, number> = {
+  not_found: 404,
+  expired: 410,
+  too_large: 413,
+  edit_failed: 400,
+  invalid: 400,
+};
+
+export class ArtifactError extends HttpError {
   constructor(
     readonly code: ArtifactErrorCode,
     message: string,
     readonly expiredAt?: number,
   ) {
-    super(message);
-    this.name = "ArtifactError";
+    super(ARTIFACT_ERROR_STATUS[code], message, expiredAt === undefined ? {} : { detail: { expiredAt } });
   }
 }
 

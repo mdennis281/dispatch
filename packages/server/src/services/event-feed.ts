@@ -23,6 +23,7 @@
  * Nothing here can take the bus down: every handler catches and logs.
  */
 import {
+  HttpError,
   INTEGRATION_EVENT_SCOPES,
   INTEGRATION_EVENT_TYPES,
   INTEGRATION_EVENT_PAGE_DEFAULT,
@@ -50,10 +51,9 @@ export const EVENT_TEXT_CLIP = 600;
 const PRUNE_EVERY = 200;
 
 /** A cursor the feed cannot honour — the caller's mistake, so a 400 / tool error. */
-export class EventCursorError extends Error {
+export class EventCursorError extends HttpError {
   constructor(message: string) {
-    super(message);
-    this.name = "EventCursorError";
+    super(400, message);
   }
 }
 

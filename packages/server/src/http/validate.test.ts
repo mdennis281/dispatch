@@ -1,0 +1,93 @@
+/** What a caller is told when a request does not parse: the field and the fault, never a zod dump. */
+import { describe, expect, it } from "vitest";
+import * as z from "zod";
+import {
+  optionalText,
+  parseBody,
+  parseParams,
+  parseQuery,
+  queryFlag,
+  queryNumber,
+  requiredText,
+  ValidationError,
+} from "./validate.js";
+
+const refusal = (run: () => unknown): string => {
+  try {
+    run();
+  } catch (err) {
+    expect(err).toBeInstanceOf(ValidationError);
+    expect((err as ValidationError).status).toBe(400);
+    return (err as Error).message;
+  }
+  throw new Error("nothing was refused");
+};
+const body = (schema: z.ZodType, value: unknown): string => refusal(() => parseBody({ body: value }, schema));
+
+describe("the sentence for a refused request", () => {
+  const Run = z.object({ chatId: requiredText, name: requiredText, tags: z.array(z.string()).min(1).optional() });
+
+  it("names a missing field the way the hand-written checks did, and groups several", () => {
+    expect(body(Run, { chatId: "c1" })).toBe("name required");
+    expect(body(Run, { chatId: "c1", name: "  " })).toBe("name required");
+    expect(body(Run, { chatId: "c1", name: null })).toBe("name required");
+    expect(body(Run, undefined)).toBe("chatId and name required");
+    expect(body(Run, { chatId: "c1", name: "x", tags: [] })).toBe("tags required");
+  });
+
+  it("says what a field of the wrong kind has to be, down to the element", () => {
+    expect(body(Run, { chatId: "c1", name: 7 })).toBe("name must be text");
+    expect(body(Run, { chatId: "c1", name: "x", tags: ["a", 2] })).toBe("tags[1] must be text");
+    expect(body(z.object({ op: z.enum(["fetch", "pull", "push"]) }), { op: "clone" })).toBe("op must be fetch, pull or push");
+    expect(body(z.object({ on: z.boolean() }), { on: "yes" })).toBe("on must be true or false");
+    expect(body(z.object({ n: z.number().int().max(5) }), { n: 1.5 })).toBe("n must be a whole number");
+    expect(body(z.object({ n: z.number().max(5) }), { n: 9 })).toBe("n must be at most 5");
+    expect(body(z.object({ s: z.string().min(12) }), { s: "short" })).toBe("s must be at least 12 characters");
+    expect(body(z.object({ u: z.union([z.string(), z.number()]) }), { u: true })).toBe("u is not valid");
+    expect(body(z.strictObject({ a: z.string().optional() }), { b: 1 })).toBe("the request body has unknown field b");
+    expect(body(Run, "hello")).toBe("the request body must be an object");
+  });
+
+  it("uses a schema's own words where it has them", () => {
+    const Hook = z.object({ url: z.string().refine((v) => v.startsWith("https:"), { error: "must be an https URL" }) });
+    expect(body(Hook, { url: "http://x" })).toBe("url must be an https URL");
+    const Sha = z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/, { error: "Give the full 40-character commit." }) });
+    expect(body(Sha, { sha: "abc" })).toBe("sha: Give the full 40-character commit.");
+  });
+
+  it("stays a sentence however much is wrong, and never prints zod's JSON", () => {
+    const Many = z.object({ a: z.string(), b: z.string(), c: z.string(), d: z.string(), e: z.string() });
+    const said = body(Many, { a: 1, b: 2, c: 3, d: 4, e: 5 });
+    expect(said).toBe("a must be text; b must be text; c must be text; and 2 more");
+    expect(said).not.toMatch(/[{[\n]/);
+  });
+});
+
+describe("query coercers", () => {
+  const Q = z.object({ purge: queryFlag.optional(), limit: queryNumber({ min: 1, int: true }), ref: optionalText });
+  const read = (query: Record<string, unknown>) => parseQuery({ query }, Q);
+
+  it("reads a flag as exactly 1, true, 0 or false", () => {
+    expect(["1", "true", "0", "false"].map((purge) => read({ purge }).purge)).toEqual([true, true, false, false]);
+    expect(read({}).purge).toBeUndefined();
+    expect(refusal(() => read({ purge: "yes" }))).toBe("purge must be true or false");
+  });
+
+  it("reads a number, treats empty as absent, and refuses what is not one", () => {
+    expect(read({ limit: "25" }).limit).toBe(25);
+    expect(read({ limit: "" }).limit).toBeUndefined();
+    expect(read({}).limit).toBeUndefined();
+    expect(refusal(() => read({ limit: "ten" }))).toBe("limit must be a number");
+    expect(refusal(() => read({ limit: "0" }))).toBe("limit must be at least 1");
+    expect(refusal(() => read({ limit: "1.5" }))).toBe("limit must be a whole number");
+  });
+
+  it("refuses a repeated key, which arrives as a list", () => {
+    expect(refusal(() => read({ ref: ["a", "b"] }))).toBe("ref must be text");
+    expect(read({ ref: "" }).ref).toBeUndefined();
+  });
+
+  it("reads path params the same way", () => {
+    expect(parseParams({ params: { id: "t1" } }, z.object({ id: requiredText }))).toEqual({ id: "t1" });
+  });
+});
