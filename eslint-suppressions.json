@@ -179,6 +179,11 @@
       "count": 1
     }
   },
+  "packages/server/src/services/broker/plugin-approvals.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
   "packages/server/src/services/chat-creation.test.ts": {
     "prefer-const": {
       "count": 1
@@ -253,9 +258,6 @@
   "packages/server/src/services/session-broker.ts": {
     "no-case-declarations": {
       "count": 7
-    },
-    "prefer-const": {
-      "count": 1
     }
   },
   "packages/server/src/services/terminal-backends.test.ts": {
