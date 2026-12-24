@@ -114,6 +114,9 @@ describe("member: plugins are the owner's to run", () => {
       { method: "POST", url: "/api/plugins/ghost/uninstall", payload: {} },
       { method: "POST", url: "/api/plugins/ghost/cleanups/retry" },
       { method: "DELETE", url: "/api/plugins/ghost/cleanups" },
+      // One connection per plugin, not per person: a member's would replace the owner's.
+      { method: "POST", url: "/api/plugins/ghost/oauth/main/connect" },
+      { method: "DELETE", url: "/api/plugins/ghost/oauth/main" },
     ] as const;
     for (const c of calls) {
       const send = (token: string) => instance.inject({ method: c.method, url: c.url, headers: bearer(token),

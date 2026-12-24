@@ -141,15 +141,45 @@ describe("HomeService.overview", () => {
     expect(out.totals.working).toBe(2);
     expect(out.totals.events).toBe(3);
 
-    const [alpha, beta] = out.projects;
-    // Busiest first.
-    expect(alpha!.id).toBe("p1");
+    const alpha = out.projects.find((p) => p.id === "p1");
+    const beta = out.projects.find((p) => p.id === "p2");
     expect(alpha!.events).toBe(2);
     expect(alpha!.working).toBe(1);
     expect(beta!.events).toBe(1);
     // Every spark is the same width, whatever the project did.
     expect(alpha!.spark).toHaveLength(beta!.spark.length);
     expect(alpha!.spark.reduce((a, b) => a + b, 0)).toBe(2);
+  });
+
+  it("lists projects by last activity, newest first, not by volume", async () => {
+    await store.saveProject(project("p1", "Busy but stale"));
+    await store.saveProject(project("p2", "Quiet but recent"));
+    await store.saveProject(project("p3", "Never touched"));
+    metrics.recordMany([
+      event({ ts: NOW - 2 * DAY }),
+      event({ ts: NOW - 2 * DAY, identifier: "Read" }),
+      event({ ts: NOW - HOUR, projectId: "p2", chatId: "c2" }),
+    ]);
+
+    const out = await makeHome().overview("7d");
+    expect(out.projects.map((p) => p.id)).toEqual(["p2", "p1", "p3"]);
+  });
+
+  it("orders the same in every window, even with only archived chats", async () => {
+    await store.saveProject(project("p1", "Older"));
+    await store.saveProject(project("p2", "Archived after work"));
+    await store.saveChat(chat("c2", "p2", { archived: true }));
+    metrics.recordMany([
+      event({ ts: NOW - 20 * DAY }),
+      event({ ts: NOW - 3 * DAY, projectId: "p2", chatId: "c2" }),
+    ]);
+
+    const home = makeHome();
+    for (const window of ["24h", "7d", "30d"] as const) {
+      const { projects } = await home.overview(window);
+      expect(projects.map((p) => p.id)).toEqual(["p2", "p1"]);
+      expect(projects[0]!.lastActivityAt).toBe(NOW - 3 * DAY);
+    }
   });
 
   it("keeps the global chat's pseudo-project out of the grid", async () => {

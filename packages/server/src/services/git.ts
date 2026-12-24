@@ -21,6 +21,7 @@
  * instead of hanging a request on an invisible prompt.
  */
 import { execBinary } from "./exec-binary.js";
+import { FileTooLargeError, fileFault, GitCommandError, GitInputError } from "./git-errors.js";
 import { existsSync } from "node:fs";
 import {
   readFile as fsReadFile,
@@ -30,6 +31,7 @@ import {
 import { resolve, relative, isAbsolute } from "node:path";
 import {
   GitStatusSchema,
+  HttpError,
   type GitBranch,
   type GitChangeStatus,
   type GitCommit,
@@ -140,7 +142,7 @@ const REV_RE = /^[A-Za-z0-9_.@/{}^~-]+$/;
 /** Validate a rev, throwing a client-safe error. Rejects a leading dash. */
 export function assertRev(rev: string): string {
   if (!rev || rev.startsWith("-") || !REV_RE.test(rev)) {
-    throw new Error(`invalid rev: ${rev}`);
+    throw new GitInputError(`invalid rev: ${rev}`);
   }
   return rev;
 }
@@ -150,10 +152,10 @@ export function normalizePaths(paths: string[]): string[] {
   const out: string[] = [];
   for (const p of paths) {
     const rel = normalizeRelPath(p);
-    if (rel === null) throw new Error(`invalid path: ${p}`);
+    if (rel === null) throw new GitInputError(`invalid path: ${p}`);
     out.push(rel);
   }
-  if (out.length === 0) throw new Error("no paths given");
+  if (out.length === 0) throw new GitInputError("no paths given");
   return out;
 }
 
@@ -241,7 +243,7 @@ export class GitService {
     const r = await this.exec("git", args, { cwd: repoPath });
     if (r.exitCode !== 0) {
       if (/unknown revision|does not have any commits/i.test(r.stderr)) return [];
-      throw gitError(args, r);
+      throw new GitCommandError(args, r);
     }
     return parseLog(r.stdout);
   }
@@ -292,7 +294,7 @@ export class GitService {
     rev: string = GIT_REV_WORKTREE,
   ): Promise<WorktreeFile> {
     const rel = normalizeRelPath(relPath);
-    if (rel === null) throw new Error(`invalid relPath: ${relPath}`);
+    if (rel === null) throw new GitInputError(`invalid relPath: ${relPath}`);
 
     // `<rev>:<path>` object specs. The index is the empty-rev form (`:path`).
     const spec =
@@ -336,14 +338,14 @@ export class GitService {
     rev: string = GIT_REV_WORKTREE,
   ): Promise<{ path: string; ref: string; content: Buffer; size: number; exists: boolean }> {
     const rel = normalizeRelPath(relPath);
-    if (rel === null) throw new Error(`invalid relPath: ${relPath}`);
+    if (rel === null) throw new GitInputError(`invalid relPath: ${relPath}`);
 
     if (rev === GIT_REV_WORKTREE) {
       const root = resolve(repoPath);
       const abs = resolve(root, rel);
       const relToRoot = relative(root, abs);
       if (!relToRoot || relToRoot.startsWith("..") || isAbsolute(relToRoot)) {
-        throw new Error(`relPath escapes the repo: ${relPath}`);
+        throw new GitInputError(`relPath escapes the repo: ${relPath}`);
       }
       if (!existsSync(abs)) {
         return { path: rel, ref: rev, content: Buffer.alloc(0), size: 0, exists: false };
@@ -361,19 +363,19 @@ export class GitService {
       // symlink inside the repo. Check where the file actually lands before
       // reading it so an image-shaped link cannot expose an outside file.
       if (!relToRealRoot || relToRealRoot.startsWith("..") || isAbsolute(relToRealRoot)) {
-        throw new Error(`relPath escapes the repo: ${relPath}`);
+        throw new GitInputError(`relPath escapes the repo: ${relPath}`);
       }
       const info = await fsStat(realFile);
       if (!info.isFile()) {
         return { path: rel, ref: rev, content: Buffer.alloc(0), size: 0, exists: false };
       }
       if (info.size > MAX_IMAGE_PREVIEW_BYTES) {
-        throw new Error(`file too large for image preview (${info.size} bytes)`);
+        throw new FileTooLargeError(`file too large for image preview (${info.size} bytes)`);
       }
       return {
         path: rel,
         ref: rev,
-        content: await fsReadFile(realFile),
+        content: await readBytes(realFile, rel),
         size: info.size,
         exists: true,
       };
@@ -385,9 +387,9 @@ export class GitService {
       return { path: rel, ref: rev, content: Buffer.alloc(0), size: 0, exists: false };
     }
     const size = Number.parseInt(sized.stdout.trim(), 10);
-    if (!Number.isFinite(size) || size < 0) throw new Error(`couldn't size git object: ${spec}`);
+    if (!Number.isFinite(size) || size < 0) throw new HttpError(502, `couldn't size git object: ${spec}`);
     if (size > MAX_IMAGE_PREVIEW_BYTES) {
-      throw new Error(`file too large for image preview (${size} bytes)`);
+      throw new FileTooLargeError(`file too large for image preview (${size} bytes)`);
     }
 
     const shown = await this.exec("git", ["show", "--end-of-options", spec], { cwd: repoPath });
@@ -486,12 +488,12 @@ export class GitService {
     opts: { amend?: boolean } = {},
   ): Promise<GitCommit> {
     const msg = message.trim();
-    if (!msg) throw new Error("commit message is empty");
+    if (!msg) throw new GitInputError("commit message is empty");
     const args = ["commit", "-m", msg];
     if (opts.amend) args.push("--amend");
     await this.git(args, repoPath);
     const [head] = await this.log(repoPath, { limit: 1 });
-    if (!head) throw new Error("commit succeeded but HEAD could not be read");
+    if (!head) throw new HttpError(502, "commit succeeded but HEAD could not be read");
     return head;
   }
 
@@ -593,7 +595,7 @@ export class GitService {
       cwd: repoPath,
     });
     if (fmt.exitCode !== 0) {
-      throw new Error(`"${branch}" is not a valid git branch name`);
+      throw new GitInputError(`"${branch}" is not a valid git branch name`);
     }
     const r = await this.exec("git", ["init", `--initial-branch=${safe}`, "."], {
       cwd: repoPath,
@@ -626,7 +628,7 @@ export class GitService {
       cwd: repoPath,
       timeout: NETWORK_TIMEOUT_MS,
     });
-    if (r.exitCode !== 0) throw gitError(args, r);
+    if (r.exitCode !== 0) throw new GitCommandError(args, r);
     // git reports progress on stderr even on success — that IS the summary.
     return (r.stdout.trim() || r.stderr.trim()).slice(0, 2_000);
   }
@@ -661,7 +663,7 @@ export class GitService {
       cwd: repoPath,
       timeout: NETWORK_TIMEOUT_MS,
     });
-    if (fetched.exitCode !== 0) throw gitError(["fetch", remote, branch], fetched);
+    if (fetched.exitCode !== 0) throw new GitCommandError(["fetch", remote, branch], fetched);
 
     // A stranded rebase/merge (the trunk-sync aborts its own, but a human's or
     // an agent's can be left behind) blocks `checkout` and `reset` alike, so
@@ -713,7 +715,7 @@ export class GitService {
         // Leave no half-finished rebase behind — the tree must be usable
         // whatever the outcome, and the caller gets a message it can act on.
         await this.exec("git", ["rebase", "--abort"], { cwd: repoPath });
-        throw new Error(
+        throw new HttpError(502,
           `${branch} has ${ahead} local commit(s) that conflict with ${upstream}; ` +
             `discard them to sync (${(r.stderr.trim() || r.stdout.trim()).slice(0, 300)})`,
         );
@@ -762,22 +764,20 @@ export class GitService {
     timeout?: number,
   ): Promise<string> {
     const r = await this.exec("git", args, { cwd, timeout });
-    if (r.exitCode !== 0) throw gitError(args, r);
+    if (r.exitCode !== 0) throw new GitCommandError(args, r);
     return r.stdout;
   }
 }
 
 /* =========================================================== pure helpers */
 
-function gitError(args: string[], r: GitExecResult): Error {
-  const detail = r.stderr.trim() || r.stdout.trim() || "no output";
-  return new Error(`git ${args.join(" ")} failed (exit ${r.exitCode}): ${detail}`);
-}
+const readBytes = (abs: string, rel: string): Promise<Buffer> =>
+  fsReadFile(abs).catch((err: unknown) => { throw fileFault("read", rel, err); });
 
 /** `stash@{n}` for a non-negative integer index (never caller text). */
 export function stashRef(index: number): string {
   if (!Number.isInteger(index) || index < 0) {
-    throw new Error(`invalid stash index: ${index}`);
+    throw new GitInputError(`invalid stash index: ${index}`);
   }
   return `stash@{${index}}`;
 }
@@ -790,7 +790,7 @@ async function readWorkingFile(
   const abs = resolve(repoPath, rel);
   const relToRoot = relative(resolve(repoPath), abs);
   if (!relToRoot || relToRoot.startsWith("..") || isAbsolute(relToRoot)) {
-    throw new Error(`relPath escapes the repo: ${rel}`);
+    throw new GitInputError(`relPath escapes the repo: ${rel}`);
   }
   if (!existsSync(abs)) {
     return {
@@ -803,7 +803,7 @@ async function readWorkingFile(
       truncated: false,
     };
   }
-  return packFileContent(rel, await fsReadFile(abs));
+  return packFileContent(rel, await readBytes(abs, rel));
 }
 
 /** Map a porcelain status letter to the domain status. */

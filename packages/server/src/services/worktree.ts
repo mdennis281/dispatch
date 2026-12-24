@@ -22,6 +22,7 @@
  * `worktree-update` / `chat-update` / `notice` events on the EventBus.
  */
 import { execBinary } from "./exec-binary.js";
+import { FileTooLargeError, fileFault, GitCommandError, GitInputError, WorktreeConflictError } from "./git-errors.js";
 import { restoreLinks, severLinks, type SeveredLink } from "./tree-links.js";
 import { existsSync } from "node:fs";
 import {
@@ -36,6 +37,7 @@ import { basename, join, resolve, relative, isAbsolute, dirname } from "node:pat
 import { pathKey, samePath } from "./path-key.js";
 import { unquotePath } from "./git-quote.js";
 import {
+  HttpError,
   WorktreeInfoSchema,
   BranchInfoSchema,
   applyRegistryQuery,
@@ -282,7 +284,7 @@ export class WorktreeService {
   ): Promise<WorktreeInfo> {
     const wtPath = this.worktreePath(project, branch);
     if (existsSync(wtPath)) {
-      throw new Error(`worktree already exists: ${wtPath}`);
+      throw new WorktreeConflictError(`worktree already exists: ${wtPath}`);
     }
     const defaultBranch = project.defaultBranch ?? "main";
     const base = opts.base ?? `origin/${defaultBranch}`;
@@ -293,10 +295,10 @@ export class WorktreeService {
       // discrete arg — never interpolated into a shell string.
       const tokens = project.worktreeCmd.trim().split(/\s+/).filter(Boolean);
       const [file, ...baseArgs] = tokens;
-      if (!file) throw new Error(`invalid worktreeCmd: "${project.worktreeCmd}"`);
+      if (!file) throw new WorktreeConflictError(`invalid worktreeCmd: "${project.worktreeCmd}"`);
       const r = await this.exec(file, [...baseArgs, branch], { cwd: repo });
       if (r.exitCode !== 0) {
-        throw new Error(
+        throw new HttpError(502,
           `worktreeCmd "${project.worktreeCmd} ${branch}" failed (exit ${r.exitCode}): ${
             r.stderr.trim() || r.stdout.trim()
           }`,
@@ -316,9 +318,8 @@ export class WorktreeService {
     }
 
     // Generic flow: ensure the worktree root exists, fetch, then add.
-    await mkdir(resolve(project.repoPath, project.worktreeRoot), {
-      recursive: true,
-    });
+    const root = resolve(project.repoPath, project.worktreeRoot);
+    await mkdir(root, { recursive: true }).catch((err: unknown) => { throw fileFault("create", root, err); });
     if (!opts.noFetch) {
       const f = await this.exec("git", ["fetch", "origin", defaultBranch], {
         cwd: repo,
@@ -691,15 +692,16 @@ export class WorktreeService {
     const severed: SeveredLink[] = [];
     if (hadIdentity) {
       const refusal = await this.refusalFor(worktreePath, opts.force === true);
-      if (refusal) throw new Error(`worktree remove ${worktreePath} refused: ${refusal}`);
+      if (refusal) throw new WorktreeConflictError(`worktree remove ${worktreePath} refused: ${refusal}`);
       try {
         await severLinks(worktreePath, severed);
       } catch (err) {
         const lost = await restoreLinks(severed);
-        throw new Error(
+        throw new HttpError(502,
           `worktree remove ${worktreePath} stopped before deleting anything: ${
             err instanceof Error ? err.message : String(err)
           }${unrestoredNote(lost)}`,
+          { cause: err },
         );
       }
     }
@@ -708,11 +710,7 @@ export class WorktreeService {
       r.exitCode !== 0 && hadIdentity && !hasGitIdentity(worktreePath);
     if (r.exitCode !== 0 && !gitDiedMidRemoval) {
       const lost = await restoreLinks(severed);
-      throw new Error(
-        `git ${args.join(" ")} failed (exit ${r.exitCode}): ${
-          r.stderr.trim() || r.stdout.trim()
-        }${unrestoredNote(lost)}`,
-      );
+      throw new GitCommandError(args, r, unrestoredNote(lost));
     }
     const leftover = await finishDirectoryRemoval(worktreePath);
     if (gitDiedMidRemoval) {
@@ -986,11 +984,11 @@ export class WorktreeService {
     opts: { ref?: string; mergeBase?: boolean } = {},
   ): Promise<WorktreeFile> {
     const rel = normalizeRelPath(relPath);
-    if (rel === null) throw new Error(`invalid relPath: ${relPath}`);
+    if (rel === null) throw new GitInputError(`invalid relPath: ${relPath}`);
 
     if (opts.ref) {
       const ref = opts.ref;
-      if (!/^[\w.@/-]+$/.test(ref)) throw new Error(`invalid ref: ${ref}`);
+      if (!/^[\w.@/-]+$/.test(ref)) throw new GitInputError(`invalid ref: ${ref}`);
       // The viewer opens from the file list, which {@link diffVsMain} computes
       // with `git diff --merge-base`. Reading the base side at the TIP of the
       // ref made the two disagree: every commit that landed on `main` after the
@@ -1025,7 +1023,7 @@ export class WorktreeService {
     const abs = resolve(worktreePath, rel);
     const relToRoot = relative(resolve(worktreePath), abs);
     if (!relToRoot || relToRoot.startsWith("..") || isAbsolute(relToRoot)) {
-      throw new Error(`relPath escapes the worktree: ${relPath}`);
+      throw new GitInputError(`relPath escapes the worktree: ${relPath}`);
     }
     if (!existsSync(abs)) {
       return {
@@ -1038,7 +1036,8 @@ export class WorktreeService {
         truncated: false,
       };
     }
-    return packFileContent(rel, await fsReadFile(abs));
+    const bytes = await fsReadFile(abs).catch((err: unknown) => { throw fileFault("read", rel, err); });
+    return packFileContent(rel, bytes);
   }
 
   /**
@@ -1054,22 +1053,24 @@ export class WorktreeService {
     content: string,
   ): Promise<{ path: string; size: number }> {
     const rel = normalizeRelPath(relPath);
-    if (rel === null) throw new Error(`invalid relPath: ${relPath}`);
+    if (rel === null) throw new GitInputError(`invalid relPath: ${relPath}`);
 
     const abs = resolve(worktreePath, rel);
     const relToRoot = relative(resolve(worktreePath), abs);
     if (!relToRoot || relToRoot.startsWith("..") || isAbsolute(relToRoot)) {
-      throw new Error(`relPath escapes the worktree: ${relPath}`);
+      throw new GitInputError(`relPath escapes the worktree: ${relPath}`);
     }
 
     const buf = Buffer.from(content, "utf8");
     if (buf.length > MAX_FILE_BYTES) {
-      throw new Error(
-        `file too large (${buf.length} bytes; max ${MAX_FILE_BYTES})`,
-      );
+      throw new FileTooLargeError(`file too large (${buf.length} bytes; max ${MAX_FILE_BYTES})`);
     }
-    await mkdir(dirname(abs), { recursive: true });
-    await fsWriteFile(abs, buf);
+    try {
+      await mkdir(dirname(abs), { recursive: true });
+      await fsWriteFile(abs, buf);
+    } catch (err) {
+      throw fileFault("save", rel, err);
+    }
     return { path: rel, size: buf.length };
   }
 
@@ -1078,13 +1079,7 @@ export class WorktreeService {
   /** Run git with an arg array; throw a descriptive error on non-zero exit. */
   private async git(args: string[], cwd: string): Promise<string> {
     const r = await this.exec("git", args, { cwd });
-    if (r.exitCode !== 0) {
-      throw new Error(
-        `git ${args.join(" ")} failed (exit ${r.exitCode}): ${
-          r.stderr.trim() || r.stdout.trim()
-        }`,
-      );
-    }
+    if (r.exitCode !== 0) throw new GitCommandError(args, r);
     return r.stdout;
   }
 
@@ -1366,13 +1361,12 @@ export class WorktreeService {
  * (delete the branch, let the orphan sweep retry the disk) instead of
  * treating it as a refusal.
  */
-export class WorktreeLeftoverError extends Error {
+export class WorktreeLeftoverError extends HttpError {
   constructor(
     readonly path: string,
     cause: Error,
   ) {
-    super(cause.message);
-    this.name = "WorktreeLeftoverError";
+    super(502, cause.message, { cause });
   }
 }
 

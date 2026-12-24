@@ -5,10 +5,12 @@
  * a key missing here still fails their `Record<…>` types.
  *
  * Pure data with NO imports, and that is load-bearing: manager-mcp.ts spreads
- * these at module evaluation, and ssh-key-tools.ts imports manager-mcp.ts. Kept
- * there, the cycle (broker → ssh-keys/service → ssh-key-tools → manager-mcp)
+ * these at module evaluation, and ssh-key-tools.ts used to import manager-mcp.ts.
+ * Kept there, the cycle (broker → ssh-keys/service → ssh-key-tools → manager-mcp)
  * evaluated manager-mcp first, spread an uninitialised binding as `{}`, and
  * the whole `dispatch-ssh` server vanished from the catalog without an error.
+ * The tool modules take their shared values from tool-kit.ts now, but one stray
+ * value import would bring the cycle back, so these rows stay out of its reach.
  */
 export const SSH_TOOL_WIRE_NAMES = {
   sshKeyList: "ssh_key_list",

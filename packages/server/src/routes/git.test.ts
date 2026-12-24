@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../app.js";
+import { captureLogs, resetLoggingForTest } from "../log.js";
 import { loadConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
@@ -309,9 +310,30 @@ describe("POST /api/git/* — staging and committing", () => {
     const empty = await post("/api/git/commit", { repoPath: repo, message: "  " });
     expect(empty.statusCode).toBe(400);
 
-    const nothing = await post("/api/git/commit", { repoPath: repo, message: "nope" });
+    resetLoggingForTest({});
+    const logs = captureLogs({ level: "error" });
+    const nothing = await post("/api/git/commit", { repoPath: repo, message: "my private note" });
+    logs.restore();
     expect(nothing.statusCode).toBe(502);
     expect(nothing.json().error).toMatch(/nothing to commit/i);
+    // The person sees the whole command; the log must not keep the message.
+    const line = logs.records.find((r) => r.reqId === nothing.json().requestId);
+    expect(line?.err?.message).toMatch(/^git commit failed: exit 1/);
+    expect(JSON.stringify(logs.records)).not.toContain("private");
+  });
+
+  it("400s a body or query of the wrong shape, naming the field", async () => {
+    if (!available) return;
+    const said = async (res: Promise<{ statusCode: number; json: () => { error: string } }>) => {
+      const r = await res;
+      return [r.statusCode, r.json().error];
+    };
+    expect(await said(post("/api/git/stage", { paths: ["a.txt"] }))).toEqual([400, "repoPath required"]);
+    // A bare string is iterable: this used to stage "a", ".", "t", "x", "t".
+    expect(await said(post("/api/git/stage", { repoPath: repo, paths: "a.txt" }))).toEqual([400, "paths must be a list"]);
+    expect(await said(post("/api/git/stage", { repoPath: repo }))).toEqual([400, "no paths given"]);
+    expect(await said(get(q("/api/git/log", { repoPath: repo, limit: "ten" })))).toEqual([400, "limit must be a number"]);
+    expect(await said(post("/api/git/sync", { repoPath: repo, op: "nuke" }))).toEqual([400, "op must be fetch, pull or push"]);
   });
 
   it("discards working-tree edits and deletes untracked files", async () => {
@@ -372,10 +394,10 @@ describe("POST /api/git/commit-message — AI draft", () => {
     expect(status.json()).toMatchObject({ available: false, reason: expect.stringMatching(/isn't installed/) });
   });
 
-  it("502s with a readable reason when nothing is staged", async () => {
+  it("409s with a readable reason when nothing is staged", async () => {
     if (!available) return;
     const res = await post("/api/git/commit-message", { repoPath: repo });
-    expect(res.statusCode).toBe(502);
+    expect(res.statusCode).toBe(409);
     expect(res.json().error).toMatch(/nothing staged/);
   });
 });
