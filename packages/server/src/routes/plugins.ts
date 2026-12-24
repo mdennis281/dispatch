@@ -67,8 +67,12 @@ const INSTALL_REFUSALS = {
 /**
  * Switching a plugin on, configuring one and opening its folder are the owner's
  * too. These four had no check while everything around them did, so any member
- * could start third-party code in this server, point a running plugin somewhere
- * else, or open a window on the owner's desktop.
+ * could start third-party code in this server, rewrite a running plugin's
+ * settings, or open a window on the owner's desktop.
+ *
+ * NOT covered: connecting and disconnecting a plugin's OAuth account
+ * (routes/oauth.ts), which any signed-in member may still do. A connection is
+ * stored per plugin, so theirs replaces the owner's.
  */
 const MANAGE_REFUSALS = {
   token: "Integration tokens cannot manage plugins.",
