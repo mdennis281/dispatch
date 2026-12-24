@@ -23,6 +23,7 @@ export interface LogFilters {
   scope: string;
   chat: string;
   project: string;
+  req: string;
 }
 
 /**
@@ -30,7 +31,7 @@ export interface LogFilters {
  * no debug lines anyway, and once someone raises it the viewer would otherwise
  * open on a wall of spawn lines.
  */
-export const DEFAULT_FILTERS: LogFilters = { level: "info", since: "", q: "", scope: "", chat: "", project: "" };
+export const DEFAULT_FILTERS: LogFilters = { level: "info", since: "", q: "", scope: "", chat: "", project: "", req: "" };
 
 /** Newest N on first load. "Show more" asks for the route's cap. */
 export const PAGE_LIMIT = 300;
@@ -75,6 +76,8 @@ export function toQuery(f: LogFilters, limit: number): LogQuery {
     scope: f.scope.replace(/\s+/g, ""),
     chat: f.chat.trim(),
     project: f.project.trim(),
+    // Pasted from an error, where it reads "request 3f9a2b1c0d".
+    req: f.req.trim().replace(/^request\s+/i, ""),
     limit,
   };
 }

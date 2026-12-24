@@ -74,6 +74,10 @@ describe("filter and format", () => {
     expect(matchesLogFilter(r, { level: "warn", scopes: ["pr-watcher"], chatId: "c1", text: "GH EXITED" })).toBe(true);
     expect(matchesLogFilter(r, { level: "error" })).toBe(false);
     expect(matchesLogFilter(r, { projectId: "p1" })).toBe(false);
+    expect(matchesLogFilter({ ...r, reqId: "3f9a2b1c0d" }, { reqId: "3f9a2b1c0d" })).toBe(true);
+    // The field, not the text: another record may mention the id.
+    expect(matchesLogFilter({ ...r, note: "3f9a2b1c0d" }, { reqId: "3f9a2b1c0d" })).toBe(false);
+    expect(mayMatchLine(JSON.stringify(r), { reqId: "3f9a2b1c0d" })).toBe(false);
     expect(matchesLogFilter(r, { since: Date.parse(r.time) + 1 })).toBe(false);
   });
 

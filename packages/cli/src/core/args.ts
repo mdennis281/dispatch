@@ -50,6 +50,7 @@ const VALUE_FLAGS = new Set([
   "level",
   "chat",
   "project",
+  "req",
   "since",
   "until",
   "grep",

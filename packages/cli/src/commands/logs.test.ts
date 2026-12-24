@@ -24,7 +24,7 @@ beforeEach(async () => {
     rec(0, { msg: "old", time: new Date(Date.now() - 3 * 3_600_000).toISOString(), level: "error" }),
     rec(1, { level: "warn", chatId: "c1" }),
     rec(2, { level: "debug", scope: "exec" }),
-    rec(3, { level: "error", scope: "http" }),
+    rec(3, { level: "error", scope: "http", reqId: "3f9a2b1c0d" }),
   ].map((r) => `${JSON.stringify(r)}\n`).join(""));
   out = "";
   err = "";
@@ -58,6 +58,12 @@ describe("dispatch logs", () => {
     out = "";
     await runLogsCommand(["--data-dir", dir, "--scope", "exec"]);
     expect(out.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("finds the one request behind an error on screen by --req", async () => {
+    await runLogsCommand(["--data-dir", dir, "--req", "3f9a2b1c0d"]);
+    expect(out.trim().split("\n")).toHaveLength(1);
+    expect(out).toContain("req=3f9a2b1c0d");
   });
 
   it("writes the override file with --for, and refuses a bad level", async () => {

@@ -1,7 +1,7 @@
 /**
  * The server log over HTTP, for the in-app viewer. OWNER ONLY.
  *
- *   GET /api/logs?level=&scope=&chat=&project=&since=&until=&q=&limit=
+ *   GET /api/logs?level=&scope=&chat=&project=&req=&since=&until=&q=&limit=
  *       → { records, truncated, cursor, dataDir }      the newest matches, oldest first
  *   GET /api/logs?after=<cursor>&…filters              → { records, cursor, reset? }   the live tail
  *   GET /api/logs/files                                → LogFileInfo[]
@@ -41,6 +41,7 @@ interface LogQuery {
   scope?: string;
   chat?: string;
   project?: string;
+  req?: string;
   since?: string;
   until?: string;
   q?: string;
@@ -62,6 +63,7 @@ function filterOf(q: LogQuery): LogFilter | { error: string } {
   }
   if (q.chat) filter.chatId = q.chat;
   if (q.project) filter.projectId = q.project;
+  if (q.req) filter.reqId = q.req;
   for (const key of ["since", "until"] as const) {
     const raw = q[key];
     if (!raw) continue;

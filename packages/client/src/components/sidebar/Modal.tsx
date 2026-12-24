@@ -14,6 +14,8 @@ import { X, AlertCircle } from "lucide-react";
 import { cn } from "../../lib/cn.js";
 import { useDialogLayer } from "../../lib/layers.js";
 import { IconButton } from "../ui/IconButton.js";
+import { RequestId } from "../ui/RequestId.js";
+import { splitRequestId } from "../../lib/apiError.js";
 
 export interface ModalProps {
   open: boolean;
@@ -159,10 +161,12 @@ export function TextArea({
 /** A short inline error strip for a failed REST call. */
 export function InlineError({ message }: { message?: string | null }) {
   if (!message) return null;
+  const { text, requestId } = splitRequestId(message);
   return (
     <div className="flex items-start gap-1.5 rounded-md border border-danger/30 bg-danger-ghost px-2.5 py-1.5 text-xs text-danger [&_svg]:mt-px [&_svg]:size-3.5 [&_svg]:shrink-0">
       <AlertCircle />
-      <span className="min-w-0">{message}</span>
+      <span className="min-w-0 flex-1 break-words">{text}</span>
+      {requestId && <RequestId id={requestId} className="-my-1 -mr-1.5" />}
     </div>
   );
 }

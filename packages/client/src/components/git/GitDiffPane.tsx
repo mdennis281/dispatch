@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { GIT_REV_EMPTY, formatBytes } from "@dispatch/shared";
 import { api, gitFileRawUrl, type WorktreeFileContent } from "../../lib/api.js";
+import { failureOf } from "../../lib/apiError.js";
 import { sessionFetch } from "../../stores/auth.js";
 import { languageForPath, isImagePath } from "../monaco/lang.js";
 import { ImagePreview } from "../monaco/ImagePreview.js";
@@ -267,8 +268,7 @@ function useGitImageSource(
     void sessionFetch(gitFileRawUrl(repoPath, relPath, rev))
       .then(async (response) => {
         if (!response.ok) {
-          const body = (await response.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(body?.error ?? `Image request failed (${response.status})`);
+          throw await failureOf(response, { fallback: `Image request failed (${response.status})` });
         }
         const blob = await response.blob();
         // The user may have selected another path while a large image was in

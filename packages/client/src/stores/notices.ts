@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { splitRequestId } from "../lib/apiError.js";
 
 /**
  * Transient toast surface for `notice` / `error` WS events (rollback confirms,
@@ -15,6 +16,8 @@ export interface Toast {
   /** Optional secondary line (e.g. an error detail). */
   detail?: string;
   chatId?: string;
+  /** The failed request behind it, when there was one. `push` takes it off the end of the words. */
+  requestId?: string;
   createdAt: number;
 }
 
@@ -29,7 +32,7 @@ const MAX = 4;
 
 interface NoticesStore {
   toasts: Toast[];
-  push: (t: Omit<Toast, "id" | "createdAt"> & { id?: string }) => void;
+  push: (t: Omit<Toast, "id" | "createdAt" | "requestId"> & { id?: string }) => void;
   dismiss: (id: string) => void;
   clear: () => void;
 }
@@ -40,12 +43,15 @@ export const useNotices = create<NoticesStore>((set) => ({
   toasts: [],
   push: (t) => {
     const id = t.id ?? `toast-${Date.now()}-${seq++}`;
+    const text = splitRequestId(t.text);
+    const detail = splitRequestId(t.detail);
     const toast: Toast = {
       id,
       level: t.level,
-      text: t.text,
-      detail: t.detail,
+      text: text.text,
+      detail: detail.text,
       chatId: t.chatId,
+      requestId: detail.requestId ?? text.requestId,
       createdAt: Date.now(),
     };
     set((s) => ({ toasts: [...s.toasts, toast].slice(-MAX) }));
