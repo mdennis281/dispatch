@@ -19,99 +19,90 @@
  * Reads the FILES, via the same reader as `dispatch logs`, so the viewer and
  * the CLI cannot disagree about what the log says.
  */
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import * as z from "zod";
 import {
+  LOG_LEVELS,
   LOG_OVERRIDE_DEFAULT_MS,
   LogLevelUpdateSchema,
-  isLogLevel,
   parseLogTime,
   type LogFilter,
 } from "@dispatch/shared";
 import { listLogFiles, readLogRecords, readLogSince } from "@dispatch/cli/core";
-import { InvalidLevelSpecError, logLevelState, setLogLevelOverride } from "../log.js";
-import { refuseBelowRole } from "./role-gate.js";
+import { optionalText, parseBody, parseQuery, queryNumber } from "../http/validate.js";
+import { logLevelState, setLogLevelOverride } from "../log.js";
+import { requireRole } from "./role-gate.js";
 
-const LOG_REFUSALS = {
+const ownerOnly = (req: FastifyRequest): void => requireRole(req, "owner", {
   token: "Integration tokens cannot read the server log.",
   insufficient: "Only the owner can read the server log.",
-};
+});
 
-interface LogQuery {
-  level?: string;
-  scope?: string;
-  chat?: string;
-  project?: string;
-  req?: string;
-  since?: string;
-  until?: string;
-  q?: string;
-  limit?: string;
-  after?: string;
-}
+const DEFAULT_RECORDS = 300;
+const MAX_RECORDS = 2_000;
+const MAX_TEXT = 200;
 
-/** The query string as a filter, or the reason it isn't one. */
-function filterOf(q: LogQuery): LogFilter | { error: string } {
-  const filter: LogFilter = {};
-  if (q.level) {
-    const level = q.level.toLowerCase();
-    if (!isLogLevel(level)) return { error: `level must be debug, info, warn or error` };
-    filter.level = level;
-  }
-  if (q.scope) {
-    const scopes = q.scope.split(",").map((s) => s.trim()).filter(Boolean);
-    if (scopes.length) filter.scopes = scopes;
-  }
-  if (q.chat) filter.chatId = q.chat;
-  if (q.project) filter.projectId = q.project;
-  if (q.req) filter.reqId = q.req;
-  for (const key of ["since", "until"] as const) {
-    const raw = q[key];
-    if (!raw) continue;
-    const t = parseLogTime(raw);
-    if (t === null) return { error: `${key} must be a duration (1h, 30m) or a date` };
-    filter[key] = t;
-  }
-  if (q.q) filter.text = q.q.slice(0, 200);
-  return filter;
+/** A moment, as `dispatch logs` takes one: how long ago, or a date. */
+const logTime = optionalText.transform((raw, ctx): number | undefined => {
+  if (raw === undefined) return undefined;
+  const at = parseLogTime(raw);
+  if (at !== null) return at;
+  ctx.addIssue({ code: "custom", message: "must be a duration (1h, 30m) or a date" });
+  return z.NEVER;
+});
+
+const LogQuery = z.object({
+  level: optionalText.transform((v) => v?.toLowerCase()).pipe(z.enum(LOG_LEVELS).optional()),
+  scope: optionalText,
+  chat: optionalText,
+  project: optionalText,
+  req: optionalText,
+  since: logTime,
+  until: logTime,
+  q: optionalText,
+  limit: queryNumber({ min: 1, int: true }),
+  after: optionalText,
+});
+
+function filterOf(q: z.output<typeof LogQuery>): LogFilter {
+  const scopes = q.scope?.split(",").map((s) => s.trim()).filter(Boolean);
+  return {
+    level: q.level,
+    scopes: scopes?.length ? scopes : undefined,
+    chatId: q.chat,
+    projectId: q.project,
+    reqId: q.req,
+    since: q.since,
+    until: q.until,
+    text: q.q?.slice(0, MAX_TEXT),
+  };
 }
 
 export function registerLogRoutes(app: FastifyInstance): void {
   const dataDir = (): string => app.cm.config.dataDir;
 
-  app.get<{ Querystring: LogQuery }>("/api/logs", async (req, reply) => {
-    if (refuseBelowRole(req, reply, "owner", LOG_REFUSALS)) return reply;
-    const filter = filterOf(req.query ?? {});
-    if ("error" in filter) return reply.code(400).send({ error: filter.error });
-    if (req.query.after) {
-      return readLogSince(dataDir(), req.query.after, filter);
-    }
-    const limit = Number.parseInt(req.query.limit ?? "", 10);
-    const result = await readLogRecords(dataDir(), {
-      ...filter,
-      limit: Number.isFinite(limit) && limit > 0 ? Math.min(limit, 2_000) : 300,
-    });
-    return { ...result, dataDir: dataDir() };
+  app.get("/api/logs", async (req) => {
+    ownerOnly(req);
+    const query = parseQuery(req, LogQuery);
+    const filter = filterOf(query);
+    if (query.after) return readLogSince(dataDir(), query.after, filter);
+    const limit = Math.min(query.limit ?? DEFAULT_RECORDS, MAX_RECORDS);
+    return { ...(await readLogRecords(dataDir(), { ...filter, limit })), dataDir: dataDir() };
   });
 
-  app.get("/api/logs/files", async (req, reply) => {
-    if (refuseBelowRole(req, reply, "owner", LOG_REFUSALS)) return reply;
+  app.get("/api/logs/files", async (req) => {
+    ownerOnly(req);
     return listLogFiles(dataDir());
   });
 
-  app.get("/api/logs/level", async (req, reply) => {
-    if (refuseBelowRole(req, reply, "owner", LOG_REFUSALS)) return reply;
+  app.get("/api/logs/level", async (req) => {
+    ownerOnly(req);
     return logLevelState();
   });
 
-  app.put("/api/logs/level", async (req, reply) => {
-    if (refuseBelowRole(req, reply, "owner", LOG_REFUSALS)) return reply;
-    const parsed = LogLevelUpdateSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: "expected { spec, forMs? }" });
-    try {
-      return await setLogLevelOverride(dataDir(), parsed.data.spec, parsed.data.forMs ?? LOG_OVERRIDE_DEFAULT_MS);
-    } catch (err) {
-      if (err instanceof InvalidLevelSpecError) return reply.code(400).send({ error: err.message });
-      throw err;
-    }
+  app.put("/api/logs/level", async (req) => {
+    ownerOnly(req);
+    const { spec, forMs } = parseBody(req, LogLevelUpdateSchema);
+    return setLogLevelOverride(dataDir(), spec, forMs ?? LOG_OVERRIDE_DEFAULT_MS);
   });
 }
