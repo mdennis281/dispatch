@@ -21,7 +21,7 @@ import type {
   HarnessKind,
   QueueEntryKind,
 } from "@dispatch/shared";
-import type { MetricEvent, TokenFigures } from "@dispatch/shared";
+import type { MetricEvent } from "@dispatch/shared";
 import type { MemoryService } from "../memory.js";
 import type { ActivityTracker } from "../metrics-activity.js";
 import type { AgentCwdTracker } from "../agent-cwd.js";
@@ -36,6 +36,7 @@ import type { ManagerMcpGrant } from "../mcp/manager-http.js";
 import type { ManagerMcpContext } from "../mcp/manager-mcp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { PendingPermission, ManagerCardTool } from "./cards.js";
+import type { UsageBaseline } from "./usage-ledger.js";
 
 /** Steering priority, forwarded to the runtime as `HarnessInput.priority`. */
 export type MessagePriority = "now" | "next" | "later";
@@ -508,25 +509,8 @@ export interface LiveSession {
    * instead of a hardcoded constant. Undefined until the first refresh lands.
    */
   contextWindow?: number;
-  /**
-   * The provider's session-cumulative `total_cost_usd` as of the last result —
-   * the baseline the next turn's own cost is measured against (see
-   * {@link SessionBroker.turnCost}). Seeded from the chat record, which is where
-   * it survives a restart.
-   */
-  lastCostUsd?: number;
-  /**
-   * This chat was already running before the baseline was ever recorded, so its
-   * first result here has nothing to subtract from and no way to guess.
-   */
-  costBaselineUnknown?: boolean;
-  /**
-   * {@link lastCostUsd}'s twin for Claude's per-model `modelUsage`, which is
-   * session-cumulative in exactly the same way. See {@link SessionBroker.bookTokens}.
-   */
-  lastModelUsage?: Record<string, TokenFigures>;
-  /** {@link costBaselineUnknown}'s twin: no baseline to diff the first result against. */
-  tokenBaselineUnknown?: boolean;
+  /** What the next turn's cost and tokens are measured against. `UsageLedger`'s alone. */
+  usageBaseline: UsageBaseline;
   /** Per-session serialized transcript write chain. */
   writeChain: Promise<void>;
   turn: number;
