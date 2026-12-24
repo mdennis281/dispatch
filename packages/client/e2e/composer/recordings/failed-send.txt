@@ -79,8 +79,6 @@
     + - button "Send" [disabled]
 
 ## Edit brings back the file alone
-  focus:
-    nothing
   drafts:
     chat_alpha {"html":"","images":[{"id":"asset_1","path":"assets/1-notes.md","mimeType":"text/markdown","alt":"notes.md"}]}
   screen:

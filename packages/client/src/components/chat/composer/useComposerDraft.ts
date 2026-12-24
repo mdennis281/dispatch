@@ -32,7 +32,7 @@ export function useComposerDraft({
   files: ComposerAttachments;
   setError: (error: string | null) => void;
 }) {
-  const { editor, dictation, setIsEmpty, attachmentsRef, insertRichRef } = box;
+  const { editor, dictation, syncText, attachmentsRef, insertRichRef } = box;
   const { putAttachments } = files;
   // Counts the chats opened, so opening one is something the effect below can follow.
   const [opened, setOpened] = useState(0);
@@ -53,7 +53,7 @@ export function useComposerDraft({
     editor.commands.setContent(saved.html, false, { preserveWhitespace: "full" });
     files.load(saved.images);
     setError(null);
-    setIsEmpty(editor.isEmpty);
+    syncText(editor);
     setOpened((n) => n + 1);
   }, [chatId, editor, dictation.stop]);
 
@@ -93,8 +93,9 @@ export function useComposerDraft({
   useEffect(() => {
     if (!restore || !editor) return;
     usePendingSends.getState().clearRestore(restore.nonce);
+    // Also when only files come back: Edit was pressed to go on writing.
+    editor.commands.focus("end");
     if (restore.text) {
-      editor.commands.focus("end");
       insertRichRef.current(editor.isEmpty ? restore.text : `\n${restore.text}`);
     }
     if (restore.images?.length) putAttachments([...attachmentsRef.current, ...restore.images]);
