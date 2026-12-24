@@ -45,11 +45,16 @@ export async function exposeSkills(input: SessionSkillsInput): Promise<SentConte
       : [...projectSkills, ...bundledSkills()];
     if (skills.length) {
       try {
-        session.materializedSkillDirs = await materializeSkills(
+        const made = await materializeSkills(
           cwd,
           skills,
           providerFor(session.harnessKind).skillsDir,
         );
+        // Added to the list, never replacing it. A start that was called off and the
+        // one after it can both be here, and whichever comes second finds the
+        // folders in place and makes none. Its empty list, written over the other's,
+        // left them in the checkout until the server restarted.
+        session.materializedSkillDirs = [...new Set([...(session.materializedSkillDirs ?? []), ...made])];
       } catch {
         /* best-effort: a copy failure must never block a turn from starting */
       }
