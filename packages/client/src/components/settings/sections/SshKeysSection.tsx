@@ -20,23 +20,16 @@ import { Button } from "../../ui/Button.js";
 import { Chip } from "../../ui/Chip.js";
 import { Select } from "../../ui/Select.js";
 import { Field, InlineError, TextArea, TextInput } from "../../sidebar/Modal.js";
-import { useAuth } from "../../../stores/auth.js";
+import { useOwnerAccess } from "../../../stores/ownerAccess.js";
 import { useRealProjects } from "../../../stores/projects.js";
 import { useSshKeys } from "../../../stores/sshKeys.js";
 import { api } from "../../../lib/api.js";
 import { relTime } from "../../../lib/format.js";
 import { cn } from "../../../lib/cn.js";
 
-/** Owner-only on the server; on an open install the one local person is the owner. */
-function useCanManage(): boolean {
-  const enabled = useAuth((s) => s.status?.enabled === true);
-  const owner = useAuth((s) => s.user?.owner === true);
-  return !enabled || owner;
-}
-
 export function SshKeysSection() {
   const { listing, error, load } = useSshKeys();
-  const canManage = useCanManage();
+  const canManage = useOwnerAccess();
   const [adding, setAdding] = useState<"generate" | "import" | null>(null);
 
   useEffect(() => {
