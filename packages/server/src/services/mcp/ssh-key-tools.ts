@@ -12,7 +12,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod";
 import { SSH_KEY_REASON_MAX, SshKeyNameSchema, type SshGrantScope, type SshKeySummary } from "@dispatch/shared";
 import { textResult } from "./tool-result.js";
-import { combinedSignal, extraSignal, type ManagerToolDefinition } from "./manager-mcp.js";
+import { combinedSignal, extraSignal, type ManagerToolDefinition } from "./tool-kit.js";
 
 export type SshKeyAccess = SshGrantScope | "none";
 
