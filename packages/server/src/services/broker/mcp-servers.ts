@@ -9,6 +9,7 @@ import {
   BrowserMcpConfigSchema,
   browserPreviewEnabled,
   harnessEnablementLayers,
+  type BrowserMcpConfig,
   type BrowserMcpServer,
   type McpEnablementLayers,
   type McpServerConfig,
@@ -170,10 +171,60 @@ export async function assembleMcpServers(input: SessionMcpInput): Promise<Sessio
     // persisted and broadcast.
     projectId ? services.secrets?.resolverFor(projectId) : undefined,
   );
-  const resolvedMcp =
+  const { servers: externalMcp, placed } = await resolveAndPlaceMcpServers({
+    session,
+    project,
+    cwd,
+    ports,
+    services,
+    declared: declaredMcp,
+    bundled: bundledMcp,
+    browserConfig,
+  });
+  // The bundled browsers a human could actually be handed: still Dispatch's
+  // own (not shadowed by a project server of the same name), switched on,
+  // given a preview port (`browser.preview`, a CDP engine), and running on
+  // THIS machine — a placed one's browser is out of the preview's reach.
+  // Empty -> `request_browser_takeover` is not offered, so a backend-only
+  // project pays no context for it.
+  const placedNames = new Set(placed.map((p) => p.name));
+  const browserCfg = browserConfig ?? BrowserMcpConfigSchema.parse({});
+  const takeoverServers = [...bundledMcp].filter(
+    (name) =>
+      isBrowserMcpServer(name) &&
+      name in declaredMcp &&
+      !placedNames.has(name) &&
+      browserPreviewEnabled(name, browserCfg),
+  ) as BrowserMcpServer[];
+  return { configMcp, browserMcp, pluginMcp, externalMcp, takeoverServers, placed };
+}
+
+/**
+ * Enabled servers as the runtime is handed them: filled in for this chat's
+ * directory and ports, then replaced by the relay shim where they run on
+ * another machine.
+ *
+ * One function for session start and `refreshMcpServers`. The refresh used to
+ * resolve on its own and skip placement, so rotating a secret handed the
+ * runtime a relayed server's bare command and it started on THIS machine.
+ */
+export async function resolveAndPlaceMcpServers(input: {
+  session: LiveSession;
+  project: Project | null;
+  cwd: string | undefined;
+  ports: McpPortLeaseService;
+  services: Pick<SessionServices, "store" | "mcpPlacement" | "terminalBackends">;
+  declared: Record<string, McpServerConfig>;
+  /** Names in `declared` whose entry is still Dispatch's own browser server. */
+  bundled: ReadonlySet<string>;
+  browserConfig: BrowserMcpConfig | undefined;
+}): Promise<{ servers: Record<string, McpServerConfig>; placed: PlacedMcpServer[] }> {
+  const { session, project, cwd, ports, services, declared, bundled, browserConfig } = input;
+  const { projectId } = session;
+  const resolved =
     projectId && cwd
       ? await resolveMcpServers(
-          declaredMcp,
+          declared,
           {
             projectId,
             cwd,
@@ -183,37 +234,16 @@ export async function assembleMcpServers(input: SessionMcpInput): Promise<Sessio
           },
           ports,
         )
-      : declaredMcp;
+      : declared;
   // Placement (E7): a stdio server set to run on another machine is handed
   // to the runtime as the relay shim instead. Decided per session, like the
-  // rest of `mcpServers`: a changed location applies to the next session.
+  // rest of `mcpServers`: a changed location applies to the next session, or
+  // when that server's definition is refreshed.
   const placement =
     services.mcpPlacement && cwd
-      ? await placeMcpServers(services, session, {
-          cwd,
-          servers: resolvedMcp,
-          declared: declaredMcp,
-          bundled: bundledMcp,
-          browserConfig,
-        })
+      ? await placeMcpServers(services, session, { cwd, servers: resolved, declared, bundled, browserConfig })
       : undefined;
-  const externalMcp = placement?.servers ?? resolvedMcp;
-  // The bundled browsers a human could actually be handed: still Dispatch's
-  // own (not shadowed by a project server of the same name), switched on,
-  // given a preview port (`browser.preview`, a CDP engine), and running on
-  // THIS machine — a placed one's browser is out of the preview's reach.
-  // Empty -> `request_browser_takeover` is not offered, so a backend-only
-  // project pays no context for it.
-  const placedNames = new Set((placement?.placed ?? []).map((p) => p.name));
-  const browserCfg = browserConfig ?? BrowserMcpConfigSchema.parse({});
-  const takeoverServers = [...bundledMcp].filter(
-    (name) =>
-      isBrowserMcpServer(name) &&
-      name in declaredMcp &&
-      !placedNames.has(name) &&
-      browserPreviewEnabled(name, browserCfg),
-  ) as BrowserMcpServer[];
-  return { configMcp, browserMcp, pluginMcp, externalMcp, takeoverServers, placed: placement?.placed ?? [] };
+  return { servers: placement?.servers ?? resolved, placed: placement?.placed ?? [] };
 }
 
 /** Every server a session is handed, as "show sent context" lists them. */
