@@ -435,7 +435,10 @@ export class RetentionService {
         if (lastTs <= cutoff) expire.push(name);
         else nextAt = Math.min(nextAt, lastTs + windowMs);
       }
-      const removed = await this.store.expireChatAssets(chat.id, expire, now);
+      const removed = await this.store
+        .expireChatAssets(chat.id, expire, now)
+        .catch(log.fallback(null, "chat images not expired, will retry", { chatId: chat.id }));
+      if (!removed) continue;
       if (removed.length) {
         touched++;
         files += removed.length;

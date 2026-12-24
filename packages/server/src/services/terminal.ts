@@ -102,6 +102,7 @@ import type { Store } from "../store/index.js";
 import { logger } from "../log.js";
 
 const flushLog = logger("terminals");
+const UNREADABLE_SELECTION = "Dispatch could not read which machine this chat's terminals run on";
 
 /* ------------------------------------------------------------------ spawn seam */
 
@@ -1126,13 +1127,14 @@ export class TerminalService {
     };
     let res: TerminalBackendResolution;
     try {
-      res = location
-        ? await this.backends!.resolve(ident, location)
-        : await this.backends!.resolve(ident);
-    } catch {
-      // The selection could not even be read (a corrupt chat row). That is not
-      // a backend failing, and there is no backend to name — plain local.
-      res = { requested: location ?? LOCAL_TERMINAL_BACKEND };
+      res = await this.backends!.resolve(ident, location);
+    } catch (err) {
+      // The selection could not be read (a locked or corrupt chat row), so this chat may be
+      // pinned to a sandbox or another OS. Opening a local shell, as this used to, ran the
+      // agent's commands on the host. `location: "local"` never gets here and still works.
+      flushLog.warn("terminal location unreadable, no shell started", { chatId: term.chatId, err });
+      if (!abandoned()) this.cannotStart(term, cwd, "refuse", location, location ?? "", UNREADABLE_SELECTION);
+      return;
     }
     if (abandoned()) return;
     term.placement = res.requested;
@@ -1237,11 +1239,11 @@ export class TerminalService {
     term: Terminal,
     cwd: string,
     policy: TerminalBackendFallback | undefined,
-    backendId: string,
+    backendId: string | undefined,
     label: string,
     reason: string,
   ): void {
-    if (policy === "refuse") this.refuse(term, backendId, label, reason);
+    if (policy === "refuse" || !backendId) this.refuse(term, backendId, label, reason);
     else this.fallBack(term, cwd, backendId, label, reason);
   }
 
@@ -1252,19 +1254,16 @@ export class TerminalService {
    * it prevents; a refused run costs only a retry. The terminal ends EXITED, so
    * the next command on its name opens a fresh one and asks the backend again.
    */
-  private refuse(term: Terminal, backendId: string, label: string, reason: string): void {
-    const text = `${capitalize(reason)}. Nothing was run: ${label} never falls back to a shell on the Dispatch host.`;
-    term.location = { backend: backendId, label, state: "failed", error: reason };
-    term.failure =
-      `Terminal '${term.name}' did not start on ${label} (\`${backendId}\`): ${reason}. Nothing ran — ` +
-      `${label} does not fall back to a local shell. Run the command again to retry ${label}.`;
+  private refuse(term: Terminal, backendId: string | undefined, label: string, reason: string): void {
+    const why = backendId ? `${label} never falls back to a shell on the Dispatch host` : "the Dispatch host may be the wrong machine";
+    const text = `${capitalize(reason)}. Nothing was run: ${why}.`;
+    if (backendId) term.location = { backend: backendId, label, state: "failed", error: reason };
+    term.failure = backendId
+      ? `Terminal '${term.name}' did not start on ${label} (\`${backendId}\`): ${reason}. Nothing ran — ` +
+        `${label} does not fall back to a local shell. Run the command again to retry ${label}.`
+      : `Terminal '${term.name}' did not start: ${reason}. Nothing ran. Run the command again to retry.`;
     this.record(term, "stderr", `[dispatch] ${text}`);
-    this.bus.publish({
-      type: "notice",
-      chatId: term.chatId,
-      level: "error",
-      text: `Terminal '${term.name}': ${text}`,
-    });
+    this.bus.publish({ type: "notice", chatId: term.chatId, level: "error", text: `Terminal '${term.name}': ${text}` });
     this.onExit(term);
   }
 

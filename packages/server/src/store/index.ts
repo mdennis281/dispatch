@@ -1757,6 +1757,9 @@ export class Store {
       // A chat deleted mid-sweep: recording into it would `writeJsonAtomic` a
       // lone tombstone file into a directory `deleteChat` just removed.
       if (!existsSync(this.chatDir(chatId))) return [];
+      // Before anything is deleted: read as empty after a fault, this record was rewritten
+      // without its earlier entries, and those images went from "expired" to "not found".
+      const record = await this.readExpiredAssets(chatId);
       const deleted: string[] = [];
       for (const name of names) {
         const abs = this.safeAssetPath(chatId, name);
@@ -1770,7 +1773,6 @@ export class Store {
         }
       }
       if (!deleted.length) return [];
-      const record = await this.readExpiredAssets(chatId);
       for (const name of deleted) record[name] ??= at;
       await writeJsonAtomic(this.expiredAssetsFile(chatId), record);
       return deleted;
@@ -1780,15 +1782,13 @@ export class Store {
   /** When retention deleted this asset, or null if it never did. */
   async chatAssetExpiredAt(chatId: string, name: string): Promise<number | null> {
     const base = basename(String(name));
-    const at = (await this.readExpiredAssets(chatId))[base];
+    const at = (await this.readExpiredAssets(chatId).catch(logger("store").fallback({} as Record<string, number>, "expired asset list read failed", { chatId })))[base];
     return typeof at === "number" ? at : null;
   }
 
   private async readExpiredAssets(chatId: string): Promise<Record<string, number>> {
-    const raw = await readJson(this.expiredAssetsFile(chatId)).catch(() => undefined);
-    return raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, number>)
-      : {};
+    const raw = await readJson(this.expiredAssetsFile(chatId));
+    return (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, number>;
   }
 
   /* ----------------------------------------------------------- runners */

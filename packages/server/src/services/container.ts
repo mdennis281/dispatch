@@ -454,7 +454,7 @@ export function createServices(
       memory: stateDbBackendMemory(store.stateDb),
       bus,
       chat: async (chatId) => {
-        const chat = await store.chatOrNull(chatId);
+        const chat = await store.getChat(chatId); // strict: a fault must refuse the shell, not pick local
         return chat
           ? { terminalBackend: chat.terminalBackend, projectId: chat.projectId, worktreePath: chat.worktrees[0] }
           : null;
@@ -2021,17 +2021,16 @@ export function createServices(
         log.error("chat status recovery failed (continuing)", { err });
       });
 
-      // Before the port opens, so before anything can open a shell: which chats
-      // are pinned to a terminal backend, so one pinned to a plugin that is off
-      // or has not activated yet still resolves — waits for it, falls back
-      // loudly, or is refused — instead of quietly coming up local. This used
-      // to run in `warm()`, AFTER `listen`: a shell opened in that window for a
-      // chat pinned to a Mac whose plugin was off ran in PowerShell with no
-      // word at all. The listing is the one recovery just read, so it is cached.
+      // Before the port opens, so before anything can open a shell: which chats are pinned to a
+      // terminal backend, so one whose plugin is off or not up yet waits, falls back loudly or is
+      // refused. Read after `listen`, a chat pinned to a Mac quietly ran in PowerShell instead.
       try {
         terminalBackends.seed(await store.listChats());
-      } catch {
-        /* an unreadable chat list costs the warning, never the boot */
+      } catch (err) {
+        // Never the boot. An unreadable chat may be pinned, so every shell now asks `resolve`,
+        // which reads its own chat and refuses one it cannot read, instead of coming up local.
+        log.warn("not every chat's terminal location could be read", { err });
+        terminalBackends.seed([], false);
       }
       // Before any session is built: a placed server's shim attaches here.
       // Failing to listen costs placement (every server stays local), never the boot.

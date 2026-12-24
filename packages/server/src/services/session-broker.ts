@@ -170,6 +170,7 @@ import {
   type ResolvedAgentContext,
 } from "@dispatch/shared";
 import type { AppSettings, Store } from "../store/index.js";
+import { unreadable } from "../store/unreadable.js";
 import type { EventBus } from "../bus.js";
 import type { ChatMessenger } from "./chat-messenger.js";
 import type { TerminalService } from "./terminal.js";
@@ -3625,6 +3626,7 @@ export class SessionBroker {
    */
   async setMode(chatId: string, modeId: string | null): Promise<PermissionMode> {
     const session = this.mustGet(chatId);
+    if (modeId !== null) await this.resolveMode(modeId); // an unreadable mode throws BEFORE anything changes
     if (modeId === null) {
       delete session.pins.modeId;
       session.modeId = (await this.resolvePosture(session)).modeId.effective;
@@ -8683,7 +8685,7 @@ export class SessionBroker {
     if (isProtectedMode(modeId)) return BUILTIN_MODE_CONFIGS[modeId] ?? null;
     return (
       this.projectConfig?.getMode(modeId) ??
-      (await this.store.getMode(modeId).catch(() => null)) ??
+      (await this.store.getMode(modeId).catch(unreadable(`The mode "${modeId}"`, { modeId }))) ??
       // A plugin's mode sits under both authored homes: something the operator
       // installed, but still somebody else's definition, so a project or the
       // store can refine or replace it by id.
@@ -8719,10 +8721,8 @@ export class SessionBroker {
    * (the source of truth) wins over a `.data`-defined one on id collision.
    */
   private async resolveAgent(agentId: string): Promise<AgentConfig | null> {
-    return (
-      this.projectConfig?.getAgent(agentId) ??
-      (await this.store.getAgent(agentId).catch(() => null))
-    );
+    return this.projectConfig?.getAgent(agentId) ??
+      (await this.store.getAgent(agentId).catch(unreadable(`The agent "${agentId}"`, { agentId })));
   }
 
   /** The project owning a chat (for the run_subapp MCP binding). Null on any miss. */
@@ -8751,7 +8751,7 @@ export class SessionBroker {
       globalDefault &&
       isGlobalProject(session.projectId) &&
       !(globalDefault in BUILTIN_MODE_PERMISSION) &&
-      !(await this.resolveMode(globalDefault))
+      !(await this.resolveMode(globalDefault).catch(log.fallback(null, "default global mode unreadable, using the built-in", { modeId: globalDefault })))
     ) {
       settings = { ...settings, globalChatModeId: undefined };
     }
@@ -9976,9 +9976,9 @@ ${placedNote}`);
 
   /** Build the portable context used when a chat changes native runtimes. */
   private async buildHarnessHandoff(chatId: string): Promise<string | undefined> {
-    const chat = await this.store.chatOrNull(chatId);
+    const chat = await this.store.getChat(chatId).catch(unreadable("This chat's record", { chatId }));
     if (!chat?.harnessHandoff) return undefined;
-    const rows = await this.store.readMessages(chatId, { limit: 240 }).catch(() => []);
+    const rows = await this.store.readMessages(chatId, { limit: 240 }).catch(unreadable("The conversation being handed over", { chatId }));
     const rendered = rows
       .filter((row) => row.ts <= chat.harnessHandoff!.at)
       .flatMap((row): string[] => {

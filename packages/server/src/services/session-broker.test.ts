@@ -4531,6 +4531,62 @@ describe("SessionBroker — config-sourced instructions / agents / modes", () =>
     expect(opts.agents?.builder?.permissionMode).toBe("plan");
   });
 
+  it.each([
+    ["mode", { modeId: "audit" }, "getMode", 'The mode "audit" could not be read'],
+    ["agent", { agentId: "limited" }, "getAgent", 'The agent "limited" could not be read'],
+  ] as const)("starts no session when the chat's %s cannot be read, and runs it once it can", async (_what, pin, read, message) => {
+    // It used to start as if the chat had none, which drops the tools it denies.
+    const { fn, controllers } = makeFakeQuery((t) => [assistantText(t), resultMsg()]);
+    const broker = makeBroker(fn);
+    const chat = { ...chatFor("c1", "p1"), ...pin };
+    await store.saveChat(chat);
+    await store.saveMode({ id: "audit", name: "Audit", permissionMode: "plan", scope: "global", disallowedTools: ["Bash"] });
+    broker.create(chat);
+    const spy = vi.spyOn(store, read).mockRejectedValue(new Error("EBUSY"));
+    const failed = broker.waitFor("c1", "error");
+    await broker.sendMessage("c1", "hi");
+    await failed;
+    expect(controllers).toHaveLength(0);
+    await vi.waitFor(async () =>
+      expect(JSON.stringify(await store.readMessages("c1"))).toContain(message.replaceAll('"', '\\"')),
+    );
+
+    spy.mockRestore();
+    const idle = broker.waitFor("c1", "idle");
+    await broker.sendMessage("c1", "again");
+    await idle;
+    expect(controllers).toHaveLength(1);
+  });
+
+  it("does not switch into a mode it cannot read", async () => {
+    const broker = makeBroker(makeFakeQuery(() => []).fn);
+    const chat = { ...chatFor("c1", "p1"), modeId: "plan" };
+    await store.saveChat(chat);
+    broker.create(chat);
+    const spy = vi.spyOn(store, "getMode").mockImplementation(async (id) => {
+      if (id === "audit") throw new Error("EBUSY");
+      return null;
+    });
+    await expect(broker.setMode("c1", "audit")).rejects.toThrow(/could not be read/);
+    expect((await store.getChat("c1"))?.modeId).toBe("plan");
+    spy.mockRestore();
+  });
+
+  it("keeps a provider handoff pending when the conversation to hand over cannot be read", async () => {
+    const { fn, controllers } = makeFakeQuery((t) => [assistantText(t), resultMsg()]);
+    const broker = makeBroker(fn);
+    const chat = { ...chatFor("c1", "p1"), harnessHandoff: { from: "codex", to: "claude", at: 9e12 } } as Chat;
+    await store.saveChat(chat);
+    broker.create(chat);
+    const spy = vi.spyOn(store, "readMessages").mockRejectedValueOnce(new Error("EBUSY"));
+    const failed = broker.waitFor("c1", "error");
+    await broker.sendMessage("c1", "carry on");
+    await failed;
+    expect(spy).toHaveBeenCalled();
+    expect(controllers).toHaveLength(0);
+    expect((await store.getChat("c1"))?.harnessHandoff).toMatchObject({ from: "codex" });
+  });
+
   it("passes an agent's pinned effort to its AgentDefinition and onto its rows", async () => {
     const { fn, controllers } = makeFakeQuery((t) => [assistantText(t), resultMsg()]);
     const svc = await loadedConfig();
