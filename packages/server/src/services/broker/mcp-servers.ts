@@ -48,6 +48,8 @@ export interface SessionMcp {
   configMcp: Record<string, McpServerConfig>;
   /** The bundled browser servers this session was offered. */
   browserMcp: Record<string, McpServerConfig>;
+  /** Names whose entry is a plugin's, not shadowed by the project's own of that name. */
+  pluginMcp: ReadonlySet<string>;
   /** Everything the runtime is handed. */
   externalMcp: Record<string, McpServerConfig>;
   /** The bundled browsers a human can be handed (see `request_browser_takeover`). */
@@ -149,9 +151,10 @@ export async function assembleMcpServers(input: SessionMcpInput): Promise<Sessio
   // either by name. Selected against THEIR default (the plugin's toggle) here,
   // before the merged record is run through the same layers again with the
   // "declared ⇒ on" default — idempotent for anything that survived.
+  const pluginServers = pluginMcpServersFor(plugins, services.secrets, mcpEnablement);
   const mergedMcp = mergeDeclaredMcpServers({
     bundled: browserMcp,
-    plugin: pluginMcpServersFor(plugins, services.secrets, mcpEnablement),
+    plugin: pluginServers,
     project: project?.mcpServers ?? {},
     config: configMcp,
   });
@@ -159,6 +162,7 @@ export async function assembleMcpServers(input: SessionMcpInput): Promise<Sessio
   // its own `playwright` has shadowed the bundled one, and its `location`
   // (not `browser.location`) is the one that applies.
   const bundledMcp = new Set(Object.keys(browserMcp).filter((n) => mergedMcp[n] === browserMcp[n]));
+  const pluginMcp = new Set(Object.keys(pluginServers).filter((n) => mergedMcp[n] === pluginServers[n]));
   const declaredMcp = expandSecretsInMcpServers(
     applyMcpEnablement(mergedMcp, mcpEnablement),
     // Filled in HERE, at the hand-off to the runtime, and nowhere upstream:
@@ -209,12 +213,12 @@ export async function assembleMcpServers(input: SessionMcpInput): Promise<Sessio
       !placedNames.has(name) &&
       browserPreviewEnabled(name, browserCfg),
   ) as BrowserMcpServer[];
-  return { configMcp, browserMcp, externalMcp, takeoverServers, placed: placement?.placed ?? [] };
+  return { configMcp, browserMcp, pluginMcp, externalMcp, takeoverServers, placed: placement?.placed ?? [] };
 }
 
 /** Every server a session is handed, as "show sent context" lists them. */
 export function sentMcpServers(
-  mcp: Pick<SessionMcp, "browserMcp" | "externalMcp">,
+  mcp: Pick<SessionMcp, "browserMcp" | "pluginMcp" | "externalMcp">,
   /** Names the project itself declared (see `leadWithToolMap`). */
   configuredNames: ReadonlySet<string>,
   /** Dispatch's own servers, by name. */
@@ -224,7 +228,10 @@ export function sentMcpServers(
     ...Object.entries(mcp.externalMcp).map(
       ([name, cfg]): SentContextMcpServer => ({
         name,
-        origin: name in mcp.browserMcp && !configuredNames.has(name) ? "bundled" : "project",
+        // The plugin first: one may bring its own `playwright` over the bundled one.
+        origin: mcp.pluginMcp.has(name)
+          ? "plugin"
+          : name in mcp.browserMcp && !configuredNames.has(name) ? "bundled" : "project",
         // The transport only. Command lines, URLs and headers carry expanded
         // secrets by this point, and the row is persisted and broadcast.
         transport: mcpTransportOf(cfg),

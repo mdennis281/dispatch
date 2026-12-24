@@ -30,6 +30,7 @@ export function buildManagerToolsDirective(caps: {
   issues?: boolean;
   artifacts?: boolean;
   bundledServers?: readonly string[];
+  pluginServers?: readonly string[];
   projectServers?: readonly string[];
   /** `request_browser_takeover` is bound (see `takeoverServers` in buildOptions). */
   browserTakeover?: boolean;
@@ -101,6 +102,9 @@ export function buildManagerToolsDirective(caps: {
           "captcha, pick by eye), open the page and call `request_browser_takeover` (dispatch-confirm).",
       );
     }
+  }
+  if (caps.pluginServers?.length) {
+    lines.push(`- Plugins: ${caps.pluginServers.map(serverLabel).join(", ")} — added by installed Dispatch plugins.`);
   }
   if (caps.projectServers?.length) {
     lines.push(`- Project: ${caps.projectServers.map(serverLabel).join(", ")} — project-specific integrations.`);

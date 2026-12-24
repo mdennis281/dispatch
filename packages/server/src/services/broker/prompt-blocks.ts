@@ -197,7 +197,7 @@ export async function addStandingBlocks(prompt: PromptBlocks, input: StandingBlo
 export interface ToolMapInput {
   session: LiveSession;
   project: Project | null;
-  mcp: Pick<SessionMcp, "configMcp" | "externalMcp" | "takeoverServers">;
+  mcp: Pick<SessionMcp, "configMcp" | "pluginMcp" | "externalMcp" | "takeoverServers">;
   /** Whether the live browser preview is wired in at all. */
   canPreviewBrowser: boolean;
   services: Pick<
@@ -242,7 +242,10 @@ export function leadWithToolMap(prompt: PromptBlocks, input: ToolMapInput): Read
       authoring: Boolean(services.authored),
       inspect: Boolean(services.inspect),
       projects: Boolean(services.createProject),
-      bundledServers: activeExternalNames.filter((name) => !configuredNames.has(name)),
+      // Told apart from the bundled pair: "not the project's" was taken to mean
+      // "bundled", so a plugin's weather API was announced as browser automation.
+      bundledServers: activeExternalNames.filter((name) => !configuredNames.has(name) && !mcp.pluginMcp.has(name)),
+      pluginServers: activeExternalNames.filter((name) => mcp.pluginMcp.has(name)),
       projectServers: activeExternalNames.filter((name) => configuredNames.has(name)),
       browserTakeover: Boolean(mcp.takeoverServers.length && input.canPreviewBrowser),
   });

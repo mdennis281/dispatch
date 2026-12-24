@@ -296,6 +296,7 @@ export function TurnContextLines({
 const ORIGIN_LABEL: Record<SentContextMcpServer["origin"], string> = {
   dispatch: "Dispatch",
   bundled: "Bundled",
+  plugin: "Plugin",
   project: "Project",
   external: "Runtime",
 };
