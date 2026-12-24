@@ -228,6 +228,23 @@ describe("ending a session whose process is still starting", () => {
     expect(t.specs).toHaveLength(1);
   });
 
+  it("a rollback hands the slot to the chat waiting for it", async () => {
+    t = await scriptedBroker({ maxActiveSessions: 1 });
+    await coldChat();
+    const release = await startHeldAtSettings();
+    t.broker.create(await t.store.saveChat({
+      id: "c2", projectId: "p1", title: "Next", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+      worktrees: [], prs: [], createdAt: 1,
+    } as unknown as Chat));
+    await t.broker.sendMessage("c2", "my turn");
+    expect(t.broker.getStatus("c2")).toBe("queued");
+    await t.broker.fork("c1", "uuid-1");
+    release();
+    await expect.poll(() => t.broker.getStatus("c2")).toBe("running");
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(sent).toEqual(["my turn"]);
+  });
+
   it("switching account leaves no process behind on the old one", async () => {
     t = await scriptedBroker();
     await t.store.updateSettings((s) => ({

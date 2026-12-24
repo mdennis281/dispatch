@@ -1967,6 +1967,7 @@ export class SessionBroker {
     session.forkAtUuid = atMessageUuid;
     session.fork = true;
     this.setStatus(session, "idle", { state: "idle" });
+    this.pump(); // A start called off above never reaches `onDone`, which is what gives its slot away.
     return this.view(session);
   }
 
