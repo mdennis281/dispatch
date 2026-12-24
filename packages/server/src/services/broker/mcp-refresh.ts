@@ -121,6 +121,7 @@ export class McpRefresh {
       const enabled = applyMcpEnablement(
         mergeDeclaredMcpServers({
           plugin: pick(pluginMcpServersFor(this.plugins, this.secrets, layers)),
+          project: expandSecretsInMcpServers(pick(project?.mcpServers ?? {}), this.secrets?.resolverFor(projectId)),
           config: expandSecretsInMcpServers(pick(fresh), this.secrets?.resolverFor(projectId)),
         }),
         layers,
