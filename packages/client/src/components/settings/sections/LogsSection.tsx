@@ -185,15 +185,15 @@ function LogViewer() {
   // read, so the whole log doesn't flash past before the one line asked for.
   const focus = useLogFocus((s) => s.reqId);
   const [filters, setFilters] = useState<LogFilters>({ ...DEFAULT_FILTERS, req: focus ?? "" });
+  /** Opened on one request, and its line not brought into view yet. */
+  const landing = useRef(false);
+  const topRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!focus) return;
     setFilters({ ...DEFAULT_FILTERS, req: focus });
     landing.current = true;
     useLogFocus.getState().taken();
   }, [focus]);
-  /** Opened on one request, and its line not brought into view yet. */
-  const landing = useRef(false);
-  const topRef = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const [limit, setLimit] = useState(PAGE_LIMIT);
   const [live, setLive] = useState(true);
