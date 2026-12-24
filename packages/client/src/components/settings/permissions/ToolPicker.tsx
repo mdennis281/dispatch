@@ -5,7 +5,6 @@
  */
 import { useEffect, useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import { exactToolNameFault } from "@dispatch/shared";
 import { useMcp, useProjectMcp } from "../../../stores/mcp.js";
 import { usePermissions } from "../../../stores/permissions.js";
 import { useProjects, useRealProjects } from "../../../stores/projects.js";
@@ -15,14 +14,11 @@ import { RowButton } from "../../ui/RowButton.js";
 import { groupTools, matchTools, toolOptions, type ToolOption } from "./toolOptions.js";
 
 export function ToolPicker({
-  exact,
   single,
   exclude = [],
   onPick,
   onClose,
 }: {
-  /** Only exact names do anything on the list being added to. */
-  exact?: boolean;
   /** Choosing one tool to ask about, not adding to a list. */
   single?: boolean;
   exclude?: readonly string[];
@@ -43,16 +39,15 @@ export function ToolPicker({
   const appTools = usePermissions((s) => s.appTools);
   const options = useMemo(() => {
     const known = [...(appTools ?? []), ...(modes ?? []).flatMap(({ mode: m }) => [m.allowedTools, m.disallowedTools, m.autoAllowTools].flatMap((l) => l ?? []))];
-    return toolOptions(catalog, known, !exact && !single);
-  }, [catalog, modes, appTools, exact, single]);
+    return toolOptions(catalog, known, !single);
+  }, [catalog, modes, appTools, single]);
 
   const left = options.filter((o) => !exclude.includes(o.entry));
   const groups = groupTools(matchTools(left, query));
   const typed = query.trim();
   // A name nothing here lists: another project's server, or a `prefix*`.
   const custom = typed !== "" && !/\s/.test(typed) && !options.some((o) => o.entry === typed) && !exclude.includes(typed);
-  const badName = custom && (exact || single) ? exactToolNameFault(typed) : null;
-  const fault = badName && single ? "Name one tool, without a star." : badName;
+  const fault = custom && single && typed.includes("*") ? "Name one tool, without a star." : null;
 
   const row = (o: ToolOption) => (
     <li key={o.entry}>
@@ -84,14 +79,7 @@ export function ToolPicker({
       <div className="cm-scroll max-h-64 overflow-y-auto rounded-md border border-line-soft bg-inset">
         {groups.map(({ group, items }) => (
           <section key={group}>
-            <div className="flex items-center gap-2 px-2.5 pb-0.5 pt-2">
-              <span className="min-w-0 flex-1 truncate text-2xs font-medium text-faint">{group}</span>
-              {exact && items.length > 1 && (
-                <Button type="button" variant="link" onClick={() => onPick(items.map((o) => o.entry))}>
-                  Add all {items.length}
-                </Button>
-              )}
-            </div>
+            <div className="truncate px-2.5 pb-0.5 pt-2 text-2xs font-medium text-faint">{group}</div>
             <ul>{items.map(row)}</ul>
           </section>
         ))}
@@ -105,7 +93,7 @@ export function ToolPicker({
       </div>
       <p id={hintId} className="text-2xs leading-snug text-faint">
         {loading ? `Loading ${project?.name}'s MCP servers…` : project ? `Includes ${project.name}'s MCP servers.` : ""}
-        {!exact && !single && " You can also type a start with a star, like mcp__github__*."}
+        {!single && " You can also type a start with a star, like mcp__github__*."}
       </p>
     </div>
   );

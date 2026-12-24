@@ -1,7 +1,7 @@
 /** The tools a person can pick from, and how a list of them reads. Pure. */
 import {
-  autoAllowEntryMatches, BUILTIN_TOOLS, describeToolEntry, exactToolNameFault, MANAGER_CATEGORIES, managerServerName, managerToolQualifiedName,
-  managerToolsInCategory, type McpCatalog,
+  autoAllowEntryMatches, BUILTIN_TOOLS, describeToolEntry, MANAGER_CATEGORIES, managerServerName, managerToolQualifiedName,
+  managerToolsInCategory, wholeServerEntry, type McpCatalog,
 } from "@dispatch/shared";
 
 export interface ToolOption {
@@ -16,11 +16,9 @@ const option = (entry: string): ToolOption => ({ entry, ...describeToolEntry(ent
 /**
  * Built-in tools, Dispatch's own by purpose, then the project's MCP servers.
  * `known` is every entry already on some list: a tool allowed from a card may
- * belong to a server this project doesn't have. It can also be a pattern, off a
- * never-ask list, which the server refuses on a blocked one.
+ * belong to a server this project doesn't have.
  *
- * `patterns` adds "every tool under X". Never for a blocked list, where only an
- * exact name does anything.
+ * `patterns` adds "every tool under X". Not when one tool is being asked about.
  */
 export function toolOptions(catalog: McpCatalog | undefined, known: readonly string[], patterns: boolean): ToolOption[] {
   const out = BUILTIN_TOOLS.map((t) => option(t.name));
@@ -34,7 +32,7 @@ export function toolOptions(catalog: McpCatalog | undefined, known: readonly str
   }
   const seen = new Set(out.map((o) => o.entry));
   for (const entry of new Set(known)) {
-    if (seen.has(entry) || entry.includes("*") || (!patterns && exactToolNameFault(entry))) continue;
+    if (seen.has(entry) || entry.includes("*") || (!patterns && wholeServerEntry(entry))) continue;
     out.push(option(entry));
   }
   return out;

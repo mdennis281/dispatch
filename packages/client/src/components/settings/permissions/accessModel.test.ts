@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { isToolAllowed, type McpCatalog } from "@dispatch/shared";
+import { accessGroups, groupState, isServerOff, searchGap, setServer, setTool, type Access } from "./accessModel.js";
+
+const catalog = { servers: [
+  { name: "proxmox", kind: "external", tools: [{ name: "guests" }, { name: "delete" }] },
+  { name: "dispatch-chat", kind: "custom", tools: [{ name: "chat_find" }] },
+] } as unknown as McpCatalog;
+const groups = accessGroups([catalog], ["docs"], ["mcp__elsewhere__x", "mcp__gone", "Bash", "OddTool", "Ba*"]);
+const TOOLS = [...groups.flatMap((g) => g.tools.map((t) => t.name)), "mcp__proxmox__added_later", "mcp__proxmox2__x"];
+const inUse = (a: Access) => TOOLS.filter((t) => isToolAllowed(t, a));
+
+const STARTS: Access[] = [
+  {}, { disallowedTools: ["Bash", "mcp__proxmox__delete"] }, { disallowedTools: ["mcp__proxmox", "mcp__proxmox__delete", "Edit"] },
+  { allowedTools: [] }, { allowedTools: ["Read", "mcp__proxmox__guests"] },
+  { allowedTools: ["Read", "mcp__proxmox"], disallowedTools: ["mcp__proxmox__delete"] },
+];
+
+describe("switching", () => {
+  it("does what the switch says and moves nothing else, from any starting point", () => {
+    for (const start of STARTS) {
+      for (const tool of TOOLS) for (const on of [true, false]) {
+        const next = setTool(start, tool, on);
+        const server = /^mcp__(.+?)__/.exec(tool)?.[1];
+        // Its server is off by name; the page doesn't offer the switch then.
+        const want = on && !(server && isServerOff(start, server)) ? [...inUse(start), tool] : on ? inUse(start) : inUse(start).filter((t) => t !== tool);
+        expect([start, tool, on, new Set(inUse(next))]).toEqual([start, tool, on, new Set(want)]);
+      }
+      for (const on of [true, false]) {
+        const next = setServer(start, "proxmox", on);
+        const others = (a: Access) => inUse(a).filter((t) => !t.startsWith("mcp__proxmox__"));
+        expect(others(next)).toEqual(others(start));
+        expect(isToolAllowed("mcp__proxmox__added_later", next)).toBe(on);
+      }
+    }
+  });
+
+  it("keeps a tool blocked on its own through the server going off and on", () => {
+    const start: Access = { disallowedTools: ["mcp__proxmox__delete"] };
+    expect(setServer(setServer(start, "proxmox", false), "proxmox", true)).toEqual(start);
+  });
+
+  it("never turns an emptied only-these list into no list, which is every tool", () => {
+    expect(setTool({ allowedTools: ["Read"] }, "Read", false)).toEqual({ allowedTools: [], disallowedTools: undefined });
+    expect(setServer({ allowedTools: ["mcp__docs"] }, "docs", false).allowedTools).toEqual([]);
+  });
+});
+
+it("has a row for everything on a list, whether or not its server is here", () => {
+  const titles = (kind: string) => groups.filter((g) => g.kind === kind).map((g) => g.title);
+  expect(titles("mcp")).toEqual(["docs", "elsewhere", "gone", "proxmox"]);
+  expect(groups[0]!.tools.map((t) => t.name)).toContain("OddTool");
+  expect(groups.flatMap((g) => g.tools).filter((t) => t.name === "Bash" || t.name.includes("*"))).toHaveLength(1);
+  expect(groups.find((g) => g.server === "dispatch-chat")!.tools.filter((t) => t.name.endsWith("chat_find"))).toHaveLength(1);
+});
+
+it("says how much of a server is on", () => {
+  const pve = groups.find((g) => g.title === "proxmox")!;
+  const text = (a: Access) => groupState(a, pve).text;
+  expect([text({}), text({ disallowedTools: ["mcp__proxmox"] }), text({ disallowedTools: ["mcp__proxmox__delete"] })]).toEqual(["on", "off", "1 of 2 on"]);
+  // All it has today, but not what it adds later: not simply "on".
+  expect(text({ allowedTools: ["mcp__proxmox__guests", "mcp__proxmox__delete"] })).toBe("2 on");
+  const docs = groups.find((g) => g.title === "docs")!;
+  expect([groupState({}, docs).text, groupState({ allowedTools: [] }, docs).text]).toEqual(["on", "off"]);
+});
+
+it("notices an allowed server whose tools Claude couldn't load", () => {
+  expect(searchGap({ allowedTools: ["mcp__docs"] })).toBe(true);
+  expect(searchGap({ allowedTools: ["mcp__docs", "ToolSearch"] })).toBe(false);
+  expect(searchGap({ disallowedTools: ["ToolSearch"] })).toBe(false);
+});

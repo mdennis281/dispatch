@@ -51,9 +51,9 @@ export const permissionsSettings = (): SectionSettings => ({
       custom({
         id: "permissions.modes",
         label: "Modes",
-        description: "What each mode blocks, allows and asks about. You pick a chat's mode beside its message box.",
+        description: "A mode controls two things: which tools an agent can use at all, and when it asks you first.",
         keywords:
-          "mode permission level plan auto edit bypass yolo don't ask accept edits block blocked disallowed allowed tools only restrict restriction create new delete copy",
+          "mode permission level plan auto edit bypass yolo don't ask accept edits block blocked disallowed allowed tools only restrict restriction create new delete copy mcp server servers turn off project",
         Component: ModesList,
       }),
       custom({

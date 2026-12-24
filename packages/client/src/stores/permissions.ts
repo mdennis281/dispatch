@@ -19,7 +19,9 @@ import { openAppSettings, useView } from "./view.js";
  */
 export type PermissionsFocus =
   | { kind: "page" }
-  | { kind: "check"; modeId: string; tool?: string }
+  /** `projectId` is the chat's: two projects can each have their own mode of one id. */
+  | { kind: "check"; modeId: string; projectId?: string; tool?: string }
+  | { kind: "new"; projectId?: string }
   | { kind: "mode"; modeId: string; projectId?: string };
 
 interface PermissionsStore {
@@ -101,9 +103,9 @@ export function usePermissionsData(): PermissionsStore {
 /** After a mode is written: this page's list, and the one every mode picker reads. */
 export const reloadModes = (): Promise<void> =>
   inTurn(async () => {
-    const [modes, merged] = await Promise.all([modesApi.catalog(), api.modes.list()]);
+    const [modes, forPickers] = await Promise.all([modesApi.catalog(), api.modes.list()]);
     usePermissions.setState({ modes });
-    useProjects.setState({ modes: merged });
+    useProjects.setState({ modes: forPickers });
   });
 
 /** Open Settings → Permissions, on one mode or on one question. */

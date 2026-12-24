@@ -25,11 +25,12 @@ import { Button } from "../../ui/Button.js";
 import { READ_ONLY_HINT } from "../../ui/ReadOnly.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { Select } from "../../ui/Select.js";
-import { Switch } from "../../ui/Switch.js";
-import { afterDelete, modeEdit, modePatch, modeTitle, NEVER_ASK_MOOT, readOnlyReason, shellGap, shellNames } from "./modesModel.js";
+import { afterDelete, closeShellGap, modeEdit, modePatch, modeTitle, NEVER_ASK_MOOT, readOnlyReason, shellGap, shellNames } from "./modesModel.js";
+import { searchGap, setTool } from "./accessModel.js";
+import { ToolAccess } from "./ToolAccess.js";
 import { applyToolChange, ToolList } from "./ToolList.js";
 
-export type EditorTarget = { entry: ModeCatalogEntry } | { copyOf: ModeCatalogEntry | null };
+export type EditorTarget = { entry: ModeCatalogEntry } | { copyOf: ModeCatalogEntry } | { newIn: string | undefined };
 
 const BLANK: ModeConfig = { id: "", name: "", permissionMode: "default", scope: "global" };
 
@@ -47,13 +48,15 @@ export function ModeEditor({
   const entry = "entry" in target ? target.entry : null;
   const source = entry ?? ("copyOf" in target ? target.copyOf : null);
   const [before] = useState<ModeConfig>(() =>
-    entry ? entry.mode : source ? { ...source.mode, id: "", name: `${modeTitle(source)} copy`, scope: "global", projectId: undefined, pluginId: undefined } : BLANK,
+    // A copy stays where the original is: one project's mode shouldn't reach the
+    // rest because someone copied it.
+    entry ? entry.mode : source ? { ...source.mode, id: "", name: `${modeTitle(source)} copy`, pluginId: undefined } : { ...BLANK, projectId: "newIn" in target ? target.newIn : undefined },
   );
   const [mode, setMode] = useState(before);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"delete" | "discard" | null>(null);
-  const projects = useModeHomes(!entry);
+  const projects = useModeHomes(!entry, mode.projectId);
   const modes = usePermissions((s) => s.modes);
 
   // Asked here and not left to the page's disabled fieldset: a dialog is mounted
@@ -95,10 +98,6 @@ export function ModeEditor({
   const remove = () =>
     entry && run(() => modesApi.remove(entry.mode.id, entry.home === "project" ? entry.mode.projectId : undefined), `Deleted ${title}`);
 
-  const lists = (key: "allowedTools" | "disallowedTools" | "autoAllowTools") => ({
-    tools: mode[key] ?? [],
-    onChange: locked ? undefined : (c: Parameters<typeof applyToolChange>[1]) => set({ [key]: applyToolChange(mode[key] ?? [], c) }),
-  });
   const gap = shellGap(mode);
   const moot = NEVER_ASK_MOOT[mode.permissionMode];
 
@@ -109,7 +108,7 @@ export function ModeEditor({
       width={600}
       icon={locked ? <Lock /> : <SlidersHorizontal />}
       title={title}
-      description={entry ? "What chats in this mode may do" : "A way of working you can pick for any chat"}
+      description={entry ? "What chats in this mode may do" : "Choose what it can use, and when it asks you"}
       footer={
         confirm === "discard" ? (
           <>
@@ -158,11 +157,11 @@ export function ModeEditor({
               <TextInput value={mode.name} onChange={(e) => set({ name: e.target.value })} placeholder="Careful review" />
             </Field>
             {!entry && (
-              <Field label="Keep it in">
+              <Field label="Who can use it">
                 <Select
                   value={mode.projectId ?? ""}
                   onChange={(v) => set({ projectId: v || undefined })}
-                  options={[{ value: "", label: "This machine" }, ...projects.map((p) => ({ value: p.id, label: `${p.name}'s config` }))]}
+                  options={[{ value: "", label: "Every project" }, ...projects.map((p) => ({ value: p.id, label: `Only ${p.name}` }))]}
                   width={260}
                   touch
                   className="w-full"
@@ -172,46 +171,38 @@ export function ModeEditor({
           </div>
         )}
 
-        <Part title="When does it ask you?">
-          <LevelPicker value={mode.permissionMode} onChange={locked ? undefined : (permissionMode) => set({ permissionMode })} />
-        </Part>
-
-        <Part title="Blocked tools" sub="These never run in this mode, whatever else is set.">
-          <ToolList {...lists("disallowedTools")} exact empty="Nothing is blocked." addLabel="Block a tool" removeTip={(l) => `Stop blocking “${l}”`} />
+        <Part title="What can it use?" sub="A tool it can't use never runs, whatever else is set.">
+          <ToolAccess mode={mode} projectId={mode.projectId} onChange={locked ? undefined : set} />
+          {mode.allowedTools && <p className="text-xs leading-snug text-muted">On Claude, what you turn on here also runs without asking.</p>}
           {gap.length > 0 && (
-            <Note warn>
-              A command can still change files, so this alone doesn't stop edits. Block {shellNames(gap)} too.
-              {!locked && (
-                <span className="mt-1.5 block">
-                  <Button type="button" onClick={() => set({ disallowedTools: applyToolChange(mode.disallowedTools ?? [], { add: gap }) })}>
-                    Block {gap.length > 1 ? "them" : "it"}
-                  </Button>
-                </span>
-              )}
+            <Note warn fix={locked ? undefined : { label: `Turn ${gap.length > 1 ? "them" : "it"} off`, onClick: () => set(closeShellGap(mode)) }}>
+              Editing is off, but a command can still change files. {shellNames(gap)} can run one.
             </Note>
           )}
+          {searchGap(mode) && (
+            <Note warn fix={locked ? undefined : { label: "Turn it on", onClick: () => set(setTool(mode, "ToolSearch", true)) }}>
+              Claude finds MCP tools with its own tool search, which is off. It may not be able to use the ones you turned on.
+            </Note>
+          )}
+          {/* Approving a plan is the runtime leaving its plan state. The chat's mode, and so its blocks, stay. */}
+          {mode.permissionMode === "plan" && !!mode.disallowedTools?.length && (
+            <Note>Approving a plan doesn't change the chat's mode, so these stay blocked while it builds. Switch the chat to another mode first.</Note>
+          )}
         </Part>
 
-        <Part title="Only these tools" sub="Turn this on to allow a short list and nothing else.">
-          <fieldset disabled={!!locked} className="m-0 border-0 p-0">
-            <Switch
-              checked={mode.allowedTools !== undefined}
-              onChange={(on) => set({ allowedTools: on ? (before.allowedTools ?? []) : undefined })}
-              ariaLabel="Only allow certain tools"
-              label={mode.allowedTools ? "Only the tools listed here" : "Every tool that isn't blocked"}
-            />
-          </fieldset>
-          {mode.allowedTools && (
-            <>
-              <ToolList {...lists("allowedTools")} exact empty="Nothing is listed, so this mode can't use any tool." addLabel="Allow a tool" removeTip={(l) => `Stop allowing “${l}”`} />
-              <p className="text-xs leading-snug text-muted">On Claude, tools listed here also run without asking.</p>
-            </>
-          )}
+        <Part title="When does it ask you?" sub="For the tools it can use.">
+          <LevelPicker value={mode.permissionMode} onChange={locked ? undefined : (permissionMode) => set({ permissionMode })} />
         </Part>
 
         <Part title="Never ask, in this mode" sub="Added to the list for every chat, not instead of it.">
           {moot && <p className="text-xs leading-snug text-muted">{moot}</p>}
-          <ToolList {...lists("autoAllowTools")} empty="Nothing extra. Only the list for every chat applies." addLabel="Add a tool" removeTip={(l) => `Ask about “${l}” again`} />
+          <ToolList
+            tools={mode.autoAllowTools ?? []}
+            onChange={locked ? undefined : (c) => set({ autoAllowTools: applyToolChange(mode.autoAllowTools ?? [], c) })}
+            empty="Nothing extra. Only the list for every chat applies."
+            addLabel="Add a tool"
+            removeTip={(l) => `Ask about “${l}” again`}
+          />
         </Part>
 
         {(!locked || mode.instructions) && (
@@ -236,15 +227,19 @@ export function ModeEditor({
   );
 }
 
-/** The projects a new mode can be kept in: one with no config never loads its modes folder. */
-function useModeHomes(wanted: boolean) {
+/**
+ * The projects a new mode can be for: one with no config never loads its modes
+ * folder. The chosen one is kept while its config is still loading, or a quick
+ * Create would make the mode for every project instead.
+ */
+function useModeHomes(wanted: boolean, chosen: string | undefined) {
   const projects = useRealProjects();
   const configs = useConfig((s) => s.byProject);
   useEffect(() => {
     const { byProject, load } = useConfig.getState();
     if (wanted) for (const p of projects) if (!byProject[p.id]) void load(p.id);
   }, [wanted, projects]);
-  return projects.filter((p) => configs[p.id]?.config);
+  return projects.filter((p) => p.id === chosen || configs[p.id]?.config);
 }
 
 function Part({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
@@ -257,11 +252,16 @@ function Part({ title, sub, children }: { title: string; sub?: string; children:
   );
 }
 
-function Note({ warn, children }: { warn?: boolean; children: ReactNode }) {
+function Note({ warn, fix, children }: { warn?: boolean; fix?: { label: string; onClick: () => void }; children: ReactNode }) {
   return (
-    <p className={cn("rounded-md border px-2.5 py-2 text-xs leading-relaxed", warn ? "border-warn/30 bg-warn-ghost text-warn" : "border-line-soft bg-inset text-secondary")}>
+    <div className={cn("rounded-md border px-2.5 py-2 text-xs leading-relaxed", warn ? "border-warn/30 bg-warn-ghost text-warn" : "border-line-soft bg-inset text-secondary")}>
       {children}
-    </p>
+      {fix && (
+        <div className="mt-1.5">
+          <Button type="button" onClick={fix.onClick}>{fix.label}</Button>
+        </div>
+      )}
+    </div>
   );
 }
 

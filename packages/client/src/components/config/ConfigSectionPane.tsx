@@ -70,6 +70,13 @@ export function ConfigSectionPane({
   // The TASK's icon, not the section's: they agree today, and when they don't
   // it's the task icon that the spawned chat will wear.
   const TaskIcon = task ? taskIcon(AGENT_TASKS[task].icon) : Icon;
+  // A mode is a form, and the only section here with one. Without a config there
+  // is no modes folder for it to be saved in.
+  const newMode = section.id === "modes" && projectId && config && (
+    <Button leftIcon={<Plus />} disabled={busy} onClick={() => openPermissions({ kind: "new", projectId })}>
+      New mode
+    </Button>
+  );
 
   // These own state the header's actions need (a poll, a new-schedule form, a
   // live count), so they render the shared SectionHeader themselves.
@@ -109,14 +116,17 @@ export function ConfigSectionPane({
           // state instead: two identical buttons in one pane read as two
           // different actions.
           task && items.length > 0 ? (
-            <Button
-              variant="subtle"
-              leftIcon={<TaskIcon />}
-              disabled={busy || !projectId}
-              onClick={() => setLaunching(true)}
-            >
-              Create with AI
-            </Button>
+            <>
+              {newMode}
+              <Button
+                variant="subtle"
+                leftIcon={<TaskIcon />}
+                disabled={busy || !projectId}
+                onClick={() => setLaunching(true)}
+              >
+                Create with AI
+              </Button>
+            </>
           ) : undefined
         }
       />
@@ -208,6 +218,7 @@ export function ConfigSectionPane({
             <p className="text-xs text-secondary">
               No {section.noun}s in this project yet.
             </p>
+            {newMode && <div className="mt-2.5 flex justify-center">{newMode}</div>}
             {/* The empty state is where the affordance matters most — this is
                 the moment someone is looking for "how do I get one". */}
             {task && (

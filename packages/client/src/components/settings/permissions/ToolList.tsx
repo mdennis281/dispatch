@@ -1,7 +1,7 @@
-/** A list of tools a person can read: what each does first, its raw name second. */
+/** A never-ask list a person can read: what each tool does first, its raw name second. */
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
-import { describeToolEntry, exactToolNameFault } from "@dispatch/shared";
+import { describeToolEntry } from "@dispatch/shared";
 import { Button } from "../../ui/Button.js";
 import { IconButton } from "../../ui/IconButton.js";
 import { ToolPicker } from "./ToolPicker.js";
@@ -10,7 +10,6 @@ import { coveredBy, groupTools } from "./toolOptions.js";
 export function ToolList({
   tools,
   onChange,
-  exact,
   busy,
   empty,
   addLabel,
@@ -19,8 +18,6 @@ export function ToolList({
   tools: readonly string[];
   /** Told what changed, not the new list: the caller may need to apply it to a fresher one. */
   onChange?: (change: { add: string[] } | { remove: string }) => void;
-  /** Only exact names do anything on this list (blocked, only-these). */
-  exact?: boolean;
   busy?: boolean;
   empty: string;
   addLabel: string;
@@ -39,14 +36,12 @@ export function ToolList({
               <h4 className="bg-panel-2/50 px-2.5 py-1 text-2xs font-medium text-faint">{group}</h4>
               <ul className="divide-y divide-line-soft">
                 {items.map(({ entry, label }) => {
-                  const fault = exact ? exactToolNameFault(entry) : null;
-                  const cover = exact ? undefined : coveredBy(entry, tools);
+                  const cover = coveredBy(entry, tools);
                   return (
                     <li key={entry} className="flex items-center gap-2 px-2.5 py-1">
                       <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-2">
                         <div className="shrink-0 text-xs text-primary">{label}</div>
                         {label !== entry && <div className="min-w-0 truncate cm-mono !text-2xs text-faint">{entry}</div>}
-                        {fault && <div className="text-2xs text-warn">Blocks nothing: needs an exact tool name.</div>}
                         {cover && <div className="shrink-0 text-2xs text-faint">covered by {cover}</div>}
                       </div>
                       {onChange && (
@@ -64,7 +59,7 @@ export function ToolList({
       )}
       {onChange &&
         (picking ? (
-          <ToolPicker exact={exact} exclude={tools} onPick={(add) => onChange({ add })} onClose={() => setPicking(false)} />
+          <ToolPicker exclude={tools} onPick={(add) => onChange({ add })} onClose={() => setPicking(false)} />
         ) : (
           <Button type="button" leftIcon={<Plus />} disabled={busy} onClick={() => setPicking(true)}>
             {addLabel}

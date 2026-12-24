@@ -18,6 +18,7 @@
 import { Container, Cpu, MessagesSquare, Monitor, TerminalSquare, Unplug } from "lucide-react";
 import {
   listProviders,
+  modesForProject,
   permissionLevelLabel,
   projectHarnessOf,
   providerFor,
@@ -55,11 +56,13 @@ import { LayeredField } from "./LayeredField.js";
 import { TerminalLocationsPicker, offerTerminalLocations } from "./TerminalLocationsPicker.js";
 
 export function ChatDefaultsSection({
+  projectId,
   value,
   onChange,
   hasDir,
   disabled,
 }: {
+  projectId: string;
   value: ChatDefaultsDraft;
   onChange: (next: ChatDefaultsDraft) => void;
   /** False when the project has no config dir — nothing here can be saved. */
@@ -68,7 +71,7 @@ export function ChatDefaultsSection({
 }) {
   const app = useSettings((s) => s.app);
   const terminalBackends = useTerminals((s) => s.backends);
-  const modes = useProjects((s) => s.modes);
+  const modes = modesForProject(useProjects((s) => s.modes), projectId, value.mode);
   const { harnesses, catalogs } = useProviderCatalogs();
   const off = disabled || !hasDir;
 

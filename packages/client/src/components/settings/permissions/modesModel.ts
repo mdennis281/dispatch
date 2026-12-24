@@ -1,9 +1,10 @@
 /** Reading and editing one mode, without the React. */
 import {
-  DEFAULT_MODE_ID, GLOBAL_MODE_ID, isEditableHome, permissionLevelLabel,
-  type ModeCatalogEntry, type ModeConfig, type ModeEdit, type ModePatch, type PermissionMode, type ToolAnswer,
+  DEFAULT_MODE_ID, GLOBAL_MODE_ID, isEditableHome, isServerAllowed, isToolAllowed, modeInEffect, permissionLevelLabel, toolGateEntryFault, toolServerLabel,
+  wholeServerEntry, type ModeCatalogEntry, type ModeConfig, type ModeEdit, type ModePatch, type PermissionMode, type ToolAnswer,
 } from "@dispatch/shared";
 import { modeLabel, OFFERED_BUILTIN_IDS } from "../../chat/ModeControl.js";
+import { setTool, type Access } from "./accessModel.js";
 
 export const modeKey = (e: ModeCatalogEntry) => `${e.home}:${e.mode.projectId ?? ""}:${e.mode.id}`;
 
@@ -18,9 +19,6 @@ export const modeTitle = (e: ModeCatalogEntry) => (e.home === "builtin" ? modeLa
 export const listedModes = (all: ModeCatalogEntry[]) =>
   all.filter((e) => e.home !== "builtin" || (!e.shadowed && [...OFFERED_BUILTIN_IDS, GLOBAL_MODE_ID].includes(e.mode.id)));
 
-/** The definition a chat pinned to this id runs under. */
-export const modeInUse = (all: ModeCatalogEntry[], id: string) => all.find((e) => e.mode.id === id && !e.shadowed);
-
 /** What a new chat starts in, by the same fallback `resolveChatPosture` uses. */
 export const isDefaultMode = (e: ModeCatalogEntry, defaultModeId: string | undefined) =>
   !e.shadowed && e.mode.id === (defaultModeId || DEFAULT_MODE_ID);
@@ -28,11 +26,12 @@ export const isDefaultMode = (e: ModeCatalogEntry, defaultModeId: string | undef
 export function modeSections(all: ModeCatalogEntry[]): { title: string; entries: ModeCatalogEntry[] }[] {
   const listed = listedModes(all);
   const sections = [
-    { title: "On this machine", entries: listed.filter((e) => e.home === "machine") },
-    ...[...new Set(listed.flatMap((e) => (e.home === "project" ? [e.projectName ?? ""] : [])))].map((name) => ({
-      title: `From ${name}'s config`,
-      entries: listed.filter((e) => e.home === "project" && e.projectName === name),
-    })),
+    { title: "In every project", entries: listed.filter((e) => e.home === "machine") },
+    // By id: two projects can share a name.
+    ...[...new Set(listed.flatMap((e) => (e.home === "project" ? [e.mode.projectId] : [])))].map((id) => {
+      const entries = listed.filter((e) => e.home === "project" && e.mode.projectId === id);
+      return { title: `Only in ${entries[0]!.projectName}`, entries };
+    }),
     { title: "From plugins", entries: listed.filter((e) => e.home === "plugin") },
     { title: "Built in", entries: listed.filter((e) => e.home === "builtin") },
   ];
@@ -41,14 +40,50 @@ export function modeSections(all: ModeCatalogEntry[]): { title: string; entries:
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The row's second line: the level, then only the lists that say something. */
+/** "proxmox, github and 3 tools", as long as it stays a phrase. */
+function named(entries: readonly string[]): string {
+  const servers = [...new Set(entries.flatMap((e) => wholeServerEntry(e) ?? []))].map(toolServerLabel);
+  const tools = entries.filter((e) => wholeServerEntry(e) === null).length;
+  return new Intl.ListFormat("en").format([
+    ...(servers.length > 3 ? [`${servers.length} servers`] : servers),
+    ...(tools ? [count(tools, "tool")] : []),
+  ]);
+}
+/** Entries that block something. `mcp__x__del*` in a hand-written file is one that doesn't. */
+const blocks = (m: ModeConfig) => (m.disallowedTools ?? []).filter((e) => !toolGateEntryFault(e));
+
+const restricts = (m: ModeConfig) => blocks(m).length > 0 || !!m.allowedTools;
+
+/**
+ * What it can use at all. Said even when that is everything: with only the
+ * level on the row, a list of modes that block nothing read as "modes have no
+ * control over what can run".
+ */
+export function canUse(m: ModeConfig): string {
+  if (m.allowedTools) {
+    const left = m.allowedTools.filter((e) => {
+      const server = wholeServerEntry(e);
+      return !toolGateEntryFault(e) && (server ? isServerAllowed(server, m) : isToolAllowed(e, m));
+    });
+    return left.length ? `Can use only ${named(left)}` : "Can't use any tool";
+  }
+  return restricts(m) ? `Can use everything except ${named(blocks(m))}` : "Can use every tool";
+}
+
+/** The row's second line: what it can use, when it asks, and its own never-ask list if it has one. */
 export function modeSummary(m: ModeConfig): string {
-  return [
-    permissionLevelLabel(m.permissionMode),
-    m.disallowedTools?.length ? `${count(m.disallowedTools.length, "tool")} blocked` : "",
-    m.allowedTools ? (m.allowedTools.length ? `only ${count(m.allowedTools.length, "tool")} allowed` : "no tools allowed") : "",
-    m.autoAllowTools?.length ? `${m.autoAllowTools.length} more never ask` : "",
-  ].filter(Boolean).join(" · ");
+  const more = m.autoAllowTools?.length;
+  return [canUse(m), permissionLevelLabel(m.permissionMode), more ? `${more} more never ask` : ""].filter(Boolean).join(" · ");
+}
+
+/** Which of the person's own modes differ only in when they ask, and that this is theirs to change. */
+export function unrestrictedNote(all: ModeCatalogEntry[]): string | null {
+  const names = all.filter((e) => isEditableHome(e.home) && !e.shadowed && !restricts(e.mode)).map(modeTitle);
+  if (names.length === 0) return null;
+  const who = names.length > 4 ? `${names.length} of your modes` : new Intl.ListFormat("en").format(names);
+  return names.length === 1
+    ? `${who} can use every tool, so it only decides when to ask. Open it to turn some off.`
+    : `${who} can use every tool, so they only differ in when they ask. Open one to turn some off.`;
 }
 
 const WHOSE = { machine: "this machine's mode", plugin: "a plugin's mode", builtin: "the built-in mode" };
@@ -56,15 +91,13 @@ const WHOSE = { machine: "this machine's mode", plugin: "a plugin's mode", built
 /**
  * Deleting a mode does not stop the chats on it: they go to the next definition
  * of the same id, which may allow far more, or to asking when there is none.
- * `all` is in the broker's lookup order.
  */
 export function afterDelete(all: ModeCatalogEntry[], gone: ModeCatalogEntry): string {
   if (gone.shadowed) return "No chat uses this copy, so nothing changes for any of them.";
-  const next = all.find((e) => e.mode.id === gone.mode.id && modeKey(e) !== modeKey(gone));
-  if (!next) return `Chats on it go to “${permissionLevelLabel("default")}” with nothing blocked.`;
+  const next = modeInEffect(all.filter((e) => modeKey(e) !== modeKey(gone)), gone.mode.id, gone.mode.projectId);
+  if (!next) return `Chats on it can use every tool, and go to “${permissionLevelLabel("default")}”.`;
   const whose = next.home === "project" ? `${next.projectName}'s mode` : WHOSE[next.home];
-  const open = !next.mode.disallowedTools?.length && !next.mode.allowedTools;
-  return `Chats on it go to ${whose} of the same name: ${modeSummary(next.mode)}${open ? " · nothing blocked" : ""}.`;
+  return `Chats on it go to ${whose} of the same name: ${modeSummary(next.mode)}.`;
 }
 
 export function readOnlyReason(e: ModeCatalogEntry): string | null {
@@ -113,12 +146,12 @@ const SHELL_NAMES: Record<string, string> = {
 };
 export const shellNames = (shells: string[]) => new Intl.ListFormat("en").format(shells.map((s) => SHELL_NAMES[s] ?? s));
 
-/** Blocking the edit tools and leaving a shell is no protection, and looks like some. */
-export function shellGap(m: ModeConfig): string[] {
-  const blocked = m.disallowedTools ?? [];
-  if (!blocked.includes("Edit") && !blocked.includes("Write")) return [];
-  return Object.keys(SHELL_NAMES).filter((s) => !blocked.includes(s) && (!m.allowedTools || m.allowedTools.includes(s)));
+/** Turning the edit tools off and leaving a shell on is no protection, and looks like some. */
+export function shellGap(m: Access): string[] {
+  if (isToolAllowed("Edit", m) && isToolAllowed("Write", m)) return [];
+  return Object.keys(SHELL_NAMES).filter((s) => isToolAllowed(s, m));
 }
+export const closeShellGap = (m: Access): Access => shellGap(m).reduce((a, s) => setTool(a, s, false), m);
 
 export interface CheckResult {
   tone: "danger" | "success" | "warn" | "muted";
@@ -146,14 +179,14 @@ export function describeAnswer(a: ToolAnswer, mode: string, via?: string): Check
       if (a.by === "mode") return { tone: "success", headline: "Runs without asking", why: `It's on ${mode}'s own never-ask list${through}.`, fix: "mode" };
       return { tone: "success", headline: "Runs without asking", why: `It's on ${mode}'s “only these tools” list, which Claude also takes as permission to run.`, fix: "mode" };
     case "level": {
-      const set = `${mode} is set to “${permissionLevelLabel(a.level)}”`;
+      const set = `${mode} doesn't block this tool. It's set to “${permissionLevelLabel(a.level)}”`;
       switch (a.answer) {
         case "runs":
           return { tone: "success", headline: "Runs without asking", why: `${set}, which doesn't ask about this.`, fix: "mode" };
         case "asks":
-          return { tone: "warn", headline: "Asks you", why: `${set}, and this tool isn't on a never-ask list.`, fix: "mode" };
+          return { tone: "warn", headline: "Asks you", why: `${set}, and the tool isn't on a never-ask list.`, fix: "mode" };
         case "asks-outside":
-          return { tone: "warn", headline: "Runs inside the project, asks outside it", why: `${set}, and this tool isn't on a never-ask list.`, fix: "mode" };
+          return { tone: "warn", headline: "Runs inside the project, asks outside it", why: `${set}, and the tool isn't on a never-ask list.`, fix: "mode" };
         case "refuses":
           return { tone: "danger", headline: "Refused, without asking you", why: `${set}. That applies even to tools on a never-ask list.`, fix: "mode" };
         case "refuses-outside":
@@ -161,7 +194,7 @@ export function describeAnswer(a: ToolAnswer, mode: string, via?: string): Check
         case "judged":
           return { tone: "muted", headline: "A second AI decides", why: `${set}. You are rarely asked, and the never-ask lists don't settle it.`, fix: "mode" };
         case "told-not-to":
-          return { tone: "warn", headline: "Told not to, but not stopped", why: `${set}. The agent is told only to look and plan. If it tries this anyway, it may run without asking.`, fix: "mode" };
+          return { tone: "warn", headline: "Told not to, but not stopped", why: `${set}. The agent is told only to look and plan. If it tries this anyway, it may run without asking. Only blocking the tool stops it.`, fix: "mode" };
       }
     }
   }

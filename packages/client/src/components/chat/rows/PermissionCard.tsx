@@ -54,6 +54,7 @@ function parseDraft(draft: string): Record<string, unknown> | null {
 export function PermissionCard({ row }: PermissionCardProps) {
   const provider = rowHarnessLabel(row.harness, useChats((s) => s.byId[row.chatId]?.harness));
   const modeId = useChatPosture(row.chatId).modeId.effective;
+  const projectId = useChats((s) => s.byId[row.chatId]?.projectId);
   // Hooks first (unconditionally) — the AskUserQuestion branch below returns early.
   const [refine, setRefine] = useState(false);
   const [draft, setDraft] = useState("");
@@ -253,7 +254,7 @@ export function PermissionCard({ row }: PermissionCardProps) {
         )}
         {pending && (
           <div className="border-t border-line-soft px-2 py-1">
-            <Button variant="link" onClick={() => openPermissions({ kind: "check", modeId, tool: row.toolName })}>
+            <Button variant="link" onClick={() => openPermissions({ kind: "check", modeId, projectId, tool: row.toolName })}>
               Why am I being asked?
             </Button>
           </div>

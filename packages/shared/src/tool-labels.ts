@@ -36,6 +36,19 @@ export const BUILTIN_TOOLS: readonly { name: string; label: string; kind: ToolKi
   { name: "Agent", label: "Start a subagent", kind: "internal" },
 ];
 
+/**
+ * What Claude works with besides files and commands. A mode that allows only
+ * some tools shuts these out too, so it has to be able to name them: without
+ * `ToolSearch` it can't load the MCP tools it was allowed.
+ */
+export const HELPER_TOOLS: readonly { name: string; label: string }[] = [
+  { name: "ToolSearch", label: "Look up its other tools" },
+  { name: "AskUserQuestion", label: "Ask you a question" },
+  { name: "ExitPlanMode", label: "Show you its plan" },
+  { name: "Skill", label: "Use a skill" },
+  { name: "TodoWrite", label: "Keep a to-do list" },
+];
+
 export const MANAGER_CATEGORY_LABEL: Record<ManagerCategory, string> = {
   github: "Pull requests",
   confirm: "Asking you",
@@ -148,7 +161,9 @@ export interface ToolNaming {
   group: string;
 }
 
-const BUILTIN_GROUP = "Files, commands and web";
+export const BUILTIN_GROUP = "Files, commands and web";
+export const HELPER_GROUP = "Claude's own helpers";
+const HELPER_BY_NAME = new Map(HELPER_TOOLS.map((t) => [t.name, t.label]));
 const words = (name: string) => name.replace(/[_-]+/g, " ").trim();
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -178,5 +193,6 @@ export function describeToolEntry(entry: string): ToolNaming {
       group: toolServerLabel(mcp.server),
     };
   }
-  return { label: BUILTIN_BY_NAME.get(entry)?.label ?? entry, group: BUILTIN_GROUP };
+  const helper = HELPER_BY_NAME.get(entry);
+  return helper ? { label: helper, group: HELPER_GROUP } : { label: BUILTIN_BY_NAME.get(entry)?.label ?? entry, group: BUILTIN_GROUP };
 }

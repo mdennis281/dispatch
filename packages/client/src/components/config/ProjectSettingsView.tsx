@@ -684,6 +684,7 @@ export function ProjectSettingsView() {
             {activeSection.id === "chat" && project && (
               <div className="space-y-4">
                 <ChatDefaultsSection
+                  projectId={project.id}
                   value={chatDefaults}
                   onChange={setChatDraft}
                   hasDir={hasDir}

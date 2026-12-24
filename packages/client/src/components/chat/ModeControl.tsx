@@ -9,6 +9,7 @@ import {
   ShieldOff,
   Check,
   ChevronsUpDown,
+  Plus,
   RotateCcw,
   ShieldQuestion,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import { Popover, MenuItem } from "../ui/Popover.js";
 import type { SelectInherit } from "../ui/Select.js";
 import { Tooltip } from "../ui/Tooltip.js";
 import { cn } from "../../lib/cn.js";
+import { useReadOnly } from "../../stores/auth.js";
 import { useLayoutMode } from "../../stores/layout.js";
 import { openPermissions } from "../../stores/permissions.js";
 
@@ -149,6 +151,7 @@ export function ModeMenu({
   /** The way back to inheriting project → app; see `SelectInherit`. */
   inherit?: SelectInherit;
 }) {
+  const readOnly = useReadOnly();
   const postures = posturesOf(modes);
   // With an inherit row, only a PIN wears the check; the inherited value is
   // marked on its own row so the menu never shows two.
@@ -218,11 +221,23 @@ export function ModeMenu({
         dense={dense}
         onClick={() => {
           close();
-          openPermissions({ kind: "check", modeId: value });
+          openPermissions({ kind: "check", modeId: value, projectId: modes.find((m) => m.id === value)?.projectId });
         }}
       >
         What each mode allows…
       </MenuItem>
+      {!readOnly && (
+        <MenuItem
+          icon={<Plus />}
+          dense={dense}
+          onClick={() => {
+            close();
+            openPermissions({ kind: "new" });
+          }}
+        >
+          New mode…
+        </MenuItem>
+      )}
     </div>
   );
 }

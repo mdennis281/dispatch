@@ -14,6 +14,7 @@ import {
   GLOBAL_MODE,
   SHELL_TRANSCRIPT_CATEGORIES,
   accountLabel,
+  modesForProject,
 } from "@dispatch/shared";
 import type {
   Effort,
@@ -173,7 +174,8 @@ export function chatSettings(providers: ProviderDescriptor[]): SectionSettings {
               (s) => s.defaultModeId ?? "",
               (v) => ({ defaultModeId: v || undefined }),
             );
-            const modes = useProjects((s) => s.modes);
+            // A default for every project can't be one project's own mode.
+            const modes = modesForProject(useProjects((s) => s.modes), null, field?.value);
             if (!field) return null;
             // The floor of the mode chain is `auto` (see DEFAULT_MODE_ID) — what
             // every new-chat button used to pin by hand — so "unset" here means
@@ -201,7 +203,7 @@ export function chatSettings(providers: ProviderDescriptor[]): SectionSettings {
               (s) => s.globalChatModeId ?? "",
               (v) => ({ globalChatModeId: v || undefined }),
             );
-            const modes = useProjects((s) => s.modes);
+            const modes = modesForProject(useProjects((s) => s.modes), null, field?.value);
             if (!field) return null;
             const options: SelectOption<string>[] = [
               { value: "", label: GLOBAL_MODE.name, hint: "spawn & observe only" },

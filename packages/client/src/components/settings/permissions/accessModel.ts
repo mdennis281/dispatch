@@ -1,0 +1,112 @@
+/**
+ * What a mode can use, as switches. Pure.
+ *
+ * Two lists sit behind them: "blocked" and "only these". The switches write the
+ * one the mode is using, and every edit keeps two promises: the tool or server
+ * switched ends up as asked, and nothing else moves.
+ */
+import {
+  BUILTIN_GROUP, BUILTIN_TOOLS, describeToolEntry, HELPER_GROUP, HELPER_TOOLS, isToolAllowed, MANAGER_CATEGORIES, managerServerName,
+  managerToolQualifiedName, managerToolsInCategory, toolServerLabel, wholeServerEntry, type McpCatalog, type ModeConfig,
+} from "@dispatch/shared";
+
+export type Access = Pick<ModeConfig, "allowedTools" | "disallowedTools">;
+
+export interface AccessGroup {
+  title: string;
+  /** The MCP server, when it can be switched as a whole. */
+  server: string | null;
+  kind: "builtin" | "mcp" | "dispatch";
+  tools: { name: string; label: string }[];
+}
+
+const serverOf = (tool: string) => /^mcp__(.+?)__/.exec(tool)?.[1] ?? null;
+const DISPATCH = new Set(MANAGER_CATEGORIES.map(managerServerName));
+
+/**
+ * Everything that can be switched: built-in tools, MCP servers, Dispatch's own.
+ *
+ * `servers` are names known without asking the servers themselves. `known` is
+ * every entry already on some list, so a tool this machine can't see right now
+ * still has a row to switch it back with.
+ */
+export function accessGroups(catalogs: readonly McpCatalog[], servers: readonly string[], known: readonly string[]): AccessGroup[] {
+  const mcp = new Map<string, Set<string>>();
+  const add = (server: string, tool?: string) => {
+    if (!mcp.has(server)) mcp.set(server, new Set());
+    if (tool) mcp.get(server)!.add(tool);
+  };
+  servers.forEach((s) => add(s));
+  for (const c of catalogs) for (const s of c.servers) {
+    if (s.kind === "custom") continue;
+    add(s.name);
+    for (const t of s.tools) add(s.name, `mcp__${s.name}__${t.name}`);
+  }
+  const loose = new Set<string>();
+  for (const entry of known) {
+    const server = wholeServerEntry(entry) ?? serverOf(entry);
+    if (server) add(server, wholeServerEntry(entry) ? undefined : entry);
+    else if (!entry.includes("*")) loose.add(entry);
+  }
+  const named = (names: Iterable<string>) => [...names].filter((n) => !n.includes("*")).map((name) => ({ name, label: describeToolEntry(name).label }));
+  const builtin = new Set([...BUILTIN_TOOLS, ...HELPER_TOOLS].map((t) => t.name));
+  return [
+    { title: BUILTIN_GROUP, server: null, kind: "builtin", tools: named([...BUILTIN_TOOLS.map((t) => t.name), ...[...loose].filter((t) => !builtin.has(t))]) },
+    { title: HELPER_GROUP, server: null, kind: "builtin", tools: named(HELPER_TOOLS.map((t) => t.name)) },
+    ...[...mcp].filter(([s]) => !DISPATCH.has(s)).sort(([a], [b]) => a.localeCompare(b))
+      .map(([server, tools]): AccessGroup => ({ title: server, server, kind: "mcp", tools: named(tools) })),
+    ...MANAGER_CATEGORIES.map((c): AccessGroup => {
+      const server = managerServerName(c);
+      const own = managerToolsInCategory(c).map(managerToolQualifiedName);
+      return { title: toolServerLabel(server), server, kind: "dispatch", tools: named(new Set([...own, ...(mcp.get(server) ?? [])])) };
+    }),
+  ];
+}
+
+const names = (entry: string, server: string) => wholeServerEntry(entry) === server;
+const without = (list: readonly string[] | undefined, drop: (e: string) => boolean) => (list ?? []).filter((e) => !drop(e));
+/** An empty blocked list says nothing. An empty "only these" list says "no tools", and has to stay. */
+const patch = (allowed: string[] | undefined, blocked: string[]): Access => ({
+  allowedTools: allowed, disallowedTools: blocked.length ? blocked : undefined,
+});
+
+/** The whole server is off by name: its tools can't be switched one by one until it is on. */
+export const isServerOff = (a: Access, server: string) => (a.disallowedTools ?? []).some((e) => names(e, server));
+
+export function setTool(a: Access, tool: string, on: boolean): Access {
+  const blocked = without(a.disallowedTools, (e) => e === tool);
+  if (on) {
+    const next = patch(a.allowedTools, blocked);
+    return isToolAllowed(tool, next) || !a.allowedTools ? next : patch([...a.allowedTools, tool], blocked);
+  }
+  const allowed = a.allowedTools && without(a.allowedTools, (e) => e === tool);
+  // Still on through its server, or simply not blocked yet.
+  return isToolAllowed(tool, patch(allowed, blocked)) ? patch(allowed, [...blocked, tool]) : patch(allowed, blocked);
+}
+
+/** Tools blocked one by one stay blocked through this, so that off and on again undoes nothing. */
+export function setServer(a: Access, server: string, on: boolean): Access {
+  const blocked = without(a.disallowedTools, (e) => names(e, server));
+  const entry = `mcp__${server}`;
+  if (!a.allowedTools) return patch(undefined, on ? blocked : [...blocked, entry]);
+  const allowed = without(a.allowedTools, (e) => names(e, server) || e.startsWith(`${entry}__`));
+  return patch(on ? [...allowed, entry] : allowed, blocked);
+}
+
+/** How much of a group is on, as its row says it. A server with no tools listed goes by its name. */
+export function groupState(a: Access, g: AccessGroup): { on: boolean; text: string } {
+  const total = g.tools.length;
+  const count = g.tools.filter((t) => isToolAllowed(t.name, a)).length;
+  // A made-up tool: is one the server adds tomorrow on?
+  const open = g.server ? isToolAllowed(`mcp__${g.server}__\u0000`, a) : false;
+  if (count === 0 && !open) return { on: false, text: "off" };
+  if (count === total) return { on: true, text: open || !g.server ? "on" : `${count} on` };
+  return { on: true, text: `${count} of ${total} on` };
+}
+
+/** What "only these" starts from: looking around and talking to the person, all in view and switchable. */
+export const ONLY_START: readonly string[] = ["Read", "Grep", "Glob", ...HELPER_TOOLS.map((t) => t.name)];
+
+/** An allowed MCP server Claude can't load tools from. */
+export const searchGap = (a: Access): boolean =>
+  !!a.allowedTools?.some((e) => e.startsWith("mcp__")) && !isToolAllowed("ToolSearch", a);

@@ -2,14 +2,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Bot, CircleCheck, MessageSquareWarning } from "lucide-react";
 import {
-  DEFAULT_MODE_ID, describeToolEntry, explainToolCall, listProviders, PERMISSION_LEVELS,
+  DEFAULT_MODE_ID, describeToolEntry, explainToolCall, listProviders, modeInEffect, PERMISSION_LEVELS,
 } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
 import { openPermissions, usePermissionsData } from "../../../stores/permissions.js";
 import { Button } from "../../ui/Button.js";
 import { Select } from "../../ui/Select.js";
 import { settingAnchor } from "../schema/SettingRow.js";
-import { describeAnswer, listedModes, modeInUse, modeTitle } from "./modesModel.js";
+import { describeAnswer, listedModes, modeKey, modeTitle } from "./modesModel.js";
 import { NotLoaded } from "./NotLoaded.js";
 import { ToolPicker } from "./ToolPicker.js";
 
@@ -22,7 +22,8 @@ const TONE = {
 
 export function CheckTool() {
   const { modes, appTools, defaultModeId, error, focus, taken } = usePermissionsData();
-  const [modeId, setModeId] = useState<string | null>(null);
+  // The id and whose chat, not the entry: the list is read again on each visit.
+  const [asked, setAsked] = useState<{ modeId: string; projectId?: string } | null>(null);
   const [tool, setTool] = useState("Bash");
   const [picking, setPicking] = useState(false);
 
@@ -30,19 +31,23 @@ export function CheckTool() {
   useEffect(() => {
     if (focus?.kind === "page") taken();
     if (focus?.kind !== "check") return;
-    setModeId(focus.modeId);
+    setAsked({ modeId: focus.modeId, projectId: focus.projectId });
     if (focus.tool) setTool(focus.tool);
     setPicking(false);
     taken();
   }, [focus, taken]);
 
-  const id = modeId ?? (defaultModeId || DEFAULT_MODE_ID);
-  const entry = modes ? modeInUse(modes, id) : undefined;
+  const id = asked?.modeId ?? (defaultModeId || DEFAULT_MODE_ID);
+  const entry = modes ? modeInEffect(modes, id, asked?.projectId) : undefined;
   const options = useMemo(() => {
     const live = listedModes(modes ?? []).filter((e) => !e.shadowed);
     // A chat can be on a spelling the list leaves out (`yolo`), or arrive from a card.
     const shown = entry && !live.includes(entry) ? [entry, ...live] : live;
-    return shown.map((e) => ({ value: e.mode.id, label: modeTitle(e), hint: PERMISSION_LEVELS[e.mode.permissionMode].label }));
+    return shown.map((e) => ({
+      value: modeKey(e),
+      label: modeTitle(e),
+      hint: e.home === "project" ? `only in ${e.projectName}` : PERMISSION_LEVELS[e.mode.permissionMode].label,
+    }));
   }, [modes, entry]);
 
   if (!modes || appTools === null) return <NotLoaded error={error} />;
@@ -62,7 +67,17 @@ export function CheckTool() {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted">
         A chat in
-        <Select label="mode" value={id} onChange={setModeId} options={options} width={260} touch />
+        <Select
+          label="mode"
+          value={entry ? modeKey(entry) : id}
+          onChange={(key) => {
+            const picked = modes.find((e) => modeKey(e) === key);
+            if (picked) setAsked({ modeId: picked.mode.id, projectId: picked.mode.projectId });
+          }}
+          options={options}
+          width={260}
+          touch
+        />
         uses
         <Button type="button" size="md" aria-expanded={picking} onClick={() => setPicking((v) => !v)} className="max-w-full !text-sm">
           <span className="truncate">{naming.label}</span>

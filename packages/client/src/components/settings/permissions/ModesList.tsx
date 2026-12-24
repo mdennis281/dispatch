@@ -1,7 +1,7 @@
 /** Every mode with what it permits in one line, opening the one editor. */
 import { useEffect, useState } from "react";
 import { ChevronRight, Lock, Plus } from "lucide-react";
-import { isEditableHome, type ModeCatalogEntry } from "@dispatch/shared";
+import { isEditableHome, modeInEffect, type ModeCatalogEntry } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
 import { reloadModes, usePermissionsData } from "../../../stores/permissions.js";
 import { Button } from "../../ui/Button.js";
@@ -9,18 +9,20 @@ import { Chip } from "../../ui/Chip.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { ModeEditor, type EditorTarget } from "./ModeEditor.js";
 import { NotLoaded } from "./NotLoaded.js";
-import { isDefaultMode, modeInUse, modeKey, modeSections, modeSummary, modeTitle } from "./modesModel.js";
+import { isDefaultMode, modeKey, modeSections, modeSummary, modeTitle, unrestrictedNote } from "./modesModel.js";
 
 export function ModesList() {
   const { modes, defaultModeId, error, loading, focus, taken } = usePermissionsData();
   const [target, setTarget] = useState<EditorTarget | null>(null);
 
   useEffect(() => {
+    if (focus?.kind === "new") setTarget({ newIn: focus.projectId });
     // Not from the last visit's list, which can lack the mode or hold its old rules.
-    if (focus?.kind !== "mode" || !modes || loading) return;
-    const { modeId, projectId } = focus;
-    const entry = projectId ? modes.find((e) => e.mode.id === modeId && e.mode.projectId === projectId) : modeInUse(modes, modeId);
-    if (entry) setTarget({ entry });
+    else if (focus?.kind !== "mode" || !modes || loading) return;
+    else {
+      const entry = modeInEffect(modes, focus.modeId, focus.projectId);
+      if (entry) setTarget({ entry });
+    }
     taken();
   }, [focus, modes, loading, taken]);
 
@@ -46,19 +48,24 @@ export function ModesList() {
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4">
+        <p className="text-xs leading-relaxed text-secondary">
+          {unrestrictedNote(modes) ?? "Open a mode to change what it can use."} Or make a new one with only the tools and MCP servers you choose.
+        </p>
+        <Button type="button" variant="primary" leftIcon={<Plus />} className="shrink-0" onClick={() => setTarget({ newIn: undefined })}>
+          New mode
+        </Button>
+      </div>
       {modeSections(modes).map((s) => (
         <section key={s.title}>
           <h4 className="pb-1 text-2xs font-medium text-faint">{s.title}</h4>
           <ul className="divide-y divide-line-soft overflow-hidden rounded-md border border-line-soft">{s.entries.map(row)}</ul>
         </section>
       ))}
-      <Button type="button" leftIcon={<Plus />} onClick={() => setTarget({ copyOf: null })}>
-        New mode
-      </Button>
       {target && (
         <ModeEditor
           // A copy opened from a mode is a new form, not that mode's edits.
-          key={"entry" in target ? modeKey(target.entry) : `new:${target.copyOf ? modeKey(target.copyOf) : ""}`}
+          key={"entry" in target ? modeKey(target.entry) : `new:${"copyOf" in target ? modeKey(target.copyOf) : ""}`}
           target={target}
           onClose={() => setTarget(null)}
           onCopy={(copyOf) => setTarget({ copyOf })}
