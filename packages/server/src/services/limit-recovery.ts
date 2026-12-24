@@ -9,6 +9,7 @@
  * account, so moving it would spend the fallback chain on a fault that no
  * account has.
  */
+import type { Chat, ResumePlan } from "@dispatch/shared";
 import { ProviderUnavailableError } from "../harness/index.js";
 
 /**
@@ -18,6 +19,23 @@ import { ProviderUnavailableError } from "../harness/index.js";
  * because a chat whose project was deleted would otherwise retry for ever.
  */
 export const RETRY_DELAYS_MS: readonly number[] = [60_000, 10 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
+
+/**
+ * The resume this chat still has coming, or undefined when there is none.
+ *
+ * A retry follows a failure that somebody may have seen and dealt with themselves. A
+ * message the chat accepted since then means it is no longer stopped, and a second
+ * "continue" would land in the middle of what they asked for, so the scheduler drops
+ * it. Asked here by the scheduler AND by the notice to a parent chat, because a parent
+ * told "it continues by itself" about a retry that will be dropped waits for good.
+ */
+export function resumeStillDue(chat: Pick<Chat, "resume" | "lastUserMessageAt"> | null): ResumePlan | undefined {
+  const plan = chat?.resume;
+  if (!plan || plan.cancelledAt || plan.firedAt) return undefined;
+  if (!plan.attempts) return plan;
+  const scheduledAt = plan.at - (RETRY_DELAYS_MS[plan.attempts - 1] ?? 0);
+  return (chat.lastUserMessageAt ?? 0) > scheduledAt ? undefined : plan;
+}
 
 /** When to look again at an account whose limit named no reset time. */
 export const UNKNOWN_RESET_MS = 60 * 60_000;

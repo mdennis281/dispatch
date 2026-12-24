@@ -39,7 +39,7 @@ import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import type { HarnessLimitHit } from "../harness/types.js";
 import type { FailoverResult, FailoverService } from "./failover.js";
-import { RETRY_DELAYS_MS, UNKNOWN_RESET_MS, accountRefused, isSignInFailure, isoTime } from "./limit-recovery.js";
+import { RETRY_DELAYS_MS, UNKNOWN_RESET_MS, accountRefused, isSignInFailure, isoTime, resumeStillDue } from "./limit-recovery.js";
 import { drainWithin } from "./sweep-timer.js";
 import { logger } from "../log.js";
 
@@ -74,6 +74,12 @@ interface LimitHit {
   /** The limit sentence, or the runtime's own reason. */
   text: string;
   resetsAt: number | undefined;
+}
+
+/** A chat on a fallback account, and why it is there. */
+interface Moved {
+  move: FailoverResult;
+  limit: LimitHit;
 }
 
 /** What became of one continuation, once every account that might take it was asked. */
@@ -137,11 +143,13 @@ export class ResumeScheduler {
    */
   private readonly recovering = new Map<string, { phase: "deciding" | "handing-over"; done: Promise<unknown> }>();
   /**
-   * Chats running on a fallback account, with the limit that put them there: what
-   * a turn that dies on that account's login needs in order to go back or move on.
+   * Chats failover has moved that have not finished a turn since, with the limit
+   * that moved them: what a continuation that fails on the new account needs in
+   * order to go back or move on. A turn that ends well clears it (see the constructor).
    * In memory only, because losing it costs what an ordinary failed turn costs.
    */
-  private readonly movedBy = new Map<string, { move: FailoverResult; limit: LimitHit }>();
+  private readonly movedBy = new Map<string, Moved>();
+  private readonly offRows: () => void;
   private disposed = false;
 
   constructor(opts: ResumeSchedulerOpts) {
@@ -161,6 +169,13 @@ export class ResumeScheduler {
     this.clearTimer =
       opts.deps?.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
     this.genId = opts.deps?.genId ?? (() => Math.random().toString(36).slice(2, 11));
+    // A turn that ended well is the only proof that the fallback account works, and
+    // the broker reports only the ones that did not. Without this the entry stayed for
+    // good: a login that died days later would have sent the chat back to its first
+    // account and told it to continue work it had long finished.
+    this.offRows = this.bus.on("chat-message", ({ chatId, message }) => {
+      if (message.kind === "result" && !message.isError) this.movedBy.delete(chatId);
+    });
   }
 
   /**
@@ -212,9 +227,8 @@ export class ResumeScheduler {
       const limit: LimitHit = { text, resetsAt: hit?.resetsAt ?? parsed?.resetsAt };
       return this.recover(chatId, () => this.onLimit(chatId, limit));
     }
-    const moved = this.movedBy.get(chatId);
-    if (!moved || !isSignInFailure(reason)) return null;
-    return this.recover(chatId, () => this.onSignInLost(chatId, reason ?? "", moved));
+    if (!this.movedBy.has(chatId) || !isSignInFailure(reason)) return null;
+    return this.recover(chatId, () => this.onSignInLost(chatId, reason ?? ""));
   }
 
   /** The chat ran out: another account if one will have it, else wait for the reset. */
@@ -236,18 +250,25 @@ export class ResumeScheduler {
    * one) could not sign in. Same recovery as a refused continue, which is what it
    * is: the login probe had said yes. See `isSignInFailure`.
    */
-  private async onSignInLost(
-    chatId: string,
-    reason: string,
-    { move, limit }: { move: FailoverResult; limit: LimitHit },
-  ): Promise<ResumePlan | null> {
+  private async onSignInLost(chatId: string, reason: string): Promise<ResumePlan | null> {
+    const moved = await this.stillMoved(chatId);
     this.movedBy.delete(chatId);
-    // Somebody may have moved the chat by hand since. Their choice stands, and its
-    // failure is an ordinary one they are already looking at.
-    if ((await this.failover?.currentAccount(chatId))?.id !== move.to.id) return null;
+    if (!moved) return null;
+    const { move, limit } = moved;
     log.warn("fallback account could not sign in", { chatId, account: move.to.id });
     const next = await this.nextAccount(chatId, new Error(reason), move);
     return next ? this.continueAfterMove(chatId, next, limit) : this.parkOnOriginal(chatId, limit);
+  }
+
+  /**
+   * The move this chat is still living with, if any. Somebody may have moved it by
+   * hand since: their choice stands, and its failure is an ordinary one that they
+   * are already looking at.
+   */
+  private async stillMoved(chatId: string): Promise<Moved | undefined> {
+    const moved = this.movedBy.get(chatId);
+    if (!moved || (await this.failover?.currentAccount(chatId))?.id !== moved.move.to.id) return undefined;
+    return moved;
   }
 
   private async continueAfterMove(
@@ -292,7 +313,6 @@ export class ResumeScheduler {
         log.info("chat continued", { chatId, account });
         return "sent";
       } catch (err) {
-        this.movedBy.delete(chatId);
         this.setPhase(chatId, "deciding");
         log.warn("chat could not be continued", { chatId, account, err });
         await this.notice(
@@ -300,7 +320,10 @@ export class ResumeScheduler {
           `Could not continue ${move ? `on ${move.to.name}` : "automatically"}: ${err instanceof Error ? err.message : String(err)}`,
           "error",
         );
+        // Kept in `movedBy`: the retry goes to the same account, and still has to be
+        // able to leave it.
         if (!accountRefused(err)) return "broken";
+        this.movedBy.delete(chatId);
         const next = await this.nextAccount(chatId, err, move);
         if (!next) return "refused";
         move = next;
@@ -371,7 +394,16 @@ export class ResumeScheduler {
   }
 
   private async schedule(chatId: string, plan: ResumePlan): Promise<ResumePlan | null> {
-    const chat = await this.patch(chatId, plan);
+    let chat: Chat | null;
+    try {
+      chat = await this.patch(chatId, plan);
+    } catch (err) {
+      // The locked record that broke the continuation is often still locked here, and
+      // this plan is the only thing that will bring the chat back. Hold it in memory
+      // and save it when the record can be written.
+      this.putBack(chatId, err, () => this.schedule(chatId, plan));
+      return plan;
+    }
     if (!chat) return null;
     this.arm(chatId, plan);
     log.info("resume armed", {
@@ -447,6 +479,7 @@ export class ResumeScheduler {
 
   dispose(): void {
     this.disposed = true;
+    this.offRows();
     for (const handle of this.timers.values()) this.clearTimer(handle);
     this.timers.clear();
   }
@@ -461,7 +494,17 @@ export class ResumeScheduler {
     return saved;
   }
 
-  private arm(chatId: string, plan: Pick<ResumePlan, "at">): void {
+  /** The chat's record could not be read or written: do `run` in a minute instead. */
+  private putBack(chatId: string, err: unknown, run: () => Promise<unknown>): void {
+    log.log("warn", "chat unreadable, resume put back", { chatId, err }, { every: 60 * 60_000 });
+    this.arm(chatId, { at: this.now() + RESUME_READ_RETRY_MS }, run);
+  }
+
+  private arm(
+    chatId: string,
+    plan: Pick<ResumePlan, "at">,
+    run: () => Promise<unknown> = () => this.fire(chatId),
+  ): void {
     this.disarm(chatId);
     if (this.disposed) return;
     // A reset that is already in the past fires on the next tick rather than
@@ -472,7 +515,7 @@ export class ResumeScheduler {
       // writes and a bus publish, and this runs from a timer callback with no
       // caller. `drain()` only attaches a handler on dispose, so until then a
       // rejection here was an unhandled one — i.e. fatal to the process.
-      void this.recover(chatId, () => this.fire(chatId)).catch(log.swallow("resume failed", { chatId }));
+      void this.recover(chatId, run).catch(log.swallow("resume failed", { chatId }));
     }, Math.min(delay, MAX_TIMER_MS));
     this.timers.set(chatId, handle);
   }
@@ -494,9 +537,7 @@ export class ResumeScheduler {
     } catch (err) {
       // The timer is already spent, so returning here dropped the resume for good: the
       // chat sat at its limit until a restart. The record may read a minute from now.
-      log.log("warn", "chat unreadable, resume put back", { chatId, err }, { every: 60 * 60_000 });
-      this.arm(chatId, { at: this.now() + RESUME_READ_RETRY_MS });
-      return;
+      return this.putBack(chatId, err, () => this.fire(chatId));
     }
     const plan = chat?.resume;
     if (!chat || !plan || plan.cancelledAt || plan.firedAt) return;
@@ -505,28 +546,34 @@ export class ResumeScheduler {
       this.arm(chatId, plan);
       return;
     }
-    // A retry follows a failure somebody may have seen and dealt with themselves. A
-    // message the chat accepted since then means it is no longer stopped, and a
-    // second "continue" would land in the middle of what they asked for.
-    const since = plan.attempts ? plan.at - (RETRY_DELAYS_MS[plan.attempts - 1] ?? 0) : undefined;
-    if (since !== undefined && (chat.lastUserMessageAt ?? 0) > since) {
-      await this.patch(chatId, { ...plan, cancelledAt: this.now() });
+    const due = resumeStillDue(chat);
+    try {
+      await this.patch(chatId, { ...plan, ...(due ? { firedAt: this.now() } : { cancelledAt: this.now() }) });
+    } catch (err) {
+      // Nothing has been sent yet, so the whole fire can simply happen again.
+      return this.putBack(chatId, err, () => this.fire(chatId));
+    }
+    if (!due) {
       log.info("retry dropped, the chat was picked up since", { chatId });
       return;
     }
-    await this.patch(chatId, { ...plan, firedAt: this.now() });
     await this.notice(
       chatId,
       plan.attempts ? "Trying again to continue." : "Usage limit lifted — continuing automatically.",
     );
+    // A retry of a continuation that broke on a fallback account is still that move:
+    // if the account refuses it this time, the chat goes on or back as it would have.
+    const moved = plan.attempts ? await this.stillMoved(chatId) : undefined;
     const outcome = await this.carryOn(chatId, plan.prompt, {
-      limit: { text: plan.reason, resetsAt: undefined },
+      ...(moved ?? { limit: { text: plan.reason, resetsAt: undefined } }),
       ...(plan.attempts ? { label: "Trying again to continue" } : {}),
     });
+    if (outcome === "sent") return;
+    if (outcome === "refused" && moved) return void (await this.parkOnOriginal(chatId, moved.limit));
     // Refused everywhere is worth retrying here too, though not on another account:
     // the window has reopened, so what is missing is a login, and logging in is all
     // it takes for the next try to work.
-    if (outcome !== "sent") await this.retryLater(chatId, plan);
+    await this.retryLater(chatId, plan);
   }
 
   /** Drop a transcript marker so the resumed turn has a visible cause. */

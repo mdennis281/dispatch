@@ -13,6 +13,7 @@
 import { isLimitSentence, type ChatStatus, type ChatMessage, type ResultRow } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { readFault } from "../store/read-fault.js";
+import { resumeStillDue } from "./limit-recovery.js";
 
 export interface RunOutcome {
   ended: "ok" | "limit" | "error";
@@ -48,8 +49,7 @@ export async function readRunOutcome(
     store.readMessages(chatId, { limit: TAIL_ROWS }).catch(readFault("transcript", { chatId }, [])),
     store.chatOrNull(chatId),
   ]);
-  const plan = chat?.resume;
-  const resumesAt = plan && !plan.cancelledAt && !plan.firedAt ? plan.at : undefined;
+  const resumesAt = resumeStillDue(chat)?.at;
   const last = lastResult(rows);
   const failed = status === "failed" || status === "error" || !!last?.isError;
   if (last?.isError && (last.subtype === "usage_limit" || isLimitSentence(last.result))) {

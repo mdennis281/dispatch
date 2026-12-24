@@ -70,6 +70,8 @@ describe("a usage limit with a fallback account that will not work", () => {
   let told: { to: string; message: string }[];
   /** Accounts a turn start refuses although the probe did not say they are logged out. */
   let refuses: Set<string>;
+  /** What every send throws for a reason that is not the account's. */
+  let breaks: string | undefined;
   /** Runs inside the login probe, i.e. while an account is being chosen. */
   let duringProbe: (() => void) | undefined;
   let logs: ReturnType<typeof captureLogs>;
@@ -90,6 +92,7 @@ describe("a usage limit with a fallback account that will not work", () => {
     sent = [];
     told = [];
     refuses = new Set();
+    breaks = undefined;
     duringProbe = undefined;
     logs = captureLogs({ level: "info" });
     let next = 1;
@@ -138,6 +141,7 @@ describe("a usage limit with a fallback account that will not work", () => {
       failover,
       // The broker's `assertProviderAvailable`, then an accepted turn.
       send: async (chatId, text) => {
+        if (breaks) throw new Error(breaks);
         const chat = (await store.getChat(chatId))!;
         const sub = chatSubscription(await store.getSettings(), { harness: "claude", subscriptionId: chat.subscriptionId });
         const probed = await logins.current("claude", accountOf(sub));
@@ -289,6 +293,58 @@ describe("a usage limit with a fallback account that will not work", () => {
     expect((await chatOf("child1")).resume).toBeUndefined();
   });
 
+  it("forgets the move once a turn on the fallback has ended well", async () => {
+    login.claude2 = IN;
+    await runEndsWith("child1", LIMIT);
+    bus.publish({
+      type: "chat-message",
+      chatId: "child1",
+      message: { kind: "result", id: "ok", chatId: "child1", ts: clock, subtype: "success", isError: false } as ChatMessage,
+    });
+    // Days later that login dies. An ordinary failure: the chat stays where it is and is
+    // not told to continue work it finished long ago.
+    clock = RESET + 3 * 24 * 60 * 60_000;
+    expect(await runEndsWith("child1", DEAD_LOGIN)).toBeNull();
+    expect(await chatOf("child1")).toMatchObject({ subscriptionId: "claude2" });
+    expect((await chatOf("child1")).resume).toBeUndefined();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("can still leave the fallback account when the continue there broke first", async () => {
+    login.claude2 = IN;
+    breaks = "EBUSY: resource busy or locked";
+    const plan = await runEndsWith("child1", LIMIT);
+    expect(plan).toMatchObject({ attempts: 1, prompt: FAILOVER_PROMPT });
+    breaks = undefined;
+    refuses.add("claude2");
+    clock = plan!.at;
+    fireTimers((ms) => ms !== NOTICE_SETTLE_MS);
+    await resume.drain();
+    // Back on its own account until the reset, not three more tries at a dead login.
+    expect(await chatOf("child1")).toMatchObject({ subscriptionId: "claude1", resume: { at: RESET } });
+    expect((await chatOf("child1")).resume?.attempts).toBeUndefined();
+  });
+
+  it("keeps the resume when the chat's record cannot be written", async () => {
+    const save = vi.spyOn(store, "saveChat").mockRejectedValueOnce(new Error("EBUSY"));
+    await runEndsWith("child1", LIMIT);
+    expect(resume.isArmed("child1")).toBe(true);
+    expect((await chatOf("child1")).resume).toBeUndefined();
+    save.mockRestore();
+    clock += 60_000;
+    fireTimers((ms) => ms !== NOTICE_SETTLE_MS);
+    await resume.drain();
+    expect((await chatOf("child1")).resume?.at).toBe(RESET);
+    // …and once more as it fires: a fire that could not be recorded has sent nothing.
+    vi.spyOn(store, "saveChat").mockRejectedValueOnce(new Error("EBUSY"));
+    await reopen();
+    expect(sent).toEqual([]);
+    clock += 60_000;
+    fireTimers((ms) => ms !== NOTICE_SETTLE_MS);
+    await resume.drain();
+    expect(sent).toMatchObject([{ chatId: "child1", text: RESUME_PROMPT }]);
+  });
+
   it("acts once on a limit that is reported twice", async () => {
     login.claude2 = IN;
     let second: Promise<unknown> | undefined;
@@ -351,6 +407,12 @@ describe("readRunOutcome", () => {
   it("reports a resume only while it is still going to happen", async () => {
     const plan = { at: RESET, reason: LIMIT, prompt: RESUME_PROMPT };
     expect(await readRunOutcome(store(rows(limit), { resume: plan }), "c", "failed")).toMatchObject({ resumesAt: RESET });
+    // A retry is dropped when the chat has accepted a message since, so it is not coming.
+    const retry = { ...plan, attempts: 1 };
+    const talkedTo = { resume: retry, lastUserMessageAt: RESET - 1_000 };
+    const done = rows({ kind: "result", isError: false, result: "done" });
+    expect(await readRunOutcome(store(done, talkedTo), "c", "idle")).toEqual({ ended: "ok" });
+    expect(await readRunOutcome(store(rows(limit), { resume: retry }), "c", "idle")).toMatchObject({ resumesAt: RESET });
     for (const spent of [{ cancelledAt: NOW }, { firedAt: NOW }]) {
       expect((await readRunOutcome(store(rows(limit), { resume: { ...plan, ...spent } }), "c", "failed")).resumesAt).toBeUndefined();
     }
