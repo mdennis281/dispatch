@@ -151,6 +151,10 @@ export function subscriptionStatuses(
       // account rendered greyed out and "not logged in", and a user who had
       // just added one could not select it.
       //
+      // NOT proof that the account works: a login that has died leaves its file
+      // behind. Good enough to draw a picker with, and nothing may move a chat on
+      // the strength of it (failover.ts asks the login probe).
+      //
       // An account of an uninstalled provider is never usable, and its empty
       // `loginFile` would otherwise probe the directory itself and say yes.
       loggedIn: provider.unregistered ? false : endpointEnv ? true : existsSync(join(dir, loginFile)),

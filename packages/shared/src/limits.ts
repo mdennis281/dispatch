@@ -24,6 +24,12 @@ export const ResumePlanSchema = z.object({
   prompt: z.string(),
   /** Set when the user cancels — the plan is kept so the card can say so. */
   cancelledAt: z.number().int().optional(),
+  /**
+   * Which try this is, when an earlier one failed. Absent on a plan that is simply
+   * waiting for the window to reopen. On the record and not in memory so that a
+   * restart between two tries cannot start the count again.
+   */
+  attempts: z.number().int().optional(),
   /** Set once it has fired, so a restart can't re-fire a spent plan. */
   firedAt: z.number().int().optional(),
 });

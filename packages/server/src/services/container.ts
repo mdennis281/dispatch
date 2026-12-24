@@ -107,6 +107,7 @@ import { chatSubscription } from "./subscriptions.js";
 import { ReleaseService } from "./release.js";
 import { ResumeScheduler } from "./resume-scheduler.js";
 import { FailoverService } from "./failover.js";
+import { readRunOutcome } from "./run-outcome.js";
 import { RestartResumeService } from "./restart-resume.js";
 import { PauseService } from "./pause.js";
 import { TrunkSyncService } from "./trunk-sync.js";
@@ -881,14 +882,17 @@ export function createServices(
   // side effect is an HTTP POST — plus the completion notice's settle rule for
   // the derived `chat-settled`, which is why it reads the broker's live status
   // and pending work rather than trusting the raw `idle` edge.
+  // The half of the settle rule that is a FACT, not elapsed time: a queued message,
+  // a parked peer message or a chat between accounts is a turn about to open.
+  const hasPendingWork = (chatId: string): boolean =>
+    broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId) || resume.isRecovering(chatId);
   const webhooks =
     overrides.webhooks ??
     new WebhookService({
       bus,
       store,
       getStatus: (chatId) => broker.getStatus(chatId),
-      hasPendingWork: (chatId) =>
-        broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId),
+      hasPendingWork,
     });
   // The integration event feed: the pull-side twin of the webhooks, for a
   // connector that can only make tool calls. Same settle inputs, same reason.
@@ -899,8 +903,7 @@ export function createServices(
       db: store.stateDb,
       store,
       getStatus: (chatId) => broker.getStatus(chatId),
-      hasPendingWork: (chatId) =>
-        broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId),
+      hasPendingWork,
     });
   // The integration chat stream. Same settle inputs as the feed, for its
   // `settled` frame; it buffers in-flight text for every chat, watched or not,
@@ -911,8 +914,7 @@ export function createServices(
       bus,
       store,
       getStatus: (chatId) => broker.getStatus(chatId),
-      hasPendingWork: (chatId) =>
-        broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId),
+      hasPendingWork,
     });
   // Web Push. The keypair goes in the CONFIG root (shared, and regenerating it
   // would silently invalidate every phone's subscription); the registry goes in
@@ -998,6 +1000,7 @@ export function createServices(
       bus,
       harnesses,
       switchTo: (chatId, subscriptionId) => broker.setSubscription(chatId, subscriptionId),
+      logins,
     });
   const resume =
     overrides.resume ??
@@ -1008,7 +1011,7 @@ export function createServices(
         await ensureSession(services, chatId);
         await broker.sendMessage(chatId, text, { parts });
       },
-      failover: (chatId, reason, resetsAt) => failover.onLimit(chatId, reason, resetsAt),
+      failover,
     });
   broker.onTurnError = (chatId, reason, hit) => {
     void resume.onTurnError(chatId, reason, hit).catch(log.swallow("auto-resume arm failed", { chatId }));
@@ -1645,12 +1648,9 @@ export function createServices(
       // — `onTurnEnd` publishes `idle` before flushing whatever was queued
       // during the turn — is not announced as done mid-flight.
       getStatus: (chatId) => broker.getStatus(chatId),
-      // The other half of that re-read, and the half that is a FACT rather than
-      // elapsed time: a queued message mid-flush, or a parked peer message, is
-      // a turn about to open under an `idle` status.
-      hasPendingWork: (chatId) =>
-        broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId),
+      hasPendingWork,
       getTitle: async (chatId) => (await store.chatOrNull(chatId))?.title,
+      getOutcome: (chatId, status) => readRunOutcome(store, chatId, status),
       send: ({ from, to, message }) =>
         // `queue`, never `interrupt`: a parent mid-turn on something else must
         // not have that turn derailed by news it did not ask for right now.

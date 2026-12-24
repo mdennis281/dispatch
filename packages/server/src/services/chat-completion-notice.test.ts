@@ -8,6 +8,7 @@ import {
   NOTICE_SETTLE_MS,
 } from "./chat-completion-notice.js";
 import type { NoticeGate, QueuedNotice } from "./queued-notice.js";
+import type { RunOutcome } from "./run-outcome.js";
 
 interface Sent {
   from: string;
@@ -33,6 +34,8 @@ function harness(
     /** How many target lookups fail before the store reads again. */
     storeFaults?: number;
     gate?: NoticeGate;
+    /** How the run ended; the default reads it off the status alone. */
+    outcome?: RunOutcome;
   } = {},
 ) {
   const bus = new EventBus();
@@ -54,6 +57,7 @@ function harness(
       sent.push(input);
     },
     getTitle: async (chatId) => opts.titles?.[chatId],
+    getOutcome: async (_chatId, s) => opts.outcome ?? { ended: s === "failed" || s === "error" ? "error" : "ok" },
     getTarget: async (chatId) => {
       lookups += 1;
       if (lookups <= (opts.storeFaults ?? 0)) throw new Error("EBUSY: chat.json is locked");
@@ -292,6 +296,36 @@ describe("ChatCompletionNotices", () => {
       expect(h.sent).toHaveLength(1);
       expect(h.sent[0].message).toContain("stopped on an error");
     }
+  });
+
+  it("says a run that settled as idle stopped on a limit, and whether it will resume", async () => {
+    // Failover registers a new session, so a chat it could not continue reads `idle`.
+    const RESUMES = Date.parse("2026-12-25T17:00:00.000Z");
+    const reason = "You've hit your weekly limit · resets Dec 25, 11am (America/Chicago)";
+    for (const resumesAt of [RESUMES, undefined]) {
+      const h = harness({ outcome: { ended: "limit", reason, resumesAt } });
+      h.notices.arm({ chatId: "child", parentChatId: "parent", title: "Job" });
+      h.status("child", "running");
+      h.status("child", "idle");
+      await h.settle();
+      const message = h.sent[0]!.message;
+      expect(message).toContain(`stopped on a USAGE LIMIT before finishing the work ("${reason}")`);
+      expect(message).not.toContain("finished a run");
+      expect(message).toContain(
+        resumesAt ? "continues BY ITSELF at 2026-12-25T17:00:00.000Z" : "Nothing is scheduled to restart it",
+      );
+    }
+  });
+
+  it("tells a parent whose wait returned `idle` about a limit all the same", async () => {
+    const h = harness({ outcome: { ended: "limit" } });
+    h.notices.arm({ chatId: "child", parentChatId: "parent" });
+    h.status("child", "running");
+    h.waiting.add("parent->child");
+    h.status("child", "idle");
+    h.waiting.delete("parent->child");
+    await h.settle();
+    expect(h.sent).toHaveLength(1);
   });
 
   it("notifies once per run, however many at-rest events a run publishes", async () => {
