@@ -212,7 +212,9 @@ export function parsePrivateKey(text: string, passphrase?: string): ParsedImport
       // leaves valid padding by chance. OpenSSL then reports that it can't parse
       // the garbage, which told someone with a typo that their file was bad. A
       // damaged file ends up here too, so the message has to allow for both.
-      if (passphrase && PEM_ENCRYPTED.test(trimmed)) {
+      // Not so a cipher OpenSSL 3 won't load (DES): that fails with the RIGHT
+      // passphrase, as "digital envelope routines", and must not blame it.
+      if (passphrase && PEM_ENCRYPTED.test(trimmed) && !/digital envelope routines/i.test(msg)) {
         throw new Error("That passphrase does not open this key, or the file is damaged.");
       }
       throw new Error(`Not a readable private key: ${msg}`);

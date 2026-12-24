@@ -118,6 +118,16 @@ describe("openssh keys", () => {
     expect(() => parsePrivateKey(locked, wrong)).toThrow("That passphrase does not open this key, or the file is damaged.");
   }, 30_000);
 
+  it("does not blame the passphrase when OpenSSL won't load the key's cipher", () => {
+    // OpenSSL 3 keeps DES in its legacy provider, so node can't export such a
+    // key; relabelling an AES one is enough, as the cipher lookup fails first.
+    const locked = generateKeyPairSync("ec", { namedCurve: "P-256" })
+      .privateKey.export({ type: "sec1", format: "pem", cipher: "aes-256-cbc", passphrase: "pw" })
+      .toString()
+      .replace(/DEK-Info: .*/, "DEK-Info: DES-CBC,0011223344556677");
+    expect(() => parsePrivateKey(locked, "pw")).toThrow(/^Not a readable private key: .*digital envelope routines/);
+  });
+
   it("does not blame the passphrase for a damaged key that was never encrypted", () => {
     const pem = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }).toString();
     const damaged = pem.replace(/\n[^\n]+\n/, "\nAAAA\n");
