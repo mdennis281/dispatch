@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -790,6 +790,28 @@ describe("MetricsService — chatRuntime (the sidebar's per-row figure)", () => 
     );
 
     expect(metrics.chatRuntime().byChat).toEqual({ c1: 3 * MIN });
+  });
+
+  it("stays on the covering index when the statistics favour the other one", () => {
+    // What the live ledger's planner saw (sqlite_stat1, 2026-12-24). On those
+    // numbers it chose `metric_span_state` and visited the table once per span,
+    // 2 to 5 s for every poll of the sidebar. An empty test database has no
+    // statistics, so the plan has to be asked for with them loaded.
+    db.exec("ANALYZE");
+    db.exec("DELETE FROM sqlite_stat1 WHERE tbl = 'metric_span'");
+    db.exec(`INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES
+      ('metric_span', 'metric_span_chat_state', '916307 167 38 1 1'),
+      ('metric_span', 'metric_span_state', '916307 1334 1'),
+      ('metric_span', 'metric_span_actor', '916307 167 167 1'),
+      ('metric_span', 'metric_span_start', '916307 1')`);
+    db.exec("ANALYZE sqlite_schema");
+    const prepare = vi.spyOn(db, "prepare");
+    metrics.chatRuntime();
+    const sql = prepare.mock.calls.map(([s]) => s).find((s) => s.includes("GROUP BY chat_id"))!;
+    prepare.mockRestore();
+    const params = (sql.match(/\?/g) ?? []).map(() => 1);
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[];
+    expect(plan.map((r) => r.detail).join(" ")).toContain("COVERING INDEX metric_span_chat_state");
   });
 
   it("keeps chats apart and reports every one of them", () => {

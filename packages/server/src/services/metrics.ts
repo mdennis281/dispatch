@@ -981,18 +981,18 @@ export class MetricsService {
    * them into `busyMs`. Neither is survivable on a poll that has to label every
    * row in the list.
    *
-   * Only `thinking` and `working` spans count. A `blocked` span — queued for a
-   * slot, waiting on a human, parked in `watch_pr`, asleep — is the agent doing
-   * nothing, and summing it made a chat that sat in the queue for an afternoon
-   * read as hours of work. Worse, a main loop waiting on its subagents booked
-   * that wait ON TOP of the subagents' own spans, counting the same minutes
-   * twice. The Metrics view still charts blocked time; this row asks "how much
-   * did this chat actually run", and waiting is not running.
+   * Only `thinking` and `working` spans count. A `blocked` span (queued, waiting
+   * on a human, parked in `watch_pr`, asleep) is the agent doing nothing: summing
+   * it made an afternoon in the queue read as hours of work, and booked a main
+   * loop's wait for its subagents ON TOP of their own spans. The Metrics view
+   * still charts blocked time.
    *
    * One statement, answered from `metric_span_chat_state` without touching the
-   * table. `MAX(end, start)` floors the pathological row whose end precedes its
-   * start; `COALESCE(end_ts, at)` counts a span still running up to now, which
-   * is what makes a live chat's number climb while you watch it.
+   * table. The `+` in `+state` is what gets it that index: it hides the column
+   * from `metric_span_state`, which the planner otherwise prefers, and which then
+   * costs a table lookup per span. On 1.36M spans that was 2.6 s a poll against
+   * 0.5 s (2026-12-24). `MAX(end, start)` floors a row whose end precedes its
+   * start; `COALESCE(end_ts, at)` counts a span still running, up to now.
    */
   chatRuntime(): ChatRuntimeResponse {
     this.flush();
@@ -1003,7 +1003,7 @@ export class MetricsService {
                 SUM(MAX(COALESCE(end_ts, ?), start_ts) - start_ts) AS ms
            FROM metric_span
           WHERE chat_id IS NOT NULL
-            AND state IN (${RUNNING_STATES.map(() => "?").join(", ")})
+            AND +state IN (${RUNNING_STATES.map(() => "?").join(", ")})
           GROUP BY chat_id`,
       )
       .all(at, ...RUNNING_STATES) as { id: string; ms: number | null }[];
