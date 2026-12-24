@@ -4572,6 +4572,37 @@ describe("SessionBroker — config-sourced instructions / agents / modes", () =>
     spy.mockRestore();
   });
 
+  it("keeps the chat's own mode when the one it would inherit cannot be read", async () => {
+    await store.saveSettings({ ...(await store.getSettings()), defaultModeId: "audit" });
+    await store.saveMode({ id: "audit", name: "Audit", permissionMode: "plan", scope: "global" });
+    const { fn, controllers } = makeFakeQuery((t) => [assistantText(t), resultMsg()]);
+    const broker = makeBroker(fn);
+    const chat = { ...chatFor("c1", "p1"), modeId: "acceptEdits" };
+    await store.saveChat(chat);
+    broker.create(chat);
+    const spy = vi.spyOn(store, "getMode").mockRejectedValue(new Error("EBUSY"));
+    await expect(broker.setMode("c1", null)).rejects.toThrow(/could not be read/);
+    spy.mockRestore();
+    // Still pinned, in the live session too: the next turn runs under the old mode.
+    const idle = broker.waitFor("c1", "idle");
+    await broker.sendMessage("c1", "hi");
+    await idle;
+    expect((controllers[0]!.options as { permissionMode?: string }).permissionMode).toBe("acceptEdits");
+    expect(await broker.setMode("c1", null)).toBe("plan");
+  });
+
+  it("starts a chat whose mode is not an id at all, as it always has", async () => {
+    const { fn, controllers } = makeFakeQuery((t) => [assistantText(t), resultMsg()]);
+    const broker = makeBroker(fn);
+    const chat = { ...chatFor("c1", "p1"), modeId: "Read Only", agentId: "My Agent" };
+    await store.saveChat(chat);
+    broker.create(chat);
+    const idle = broker.waitFor("c1", "idle");
+    await broker.sendMessage("c1", "hi");
+    await idle;
+    expect(controllers).toHaveLength(1);
+  });
+
   it("keeps a provider handoff pending when the conversation to hand over cannot be read", async () => {
     const { fn, controllers } = makeFakeQuery((t) => [assistantText(t), resultMsg()]);
     const broker = makeBroker(fn);

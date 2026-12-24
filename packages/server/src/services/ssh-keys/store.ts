@@ -244,14 +244,16 @@ export class SshKeyStore {
 
   /** Deleting a key takes every grant of it with it. */
   async delete(id: string): Promise<boolean> {
-    return this.mutate(async (s, p) => {
+    const removed = await this.mutate(async (s, p) => {
       const before = s.keys.length;
       s.keys = s.keys.filter((k) => k.id !== id);
       s.grants = s.grants.filter((g) => g.keyId !== id);
       p.grants = p.grants.filter((g) => g.keyId !== id);
-      this.loaded.delete(id);
       return s.keys.length !== before;
     });
+    // Only once it is written: a delete that was refused must leave the key usable.
+    this.loaded.delete(id);
+    return removed;
   }
 
   /** Idempotent: an identical grant that already exists is returned as is. */

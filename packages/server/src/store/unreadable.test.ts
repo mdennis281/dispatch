@@ -45,6 +45,13 @@ describe("unreadable", () => {
   });
 });
 
+describe("an id that could never name a record", () => {
+  it("answers null without a word: a mode named by its title does not exist, it is not unreadable", async () => {
+    expect(await store.getMode("Read Only").catch(unreadable("The mode", {}))).toBeNull();
+    expect(logs.records).toEqual([]);
+  });
+});
+
 describe("expiring images over a damaged expiry list", () => {
   it("deletes nothing, so no image goes from \"expired\" to \"not found\"", async () => {
     const assets = join(dir, "chats", "c1", "assets");

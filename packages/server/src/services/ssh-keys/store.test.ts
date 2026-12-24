@@ -141,6 +141,13 @@ describe("SshKeyStore — a file that cannot be read is not an empty one", () =>
     expect((await s.list()).keys).toHaveLength(1);
     await expect(s.grantPlugin(key.id, "plug-b")).rejects.toThrow(/could not be read, so nothing was changed/);
     free();
+    // A delete refused half way must not have dropped the key from memory: the file has not
+    // changed, so nothing would load it again.
+    await s.grant({ keyId: key.id, scope: "project", projectId: "p1", via: "settings" });
+    const freeAgain = busy("plugin-grants");
+    await expect(s.delete(key.id)).rejects.toThrow(/nothing was changed/);
+    freeAgain();
+    expect(s.identitiesFor("p1", "c1").map((i) => i.comment)).toEqual(["k"]);
     await s.grantPlugin(key.id, "plug-b");
     expect((await open().list()).pluginGrants!.map((g) => g.pluginId).sort()).toEqual(["plug-a", "plug-b"]);
   });

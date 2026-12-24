@@ -3626,21 +3626,20 @@ export class SessionBroker {
    */
   async setMode(chatId: string, modeId: string | null): Promise<PermissionMode> {
     const session = this.mustGet(chatId);
-    if (modeId !== null) await this.resolveMode(modeId); // an unreadable mode throws BEFORE anything changes
-    if (modeId === null) {
-      delete session.pins.modeId;
-      session.modeId = (await this.resolvePosture(session)).modeId.effective;
-    } else {
-      session.pins.modeId = modeId;
-      session.modeId = modeId;
-    }
+    // Both reads come before any change, so a mode that cannot be read throws with the chat as it was.
+    const unpinned = { ...session, pins: { ...session.pins, modeId: undefined } };
+    const target = modeId ?? (await this.resolvePosture(unpinned)).modeId.effective;
+    const resolved = await this.resolveMode(target);
+    if (modeId === null) delete session.pins.modeId;
+    else session.pins.modeId = modeId;
+    session.modeId = target;
     // Re-stamp the tool gate, not just the permission mode. Without this a
     // chat switched INTO a restricted mode kept running under the previous
     // mode's (absent) denylist until its next session build, and a chat
     // switched OUT of one stayed restricted — in both directions the guard
     // was enforcing a mode the chat was no longer in.
     const policyBefore = toolPolicyKey(session);
-    this.stampModeGate(session, await this.resolveMode(session.modeId));
+    this.stampModeGate(session, resolved);
     // The guard is now right, but the RUNTIME's tool catalogue is not: those
     // lists are fixed when the session is created, and `setPermissionMode`
     // does not revisit them. So a chat switched out of a restrictive mode
@@ -3675,7 +3674,7 @@ export class SessionBroker {
         session.pendingPolicyRestart = true;
       }
     }
-    const mode = await this.resolvePermissionMode(session.modeId);
+    const mode = resolved?.permissionMode ?? BUILTIN_MODE_PERMISSION[target] ?? "default";
     if (session.harnessSession) {
       // The freshly stamped gate travels with the mode. An adapter whose only
       // interception point is its own permission prompt (ACP) has to know the
@@ -9979,7 +9978,7 @@ ${placedNote}`);
     const chat = await this.store.getChat(chatId).catch(unreadable("This chat's record", { chatId }));
     if (!chat?.harnessHandoff) return undefined;
     const rows = await this.store.readMessages(chatId, { limit: 240 }).catch(unreadable("The conversation being handed over", { chatId }));
-    const rendered = rows
+    const rendered = (rows ?? [])
       .filter((row) => row.ts <= chat.harnessHandoff!.at)
       .flatMap((row): string[] => {
       switch (row.kind) {
