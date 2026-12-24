@@ -14,6 +14,8 @@ it("finds a tool by what it does, with nobody typing mcp__", () => {
   expect(first("merge")).toBe("mcp__dispatch-github__approve_pr");
   expect(first("proxmox guests")).toBe("mcp__proxmox__pve_guests");
   expect(options.filter((o) => o.entry.endsWith("chat_find"))).toHaveLength(1);
+  // Not every tool under "Files, commands and web": "Add all" would take Read with it.
+  expect(matchTools(options, "run a command").map((o) => o.entry)).toEqual(["Bash", "PowerShell", "mcp__dispatch-workspace__terminal"]);
 });
 
 it("offers a whole server only where a pattern works", () => {

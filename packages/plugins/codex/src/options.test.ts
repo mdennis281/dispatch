@@ -156,6 +156,7 @@ it("does what the Permissions page says each level does on Codex", () => {
   expect(toCodexPosture("plan").sandbox).toBe("read-only");
   expect(says("dontAsk")).toMatch(/Never asks.*only write inside/);
   expect(toCodexPosture("dontAsk")).toEqual({ approvalPolicy: "never", sandbox: "workspace-write" });
-  expect(says("bypassPermissions")).toMatch(/without asking, with no sandbox/);
+  // Nothing to add to "Run everything": no questions, and no sandbox either.
+  expect(says("bypassPermissions")).toBeUndefined();
   expect(toCodexPosture("bypassPermissions")).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access" });
 });

@@ -65,9 +65,10 @@ export const PERMISSION_LEVELS: Record<PermissionMode, PermissionLevelInfo> = {
     },
   },
   bypassPermissions: {
-    label: "Never ask",
-    does: "Runs everything without asking. Only blocked tools and the project's workflow rules stop it.",
-    elsewhere: { codex: "Runs everything without asking, with no sandbox.", goose: "Runs everything without asking." },
+    // Not "Never ask": that is what the lists are called, and they do nothing here.
+    label: "Run everything",
+    does: "Never asks about anything. Only blocked tools and the project's workflow rules stop it.",
+    elsewhere: {},
   },
 };
 

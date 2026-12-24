@@ -11,8 +11,13 @@ import { dismissLeftDrawer, useLayout } from "./layout.js";
 import { useProjects } from "./projects.js";
 import { openAppSettings, useView } from "./view.js";
 
-/** Where another screen is sending the reader. Taken once, like `logFocus`. */
+/**
+ * Where another screen is sending the reader. Taken once, like `logFocus`.
+ * `page` points at nothing on it, and is still a focus: on a phone the settings
+ * page opens on its index unless something is waiting to be shown.
+ */
 export type PermissionsFocus =
+  | { kind: "page" }
   | { kind: "check"; modeId: string; tool?: string }
   | { kind: "mode"; modeId: string; projectId?: string };
 
@@ -62,8 +67,8 @@ export async function reloadModes(): Promise<void> {
 }
 
 /** Open Settings → Permissions, on one mode or on one question. */
-export function openPermissions(focus?: PermissionsFocus): void {
-  usePermissions.setState({ focus: focus ?? null });
+export function openPermissions(focus: PermissionsFocus = { kind: "page" }): void {
+  usePermissions.setState({ focus });
   // On a phone the chat list, a Ship/Run pane or an overlay covers the page.
   useView.getState().closeOverlay();
   useLayout.getState().setPane("chat");

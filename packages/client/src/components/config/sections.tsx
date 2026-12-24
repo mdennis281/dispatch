@@ -211,7 +211,7 @@ export const SECTIONS: SectionDef[] = [
     id: "modes",
     icon: ShieldCheck,
     label: "Modes",
-    blurb: "Permission postures you pick per chat",
+    blurb: "What an agent may do and when it asks, picked per chat",
     explainer:
       "The modes this project defines: what an agent may do in each, and what it asks about. Every mode, here or not, is in Settings → Permissions.",
     noun: "mode",

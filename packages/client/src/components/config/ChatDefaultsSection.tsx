@@ -245,12 +245,12 @@ export function ChatDefaultsSection({
 
       <div className="rounded-md border border-line bg-panel-2/40 px-3 py-2.5">
         <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-secondary [&_svg]:size-3.5">
-          <MessagesSquare /> Posture
+          <MessagesSquare /> How chats start
         </div>
         <div className="space-y-3">
           <LayeredField
             label="Mode"
-            description="The mode and permission posture a new chat opens in."
+            description="The mode a new chat opens in. It decides what the agent may do and when it asks."
             pinned={value.mode !== undefined}
             source={layerOf(posture.modeId.source)}
             inheritedLabel={modeLabel(modes, beneath.modeId.effective)}

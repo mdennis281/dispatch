@@ -32,6 +32,7 @@ import {
 } from "../../lib/api.js";
 import { enforceArtifactCacheLimits } from "../../lib/artifactCache.js";
 import { useNotices } from "../../stores/notices.js";
+import { usePermissions } from "../../stores/permissions.js";
 import { useLogFocus } from "../../stores/logFocus.js";
 import { useSettings } from "../../stores/settings.js";
 import { useView, type AppSettingsSection } from "../../stores/view.js";
@@ -266,8 +267,11 @@ function SettingsPage({
     };
   }, [sections, visible, sectionById]);
 
-  // An error toast opening its line in the log (stores/logFocus.ts).
-  const landing = useLogFocus((s) => s.reqId !== null) && section === "logs";
+  // An error toast opening its line in the log (stores/logFocus.ts), or a
+  // permission card opening its answer (stores/permissions.ts).
+  const toLog = useLogFocus((s) => s.reqId !== null) && section === "logs";
+  const toPermissions = usePermissions((s) => s.focus !== null) && section === "permissions";
+  const landing = toLog || toPermissions;
   const def = sectionById.get(section) ?? APP_SECTIONS[0]!;
   const groups = visible.get(def.id) ?? [];
   const locked = readOnly && groups.some((g) => g.settings.some((s) => !viewerEditable(s)));

@@ -207,7 +207,7 @@ export function ModeMenu({
         <>
           <div className="my-1 h-px bg-line" />
           <div className="px-2 py-1 text-2xs uppercase tracking-wide text-faint">
-            Permission posture
+            More modes
           </div>
           {postures.map(row)}
         </>

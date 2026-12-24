@@ -10,7 +10,7 @@
 import { useState, type ReactNode } from "react";
 import { Copy, Lock, SlidersHorizontal, Trash2 } from "lucide-react";
 import {
-  BUILTIN_MODE_PERMISSION, describeToolEntry, listProviders, PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS, permissionLevelLabel,
+  BUILTIN_MODE_PERMISSION, listProviders, PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS, permissionLevelLabel,
   type ModeCatalogEntry, type ModeConfig, type PermissionMode,
 } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
@@ -24,7 +24,7 @@ import { READ_ONLY_HINT } from "../../ui/ReadOnly.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { Select } from "../../ui/Select.js";
 import { Switch } from "../../ui/Switch.js";
-import { modePatch, modeTitle, NEVER_ASK_MOOT, readOnlyReason, shellGap } from "./modesModel.js";
+import { modePatch, modeTitle, NEVER_ASK_MOOT, readOnlyReason, shellGap, shellNames } from "./modesModel.js";
 import { applyToolChange, ToolList } from "./ToolList.js";
 
 export type EditorTarget = { entry: ModeCatalogEntry } | { copyOf: ModeCatalogEntry | null };
@@ -142,10 +142,10 @@ export function ModeEditor({
         {entry?.shadowed && <Note warn>No chat uses this copy. Another mode with the same id comes first, so editing this one changes nothing.</Note>}
         <InlineError message={error} />
 
-        {!locked && (
+        {!locked && !nameFixed && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Name" required hint={nameFixed ? "rename it in the file" : undefined}>
-              <TextInput value={mode.name} disabled={nameFixed} onChange={(e) => set({ name: e.target.value })} placeholder="Careful review" />
+            <Field label="Name" required>
+              <TextInput value={mode.name} onChange={(e) => set({ name: e.target.value })} placeholder="Careful review" />
             </Field>
             {!entry && (
               <Field label="Keep it in">
@@ -170,8 +170,12 @@ export function ModeEditor({
           <ToolList {...lists("disallowedTools")} exact empty="Nothing is blocked." addLabel="Block a tool" removeTip={(l) => `Stop blocking “${l}”`} />
           {gap.length > 0 && (
             <Note warn>
-              A command can still change files. To really stop edits, also block{" "}
-              {gap.map((s) => describeToolEntry(s).label).join(" and ")}.
+              A command can still change files, so this alone doesn't stop edits. Block {shellNames(gap)} too.
+              {!locked && (
+                <Button type="button" className="mt-1.5 flex" onClick={() => set({ disallowedTools: applyToolChange(mode.disallowedTools ?? [], { add: gap }) })}>
+                  Block {gap.length > 1 ? "them" : "it"}
+                </Button>
+              )}
             </Note>
           )}
         </Part>
@@ -209,6 +213,7 @@ export function ModeEditor({
             {entry?.file && (
               <>
                 Saved in <span className="break-all cm-mono !text-2xs">{entry.file}</span>.{entry.inRepo && " Commit that file to share the change."}{" "}
+                {nameFixed && "Its name can't change: chats are matched to it by that name. "}
               </>
             )}
             {entry && "A chat that is already running picks up a change the next time it starts, or when you switch its mode."}

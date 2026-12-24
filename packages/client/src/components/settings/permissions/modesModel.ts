@@ -85,14 +85,17 @@ export function modePatch(before: ModeConfig, after: ModeConfig): ModePatch {
   return patch as ModePatch;
 }
 
-/** Tools that can change files whatever else is blocked. */
-const SHELLS = ["Bash", "PowerShell", "mcp__dispatch-workspace__terminal"];
+/** Tools that can change files whatever else is blocked, as named in a sentence. */
+const SHELL_NAMES: Record<string, string> = {
+  Bash: "Bash", PowerShell: "PowerShell", "mcp__dispatch-workspace__terminal": "Dispatch's terminal",
+};
+export const shellNames = (shells: string[]) => new Intl.ListFormat("en").format(shells.map((s) => SHELL_NAMES[s] ?? s));
 
 /** Blocking the edit tools and leaving a shell is no protection, and looks like some. */
 export function shellGap(m: ModeConfig): string[] {
   const blocked = m.disallowedTools ?? [];
   if (!blocked.includes("Edit") && !blocked.includes("Write")) return [];
-  return SHELLS.filter((s) => !blocked.includes(s) && (!m.allowedTools || m.allowedTools.includes(s)));
+  return Object.keys(SHELL_NAMES).filter((s) => !blocked.includes(s) && (!m.allowedTools || m.allowedTools.includes(s)));
 }
 
 export interface CheckResult {

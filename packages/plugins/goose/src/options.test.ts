@@ -266,8 +266,8 @@ it("does what the Permissions page says each level does on goose", () => {
   }
   expect(says("plan")).toMatch(/only chat/);
   expect(toAcpMode("plan")).toBe("chat");
-  for (const level of ["dontAsk", "bypassPermissions"] as const) {
-    expect(says(level)).toMatch(/runs everything without asking/i);
-    expect(toAcpMode(level)).toBe("auto");
-  }
+  // The one level that means the reverse of what it does on Claude.
+  expect(says("dontAsk")).toMatch(/opposite: it runs everything without asking/);
+  expect(says("bypassPermissions")).toBeUndefined();
+  for (const level of ["dontAsk", "bypassPermissions"] as const) expect(toAcpMode(level)).toBe("auto");
 });

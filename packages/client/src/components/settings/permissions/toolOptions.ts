@@ -36,11 +36,16 @@ export function toolOptions(catalog: McpCatalog | undefined, known: readonly str
   return out;
 }
 
-/** Every word typed has to appear in the label, the raw name or the heading. */
+/**
+ * Every word typed has to appear in the label, the raw name or the heading.
+ *
+ * Not the built-in tools' heading, which names three kinds of tool at once:
+ * "command" matched all of them, and "Add all" then blocked reading files too.
+ */
 export function matchTools(options: ToolOption[], query: string): ToolOption[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   return options.filter((o) => {
-    const hay = `${o.label} ${o.entry} ${o.group}`.toLowerCase();
+    const hay = `${o.label} ${o.entry} ${o.entry.startsWith("mcp__") ? o.group : ""}`.toLowerCase();
     return terms.every((t) => hay.includes(t));
   });
 }

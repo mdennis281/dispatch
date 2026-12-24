@@ -27,6 +27,7 @@ export function CheckTool() {
 
   // "Why am I being asked?" on a card: this chat's mode, and the tool in question.
   useEffect(() => {
+    if (focus?.kind === "page") taken();
     if (focus?.kind !== "check") return;
     setModeId(focus.modeId);
     if (focus.tool) setTool(focus.tool);
