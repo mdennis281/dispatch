@@ -10,7 +10,7 @@ import type { Store } from "../../store/index.js";
 import type { McpPortLeaseService } from "../mcp-session.js";
 import { expandSecretsInMcpServers } from "../secrets.js";
 import type { LiveSession } from "./live-session.js";
-import { pluginMcpServersFor, resolveAndPlaceMcpServers } from "./mcp-servers.js";
+import { pluginMcpServersFor, resolveAndPlaceMcpServers, serversForMode } from "./mcp-servers.js";
 import type { BrokerPluginContributions, SessionServices } from "./options.js";
 
 const log = logger("broker");
@@ -118,13 +118,13 @@ export class McpRefresh {
       // The SAME merge as `buildOptions`, restricted to the names that changed:
       // a plugin server whose secret rotated is refreshed too, and a project
       // server still shadows a plugin one of the same name on the way back in.
-      const enabled = applyMcpEnablement(
+      const enabled = serversForMode(session, applyMcpEnablement(
         mergeDeclaredMcpServers({
           plugin: pick(pluginMcpServersFor(this.plugins, this.secrets, layers)),
           config: expandSecretsInMcpServers(pick(fresh), this.secrets?.resolverFor(projectId)),
         }),
         layers,
-      );
+      ));
       if (!Object.keys(enabled).length) continue;
       const harness = session.harnessSession;
       if (!harness?.updateMcpServers) {

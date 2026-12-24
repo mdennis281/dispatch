@@ -128,10 +128,11 @@ describe("PUT /api/modes/:id", () => {
     }
   });
 
-  it("refuses to add a pattern where only exact names block, but keeps one already there", async () => {
-    await store.saveMode({ id: "strict", name: "Strict", permissionMode: "default", scope: "global", disallowedTools: ["mcp__old__*"] });
-    expect((await put("strict", { disallowedTools: ["mcp__old__*", "mcp__github"] })).statusCode).toBe(400);
-    expect((await put("strict", { disallowedTools: ["mcp__old__*", "Bash"] })).statusCode).toBe(200);
+  it("refuses to add a pattern that would block nothing, but keeps one already there", async () => {
+    await store.saveMode({ id: "strict", name: "Strict", permissionMode: "default", scope: "global", disallowedTools: ["mcp__old__del*"] });
+    expect((await put("strict", { disallowedTools: ["mcp__github__delete_*"] })).statusCode).toBe(400);
+    expect((await put("strict", { disallowedTools: ["mcp__old__del*", "mcp__github"] })).statusCode).toBe(200);
+    expect((await put("strict", { disallowedTools: ["mcp__old__del*", "Bash"] })).statusCode).toBe(200);
     expect((await put("strict", { autoAllowTools: ["mcp__github"] })).statusCode).toBe(200);
   });
 
@@ -224,7 +225,8 @@ describe("GET /api/mode-catalog", () => {
     const row = (home: string, id: string) => rows.find((r) => r.home === home && r.mode.id === id);
     expect(row("project", "careful-review")).toMatchObject({ projectName: "P", inRepo: true, shadowed: false, mode: LISTS });
     expect(row("project", "careful-review")!.file).toMatch(/\/modes\/review\.yaml$/);
-    expect(row("machine", "careful-review")!.shadowed).toBe(true);
+    // Every other project's chats get this one.
+    expect(row("machine", "careful-review")!.shadowed).toBe(false);
     expect(row("plugin", "from-plugin")).toMatchObject({ shadowed: false, mode: { pluginId: "acme" } });
     expect([row("machine", "auto")!.shadowed, row("builtin", "auto")!.shadowed]).toEqual([false, true]);
     expect(row("builtin", "global")).toMatchObject({ shadowed: false, mode: { disallowedTools: expect.arrayContaining(["Bash"]) } });

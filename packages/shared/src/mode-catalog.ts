@@ -8,6 +8,7 @@
 import * as z from "zod";
 import { PermissionModeSchema } from "./common.js";
 import type { ModeConfig } from "./domain.js";
+import { isProtectedMode, wholeServerEntry } from "./global-chat.js";
 
 /** `machine` is Dispatch's own store: every project on this install. */
 export type ModeHome = "project" | "machine" | "plugin" | "builtin";
@@ -20,7 +21,7 @@ export interface ModeCatalogEntry {
   file?: string;
   /** For `project`: the file is inside the repo, so teammates get it once it's committed. */
   inRepo?: boolean;
-  /** Another definition of this id wins, so no chat gets this one. */
+  /** Another definition of this id wins in every project, so no chat gets this one. */
   shadowed?: boolean;
 }
 
@@ -56,14 +57,44 @@ export type ModeEdit = z.infer<typeof ModeEditSchema>;
 /**
  * Why an entry can't go on a blocked or "only these" list, or null when it can.
  *
- * Those two are matched by exact name (see `isToolDenied`), unlike the never-ask
- * lists. A `mcp__github__*` typed there would sit in the list looking like a
- * block and stop nothing.
+ * Those two take an exact name or a whole MCP server (see `wholeServerEntry`),
+ * unlike the never-ask lists. A `mcp__github__delete_*` typed there would sit in
+ * the list looking like a block and stop nothing.
  */
-export function exactToolNameFault(entry: string): string | null {
+export function toolGateEntryFault(entry: string): string | null {
   const name = entry.trim();
-  const wholeServer = name.startsWith("mcp__") && !name.slice("mcp__".length).includes("__");
-  return name.endsWith("*") || wholeServer
-    ? `"${name}" would match nothing here. Blocking works on exact tool names, one at a time.`
+  return name.includes("*") && wholeServerEntry(name) === null
+    ? `"${name}" would match nothing here. Name one tool, or a whole server like mcp__github.`
     : null;
+}
+
+/**
+ * Which definition of a mode a chat in this project gets. The broker's order
+ * (`PostureLookup.resolveMode`, held to this by a test), over a catalog.
+ *
+ * Its own project first, then what applies to every project. Another project's
+ * comes last of all: a chat already on that id would otherwise find no mode and
+ * run with nothing blocked.
+ */
+export function modeInEffect(all: readonly ModeCatalogEntry[], id: string, projectId?: string): ModeCatalogEntry | undefined {
+  const same = all.filter((e) => e.mode.id === id);
+  const from = (home: ModeHome) => same.find((e) => e.home === home);
+  if (isProtectedMode(id)) return from("builtin");
+  return (
+    same.find((e) => e.home === "project" && e.mode.projectId === projectId) ??
+    from("machine") ?? from("plugin") ?? from("builtin") ?? from("project")
+  );
+}
+
+/**
+ * The modes to offer in a chat of this project (none: app-wide ones only). Out
+ * of every definition, so ids repeat in and not out.
+ *
+ * `keep` is an id already in use: another project's mode is listed only then.
+ */
+export function modesForProject(all: readonly ModeConfig[], projectId: string | null | undefined, keep?: string): ModeConfig[] {
+  const own = projectId ? all.filter((m) => m.projectId === projectId) : [];
+  const out = [...own, ...all.filter((m) => !m.projectId && !own.some((o) => o.id === m.id))];
+  const kept = keep && !out.some((m) => m.id === keep) ? all.find((m) => m.id === keep) : undefined;
+  return kept ? [...out, kept] : out;
 }

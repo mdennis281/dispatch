@@ -17,26 +17,63 @@ const config = (over: Record<string, unknown>): SessionBrokerOptions["projectCon
   }) as never;
 
 describe("which definition of a mode wins", () => {
-  it("project, then the store, then a plugin, then the built-in", async () => {
-    const authored: Record<string, ModeConfig> = { a: mode("a", "plan") };
-    t = await scriptedBroker({ projectConfig: config({ getMode: (id: string) => authored[id] ?? null }) });
+  const inProjects = (all: Record<string, Record<string, ModeConfig>>) =>
+    config({ getMode: (id: string, only?: string) => (only ? all[only]?.[id] : Object.values(all).find((m) => m[id])?.[id]) ?? null });
+
+  it("the chat's own project, then the store, then a plugin, then the built-in", async () => {
+    t = await scriptedBroker({ projectConfig: inProjects({ mine: { a: mode("a", "plan") } }) });
     // Assigned after construction, as `container.ts` does.
     t.broker.plugins = {
       mcpServers: () => [],
       modes: () => [mode("a", "bypassPermissions"), mode("b", "bypassPermissions"), mode("c", "acceptEdits"), mode("plan", "default")],
     };
     for (const id of ["a", "b"]) await t.store.saveMode(mode(id, "default"));
-    const of = (id: string) => t.broker.permissionModeOf(id);
+    const of = (id: string) => t.broker.permissionModeOf(id, "mine");
     expect([await of("a"), await of("b"), await of("c")]).toEqual(["plan", "default", "acceptEdits"]);
     // An unprotected built-in can be refined; an id nothing defines asks before everything.
     expect(await of("plan")).toBe("default");
     expect([await of("acceptEdits"), await of("nowhere")]).toEqual(["acceptEdits", "default"]);
   });
 
+  // A project that made its own "auto" bypass everything did so for every project.
+  it("keeps one project's modes out of another's chats", async () => {
+    t = await scriptedBroker({
+      projectConfig: inProjects({
+        other: { auto: mode("auto", "bypassPermissions"), review: mode("review", "bypassPermissions"), only: mode("only", "plan") },
+        mine: { review: mode("review", "plan") },
+      }),
+    });
+    await t.store.saveMode(mode("auto", "acceptEdits"));
+    const of = (id: string, project?: string) => t.broker.permissionModeOf(id, project);
+    expect([await of("auto", "mine"), await of("review", "mine")]).toEqual(["acceptEdits", "plan"]);
+    expect([await of("auto", "other"), await of("review", "other")]).toEqual(["bypassPermissions", "bypassPermissions"]);
+    // Nothing else has the id: a chat already on it keeps its rules rather than losing them.
+    expect(await of("only", "mine")).toBe("plan");
+    // But never over a built-in.
+    await t.store.deleteMode("auto");
+    expect(await of("auto", "mine")).toBe("auto");
+  });
+
   it("nobody can redefine the global chat's mode", async () => {
     t = await scriptedBroker({ projectConfig: config({ getMode: (id: string) => mode(id, "bypassPermissions") }) });
     await t.store.saveMode(mode("global", "bypassPermissions"));
     expect(await t.broker.permissionModeOf("global")).toBe(BUILTIN_MODE_CONFIGS.global!.permissionMode);
+  });
+});
+
+describe("an MCP server the mode leaves no use for", () => {
+  const servers = { pve: { command: "pve" }, docs: { command: "docs" } };
+
+  it("is never handed to the runtime, on a blocked list or left off an only-these one", async () => {
+    t = await scriptedBroker({ projectConfig: config({ getMcpServers: () => servers }) });
+    await t.store.saveMode(mode("no-pve", "bypassPermissions", { disallowedTools: ["mcp__pve"] }));
+    await t.store.saveMode(mode("only-docs", "default", { allowedTools: ["Read", "mcp__docs__search"] }));
+    // One blocked tool leaves the server: the guard refuses that one.
+    await t.store.saveMode(mode("no-delete", "default", { disallowedTools: ["mcp__pve__delete"] }));
+    for (const [i, modeId] of ["no-pve", "only-docs", "no-delete"].entries()) await t.start({ id: `m${i}`, modeId });
+    const attached = t.specs.map((s) => Object.keys(s.mcpServers).filter((n) => n in servers));
+    expect(attached).toEqual([["docs"], ["docs"], ["pve", "docs"]]);
+    expect(await t.specs[2]!.toolGuard!("mcp__pve__delete", {}, {})).toMatch(/not available/);
   });
 });
 

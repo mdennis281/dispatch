@@ -1300,7 +1300,7 @@ export class SessionBroker {
     // Both reads come before any change, so a mode that cannot be read throws with the chat as it was.
     const unpinned = { ...session, pins: { ...session.pins, modeId: undefined } };
     const target = modeId ?? (await this.posture.resolvePosture(unpinned)).modeId.effective;
-    const resolved = await this.posture.resolveMode(target);
+    const resolved = await this.posture.resolveMode(target, session.projectId);
     if (modeId === null) delete session.pins.modeId;
     else session.pins.modeId = modeId;
     session.modeId = target;
@@ -5014,8 +5014,8 @@ export class SessionBroker {
   /* ---------------------------------------------------------- options */
 
   /** The permission mode `modeId` resolves to — authored modes first, then built-ins. */
-  permissionModeOf(modeId: string): Promise<PermissionMode> {
-    return this.posture.resolvePermissionMode(modeId);
+  permissionModeOf(modeId: string, projectId?: string): Promise<PermissionMode> {
+    return this.posture.resolvePermissionMode(modeId, projectId);
   }
 
   /** The project owning a chat (for the run_subapp MCP binding). Null on any miss. */
@@ -5063,7 +5063,7 @@ export class SessionBroker {
 
   private async buildOptions(session: LiveSession): Promise<SessionSetup> {
     await this.posture.refreshInheritedPosture(session);
-    const permissionMode = await this.posture.resolvePermissionMode(session.modeId);
+    const permissionMode = await this.posture.resolvePermissionMode(session.modeId, session.projectId);
     const project =
       session.project ??
       (session.projectId
@@ -5095,7 +5095,7 @@ export class SessionBroker {
 
     // Config-sourced agents/modes (the `.dispatch/` source of truth) win
     // over `.data`-defined ones on id collision.
-    const mode = await this.posture.resolveMode(session.modeId);
+    const mode = await this.posture.resolveMode(session.modeId, session.projectId);
     const agent = session.agentId ? await this.posture.resolveAgent(session.agentId) : null;
 
     // The mode's tool gating, applied two ways — see `LiveSession.deniedTools`:

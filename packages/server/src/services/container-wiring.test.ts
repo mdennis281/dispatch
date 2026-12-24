@@ -825,7 +825,7 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^ChannelChatService\[0\]\.(getProject)$/, PROJECT_IDS],
   [/^ChannelChatService\[0\]\.createChat$/, [[{ projectId: "p1" }]]],
   [/^ChannelChatService\[0\]\.(ensureSession|getChat|interrupt|release)$/, [["c1"]]],
-  [/^ChannelChatService\[0\]\.permissionModeOf$/, [["auto"]]],
+  [/^ChannelChatService\[0\]\.permissionModeOf$/, [["auto", "p1"]]],
   [/^ChannelChatService\[0\]\.send$/, [[{ to: "c1" }]]],
   [/^ChannelChatService\[0\]\.archive$/, [["c1"], ["c1", false], ["missing"]]],
   [/^ManagerMcpBridge\.setIntegrationContext#1\[0\]$/, [[{ token: "t" }]]],

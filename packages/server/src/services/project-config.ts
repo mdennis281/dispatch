@@ -574,10 +574,10 @@ export class ProjectConfigService {
     return out;
   }
 
-  /** A config-sourced mode by id (first match across projects), else null. */
-  getMode(id: string): ModeConfig | null {
+  /** A config-sourced mode by id: from one project, or the first match across all of them. */
+  getMode(id: string, only?: string): ModeConfig | null {
     for (const [projectId, result] of this.cache) {
-      const found = result.config?.modes.find((m) => m.id === id);
+      const found = (only ?? projectId) === projectId && result.config?.modes.find((m) => m.id === id);
       if (found) return configModeToModeConfig(found, projectId);
     }
     return null;

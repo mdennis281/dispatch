@@ -16,7 +16,7 @@
 import type { PermissionMode } from "./common.js";
 import type { ModeConfig } from "./domain.js";
 import { autoAllowRule, NEVER_AUTO_ALLOW } from "./auto-allow.js";
-import { toolGateRule, type ToolGateRule } from "./global-chat.js";
+import { isOnOnlyList, toolGateRule, type ToolGateRule } from "./global-chat.js";
 import { SELF_GATED_TOOLS } from "./self-gated-tools.js";
 import { toolKind } from "./tool-labels.js";
 
@@ -58,7 +58,7 @@ export function explainToolCall(
 
   // The SDK option Dispatch passes this list as means "allow without asking",
   // so on Claude being on it settles the question at the levels that would ask.
-  const onOnlyList = mode.allowedTools?.includes(tool) ?? false;
+  const onOnlyList = isOnOnlyList(tool, mode.allowedTools);
 
   // Decided before Dispatch hears about the call, so nothing below applies.
   if (level === "dontAsk") {

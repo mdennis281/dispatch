@@ -6,8 +6,8 @@
  */
 import { expect, it } from "vitest";
 import {
-  BUILTIN_TOOLS, explainToolCall, MANAGER_TOOL_NAMES, managerToolQualifiedName, NEVER_AUTO_ALLOW,
-  PermissionModeSchema, SELF_GATED_TOOLS, type ModeConfig,
+  BUILTIN_MODE_CONFIGS, BUILTIN_MODE_PERMISSION, BUILTIN_TOOLS, explainToolCall, MANAGER_TOOL_NAMES, managerToolQualifiedName, modeInEffect, NEVER_AUTO_ALLOW,
+  PermissionModeSchema, SELF_GATED_TOOLS, type ModeCatalogEntry, type ModeConfig,
 } from "@dispatch/shared";
 import type { AppSettings } from "../../store/index.js";
 import { createModePolicyGuard } from "../shell-guard.js";
@@ -57,3 +57,27 @@ it("says what the broker does, for every level, list and tool", async () => {
       }
   expect(checked).toBe(6 * 5 ** 4 * TOOLS.length);
 }, 60_000);
+
+it("picks the mode the broker picks, wherever an id is defined", async () => {
+  const at = (home: ModeCatalogEntry["home"], id: string, projectId?: string): ModeCatalogEntry =>
+    ({ home, mode: { id, name: `${home} ${projectId ?? ""}`, permissionMode: "plan", scope: "global", projectId } });
+  for (const id of ["auto", "global", "review"]) {
+    const homes = [at("project", id, "a"), at("project", id, "b"), at("machine", id), at("plugin", id)];
+    // Every subset of the four, seen from each project and from neither.
+    for (let bits = 0; bits < 16; bits++) for (const projectId of ["a", "b", "c", undefined]) {
+      const found = homes.filter((_, i) => bits & (1 << i));
+      const catalog = id in BUILTIN_MODE_PERMISSION ? [...found, { ...at("builtin", id), mode: BUILTIN_MODE_CONFIGS[id] ?? at("builtin", id).mode }] : found;
+      const posture = new PostureLookup({
+        store: { getMode: async () => found.find((e) => e.home === "machine")?.mode ?? null } as never,
+        projectConfig: {
+          getMode: (_: string, only?: string) => found.find((e) => e.home === "project" && (only ?? e.mode.projectId) === e.mode.projectId)?.mode ?? null,
+        } as never,
+        plugins: () => ({ mcpServers: () => [], modes: () => found.filter((e) => e.home === "plugin").map((e) => e.mode) }),
+      });
+      const broker = await posture.resolveMode(id, projectId);
+      const page = modeInEffect(catalog, id, projectId);
+      // The broker has no record for a plain built-in, only its level.
+      expect([id, bits, projectId, broker?.name ?? null]).toEqual([id, bits, projectId, page?.home === "builtin" && id !== "global" ? null : page?.mode.name ?? null]);
+    }
+  }
+});

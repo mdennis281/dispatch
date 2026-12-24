@@ -12,6 +12,7 @@ import {
   GLOBAL_MODE,
   enforceGlobalPosture,
   isProtectedMode,
+  isServerAllowed,
   isToolAllowed,
   GLOBAL_MODE_DISALLOWED_TOOLS,
   GLOBAL_MODE_ID,
@@ -200,6 +201,31 @@ describe("a mode's tool policy", () => {
     expect(isToolAllowed("Read", { allowedTools: [] })).toBe(false);
     expect(isToolAllowed("Read", { allowedTools: ["Read"] })).toBe(true);
     expect(isToolAllowed("Write", { allowedTools: ["Read"] })).toBe(false);
+  });
+
+  it("takes a whole MCP server, including tools it adds later, and nothing beside it", () => {
+    for (const entry of ["mcp__pve", "mcp__pve__*"]) {
+      expect(isToolAllowed("mcp__pve__anything_new", { disallowedTools: [entry] })).toBe(false);
+      expect(isToolAllowed("mcp__pve__anything_new", { allowedTools: [entry] })).toBe(true);
+      expect(isToolAllowed("mcp__pve2__guests", { disallowedTools: [entry] })).toBe(true);
+      expect(isToolAllowed("mcp__pve2__guests", { allowedTools: [entry] })).toBe(false);
+    }
+    // One tool of an allowed server can still be refused.
+    expect(isToolAllowed("mcp__pve__delete", { allowedTools: ["mcp__pve"], disallowedTools: ["mcp__pve__delete"] })).toBe(false);
+    // Any other pattern is a name that matches nothing, as before.
+    for (const entry of ["*", "mcp__*", "mcp__pve__del*", "Ba*"]) {
+      expect(isToolAllowed("mcp__pve__delete", { disallowedTools: [entry] })).toBe(true);
+      expect(isToolAllowed("Bash", { allowedTools: [entry] })).toBe(false);
+    }
+  });
+
+  it("knows which MCP servers a chat has any use for", () => {
+    expect(isServerAllowed("pve", {})).toBe(true);
+    expect(isServerAllowed("pve", { disallowedTools: ["mcp__pve"] })).toBe(false);
+    expect(isServerAllowed("pve", { disallowedTools: ["mcp__pve__delete"] })).toBe(true);
+    expect(isServerAllowed("pve", { allowedTools: ["Read"] })).toBe(false);
+    expect(isServerAllowed("pve", { allowedTools: ["mcp__pve__guests"] })).toBe(true);
+    expect(isServerAllowed("pve", { allowedTools: ["mcp__pve"], disallowedTools: ["mcp__pve__*"] })).toBe(false);
   });
 
   it("lets the denylist win over the allowlist", () => {

@@ -48,17 +48,21 @@ export class PostureLookup {
     return this.pluginsNow();
   }
 
-  async resolvePermissionMode(modeId: string): Promise<PermissionMode> {
-    const mode = await this.resolveMode(modeId);
+  async resolvePermissionMode(modeId: string, projectId?: string): Promise<PermissionMode> {
+    const mode = await this.resolveMode(modeId, projectId);
     if (mode) return mode.permissionMode;
     return BUILTIN_MODE_PERMISSION[modeId] ?? "default";
   }
 
   /**
-   * Resolve a mode by id, config-first: a `.dispatch/`-authored mode
-   * (the source of truth) wins over a `.data`-defined one on id collision.
+   * Resolve a mode by id for a chat in `projectId`: that project's own
+   * `.dispatch/` file first, then the definitions that apply everywhere.
+   *
+   * Any project's file used to win for every chat, so one repo that set its own
+   * `auto` to bypass did it for the whole install. The Permissions page follows
+   * the same order (`modeInEffect` in shared).
    */
-  async resolveMode(modeId: string): Promise<ModeConfig | null> {
+  async resolveMode(modeId: string, projectId?: string): Promise<ModeConfig | null> {
     // A PROTECTED built-in wins over both authored layers, which inverts this
     // method's usual rule. It has to: `global` is writable as a project mode
     // and as a store row, so under the normal order any repo could ship a
@@ -66,7 +70,7 @@ export class PostureLookup {
     // global chat on the install. See `PROTECTED_MODE_IDS`.
     if (isProtectedMode(modeId)) return BUILTIN_MODE_CONFIGS[modeId] ?? null;
     return (
-      this.projectConfig?.getMode(modeId) ??
+      (projectId ? this.projectConfig?.getMode(modeId, projectId) : null) ??
       (await this.store.getMode(modeId).catch(unreadable(`The mode "${modeId}"`, { modeId }))) ??
       // A plugin's mode sits under both authored homes: something the operator
       // installed, but still somebody else's definition, so a project or the
@@ -74,6 +78,9 @@ export class PostureLookup {
       this.plugins?.modes().find((m) => m.id === modeId) ??
       // Other built-ins come LAST, so a project, the store or a plugin can refine them.
       BUILTIN_MODE_CONFIGS[modeId] ??
+      // Another project's, when nothing else has the id: a chat already on it
+      // would find no mode, and go on with none of its tools blocked.
+      (modeId in BUILTIN_MODE_PERMISSION ? null : this.projectConfig?.getMode(modeId)) ??
       null
     );
   }

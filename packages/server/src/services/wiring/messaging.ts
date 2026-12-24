@@ -75,7 +75,7 @@ export function wireMessaging(
     getProject: (id) => store.projectOrNull(id),
     createChat,
     ensureSession,
-    permissionModeOf: (modeId) => broker.permissionModeOf(modeId),
+    permissionModeOf: (modeId, projectId) => broker.permissionModeOf(modeId, projectId),
     send: (input) => chatMessenger.send(input),
     getChat: (id) => store.chatOrNull(id),
     interrupt: (chatId) => broker.interrupt(chatId),

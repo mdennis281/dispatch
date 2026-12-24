@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exactToolNameFault } from "./mode-catalog.js";
+import { toolGateEntryFault } from "./mode-catalog.js";
 import { explainToolCall } from "./permission-check.js";
 import { PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS } from "./permission-levels.js";
 import { PermissionModeSchema } from "./common.js";
@@ -56,5 +56,5 @@ it("reads a list entry back as words", () => {
 });
 
 it("knows which entries block nothing", () => {
-  expect(["Bash", "mcp__a__b", "mcp__a__*", "mcp__a", "Ba*"].map((e) => exactToolNameFault(e) !== null)).toEqual([false, false, true, true, true]);
+  expect(["Bash", "mcp__a__b", "mcp__a__*", "mcp__a", "Ba*", "mcp__a__b*", "*"].map((e) => toolGateEntryFault(e) !== null)).toEqual([false, false, false, false, true, true, true]);
 });

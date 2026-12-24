@@ -14,7 +14,7 @@ import { nanoid } from "nanoid";
 import {
   BUILTIN_MODE_CONFIGS,
   BUILTIN_MODE_PERMISSION,
-  exactToolNameFault,
+  toolGateEntryFault,
   HttpError,
   isProtectedMode,
   realProjects,
@@ -35,7 +35,7 @@ export class ModeError extends HttpError {}
 
 export interface ModeCatalogDeps {
   store: Pick<Store, "listModes" | "getMode" | "saveMode" | "deleteMode" | "listProjects" | "projectOrNull" | "projectConfigDir">;
-  projectConfig: Pick<ProjectConfigService, "getConfig" | "getMode" | "reload">;
+  projectConfig: Pick<ProjectConfigService, "getConfig" | "reload">;
   pluginModes: () => ModeConfig[];
 }
 
@@ -54,9 +54,9 @@ export class ModeCatalog {
   constructor(private readonly deps: ModeCatalogDeps) {}
 
   /**
-   * Every definition, most specific first, which is the broker's lookup order
-   * (`PostureLookup.resolveMode`). Project modes come from the LOADED config
-   * and not from disk, because the loaded one is what is being enforced.
+   * Every definition, most specific first; `modeInEffect` picks one for a
+   * chat. Project modes come from the LOADED config and not from disk, because
+   * the loaded one is what is being enforced.
    */
   async list(): Promise<ModeCatalogEntry[]> {
     const { store, projectConfig } = this.deps;
@@ -71,13 +71,13 @@ export class ModeCatalog {
           projectName: project.name,
           ...(config && file ? { file: `${config.modesDir}/${file}`.replace(/\\/g, "/") } : {}),
           inRepo: resolveConfigDir(project, store.projectConfigDir(project.id)).location === "repo",
-          // The lookup takes the first PROJECT with this id, whichever project
-          // the chat is in.
-          shadowed: isProtectedMode(m.id) || projectConfig.getMode(m.id)?.projectId !== project.id,
+          // In its own project it always wins, unless the id is a built-in's alone.
+          shadowed: isProtectedMode(m.id),
         });
       }
     }
-    const taken = new Set(out.map((e) => e.mode.id));
+    // Not the projects' ids: theirs win inside that project only.
+    const taken = new Set<string>();
     const add = (home: ModeCatalogEntry["home"], modes: ModeConfig[]) => {
       for (const mode of modes) {
         const shadowed = taken.has(mode.id) || (home !== "builtin" && isProtectedMode(mode.id));
@@ -173,7 +173,7 @@ export class ModeCatalog {
   private refuseNewPatterns(next: Pick<ModePatch, "allowedTools" | "disallowedTools">, before: Pick<Partial<ModeConfig>, "allowedTools" | "disallowedTools">): void {
     for (const key of ["allowedTools", "disallowedTools"] as const) {
       const had = before[key] ?? [];
-      const fault = next[key]?.filter((t) => !had.includes(t)).map(exactToolNameFault).find(Boolean);
+      const fault = next[key]?.filter((t) => !had.includes(t)).map(toolGateEntryFault).find(Boolean);
       if (fault) throw new ModeError(400, fault);
     }
   }

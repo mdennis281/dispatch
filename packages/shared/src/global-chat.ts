@@ -343,14 +343,31 @@ export function buildGlobalProjectIndex(projects: readonly GlobalIndexEntry[]): 
 }
 
 /**
- * Is `tool` denied by this list?
+ * The whole MCP server a tool-list entry names (`mcp__proxmox`, or
+ * `mcp__proxmox__*`), or null when it names one tool.
  *
- * Exact names only — no globbing. A pattern language here would be a second
- * place to get a security rule subtly wrong, and every entry Dispatch needs to
- * deny is a name it already knows in full.
+ * The one thing these lists take besides an exact name. "This mode can't touch
+ * that server" has to hold for the tools the server adds next month, and no
+ * list of names can say that. Any other `*` is still just a name that matches
+ * nothing: a pattern language here would be a second place to get a security
+ * rule subtly wrong.
  */
+export function wholeServerEntry(entry: string): string | null {
+  const name = entry.trim().replace(/__\*$/, "");
+  const server = name.startsWith("mcp__") ? name.slice("mcp__".length) : "";
+  return server && !server.includes("__") && !server.includes("*") ? server : null;
+}
+
+const covers = (list: readonly string[], tool: string): boolean =>
+  list.some((entry) => {
+    if (entry === tool) return true;
+    const server = wholeServerEntry(entry);
+    return server !== null && tool.startsWith(`mcp__${server}__`);
+  });
+
+/** Is `tool` denied by this list, by name or with its whole MCP server? */
 export function isToolDenied(tool: string, disallowed: readonly string[] | undefined): boolean {
-  return Boolean(disallowed?.includes(tool));
+  return !!disallowed && covers(disallowed, tool);
 }
 
 /**
@@ -397,8 +414,24 @@ export function toolGateRule(
 ): ToolGateRule | null {
   if (!policy) return null;
   if (isToolDenied(tool, policy.disallowedTools)) return "blocked";
-  if (policy.allowedTools !== undefined && !policy.allowedTools.includes(tool)) return "not-on-only-list";
+  if (policy.allowedTools !== undefined && !covers(policy.allowedTools, tool)) return "not-on-only-list";
   return null;
+}
+
+/** Whether "only these tools" names this tool, by name or with its server. */
+export const isOnOnlyList = (tool: string, allowed: readonly string[] | undefined): boolean => !!allowed && covers(allowed, tool);
+
+/**
+ * Could a chat under this policy use ANY tool of this MCP server? When not, the
+ * server is never handed to the runtime. That is the only form of "can't reach
+ * it" that holds on a runtime whose guard hears of a call after it has started.
+ */
+export function isServerAllowed(
+  server: string,
+  policy: { allowedTools?: readonly string[]; disallowedTools?: readonly string[] },
+): boolean {
+  if (policy.disallowedTools?.some((e) => wholeServerEntry(e) === server)) return false;
+  return policy.allowedTools?.some((e) => wholeServerEntry(e) === server || e.startsWith(`mcp__${server}__`)) ?? true;
 }
 
 /** {@link toolGateRule} as a yes/no: may the mode's chats call this tool at all? */

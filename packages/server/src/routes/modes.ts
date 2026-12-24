@@ -1,6 +1,6 @@
 /**
  * REST CRUD for mode configs (a named permission posture + instruction overlay).
- *   GET    /api/modes                 → ModeConfig[], merged: what a picker offers
+ *   GET    /api/modes                 → ModeConfig[], what pickers choose from (`modesForProject`)
  *   GET    /api/mode-catalog          → ModeCatalogEntry[], every definition and where it lives
  *   POST   /api/modes                 → create (id defaulted; `scope: "project"` writes the project's file)
  *   GET    /api/modes/:id             → ModeConfig | 404
@@ -37,9 +37,6 @@ export function registerModeRoutes(app: FastifyInstance): void {
   const { projectConfig, plugins } = app.services;
   const catalog = new ModeCatalog({ store, projectConfig, pluginModes: () => plugins?.modes() ?? [] });
 
-  // Merge config-sourced modes (from any project's `.dispatch/modes/`)
-  // OVER the `.data` store — the repo config wins on id collision — so the
-  // composer's mode picker (and the broker) see the config-authored postures.
   /**
    * Protected built-ins are deliberately ABSENT rather than appended. Their
    * LABEL does not depend on being here: `modeLabel` already falls back to
@@ -56,11 +53,12 @@ export function registerModeRoutes(app: FastifyInstance): void {
     // applies. They ride in this list (rather than a separate one) because the
     // composer's picker is built from it — a plugin mode that is not here is a
     // mode nobody can pick.
-    const merged = mergeById(
-      mergeById(projectConfig.configModes(), await store.listModes()),
-      plugins?.modes() ?? [],
-    );
-    return merged.filter((m) => !isProtectedMode(m.id));
+    //
+    // Every project's modes come along unmerged, so an id can repeat. A project
+    // that redefined `auto` used to hide the app's own from every other project;
+    // `modesForProject` picks per chat.
+    const everywhere = mergeById(await store.listModes(), plugins?.modes() ?? []);
+    return [...projectConfig.configModes(), ...everywhere].filter((m) => !isProtectedMode(m.id));
   });
 
   app.get("/api/mode-catalog", () => catalog.list());

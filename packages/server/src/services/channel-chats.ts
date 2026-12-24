@@ -112,8 +112,8 @@ export interface ChannelChatDeps {
     startedBy?: { tokenId: string; name: string };
   }) => Promise<Chat>;
   ensureSession: (chatId: string) => Promise<unknown>;
-  /** The permission mode a mode id resolves to, project-authored modes included. */
-  permissionModeOf: (modeId: string) => Promise<PermissionMode>;
+  /** The permission mode a mode id resolves to in that project, its own modes included. */
+  permissionModeOf: (modeId: string, projectId: string) => Promise<PermissionMode>;
   send: (input: { channel: { name: string; trust?: IntegrationTrust }; to: string; message: string }) => Promise<PeerSendResult>;
   getChat: (id: string) => Promise<Chat | null>;
   /** End the running turn — the Stop button's path. False when no turn was running. */
@@ -151,7 +151,7 @@ export class ChannelChatService {
     // Only an explicitly named mode is checked: the project's own default is
     // the owner's choice, and second-guessing it here would make a bot-started
     // chat behave differently from one the owner opened themselves.
-    if (req.modeId && (await this.deps.permissionModeOf(req.modeId)) === "bypassPermissions") {
+    if (req.modeId && (await this.deps.permissionModeOf(req.modeId, project.id)) === "bypassPermissions") {
       throw new ChannelChatRefusal(
         `Mode "${req.modeId}" bypasses permission prompts, which an integration may not start a chat in. ` +
           "Omit modeId to use the project's default, or pick a mode from mode_list that keeps prompts on.",
