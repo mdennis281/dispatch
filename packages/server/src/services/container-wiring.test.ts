@@ -714,8 +714,8 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^IssueService\[0\]\.(getProject|getConfig)$/, PROJECT_IDS],
   [/^ArtifactService\[0\]\.(dirFor|blobDirFor)$/, [["c1"]]],
   [/^ArtifactService\[0\]\.onWrite$/, [
-    ["c1", { id: "a", title: "A", kind: "page", createdAt: 1, updatedAt: 2, versions: [{ version: 3, createdAt: 2 }] }],
-    ["missing", { id: "a", title: "A", kind: "page", createdAt: 1, updatedAt: 2, versions: [{ version: 3, createdAt: 2 }] }],
+    ["c1", { id: "a", title: "A", kind: "page", createdAt: 1, updatedAt: 2, versions: [{ n: 3, createdAt: 2, size: 9 }] }],
+    ["missing", { id: "a", title: "A", kind: "page", createdAt: 1, updatedAt: 2, versions: [{ n: 3, createdAt: 2, size: 9 }] }],
   ]],
   [/^RunnerService\[0\]\.expandSecrets$/, [["p1", "a-${secret:TOKEN}-b"]]],
   [/^RunnerService\[0\]\.sshEnv$/, [["p1", { A: "1" }]]],
@@ -762,7 +762,7 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^IssueWatcher\[0\]\.spawn$/, [[{ projectId: "p1", issues: [{ number: 3 }], policy: ISSUE_POLICY, sourceLabel: "GitHub" }]]],
   [/^ScheduleRunner\[0\]\.schedulesFor$/, [["p1"]]],
   [/^ScheduleRunner\[0\]\.spawn$/, [[{
-    projectId: "p1", trigger: "manual", runs: [],
+    projectId: "p1", trigger: "manual", previous: [], runNumber: 1,
     schedule: { id: "nightly", name: "Nightly", prompt: "do it", cron: "0 0 * * *", personaId: "po", model: "m", effort: "low", harness: "claude", modeId: "auto" },
   }]]],
   [/^SessionBroker\.armPrWatch$/, [["c1", PR_REF], ["off", PR_REF], ["account", PR_REF], ["orphan", PR_REF], ["missing", PR_REF], ["c1", { ...PR_REF, repo: undefined }]]],
@@ -936,6 +936,8 @@ describe.skipIf(!capturePath)("full capture", () => {
     for (const [path, sets] of variants) {
       for (const [i, args] of sets.entries()) {
         const good = await probe(path, args);
+        // Wrong probe arguments, not behaviour: the callback was barely entered.
+        expect(good.at(-1), `${path} (${i}) needs better probe arguments`).not.toContain("TypeError");
         section(`${path} (${i})`, good);
         for (const at of callsIn(good)) {
           for (const how of ["reject", "throw"] as const) {
