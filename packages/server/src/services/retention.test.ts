@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Chat, PrRecord } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { ArtifactService } from "./artifacts.js";
@@ -217,6 +217,22 @@ describe("tool-output images", () => {
     await svc.sweep();
     expect(read).toHaveBeenCalledTimes(2);
     expect(await assets()).toEqual(["both.png", "clip.mp4", "mine.png", "stray.png"]);
+  });
+
+  it("skips a chat whose images cannot be expired, does the others, and retries it next pass", async () => {
+    await seed();
+    await chat("c0");
+    await transcript("c0", [toolImage("zero.png", old)]);
+    await store.writeChatAsset("c0", "zero.png", PNG);
+    const list = join(dirname(store.chatTranscriptPath("c0")), "assets-expired.json");
+    await writeFile(list, "{ torn");
+    const svc = service();
+    expect((await svc.sweep()).images.files).toBe(1);
+    expect(await assets()).not.toContain("old.png");
+
+    await rm(list);
+    expect((await svc.sweep()).images.files).toBe(1);
+    expect(await store.listChatAssets("c0")).toEqual([]);
   });
 
   it("leaves a chat with no images untouched and unread", async () => {

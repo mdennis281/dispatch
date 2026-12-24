@@ -5,7 +5,8 @@
  * (libuv MoveFileEx replace-existing on Windows), so a reader never sees a
  * half-written file.
  */
-import { mkdir, readFile, open, writeFile, rename, appendFile, rm } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { mkdir, readFile, open, writeFile, rename, appendFile, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -180,6 +181,20 @@ export async function writeJsonAtomic(
 export function isMissing(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException).code;
   return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/**
+ * `stat`, or null when there is nothing there. Anything else throws, which is the point: the
+ * secrets and SSH key files are read, changed and written back whole, and `.catch(() => null)`
+ * on their `stat` made a file that could not be looked at into an empty one to overwrite.
+ */
+export async function statIfExists(path: string): Promise<Stats | null> {
+  try {
+    return await retryOnContention(() => stat(path));
+  } catch (err) {
+    if (isMissing(err)) return null;
+    throw err;
+  }
 }
 
 /**
