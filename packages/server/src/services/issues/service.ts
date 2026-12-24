@@ -17,7 +17,7 @@ import {
   type IssueSource,
   type Project,
 } from "@dispatch/shared";
-import { execBinary } from "../exec-binary.js";
+import { ghExec } from "../gh-exec.js";
 import type { ExecaLike } from "../github.js";
 import { GitHubIssueProvider } from "./github.js";
 import type { IssueListQuery, IssueProvider } from "./provider.js";
@@ -51,19 +51,12 @@ export interface IssueServiceDeps {
   providers?: Partial<Record<IssueProviderId, IssueProvider>>;
 }
 
-const defaultExec: ExecaLike = (file, args = [], options) =>
-  execBinary(file, args as string[], {
-    cwd: options?.cwd,
-    reject: options?.reject,
-    env: options?.env,
-  }) as unknown as ReturnType<ExecaLike>;
-
 export class IssueService {
   private readonly providers: Partial<Record<IssueProviderId, IssueProvider>>;
   private readonly exec: ExecaLike;
 
   constructor(private readonly deps: IssueServiceDeps) {
-    this.exec = deps.exec ?? defaultExec;
+    this.exec = deps.exec ?? ghExec;
     this.providers = { github: new GitHubIssueProvider(this.exec), ...deps.providers };
   }
 

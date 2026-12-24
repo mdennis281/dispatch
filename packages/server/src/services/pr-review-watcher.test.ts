@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1375,5 +1375,62 @@ describe("PrReviewWatcher — Dispatch's own reviewer", () => {
     const row = await store.getPrRecord("octo/repo#42");
     expect(row?.reviewAgent?.rounds).toBe(1);
     expect(row?.reviewAgent?.chatId).toBeUndefined();
+  });
+});
+
+/* ---------------------------------------------------- a gh that never answers */
+
+describe("PrReviewWatcher — one sweep at a time", () => {
+  /** A watcher whose timer is ticked by hand and whose polls hang until released. */
+  async function hung() {
+    await makeChat("c1", [REF]);
+    let polls = 0;
+    const waiting: Array<() => void> = [];
+    let tick!: () => void;
+    const answer = fakeGitHub({ prReviewState: async () => ({ requested: [], reported: [{ author: "ann", state: "COMMENTED" }] }) });
+    const watcher = new PrReviewWatcher({
+      store,
+      bus,
+      github: {
+        pollPrState: async (repo, number) => {
+          polls += 1;
+          await new Promise<void>((r) => waiting.push(r));
+          return answer.pollPrState(repo, number);
+        },
+      },
+      setTimer: (fn) => (tick = fn),
+      clearTimer: () => {},
+    });
+    watcher.start();
+    return { watcher, tick: () => tick(), polls: () => polls, release: () => waiting.splice(0).forEach((r) => r()) };
+  }
+
+  it("does not stack a new sweep on every tick behind one that is stuck", async () => {
+    const h = await hung();
+    h.tick();
+    await vi.waitFor(() => expect(h.polls()).toBe(1));
+    const list = vi.spyOn(store, "listChats");
+    for (let i = 0; i < 5; i++) h.tick();
+    // A caller asking for a sweep meanwhile gets the running one's answer.
+    const joined = h.watcher.sweep();
+    expect(list).not.toHaveBeenCalled();
+    h.release();
+    expect(await joined).toHaveLength(1);
+    expect(h.polls()).toBe(1);
+
+    h.tick(); // and the next tick is a real sweep again
+    await vi.waitFor(() => expect(h.polls()).toBe(2));
+    h.release();
+    await h.watcher.drain();
+  });
+
+  it("raises nothing from an answer that arrives after shutdown began", async () => {
+    const h = await hung();
+    const sweep = h.watcher.sweep();
+    await vi.waitFor(() => expect(h.polls()).toBe(1));
+    h.watcher.dispose();
+    h.release();
+    expect(await sweep).toEqual([]);
+    expect(reviewItems()).toEqual([]);
   });
 });

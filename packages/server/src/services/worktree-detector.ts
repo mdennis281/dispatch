@@ -97,6 +97,12 @@ import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import type { WorktreeService } from "./worktree.js";
 import { logger, traced } from "../log.js";
+import { enterClaim, TranscriptClaims } from "./worktree-claims.js";
+import {
+  looksLikeWorktreeCreate,
+  parseEnterWorktreeResult,
+  parseWorktreeBranches,
+} from "./worktree-commands.js";
 import { readFault } from "../store/read-fault.js";
 
 const log = logger("worktree-detector");
@@ -157,41 +163,6 @@ function earliest(
   if (prev === undefined || ts < prev) inner.set(key, ts);
 }
 
-/**
- * Pull the worktree path out of an `EnterWorktree` tool result, whose text reads
- * "Created worktree at <path> on branch <branch>. …". The path may contain
- * spaces, so it's matched non-greedily up to the " on branch " separator; the
- * second form covers a result that names a path but no branch.
- */
-export function parseEnterWorktreeResult(
-  content: unknown,
-): { path: string; branch?: string } | undefined {
-  const text =
-    typeof content === "string"
-      ? content
-      : Array.isArray(content)
-        ? content
-            .map((c) =>
-              typeof c === "string"
-                ? c
-                : typeof (c as { text?: unknown })?.text === "string"
-                  ? (c as { text: string }).text
-                  : "",
-            )
-            .join("\n")
-        : "";
-  if (!text) return undefined;
-  // The branch runs to the sentence terminator, NOT to the first dot — a dot is
-  // legal in a branch name (`release/v1.2.3`), so only a `.` that ends the
-  // sentence (followed by space or end) closes it.
-  const withBranch = /worktree at (.+?) on branch (\S+?)(?=\.(?:\s|$)|\s|$)/.exec(
-    text,
-  );
-  if (withBranch) return { path: withBranch[1]!, branch: withBranch[2]! };
-  const bare = /worktree at (.+?)(?:[.]\s|[.]?$|\n)/.exec(text);
-  return bare ? { path: bare[1]!.trim() } : undefined;
-}
-
 export class WorktreeDetector {
   private readonly store: Store;
   private readonly bus: EventBus;
@@ -226,6 +197,10 @@ export class WorktreeDetector {
   private offMessage?: () => void;
   private pollTimer?: ReturnType<typeof setInterval>;
   private pollInFlight = false;
+  /** Set by {@link stop}: a transcript scan must not hold a shutdown for the length of the store. */
+  private stopped = false;
+  /** What each transcript claims, remembered across boots. */
+  private readonly claims: TranscriptClaims;
 
   constructor(deps: WorktreeDetectorDeps) {
     this.store = deps.store;
@@ -233,12 +208,19 @@ export class WorktreeDetector {
     this.worktrees = deps.worktrees;
     this.pollIntervalMs = deps.pollIntervalMs ?? 4000;
     this.now = deps.now ?? (() => Date.now());
+    this.claims = new TranscriptClaims(this.store, this.now);
   }
 
   /* ----------------------------------------------------------- lifecycle */
 
-  /** Subscribe to status + message signals and seed every existing project. */
+  /**
+   * Subscribe to status + message signals and seed every existing project.
+   *
+   * The subscriptions and the queued seed happen before the first await, so
+   * whatever the caller starts next, its detections run behind the baseline.
+   */
   async start(): Promise<void> {
+    this.stopped = false;
     if (!this.offStatus) {
       this.offStatus = this.bus.on("chat-status", (evt) =>
         this.onStatus(evt.chatId, evt.status),
@@ -250,14 +232,57 @@ export class WorktreeDetector {
       );
     }
     await this.enqueue(() => this.seedAll());
-    // Heal persisted attribution on every boot: reconstruct ownership from each
-    // chat's transcript and rewrite `chat.worktrees[]` to truth. This re-corrects
-    // bad data an older build persisted (a server restart used to freeze it).
-    await this.enqueue(() => this.healAll());
+  }
+
+  /**
+   * Heal persisted attribution, once per boot: reconcile every project so
+   * `chat.worktrees[]` is rewritten to truth. This re-corrects bad data an older
+   * build persisted (a server restart used to freeze it).
+   *
+   * Separate from {@link start} because it is the part that can be long, and
+   * nothing at boot needs its answer. Queued one PROJECT at a time so a live
+   * chat's poll or turn-end gets in between; as one task it held the chain, and
+   * so all worktree detection, for the 228 s it took on 2026-12-24.
+   */
+  async heal(): Promise<{ projects: number; chats: number; transcriptsRead: number }> {
+    const projects = await this.gitProjects();
+    let chats = 0;
+    for (const project of projects) {
+      if (this.stopped) break;
+      chats += await this.primeClaims(project);
+      await this.enqueue(() => this.reconcileProject(project))
+        .catch(log.swallow("worktree reconcile failed", { projectId: project.id }, { every: 10 * 60_000 }));
+    }
+    if (!this.stopped) {
+      await this.store.listChats()
+        .then((chats) => this.claims.prune(chats.map((c) => c.id)))
+        .catch(log.swallow("transcript claims prune failed"));
+    }
+    return { projects: projects.length, chats, transcriptsRead: this.claims.read };
+  }
+
+  /**
+   * Bring the saved claims of a project's transcripts up to date, OUTSIDE the
+   * chain. A pass that finds an ownerless tree needs all of them, and one can
+   * turn up at any moment (a subApp launched on a branch records its tree with no
+   * owner on purpose). Unprimed, that pass would read the whole project from
+   * inside the chain, with every project's detection queued behind it. Only the
+   * first boot after an upgrade reads everything; later ones read what changed.
+   */
+  private async primeClaims(project: Project): Promise<number> {
+    const chats = await this.store.listChats(project.id)
+      .catch(log.fallback([] as Chat[], "chat list unreadable", { projectId: project.id }));
+    for (const { id } of chats) {
+      if (this.stopped) break;
+      // A failure is `loadHistory`'s to report, if anything ever needs this one.
+      if (!this.historyLoaded.has(id)) await this.claims.load(id).catch(() => undefined);
+    }
+    return chats.length;
   }
 
   /** Unsubscribe from the bus + stop polling (teardown). */
   stop(): void {
+    this.stopped = true;
     this.offStatus?.();
     this.offStatus = undefined;
     this.offMessage?.();
@@ -384,15 +409,11 @@ export class WorktreeDetector {
     input: Record<string, unknown> | undefined,
     ts: number,
   ): void {
-    const path = typeof input?.path === "string" ? input.path.trim() : "";
-    if (path) {
-      this.recordWorktreePath(chatId, path, ts);
-      return;
-    }
+    const claim = enterClaim(input);
+    if (claim?.kind === "path") this.recordWorktreePath(chatId, claim.value, ts);
     // The `name` form is only resolvable against the project's repoPath, which we
     // don't have on the bus — keep the raw name and resolve it in `buildBranchOwners`.
-    const name = typeof input?.name === "string" ? input.name.trim() : "";
-    if (name) earliest(this.chatWorktreeNames, chatId, name, ts);
+    else if (claim) earliest(this.chatWorktreeNames, chatId, claim.value, ts);
   }
 
   /**
@@ -484,15 +505,21 @@ export class WorktreeDetector {
   }
 
   private async seedAll(): Promise<void> {
-    let projects: Project[];
-    try {
-      // The pseudo-project is not a git repo: `git worktree list` there fails
-      // every pass, leaving it permanently unseeded and retried forever.
-      projects = realProjects(await this.store.listProjects());
-    } catch {
-      return;
+    for (const project of await this.gitProjects()) {
+      if (this.stopped) return;
+      await this.seedProject(project);
     }
-    for (const project of projects) await this.seedProject(project);
+  }
+
+  /**
+   * Every project that can hold worktrees. The pseudo-project is not a git repo:
+   * `git worktree list` there fails every pass, leaving it permanently unseeded
+   * and retried forever.
+   */
+  private async gitProjects(): Promise<Project[]> {
+    return realProjects(
+      await this.store.listProjects().catch(log.fallback([] as Project[], "project list unreadable")),
+    );
   }
 
   private async ensureSeededForChat(chatId: string): Promise<void> {
@@ -520,67 +547,31 @@ export class WorktreeDetector {
     }
   }
 
-  /** Startup heal: reconcile every project so persisted attribution self-corrects. */
-  private async healAll(): Promise<void> {
-    let projects: Project[];
-    try {
-      projects = realProjects(await this.store.listProjects());
-    } catch {
-      return;
-    }
-    for (const project of projects) {
-      await this.reconcileProject(project)
-        .catch(log.swallow("worktree reconcile failed", { projectId: project.id }, { every: 10 * 60_000 }));
-    }
-  }
-
   /**
-   * Scan a chat's persisted transcript ONCE and fold its worktree-CREATE commands
-   * into `chatBranches` (branch→earliest-ts) and its `EnterWorktree` calls into
-   * the path claims. This is what rebuilds ownership from history on a fresh boot
-   * for trees the registry has no record of — the in-memory maps are empty after
-   * a restart, so without this a pre-registry attribution could never re-heal.
+   * Fold what these chats' transcripts say into the ownership maps, once per chat
+   * per boot. This is what rebuilds ownership for trees the registry has no
+   * record of — the in-memory maps are empty after a restart, so without it a
+   * pre-registry attribution could never re-heal.
+   *
+   * True when anything was loaded, which tells the caller time has passed and its
+   * own picture of the project may be stale.
    */
-  private async ensureHistoryLoaded(project: Project, chatId: string): Promise<void> {
-    if (this.historyLoaded.has(chatId)) return;
-    this.historyLoaded.add(chatId);
-    // `EnterWorktree` calls we've seen but whose result row hasn't come up yet.
-    // Scoped to this scan (messages are in order) — the live map is for the bus.
-    const openEnters = new Set<string>();
-    try {
-      // `scanMessages`, NOT `readMessages`: this reads four fields off each row
-      // and already treats every one of them as untrusted, so zod-validating the
-      // whole discriminated union bought nothing and cost 77% of the scan. On a
-      // real store that was a 3.3s freeze across one project's 157 chats, on the
-      // first poll tick after a restart — see Store.scanMessages.
-      await this.store.scanMessages(chatId, (m) => {
-        const kind = m.kind;
-        const ts = typeof m.ts === "number" ? m.ts : this.now();
-        const toolUseId = typeof m.toolUseId === "string" ? m.toolUseId : "";
-        const input =
-          m.input && typeof m.input === "object"
-            ? (m.input as Record<string, unknown>)
-            : undefined;
-        if (kind === "tool_result") {
-          if (!toolUseId || !openEnters.delete(toolUseId)) return;
-          const hit = parseEnterWorktreeResult(m.content);
-          if (hit) this.recordWorktreePath(chatId, hit.path, ts);
-          return;
-        }
-        if (kind !== "tool_use") return;
-        if (m.name === "EnterWorktree") {
-          if (toolUseId) openEnters.add(toolUseId);
-          this.recordEnterWorktree(chatId, input, ts);
-          return;
-        }
-        const command = input?.command;
-        if (typeof command !== "string" || !command) return;
-        if (!looksLikeWorktreeCreate(command)) return;
-        this.recordChatBranches(chatId, parseWorktreeBranches(command), ts);
-      });
-    } catch {
-      return;
+  private async loadHistory(chats: Chat[]): Promise<boolean> {
+    let loaded = false;
+    for (const { id } of chats) {
+      if (this.stopped) break;
+      if (this.historyLoaded.has(id)) continue;
+      this.historyLoaded.add(id);
+      loaded = true;
+      const claims = await this.claims.load(id)
+        .catch(log.fallback([], "transcript unreadable; its worktrees go unclaimed", { chatId: id }));
+      for (const { kind, value, ts } of claims) {
+        if (kind === "branch") this.recordChatBranches(id, [value], ts);
+        else if (kind === "path") this.recordWorktreePath(id, value, ts);
+        else earliest(this.chatWorktreeNames, id, value, ts);
+      }
     }
+    return loaded;
   }
 
   /**
@@ -618,29 +609,41 @@ export class WorktreeDetector {
       return r;
     };
 
-    let infos: WorktreeInfo[];
-    try {
-      infos = await this.worktrees.list(project);
-    } catch {
-      // Repo not initialized / transient git failure — nothing to reconcile.
-      return results;
-    }
-
     const repoCanon = canonPath(project.repoPath);
     // Live TASK worktrees (drop the primary checkout + bare/detached/unknown).
     const infoByCanon = new Map<string, WorktreeInfo>();
-    for (const info of infos) {
-      const c = canonPath(info.path);
-      if (c === repoCanon) continue;
-      if (info.branch.startsWith("(")) continue;
-      infoByCanon.set(c, info);
+    let projectChats: Chat[];
+    for (;;) {
+      let infos: WorktreeInfo[];
+      try {
+        infos = await this.worktrees.list(project);
+      } catch {
+        // Repo not initialized / transient git failure — nothing to reconcile.
+        return results;
+      }
+      infoByCanon.clear();
+      for (const info of infos) {
+        const c = canonPath(info.path);
+        if (c === repoCanon) continue;
+        if (info.branch.startsWith("(")) continue;
+        infoByCanon.set(c, info);
+      }
+      projectChats = await this.store
+        .listChats(project.id)
+        .catch(readFault("chat list", { projectId: project.id }, [] as Chat[]));
+      // Transcripts are evidence only for a tree with no recorded owner (every
+      // tier of `buildBranchOwners` below 0), and with none they cannot change
+      // the answer. That is the usual case: all 20 registered trees had an owner
+      // on 2026-12-24.
+      const ids = new Set(projectChats.map((c) => c.id));
+      const unowned = [...infoByCanon.values()].some((i) => !i.chatId || !ids.has(i.chatId));
+      // Go round again after a load. It can take a minute, and the rewrite below
+      // saves whole chat records: from the listing taken before it, that would
+      // put back every title and status changed in the meantime.
+      if (!unowned || !(await this.loadHistory(projectChats))) break;
     }
-
-    const projectChats = await this.store
-      .listChats(project.id)
-      .catch(readFault("chat list", { projectId: project.id }, [] as Chat[]));
-    // Rebuild each chat's create-history once (empty in memory after a restart).
-    for (const c of projectChats) await this.ensureHistoryLoaded(project, c.id);
+    // Stopped part-way through the evidence: a verdict on half of it is a wrong one.
+    if (this.stopped) return results;
 
     const owners = this.buildBranchOwners(project, projectChats, [
       ...infoByCanon.values(),
@@ -870,117 +873,3 @@ interface BranchOwner {
   via: "record" | "command" | "enter" | "adopt";
 }
 
-/* =========================================================== command parsing */
-
-const PKG_MANAGERS = new Set(["pnpm", "npm", "yarn", "npx", "bun"]);
-
-/** Cheap gate: does the command create a worktree at all (git add / pnpm worktree)? */
-export function looksLikeWorktreeCreate(command: string): boolean {
-  if (/\bgit\b[^\n]*\bworktree\b[^\n]*\badd\b/.test(command)) return true;
-  return command.split(/[\n&|;]+/).some(runsWorktreeScript);
-}
-
-/** Option flags that consume the NEXT token as their value. */
-const FLAGS_WITH_VALUE = /^(?:-C|--dir|--filter|-F|-w|--workspace|--prefix)$/;
-
-/**
- * Does this command segment run a package-manager script literally NAMED
- * `worktree` (`pnpm worktree feat/x`, `npm run worktree x`, `pnpm -C repo
- * worktree x`)?
- *
- * This used to be `/\b(pnpm|npm|…)\b[^\n&|;]*\bworktree\b/` — a package manager
- * followed by the word "worktree" ANYWHERE in the rest of the segment. That
- * matched far more than it meant to: `npx vitest run …/worktree-reaper.test.ts`
- * is a read-only test run, and the guard refused it because the word appears in
- * a FILENAME. Anyone working on worktree code was blocked from running the tests
- * for the code they were working on.
- *
- * So the match is now positional: `worktree` has to be the first non-flag token
- * after the package manager (past `run` / `exec`), which is the only position
- * that makes it a script name rather than an argument.
- */
-function runsWorktreeScript(segment: string): boolean {
-  const tokens = segment.trim().split(/\s+/).filter(Boolean);
-  let i = 0;
-  // `FOO=bar pnpm worktree x` — step over leading env assignments.
-  while (tokens[i] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!)) i++;
-  const pm = tokens[i];
-  if (!pm) return false;
-  // Tolerate an absolute path to the binary, and a `.cmd`/`.exe` shim.
-  const name = pm.split(/[/\\]/).pop()!.replace(/\.(cmd|exe|ps1)$/i, "");
-  if (!PKG_MANAGERS.has(name)) return false;
-  i++;
-  while (i < tokens.length) {
-    const tok = tokens[i]!;
-    if (tok === "run" || tok === "run-script" || tok === "exec") {
-      i++;
-      continue;
-    }
-    if (tok.startsWith("-")) {
-      i++;
-      // `-C <dir>` style: the value is a separate token, not an argument yet.
-      if (FLAGS_WITH_VALUE.test(tok)) i++;
-      continue;
-    }
-    // The first real argument. It is the script name — or it isn't.
-    return tok === "worktree";
-  }
-  return false;
-}
-
-/** Strip one layer of surrounding matching quotes from a shell token. */
-function stripQuotes(tok: string): string {
-  const t = tok.trim();
-  if (t.length >= 2) {
-    const a = t[0];
-    const b = t[t.length - 1];
-    if ((a === '"' && b === '"') || (a === "'" && b === "'")) {
-      return t.slice(1, -1);
-    }
-  }
-  return t;
-}
-
-/**
- * Extract the branch name(s) a command creates. Handles chained commands
- * (`… && …`) and both house shapes:
- *   - `git worktree add … -b <branch> …`  (also `-B`)
- *   - `pnpm worktree <branch>`            (also `pnpm run worktree`, `npm`/`yarn`,
- *                                          and a leading `-C <dir>` etc.)
- * The branch here matches what `git worktree list --porcelain` reports (e.g.
- * `feat/x`), so detection can attribute by exact branch.
- */
-export function parseWorktreeBranches(command: string): string[] {
-  const out: string[] = [];
-  for (const segment of command.split(/&&|\|\||;|\||\n/)) {
-    const tokens = segment
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .map(stripQuotes);
-    if (tokens.length === 0) continue;
-    const first = tokens[0]!;
-
-    if (first === "git") {
-      if (!tokens.includes("worktree") || !tokens.includes("add")) continue;
-      for (let i = 0; i < tokens.length; i++) {
-        if ((tokens[i] === "-b" || tokens[i] === "-B") && i + 1 < tokens.length) {
-          const b = tokens[i + 1];
-          if (b && !b.startsWith("-")) out.push(b);
-        }
-      }
-    } else if (PKG_MANAGERS.has(first)) {
-      const wtIdx = tokens.indexOf("worktree");
-      if (wtIdx < 0) continue;
-      // First non-flag token after `worktree` (skipping `run`/`add`) is the branch.
-      for (let i = wtIdx + 1; i < tokens.length; i++) {
-        const b = tokens[i]!;
-        if (b === "run" || b === "add") continue;
-        if (b.startsWith("-")) continue;
-        out.push(b);
-        break;
-      }
-    }
-  }
-  return [...new Set(out)];
-}

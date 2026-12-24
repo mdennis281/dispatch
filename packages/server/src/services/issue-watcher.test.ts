@@ -489,6 +489,45 @@ describe("IssueWatcher", () => {
   });
 });
 
+describe("IssueWatcher — shutdown in the middle of a poll", () => {
+  /** One new issue waiting for a watcher that is past its baseline. */
+  async function withNewIssue() {
+    const open: Issue[] = [];
+    const t = watcher({ open });
+    await t.enrol();
+    open.push(issue(50, { createdAt: new Date(T0 + 1).toISOString() }));
+    t.clock.now = T0 + HOUR;
+    return { ...t, open };
+  }
+  const KEY = "github:acme/api#50";
+
+  it("starts no chat when shutdown lands during the label write, and leaves what the next boot reaps", async () => {
+    const t = await withNewIssue();
+    const real = t.update.getMockImplementation()!;
+    t.update.mockImplementationOnce(async (n, patch) => {
+      t.w.dispose(); // `drain` gives up after 5 s; this write can take far longer
+      return real(n, patch);
+    });
+    const r = await t.w.pollNow("p1");
+    expect(t.spawns).toEqual([]);
+    expect(r.taken).toEqual([]);
+    const claim = t.claims.get(KEY)!;
+    expect(claim.state).toBe("claimed");
+    expect(claim.chatId).toBeUndefined();
+  });
+
+  it("claims nothing when shutdown lands while the open issues are being read", async () => {
+    const t = await withNewIssue();
+    vi.mocked(t.tracker.list).mockImplementationOnce(async () => {
+      t.w.dispose();
+      return t.open;
+    });
+    await t.w.pollNow("p1");
+    expect(t.claims.size).toBe(0);
+    expect(t.update).not.toHaveBeenCalled();
+  });
+});
+
 describe("IssueWatcher: a read that fails is not an answer", () => {
   const fail = async (): Promise<never> => {
     throw new Error("EBUSY");
