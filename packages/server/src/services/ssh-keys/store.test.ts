@@ -1,10 +1,27 @@
-import { beforeEach, afterEach, describe, expect, it } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { plainKeyProtector } from "../data-key.js";
+import { statIfExists } from "../../store/fsq.js";
 import { SshKeyStore } from "./store.js";
+
+// The one seam: a `stat` that fails for a reason other than "not there", which no real file gives
+// on every platform.
+vi.mock("../../store/fsq.js", async (original) => {
+  const real = await original<typeof import("../../store/fsq.js")>();
+  return { ...real, statIfExists: vi.fn(real.statIfExists) };
+});
+const real = (await vi.importActual<typeof import("../../store/fsq.js")>("../../store/fsq.js")).statIfExists;
+/** The file whose name contains `part` cannot be looked at until the returned function is called. */
+const busy = (part: string) => {
+  vi.mocked(statIfExists).mockImplementation(async (p) => {
+    if (p.includes(part)) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+    return real(p);
+  });
+  return () => void vi.mocked(statIfExists).mockImplementation(real);
+};
 
 let dir: string;
 const open = () => new SshKeyStore({ configDir: dir, protector: plainKeyProtector });
@@ -100,6 +117,39 @@ describe("SshKeyStore", () => {
     expect((await s.list()).keys[0]!.lastUsedAt).toBeUndefined();
     await s.stop(); // flushes
     expect((await open().list()).keys[0]!.lastUsedAt).toBeTypeOf("number");
+  });
+});
+
+describe("SshKeyStore — a file that cannot be read is not an empty one", () => {
+  it("refuses to add a key over a store it could not look at, and keeps the keys in it", async () => {
+    await open().create({ mode: "generate", name: "old" });
+    const s = open();
+    const free = busy("ssh-keys.json");
+    await expect(s.create({ mode: "generate", name: "new" })).rejects.toThrow("EBUSY");
+    free();
+    await s.create({ mode: "generate", name: "new" });
+    expect((await open().list()).keys.map((k) => k.name).sort()).toEqual(["new", "old"]);
+  });
+
+  it("keeps every other plugin's grant when the grant file is busy, and reads it again next time", async () => {
+    const first = open();
+    const key = await first.create({ mode: "generate", name: "k" });
+    await first.grantPlugin(key.id, "plug-a");
+    const s = open();
+    const free = busy("plugin-grants");
+    // The keys themselves still load: they do not depend on the plugins' file.
+    expect((await s.list()).keys).toHaveLength(1);
+    await expect(s.grantPlugin(key.id, "plug-b")).rejects.toThrow(/could not be read, so nothing was changed/);
+    free();
+    // A delete refused half way must not have dropped the key from memory: the file has not
+    // changed, so nothing would load it again.
+    await s.grant({ keyId: key.id, scope: "project", projectId: "p1", via: "settings" });
+    const freeAgain = busy("plugin-grants");
+    await expect(s.delete(key.id)).rejects.toThrow(/nothing was changed/);
+    freeAgain();
+    expect(s.identitiesFor("p1", "c1").map((i) => i.comment)).toEqual(["k"]);
+    await s.grantPlugin(key.id, "plug-b");
+    expect((await open().list()).pluginGrants!.map((g) => g.pluginId).sort()).toEqual(["plug-a", "plug-b"]);
   });
 });
 

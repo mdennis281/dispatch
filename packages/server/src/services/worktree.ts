@@ -52,6 +52,7 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
+import { logger } from "../log.js";
 
 /* --------------------------------------------------------------- exec seam */
 
@@ -1207,8 +1208,7 @@ export class WorktreeService {
           });
         }
       })
-      // A prewarm must never take the worktree down with it.
-      .catch(() => {});
+      .catch(logger("worktrees").swallow("MCP prewarm failed", { projectId: project.id }));
   }
 
   /**

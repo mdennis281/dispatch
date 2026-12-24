@@ -749,7 +749,7 @@ export class RunnerService {
   /** Stop every live runner (server teardown / test cleanup). */
   async stopAll(): Promise<void> {
     const ids = [...this.live.keys()];
-    await Promise.all(ids.map((id) => this.stop(id).catch(() => {})));
+    await Promise.all(ids.map((id) => this.stop(id).catch(log.swallow("sub-app did not stop", { runnerId: id }))));
   }
 
   /** All persisted runner instances. */

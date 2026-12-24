@@ -17,6 +17,7 @@
  */
 import type { Chat, PrRecord } from "@dispatch/shared";
 import { formatLocalTime, prRecordKey, reviewTargetKey, spawnParentId } from "@dispatch/shared";
+import { readFault } from "../store/read-fault.js";
 
 /** How a node hangs off its parent. */
 export type ChatRelation = "spawned" | "reviewer";
@@ -127,7 +128,7 @@ function node(c: Chat, relation?: ChatRelation): ChatTreeNode {
 }
 
 async function familyFor(chat: Chat, deps: ChatTreeDeps): Promise<Family> {
-  const listed = await deps.listChats(chat.projectId).catch(() => [] as Chat[]);
+  const listed = await deps.listChats(chat.projectId).catch(readFault("chat list", { projectId: chat.projectId }, [] as Chat[]));
   const chats = listed.some((c) => c.id === chat.id) ? listed : [...listed, chat];
   // Who opened each PR a reviewer points at. The project's own refs answer
   // almost every case; only a reviewer key no ref names (a PR the registry
@@ -142,7 +143,7 @@ async function familyFor(chat: Chat, deps: ChatTreeDeps): Promise<Family> {
   }
   await Promise.all(
     [...unresolved].map(async (key) => {
-      const row = await deps.getPrRecord(key).catch(() => null);
+      const row = await deps.getPrRecord(key).catch(readFault("PR record", { projectId: chat.projectId, pr: key }));
       if (row?.chatId) prAuthor.set(key, row.chatId);
     }),
   );

@@ -31,7 +31,7 @@ import {
   type SecretScope,
   type SecretSummary,
 } from "@dispatch/shared";
-import { KeyedMutex, readJson, writeJsonAtomic } from "../store/fsq.js";
+import { KeyedMutex, readJson, statIfExists, writeJsonAtomic } from "../store/fsq.js";
 import { DataKeyFile, defaultKeyProtector, type KeyProtector, seal, unseal } from "./data-key.js";
 import { logger } from "../log.js";
 
@@ -205,7 +205,9 @@ export class SecretsService {
    * tell listeners which secrets moved so their consumers refresh too.
    */
   private async sync(): Promise<void> {
-    const st = await stat(this.file).catch(() => null);
+    // Throws unless the file is truly absent. Any failed `stat` used to read as "no secrets yet",
+    // and the next save then wrote a file holding only the new one.
+    const st = await statIfExists(this.file);
     const mtime = st?.mtimeMs ?? -1;
     if (this.loaded && mtime === this.mtimeMs) return;
     const raw = st ? await readJson(this.file) : undefined;

@@ -502,7 +502,7 @@ export class AuthService {
     if (!this.lastSeenFlush) return;
     clearTimeout(this.lastSeenFlush);
     this.lastSeenFlush = null;
-    if (this.sessionData) await this.persistSessions().catch(() => {});
+    if (this.sessionData) await this.persistSessions().catch(logger("auth").swallow("last-seen times not saved at shutdown"));
   }
 
   private async queuePersist(auth: boolean, sessions: boolean): Promise<void> {
@@ -1011,7 +1011,7 @@ export class AuthService {
     // Integration tokens follow the sessions' rule. Explicitly, AND by the
     // epoch bump below: the explicit stamp is what the Settings list shows,
     // the epoch is what catches a token this process never loaded.
-    await this.tokens.revokeAll().catch(() => {});
+    await this.tokens.revokeAll().catch(logger("auth").swallow("integration tokens not marked revoked when sign-in was turned off"));
     data.sessionEpoch = authEpoch(data) + 1;
     await this.persistAuth();
     const settings = await this.store.getSettings();

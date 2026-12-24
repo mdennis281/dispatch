@@ -69,6 +69,7 @@ import type { Services } from "./container.js";
 import type { MemoryInventoryEntry } from "./memory.js";
 import { shardMemories, type MemoryShard } from "./memory-shard.js";
 import { createChat, ensureSession } from "../routes/dispatch.js";
+import { catalogFault } from "./pr-registry.js";
 
 /* ------------------------------------------------------------- config dirs */
 
@@ -1204,11 +1205,10 @@ async function readPrReviewContext(
   if (!Number.isFinite(number) || number <= 0) return null;
   const repo =
     (typeof params.repo === "string" && params.repo.trim()) ||
-    (await services.github.repoForProject(project).catch(() => "")) ||
-    "";
+    (await services.github.repoForProject(project).catch(() => "")) || "";
   if (!repo) return null;
 
-  const row = await services.prRegistry.snapshot(repo, number).catch(() => null);
+  const row = await services.prRegistry.snapshot(repo, number).catch(catalogFault("snapshot", { repo, number }));
   const detail = row ? null : await services.github.prDetail(repo, number).catch(() => null);
   if (!row && !detail) return null;
 

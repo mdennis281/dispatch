@@ -18,7 +18,7 @@
  *    `null` leads to deleting, releasing or overwriting, a fault must not read
  *    as `null`. Let it throw, and skip the work until the record reads again.
  */
-import { logger } from "../log.js";
+import { logger, type LogFields } from "../log.js";
 import { InvalidEntityIdError } from "./entity-id.js";
 
 const log = logger("store");
@@ -35,17 +35,22 @@ const log = logger("store");
  */
 export const READ_FAULT_EVERY_MS = 10 * 60_000;
 
-/** A `.catch` handler that records the fault against the record it hit, then answers `null`. */
-export function readFault(
-  entity: "chat" | "project" | "settings",
-  ids: { chatId?: string; projectId?: string } = {},
-): (err: unknown) => null {
+/**
+ * A `.catch` handler that records the fault against the record it hit, then answers `value`:
+ * `null` for one record, `[]` for a list. For lists the fallback hides more, since one locked
+ * directory turns a whole sweep over every project into a pass that found nothing to do.
+ */
+export function readFault<T = null>(
+  entity: string,
+  ids: LogFields = {},
+  value: T = null as T,
+): (err: unknown) => T {
   return (err) => {
     // An id that could never name a record is the caller's mistake, not the
     // store's: `null` is simply the truth, and a client probing `/api/chats/..%2f`
     // must not be able to fill the log at the default level.
     const level = err instanceof InvalidEntityIdError ? "debug" : "warn";
     log.log(level, `${entity} read failed`, { ...ids, err }, { every: READ_FAULT_EVERY_MS });
-    return null;
+    return value;
   };
 }

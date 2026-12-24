@@ -48,6 +48,7 @@ import { AuthService, type AnyRequestIdentity } from "./services/auth.js";
 import { OAuthServer } from "./services/oauth-server.js";
 import { HttpError, INTEGRATION_TOKEN_PREFIX } from "@dispatch/shared";
 import { realProjects } from "@dispatch/shared";
+import { readFault } from "./store/read-fault.js";
 
 /** Wired context shared across routes/services via `app.cm`. */
 export interface CmContext {
@@ -265,7 +266,7 @@ export async function buildApp(
    */
   const insideAProject = async (candidate: string): Promise<boolean> => {
     const target = await realpath(candidate).catch(() => resolve(candidate));
-    for (const project of realProjects(await store.listProjects().catch(() => []))) {
+    for (const project of realProjects(await store.listProjects().catch(readFault("project list", {}, [])))) {
       if (!project.repoPath) continue;
       for (const root of [project.repoPath, services.worktrees.worktreeRoot(project)]) {
         const real = await realpath(root).catch(() => resolve(root));
@@ -465,13 +466,13 @@ export async function buildApp(
   const claudeOn = (await store.settingsOrNull())?.plugins?.claude?.enabled !== false;
   await migrateManagerToolNames(
     store,
-    realProjects(await store.listProjects().catch(() => []))
+    realProjects(await store.listProjects().catch(readFault("project list", {}, [])))
       .map((p) => p.repoPath)
       .filter(Boolean),
     undefined,
     undefined,
     claudeOn,
-  ).catch(() => undefined);
+  ).catch(logger("services").swallow("manager tool name migration failed"));
   try {
     const moved = services.metrics.migrateLegacyManagerDetail();
     if (moved) logger("metrics").info("re-filed metric rows onto their tool category", { rows: moved });
@@ -487,7 +488,7 @@ export async function buildApp(
   // is `services.warm()`, which `start.ts` calls after `app.listen()`. Awaiting
   // it here is what it used to do, and it held the port shut long enough on a
   // large install for `install.mjs` to roll a healthy update back.
-  await services.start().catch(() => {});
+  await services.start().catch(logger("services").swallow("services failed to start; the server is up without them", undefined, { level: "error" }));
 
   // Tear the service container down with the server, then release the state
   // database — services dispose FIRST because their teardown still writes (the

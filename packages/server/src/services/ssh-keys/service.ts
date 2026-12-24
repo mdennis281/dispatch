@@ -471,7 +471,7 @@ export class SshKeysService implements PluginSshHost {
     } catch (err) {
       // A key nobody can use is clutter the human would have to find and
       // delete; it was made for this grant alone.
-      await this.store.delete(key.id).catch(() => undefined);
+      await this.store.delete(key.id).catch(log.swallow("unused SSH key not deleted after its grant failed", { keyId: key.id }));
       return { status: "unavailable", message: `Approved, but the grant could not be saved: ${err instanceof Error ? err.message : err}` };
     }
     await this.agentFor(b.chatId, b.projectId);

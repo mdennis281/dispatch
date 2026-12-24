@@ -51,6 +51,9 @@ import {
 import { z } from "zod";
 import type { EventBus } from "../bus.js";
 import { readJson, writeJsonAtomic } from "../store/fsq.js";
+import { logger } from "../log.js";
+
+const log = logger("push");
 
 /** The browser's `PushSubscription.toJSON()` shape. */
 export const PushSubscriptionSchema = z.object({
@@ -803,7 +806,7 @@ export class PushService {
       // the app was uninstalled, or WebKit revoked it. Anything else (a 5xx, a
       // network blip) is transient and must NOT cost the device its registration.
       if (status === 404 || status === 410) {
-        await this.unsubscribe(entry.subscription.endpoint).catch(() => undefined);
+        await this.unsubscribe(entry.subscription.endpoint).catch(log.swallow("a device that unsubscribed was not removed"));
         return { ok: false, statusCode: status, gone: true, error: describePushFailure(err) };
       }
       this.onError?.(err);

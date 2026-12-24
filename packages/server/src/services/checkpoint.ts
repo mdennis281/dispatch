@@ -34,6 +34,10 @@ import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import { KeyedMutex } from "../store/fsq.js";
 import { pathKey } from "./path-key.js";
+import { readFault } from "../store/read-fault.js";
+import { logger } from "../log.js";
+
+const log = logger("checkpoints");
 
 /** Hidden ref namespace holding per-chat checkpoint commits. */
 export const CHECKPOINT_REF_NS = "refs/cm/checkpoints";
@@ -282,7 +286,7 @@ export class CheckpointService {
       // window slides by one instead of the newest row racing its own eviction.
       // Best-effort: a repo that will not let go of an old ref is a disk-space
       // problem, and it must not fail the snapshot that already landed.
-      await this.enforceCap(chatId, worktreePath).catch(() => {});
+      await this.enforceCap(chatId, worktreePath).catch(log.swallow("old checkpoints not evicted", { chatId }));
       this.bus.publish({ type: "checkpoint", chatId, messageId, ref });
       return saved;
     });
@@ -365,7 +369,7 @@ export class CheckpointService {
 
   /** {@link forget}'s body, minus the lock — the caller already holds it. */
   private async sweepRefs(chatId: string, fallbackCwd?: string): Promise<string[]> {
-    const all = await this.store.getCheckpoints(chatId).catch(() => []);
+    const all = await this.store.getCheckpoints(chatId).catch(readFault("checkpoint list", { chatId }, []));
     const deleted: string[] = [];
     // One pass per distinct worktree. `update-ref -d` needs SOME checkout of the
     // repo to run in, and a chat that moved worktrees mid-life has refs recorded

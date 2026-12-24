@@ -69,6 +69,7 @@ import {
 import type { EventBus } from "../bus.js";
 import type { CleanupKey, CleanupOutcome } from "../plugins/cleanup.js";
 import type { StateDb } from "../store/db.js";
+import { readFault } from "../store/read-fault.js";
 import type { TerminalBackendResolution, TerminalBackendSource } from "./terminal.js";
 
 export interface TerminalBackendRegistryOptions {
@@ -214,14 +215,12 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
   /**
    * Chats pinned to a NON-local backend, kept synchronously so TerminalService
    * can decide without a disk read whether a shell needs resolving at all.
-   *
-   * With zero backends registered — exactly the state of a chat pinned to the
-   * one backend plugin there is, while that plugin is off, uninstalled or not
-   * yet activated — `size` alone said "nothing to resolve" and the pinned chat
-   * got a plain local shell with no warning (review on #415). Seeded from the
-   * store at boot, kept current from `chat-update` / `chat-deleted`.
+   * With no backend registered (its plugin off or not yet activated), `size` alone
+   * gave a pinned chat a local shell with no warning (review on #415). Seeded from
+   * the store at boot, kept current from `chat-update` / `chat-deleted`.
    */
   private readonly pins = new Map<string, string>();
+  private pinsIncomplete = false;
   /**
    * `${chatId}\u0000${backend}\u0000${remotePort}` → forward. The backend is in
    * the key because a chat can now hold shells on TWO backends, and each may
@@ -245,8 +244,9 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
     else this.pins.delete(chatId);
   }
 
-  /** Load every chat's pin — once, at boot, before any shell can open. */
-  seed(chats: Iterable<{ id: string; terminalBackend?: string }>): void {
+  /** Load every chat's pin, once, before any shell can open. Not `complete`: some chat was unreadable. */
+  seed(chats: Iterable<{ id: string; terminalBackend?: string }>, complete = true): void {
+    this.pinsIncomplete = !complete;
     for (const c of chats) this.notePin(c.id, c.terminalBackend);
   }
 
@@ -257,7 +257,7 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
    * where no backend plugin was ever used.
    */
   wantsResolve(ident: { chatId: string; projectId?: string }): boolean {
-    if (this.entries.size > 0 || this.pins.has(ident.chatId)) return true;
+    if (this.entries.size > 0 || this.pins.has(ident.chatId) || this.pinsIncomplete) return true;
     if (!ident.projectId) return false;
     const project = this.opts.projectDefault(ident.projectId);
     return Boolean(project && project !== LOCAL_TERMINAL_BACKEND);
@@ -576,7 +576,7 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
    * now. An unset list (the default) offers nothing.
    */
   async locations(ident: { chatId: string; projectId?: string }): Promise<TerminalLocationChoices> {
-    const chat = await this.opts.chat(ident.chatId).catch(() => null);
+    const chat = await this.opts.chat(ident.chatId).catch(readFault("chat", { chatId: ident.chatId }));
     const projectId = ident.projectId ?? chat?.projectId;
     const def = resolveTerminalBackend({
       chat: chat?.terminalBackend,
@@ -771,7 +771,7 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
    * wake halfway through — the agent should already know what it is for.
    */
   private async choiceNote(chatId: string, choices: TerminalLocationChoices): Promise<string> {
-    const chat = await this.opts.chat(chatId).catch(() => null);
+    const chat = await this.opts.chat(chatId).catch(readFault("chat", { chatId }));
     const info = { chatId, projectId: chat?.projectId };
     const rows = choices.allowed.map((o) => {
       const now = choices.options.find((x) => x.id === o.id);

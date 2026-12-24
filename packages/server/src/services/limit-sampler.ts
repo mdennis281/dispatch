@@ -37,6 +37,7 @@ import type { HarnessRegistry } from "../harness/index.js";
 import type { Harness, HarnessLimits } from "../harness/types.js";
 import type { LimitLedger } from "./limit-ledger.js";
 import { accountOf, subscriptionStatuses } from "./subscriptions.js";
+import { readFault } from "../store/read-fault.js";
 
 /** One read's answer. */
 export type LimitRead =
@@ -314,7 +315,7 @@ export class LimitSampler {
 
   private async listAccounts(): Promise<ResolvedSubscription[]> {
     if (this.deps.accounts) return this.deps.accounts();
-    const settings = await this.deps.settings().catch(() => null);
+    const settings = await this.deps.settings().catch(readFault("settings"));
     const installed = this.installed();
     return subscriptionStatuses(settings).filter((s) => s.loggedIn && installed.has(s.provider));
   }

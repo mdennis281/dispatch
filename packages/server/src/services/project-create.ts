@@ -16,6 +16,9 @@ import { HttpError, ProjectSchema, isGlobalProject, type Project } from "@dispat
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { enclosingRepoRoot } from "./fs-explorer.js";
+import { logger } from "../log.js";
+
+const log = logger("project-config");
 
 /** A create the caller got wrong — the route answers 400, the tool an error result. */
 export class ProjectCreateError extends HttpError {
@@ -151,6 +154,6 @@ export async function createProject(
   // a created project gets its source-of-truth folder without a separate step.
   // WHERE that lands is `resolvePlacementDir`'s call. Best-effort: never fails
   // the create, and a no-op when a config dir is already present.
-  await deps.projectConfigArchive.scaffold(saved.id).catch(() => {});
+  await deps.projectConfigArchive.scaffold(saved.id).catch(log.swallow("project config not scaffolded", { projectId: saved.id }));
   return saved;
 }
