@@ -28,15 +28,8 @@ import type {
   CiWorkflow,
   Project,
 } from "@dispatch/shared";
-import { execBinary } from "./exec-binary.js";
+import { ghExec } from "./gh-exec.js";
 import { parseWorkflowDispatch, type ExecaLike } from "./github.js";
-
-const defaultExec: ExecaLike = (file, args = [], options) =>
-  execBinary(file, args as string[], {
-    cwd: options?.cwd,
-    reject: options?.reject,
-    env: options?.env,
-  }) as unknown as ReturnType<ExecaLike>;
 
 /**
  * How long a project's `owner/name` is trusted. Resolving it is a `gh repo view`
@@ -220,7 +213,7 @@ export class CiService {
   private readonly repos = new Map<string, { key: string; repo: string; at: number }>();
 
   constructor(deps: CiServiceDeps) {
-    this.exec = deps.exec ?? defaultExec;
+    this.exec = deps.exec ?? ghExec;
     this.resolveRepo = deps.resolveRepo;
     this.now = deps.now ?? Date.now;
   }

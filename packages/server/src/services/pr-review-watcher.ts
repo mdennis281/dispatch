@@ -46,7 +46,7 @@ import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import type { PrPollSnapshot } from "./github.js";
 import type { PrScope } from "./pr-registry.js";
-import { clearSweepTimer, setSweepTimer } from "./sweep-timer.js";
+import { clearSweepTimer, drainWithin, setSweepTimer } from "./sweep-timer.js";
 import { alreadyLogged, logger, traced, type LogFields } from "../log.js";
 
 const log = logger("pr-watcher");
@@ -359,7 +359,7 @@ export class PrReviewWatcher {
   private timer: unknown;
   private running = false;
   private disposed = false;
-  private inflight?: Promise<void>;
+  private sweeping?: Promise<PrReviewActivity[]>;
   /**
    * `repo#number` → the tail of that PR's poll → record → spawn sequences. See
    * {@link withPrLock}.
@@ -403,13 +403,12 @@ export class PrReviewWatcher {
     this.stop();
   }
 
-  /** Let an in-flight sweep land (shutdown + tests). */
-  async drain(): Promise<void> {
-    await this.inflight?.catch(() => {});
+  /** Let an in-flight sweep land (shutdown + tests), within a bound. */
+  drain(): Promise<void> {
     // Nudges too. They run outside the sweep, and one that arrives just before
     // shutdown would otherwise spawn a reviewer chat against services that are
     // already being torn down.
-    await Promise.all([...this.nudges.values()].map((n) => n.done.catch(() => {})));
+    return drainWithin(Promise.allSettled([this.sweeping, ...[...this.nudges.values()].map((n) => n.done)]), "PR");
   }
 
   /**
@@ -549,14 +548,11 @@ export class PrReviewWatcher {
   /**
    * One full pass over every chat's PRs. Returns the activity it raised, so
    * tests (and a future manual "check now" button) can assert on it directly.
+   * Joins a pass already running: one hung `gh` used to stack a new one per tick.
    */
-  async sweep(): Promise<PrReviewActivity[]> {
-    const p = traced(log, "PR sweep", () => this.runSweep(), (out) => ({ activity: out.length }));
-    this.inflight = p.then(
-      () => undefined,
-      () => undefined,
-    );
-    return p;
+  sweep(): Promise<PrReviewActivity[]> {
+    return (this.sweeping ??= traced(log, "PR sweep", () => this.runSweep(), (out) => ({ activity: out.length }))
+      .finally(() => { this.sweeping = undefined; }));
   }
 
   /* --------------------------------------------------------------- internals */
@@ -599,6 +595,7 @@ export class PrReviewWatcher {
 
     const out: PrReviewActivity[] = [];
     for (const { chat, ref, scope } of work) {
+      if (this.disposed) return out;
       const activity = await this.checkOne(chat, ref, scope, due?.keys ?? null)
         .catch(prFailed("PR check failed", { chatId: chat.id, repo: ref.repo, number: ref.number }));
       if (activity) out.push(activity);
@@ -650,12 +647,14 @@ export class PrReviewWatcher {
   ): Promise<void> {
     if (!this.registry) return;
     for (const row of due) {
+      if (this.disposed) return;
       if (covered.has(`${row.repo}#${row.number}`)) continue;
       const registry = this.registry;
       await this.withPrLock(row.repo, row.number, async () => {
         const snap = await this.github.pollPrState(row.repo, row.number).catch(
           prFailed("PR poll failed", { repo: row.repo, number: row.number, projectId: row.projectId }),
         );
+        if (this.disposed) return; // `drain` may have stopped waiting: the store is closing
         if (!snap) {
           await registry
             .noteError(row.repo, row.number, "GitHub could not be read for this PR")
@@ -847,6 +846,7 @@ export class PrReviewWatcher {
     const snap = await this.withPrLock(repo, ref.number, async () => {
       const polled = await this.github.pollPrState(repo, ref.number)
         .catch(prFailed("PR poll failed", { chatId: chat.id, repo, number: ref.number }));
+      if (this.disposed) return null; // as in `pollUnowned`
       // Unreadable this pass → say nothing. A badge raised on a failed read is a
       // false alarm, and false alarms are how a queue stops being read.
       if (!polled) {

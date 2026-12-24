@@ -39,6 +39,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { execa, type Options, type Result } from "execa";
 import { logger } from "../log.js";
+import { withDeadline } from "./exec-deadline.js";
 
 /* --------------------------------------------------------------- resolution */
 
@@ -262,7 +263,8 @@ export interface SpawnGateConfig {
    * Not every caller sets a timeout (worktree.ts's runner doesn't), and a git
    * wedged on an AV-locked index would otherwise hold its slot forever — six of
    * those and every git call in the server queues behind them for good. The
-   * child is not killed; the gate just stops waiting for it.
+   * child is not killed; the gate just stops waiting for it. Killing it is the
+   * job of the caller's `timeout`, which {@link withDeadline} enforces.
    */
   leaseMs: number;
 }
@@ -583,8 +585,9 @@ export function setSpawnImplForTest(fn: SpawnFn | null): void {
 
 /**
  * `execa`, but through the memoised binary and the gate, and counted. Same
- * arguments, same result — every option execa accepts passes straight through
- * — so a seam that read `execa(file, args, opts)` reads
+ * arguments, same result — every option execa accepts passes straight through,
+ * except `timeout`, which is enforced here because execa's own does not free the
+ * caller on Windows (see exec-deadline.ts) — so a seam that read `execa(file, args, opts)` reads
  * `execBinary(file, args, opts)` and nothing downstream changes.
  *
  * Returns a plain Promise of execa's result rather than its ResultPromise: the
@@ -727,6 +730,8 @@ async function gatedSpawn<O extends Options>(
     queued.set(file, Math.max(0, (queued.get(file) ?? 1) - 1));
   };
   let release: (() => void) | undefined;
+  const { timeout, ...untimed } = (options ?? {}) as Options;
+  const timeoutMs = typeof timeout === "number" && timeout > 0 ? timeout : undefined;
   try {
     release = await laneFor(file).acquire();
     const { value: child, syncMs } = await paced(() => {
@@ -734,7 +739,7 @@ async function gatedSpawn<O extends Options>(
       // see `pending` for why a running call is never shared.
       if (key) pending.delete(key);
       dequeue();
-      return spawnImpl(bin, args, options);
+      return spawnImpl(bin, args, timeoutMs ? untimed : options);
     });
     // Looked up AFTER the await, so a window that rolled while this request
     // was queued charges it to the window in which it actually spawned.
@@ -751,7 +756,14 @@ async function gatedSpawn<O extends Options>(
     try {
       // execa's ResultPromise<O> does not narrow to Result<O> under a generic O
       // in TS's eyes, though that is exactly what awaiting it yields.
-      const result = (await child) as unknown as Result<O>;
+      const settled = timeoutMs
+        ? withDeadline(child, {
+            timeoutMs,
+            reject: options?.reject !== false,
+            label: `${file} ${subcommandOf(file, args)}`,
+          })
+        : child;
+      const result = (await settled) as unknown as Result<O>;
       noteSpawn(file, args, options, { syncMs, waitMs: waited, wallMs: performance.now() - t1 }, result);
       return result;
     } catch (err) {

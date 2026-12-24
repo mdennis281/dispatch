@@ -39,7 +39,7 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
-import { clearSweepTimer, setSweepTimer } from "./sweep-timer.js";
+import { clearSweepTimer, drainWithin, setSweepTimer } from "./sweep-timer.js";
 import type { BoundIssueTracker } from "./issues/service.js";
 import { alreadyLogged, logger, traced } from "../log.js";
 
@@ -191,8 +191,9 @@ export class IssueWatcher {
     this.stop();
   }
 
-  async drain(): Promise<void> {
-    await this.inflight?.catch(() => {});
+  /** Let an in-flight pass land, within a bound (see {@link drainWithin}). */
+  drain(): Promise<void> {
+    return drainWithin(this.inflight, "issue");
   }
 
   /** One pass over every project. Serialised behind any pass already running. */
@@ -295,6 +296,9 @@ export class IssueWatcher {
       this.bus.publish({ type: "notice", level: "warn", text: `Issue poll failed for ${sourceLabel}: ${error}` });
       return { ...result, error };
     }
+    // `drain` may have stopped waiting for that read: taking an issue now would
+    // start a chat on a server that is closing.
+    if (this.disposed) return result;
     const claimed = new Map(claims.map((c) => [c.key, c]));
     // Settle BEFORE counting: an issue the last chat closed or parked is a slot
     // this poll can use, not one it should wait a full interval to notice.

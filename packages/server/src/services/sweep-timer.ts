@@ -20,6 +20,33 @@ export function clearSweepTimer(handle: unknown): void {
   clearInterval(handle as ReturnType<typeof setInterval>);
 }
 
+/** How long shutdown waits for a sweep already in flight. */
+export const DRAIN_MAX_MS = 5_000;
+
+/**
+ * Let work in flight finish, for a bounded time. Never rejects.
+ *
+ * A watcher's `drain()` runs inside shutdown's 20 s grace window, ahead of
+ * everything that saves state. Its sweep can be waiting on a `gh` that has a
+ * whole minute before its deadline, and one of those used to spend the window
+ * for every step behind it.
+ */
+export async function drainWithin(
+  work: Promise<unknown> | undefined,
+  /** Names the sweep in the log line. */
+  label: string,
+  maxMs = DRAIN_MAX_MS,
+): Promise<void> {
+  if (!work) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<true>((r) => { timer = setTimeout(() => r(true), maxMs); });
+  const done = work.then(() => false, () => false);
+  if (await Promise.race([done, late])) {
+    sweepLog.warn("sweep still in flight at shutdown; not waiting for it", { sweep: label, maxMs });
+  }
+  clearTimeout(timer);
+}
+
 /**
  * A sweep that runs once after `firstMs`, then every `everyMs` from start — the
  * plugin update watcher and the catalog refresher, which both hold their first
