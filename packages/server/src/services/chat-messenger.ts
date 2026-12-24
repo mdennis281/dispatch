@@ -32,6 +32,7 @@ import { chatPrStatuses, formatLocalTime, prRecordKey } from "@dispatch/shared";
 import type { Chat, ChannelSender, ChatPrStatus, ChatStatus, ContextUsage, PeerSender, PrRecord } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { ChatFamily } from "./chat-tree.js";
+import { readFault } from "../store/read-fault.js";
 
 /* ------------------------------------------------------------ rate limits */
 
@@ -660,7 +661,7 @@ export class ChatMessenger {
       chat.prs.map(async (ref) => {
         if (!ref.repo) return;
         const key = prRecordKey(ref.repo, ref.number);
-        rows.set(key, (await this.getPrRecord?.(key).catch(() => null)) ?? null);
+        rows.set(key, (await this.getPrRecord?.(key).catch(readFault("PR record", { chatId: chat.id, pr: key }))) ?? null);
       }),
     );
     return chatPrStatuses(chat.prs, (key) => rows.get(key));

@@ -365,6 +365,23 @@ describe("the boot split: start() vs warm()", () => {
     expect(services.terminalBackends.wantsResolve({ chatId: "plain" })).toBe(false);
   });
 
+  it("gives the terminals a chat read that fails as a failure, and still boots over an unreadable chat", async () => {
+    // `chatOrNull` here turned a locked chat row into "no pin", which is a local shell: the
+    // refusal in TerminalService never saw a fault to refuse.
+    const store = stub<Store>({
+      listChats: async () => Promise.reject(new Error("one bad row")),
+      getChat: async () => Promise.reject(new Error("EBUSY")),
+      chatOrNull: async () => null,
+    });
+    const services = createServices(
+      { config: { maxActiveSessions: 4 } as unknown as ServerConfig, store, bus: new EventBus() },
+      overridesRecording([]),
+    );
+    await services.start();
+    expect(services.terminalBackends.wantsResolve({ chatId: "unknown" })).toBe(true);
+    await expect(services.terminalBackends.resolve({ chatId: "c1" })).rejects.toThrow("EBUSY");
+  });
+
   it("runs the warm pass once however many callers ask for it", async () => {
     const order: string[] = [];
     const services = build(order);

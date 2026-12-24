@@ -185,6 +185,9 @@ export default defineConfig(
   // Matches only a handler that ignores its error, so `.catch(log.fallback(…))`
   // and `.catch((err) => …)` stay allowed. The second half is for a `.then()`
   // between the read and the catch, which is how two sites got past the first draft.
+  // The second selector covers every other call on the store and the PR catalog,
+  // converted the same way: a list read that fails turns a whole sweep into a pass
+  // that found nothing, and a write that fails is simply lost.
   {
     files: ["packages/server/src/**/*.ts"],
     ignores: ["**/*.test.ts"],
@@ -201,6 +204,16 @@ export default defineConfig(
           message:
             "This hides a store fault as \"not found\". Use store.chatOrNull / projectOrNull / " +
             "settingsOrNull (they log it), or let it throw if absence decides something.",
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name='catch']" +
+            "[arguments.0.type='ArrowFunctionExpression'][arguments.0.params.length=0]" +
+            ":matches([callee.object.callee.object.name=/^(store|registry|prRegistry)$/], " +
+            "[callee.object.callee.object.property.name=/^(store|registry|prRegistry)$/])",
+          message:
+            "This loses a store or PR-catalog fault. Use readFault(…) for a read, catalogFault(…) for " +
+            "the PR catalog or log.swallow(…) for a write, or let it throw if the answer decides something.",
         },
       ],
     },

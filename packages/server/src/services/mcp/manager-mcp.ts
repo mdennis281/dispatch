@@ -1198,8 +1198,8 @@ export interface PrLandingPolicy {
  *
  * Deliberately narrow and deliberately best-effort: a tool's job is to open,
  * watch or land a pull request, and it must not fail because the catalog could
- * not be read. Every method may answer null, and every caller treats that as
- * "no card, just prose".
+ * not be read. No method rejects (`recordingCatalog` logs a fault and answers
+ * null), and every caller treats null as "no card, just prose".
  */
 export interface ManagerMcpPrRegistry {
   /** The PR as the catalog currently has it. */
@@ -4266,7 +4266,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
           .catch(logger("pr-registry").swallow("watch_pr poll record failed", { repo, number })),
         reviewRounds: async () =>
           spentReviewRounds(
-            (await ctx.prRegistry?.reviewAgent(number, repo).catch(() => null)) ?? null,
+            (await ctx.prRegistry?.reviewAgent(number, repo)) ?? null,
             {
               statusOf: (id) => ctx.broker.getStatus(id),
               now: (ctx.now ?? Date.now)(),
@@ -4281,7 +4281,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
 
       /** The PR as it stands at the moment we answer — watch_pr's whole subject. */
       const snap = async (): Promise<PrSnapshot | null> =>
-        (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null;
+        (await ctx.prRegistry?.snapshot(number, repo)) ?? null;
 
       if (outcome.kind === "aborted" && steer.steered()) {
         // Still a card (the snapshot is worth having), but the prose is the
@@ -4343,7 +4343,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
           // Refresh rather than read: the PR just reached a terminal state, and a
           // card still saying "open" on the very row announcing the merge is the
           // one bit of staleness nobody would forgive.
-          (await ctx.prRegistry?.refresh(number, repo).catch(() => null)) ?? (await snap()),
+          (await ctx.prRegistry?.refresh(number, repo)) ?? (await snap()),
           { text:
           `PR #${s.number} reached terminal state "${s.state}"${s.merged ? " (merged)" : ""}. ` +
             `Watch complete — no need to call watch_pr again.\n` +
@@ -4362,7 +4362,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       // and agents re-requested it. See `describeReviewAgent`.
       const review = ctx.prRegistry?.reviewAgent
         ? describeReviewAgent(
-            await ctx.prRegistry.reviewAgent(number, repo).catch(() => null),
+            await ctx.prRegistry.reviewAgent(number, repo),
             {
               statusOf: (id) => ctx.broker.getStatus(id),
               now: (ctx.now ?? Date.now)(),
@@ -4412,7 +4412,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       // stall is reported as a fact of nature — see `explainEmptyReviewQueue`.
       const agentProblem = stalled
         ? prReviewAgentView(
-            (await ctx.prRegistry?.reviewAgent(number, repo).catch(() => null)) ?? undefined,
+            (await ctx.prRegistry?.reviewAgent(number, repo)) ?? undefined,
           )?.problem
         : undefined;
       // The STANDING cap fact, not just this call's news. The advice has to know
@@ -4684,7 +4684,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             ok: true,
             details: ["It still counts as outstanding and will block the merge."],
           },
-          (await ctx.prRegistry?.snapshotByThread(threadId).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.snapshotByThread(threadId)) ?? null,
           {
             text:
               `Replied in thread ${threadId} and left it OPEN, as asked. It still counts as an ` +
@@ -4703,7 +4703,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             ok: false,
             details: [err instanceof Error ? err.message : String(err)],
           },
-          (await ctx.prRegistry?.snapshotByThread(threadId).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.snapshotByThread(threadId)) ?? null,
           {
             isError: true,
             text:
@@ -4720,7 +4720,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             ok: false,
             details: [outcome.dismissalError],
           },
-          (await ctx.prRegistry?.refreshByThread(threadId).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.refreshByThread(threadId)) ?? null,
           {
             isError: true,
             text:
@@ -4750,7 +4750,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         // Re-poll, not re-read: the resolve just happened, and a card that still
         // shows the thread outstanding is reporting the opposite of what the
         // tool just did.
-        (await ctx.prRegistry?.refreshByThread(threadId).catch(() => null)) ?? null,
+        (await ctx.prRegistry?.refreshByThread(threadId)) ?? null,
         {
           text:
             `Resolved thread ${threadId}${reply ? " (reply posted)" : ""}. ` +
@@ -4926,7 +4926,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             ok: false,
             details: [res.error ?? "GitHub refused the review"],
           },
-          (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.snapshot(number, repo)) ?? null,
           {
             isError: true,
             text:
@@ -4943,8 +4943,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         ?.notePostedReview(number, repo, {
           findings: comments.length,
           event: res.event ?? event,
-        })
-        .catch(() => undefined);
+        });
 
       const details: string[] = [];
       // A downgrade is REPORTED, never silent: the agent asked to block a merge
@@ -4979,7 +4978,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         // Re-poll rather than re-read: the threads this review just created are
         // the whole result, and a card that doesn't show them is reporting the
         // state from before the tool ran.
-        (await ctx.prRegistry?.refresh(number, repo).catch(() => null)) ?? null,
+        (await ctx.prRegistry?.refresh(number, repo)) ?? null,
         {
           text:
             `Posted a ${(res.event ?? event).toLowerCase().replace(/_/g, " ")} review on PR ` +
@@ -5072,7 +5071,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       // for `no-review`. The cheapest fix for all of that is to not make the
       // request.
       const roundState = ctx.prRegistry?.reviewAgent
-        ? await ctx.prRegistry.reviewAgent(number, repo).catch(() => null)
+        ? await ctx.prRegistry.reviewAgent(number, repo)
         : null;
       const roundView = prReviewAgentView(roundState ?? undefined);
       const extraRounds =
@@ -5095,7 +5094,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
                 (roundView.posted ? "" : " — none of them posted a review"),
             ],
           },
-          (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.snapshot(number, repo)) ?? null,
           {
             text:
               `Not requesting another review on PR #${number}. Dispatch's reviewer has ` +
@@ -5139,7 +5138,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
               ok: false,
               details: [`round ${roundView.round} is claimed and still writing`],
             },
-            (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null,
+            (await ctx.prRegistry?.snapshot(number, repo)) ?? null,
             {
               isError: true,
               text:
@@ -5154,7 +5153,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         }
       }
       if (extraRounds && ctx.prRegistry?.raiseReviewRoundCap) {
-        await ctx.prRegistry.raiseReviewRoundCap(number, repo, extraRounds).catch(() => {});
+        await ctx.prRegistry.raiseReviewRoundCap(number, repo, extraRounds);
       }
 
       // With a spent cap we ask everyone EXCEPT Dispatch's own reviewer; that
@@ -5167,10 +5166,10 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       // instead of adding a second one the loop instructions would have to teach.
       const local =
         gh.requestReviewAgent && !capSpent
-          ? await gh.requestReviewAgent(number, repo).catch(() => ({
+          ? await gh.requestReviewAgent(number, repo).catch(logger("pr-registry").fallback({
               ok: false,
               detail: "Dispatch's reviewer could not be asked",
-            }))
+            }, "reviewer request failed", { number, repo }))
           : null;
       // Said alongside whatever DID get requested, so a spent cap is never
       // silent just because somebody else was still askable.
@@ -5195,7 +5194,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             ok: true,
             details: [local.detail],
           },
-          (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.snapshot(number, repo)) ?? null,
           {
             text:
               `Asked Dispatch's own reviewer to look at PR #${number}. ${local.detail}. ` +
@@ -5224,7 +5223,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             ok: false,
             details: [err instanceof Error ? err.message : String(err)],
           },
-          (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.snapshot(number, repo)) ?? null,
           {
             isError: true,
             text: `Could not request review on PR #${number}: ${
@@ -5299,8 +5298,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       // verdict; the binding matches it against the configured login. Best-effort
       // — a catalog write must not change what the agent is told happened.
       await ctx.prRegistry
-        ?.noteReviewRequestError(number, repo, res.failed)
-        .catch(() => undefined);
+        ?.noteReviewRequestError(number, repo, res.failed);
 
       // Truth is what's on the hook now. Only fall back to "gh said ok" when the
       // queue genuinely couldn't be re-read. Dispatch's own reviewer counts as
@@ -5329,7 +5327,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         },
         // Re-poll: the reviewer queue is the thing that just changed, and it is
         // the first thing the card shows.
-        (await ctx.prRegistry?.refresh(number, repo).catch(() => null)) ?? null,
+        (await ctx.prRegistry?.refresh(number, repo)) ?? null,
         {
           isError: !ok,
           text:
@@ -5553,8 +5551,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       // `create_pr` takes no repo argument — the binding resolves it from the
       // session's checkout, the same way every other PR tool here does.
       await ctx.prRegistry
-        ?.noteReviewRequestError(res.number, undefined, res.reviewersFailed)
-        .catch(() => undefined);
+        ?.noteReviewRequestError(res.number, undefined, res.reviewersFailed);
 
       const lines = [
         `Opened PR #${res.number} — ${res.url}`,
@@ -5593,7 +5590,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         // The very first poll of a PR that did not exist a second ago. `create`
         // already recorded the ref; this is what fills the card with a title,
         // a diff size and whoever was just asked to review.
-        (await ctx.prRegistry?.refresh(res.number).catch(() => null)) ?? null,
+        (await ctx.prRegistry?.refresh(res.number)) ?? null,
         {
           text:
             `${lines.join("\n")}\n\nNow call \`mcp__dispatch-github__watch_pr\` in a loop to work the ` +
@@ -5686,7 +5683,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             ok: false,
             details: [e instanceof Error ? e.message : String(e)],
           },
-          (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.snapshot(number, repo)) ?? null,
           {
             isError: true,
             text: `Could not read PR #${number}: ${e instanceof Error ? e.message : String(e)}`,
@@ -5722,7 +5719,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
             ok: false,
             details: blockers.map((b) => b.detail),
           },
-          (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null,
+          (await ctx.prRegistry?.snapshot(number, repo)) ?? null,
           // Being told "not yet" is a normal, expected answer — see prToolResult.
           { isError: false, text:
           `${isDone ? "Nothing to do" : `Not landing PR #${number} yet`}:\n` +
@@ -5764,7 +5761,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
               ok: false,
               details: suppressed.map((b) => b.detail),
             },
-            (await ctx.prRegistry?.snapshot(number, repo).catch(() => null)) ?? null,
+            (await ctx.prRegistry?.snapshot(number, repo)) ?? null,
             // The human said no. That is an answer, not a tool failure.
             { isError: false, text:
             `Not landing PR #${number} — the human did not approve the override:\n` +
@@ -5831,7 +5828,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
         },
         // The merge just landed; re-poll so the card says merged rather than
         // showing the open PR it was a moment ago.
-        (await ctx.prRegistry?.refresh(number, repo).catch(() => null)) ?? null,
+        (await ctx.prRegistry?.refresh(number, repo)) ?? null,
         { text:
         `Merged PR #${number} (${method}${approved.approved ? ", approved" : ""})${noChecks}. ` +
           "The branch is deleted and the trunk will fast-forward — the task is done, so " +
@@ -6854,7 +6851,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
       let project = await ctx.chats.resolveProject(request.projectId);
       let targets: SpawnChatTarget[] = [];
       if (!project && request.projectId && ctx.chats.listProjects) {
-        targets = await ctx.chats.listProjects().catch(() => []);
+        targets = await ctx.chats.listProjects().catch(logger("manager-mcp").fallback([], "project list read failed", { chatId: ctx.chatId }));
         const named = matchSpawnTargetByName(request.projectId, targets);
         // Back through resolveProject rather than trusting the listing, so a
         // name can never reach a project the id path would have refused.
@@ -8922,7 +8919,7 @@ ${JSON.stringify(r)}`);
         // tool exists to prevent, so retry once and say so if it still isn't.
         const exempt = (i: Issue) => i.labels.some((l) => l.toLowerCase() === ISSUE_MANUAL_LABEL);
         if (!autoHandle && !exempt(issue)) {
-          issue = await t.update(issue.number, { addLabels: [ISSUE_MANUAL_LABEL] }).catch(() => issue);
+          issue = await t.update(issue.number, { addLabels: [ISSUE_MANUAL_LABEL] }).catch(logger("manager-mcp").fallback(issue, "issue label not added", { number: issue.number }));
           if (!exempt(issue)) details.push(`WARNING: could not label it ${ISSUE_MANUAL_LABEL} — the issue watcher may take it`);
         }
         const summary = `Opened #${issue.number}: ${issue.title}`;
@@ -9625,7 +9622,7 @@ export function withSlotReacquire<T extends Pick<ManagerToolDefinition<never>, "
     if (now() - started < SLOT_REACQUIRE_MIN_MS) return result;
     await ctx.broker
       .acquireSlot(ctx.chatId, { human, signal: combinedSignal(extraSignal(extra), ctx.signal) })
-      .catch(() => {});
+      .catch(logger("manager-mcp").swallow("slot not re-acquired", { chatId: ctx.chatId }, { level: "debug" }));
     return result;
   }) as T["handler"];
   return { ...def, handler };

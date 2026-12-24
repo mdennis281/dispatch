@@ -20,6 +20,10 @@ import type {
 import type { HarnessRegistry } from "../harness/index.js";
 import type { ProviderLogins } from "./provider-logins.js";
 import { accountOf, subscriptionStatuses } from "./subscriptions.js";
+import { readFault } from "../store/read-fault.js";
+import { logger } from "../log.js";
+
+const log = logger("logins");
 
 /** How long a finished flow's outcome stays readable, so a poll sees it. */
 const KEEP_FINISHED_MS = 5 * 60_000;
@@ -66,7 +70,7 @@ export class AccountLogins {
    * directory's credentials would race.
    */
   async start(subscriptionId: string): Promise<AccountLoginFlow> {
-    const settings = await this.opts.settings().catch(() => null);
+    const settings = await this.opts.settings().catch(readFault("settings"));
     // Implicit accounts are not in the stored list, so resolve through the
     // same status list the pane renders from.
     const status = subscriptionStatuses(settings).find((s) => s.id === subscriptionId);
@@ -116,7 +120,7 @@ export class AccountLogins {
       entry.finishedAt = this.now();
       // The CLI's exit says nothing a probe cannot confirm; ask, so the cache
       // every send is judged by learns the new answer now.
-      await this.opts.logins?.refresh(status.provider, account).catch(() => undefined);
+      await this.opts.logins?.refresh(status.provider, account).catch(log.swallow("login state not refreshed after a sign-in", { harness: status.provider }));
     });
     return { ...view };
   }

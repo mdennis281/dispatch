@@ -44,8 +44,9 @@ import type {
 import { changedLines, reviewRoundCap } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
+import { readFault } from "../store/read-fault.js";
 import type { PrPollSnapshot } from "./github.js";
-import type { PrScope } from "./pr-registry.js";
+import { catalogFault, type PrScope } from "./pr-registry.js";
 import { clearSweepTimer, drainWithin, setSweepTimer } from "./sweep-timer.js";
 import { alreadyLogged, logger, traced, type LogFields } from "../log.js";
 
@@ -432,7 +433,7 @@ export class PrReviewWatcher {
     const st = this.stateFor(chatId, ref);
     const repo = ref.repo;
     if (!repo) return;
-    const snap = await this.github.pollPrState(repo, ref.number).catch(() => null);
+    const snap = await this.github.pollPrState(repo, ref.number).catch(prFailed("PR poll failed", { chatId, repo, number: ref.number }));
     if (!snap) return;
     // Fingerprints must match `checkOne` EXACTLY, or arming shifts the noise
     // rather than removing it.
@@ -449,9 +450,8 @@ export class PrReviewWatcher {
     st.green = greenFingerprint(snap) ?? null;
     // The catalog gets the arming poll too — a PR opened seconds ago should show
     // its real state, not sit blank until the first sweep comes round.
-    await this.registry
-      ?.record(snap, { chatId })
-      .catch(() => undefined);
+    await this.registry?.record(snap, { chatId })
+      .catch(catalogFault("record", { chatId, repo, number: ref.number }));
   }
 
   /**
@@ -491,7 +491,7 @@ export class PrReviewWatcher {
       try {
         do {
           entry.again = false;
-          await this.nudgeOnce(repo, number, scope).catch(() => undefined);
+          await this.nudgeOnce(repo, number, scope).catch(log.swallow("reviewer nudge failed", { repo, number }));
         } while (entry.again && !this.disposed);
       } finally {
         this.nudges.delete(key);
@@ -505,14 +505,14 @@ export class PrReviewWatcher {
     if (!hooks || !scope.projectId) return;
     // Policy first: it is cheap, and a project with no reviewer configured
     // should not pay a GitHub poll for every `request_review`.
-    const resolved = await hooks.policyFor(scope.projectId).catch(() => null);
+    const resolved = await hooks.policyFor(scope.projectId).catch(log.fallback(null, "review policy could not be read", { projectId: scope.projectId }));
     if (!resolved?.policy.enabled) return;
     await this.withPrLock(repo, number, async () => {
       if (this.disposed) return;
-      const snap = await this.github.pollPrState(repo, number).catch(() => null);
+      const snap = await this.github.pollPrState(repo, number).catch(prFailed("PR poll failed", { repo, number }));
       if (!snap || this.disposed) return;
-      await this.registry?.record(snap, scope).catch(() => undefined);
-      await this.maybeSpawnReview(snap, scope).catch(() => undefined);
+      await this.registry?.record(snap, scope).catch(catalogFault("record", { repo, number }));
+      await this.maybeSpawnReview(snap, scope).catch(log.swallow("reviewer spawn check failed", { repo, number }));
     });
   }
 
@@ -562,7 +562,7 @@ export class PrReviewWatcher {
     // than waiting a full interval to be looked at.
     await this.discoverUnowned().catch(log.swallow("PR discovery failed"));
 
-    const chats = await this.store.listChats().catch(() => [] as Chat[]);
+    const chats = await this.store.listChats().catch(readFault("chat list", {}, [] as Chat[]));
     /** Every PR an owning chat covered — so the unowned pass doesn't re-poll it. */
     const owned = new Set<string>();
     const work: Array<{ chat: Chat; ref: PRRef; scope: PrScope }> = [];
@@ -582,7 +582,7 @@ export class PrReviewWatcher {
         // 0) get its first poll on this very pass rather than the next one.
         if (ref.repo) {
           owned.add(`${ref.repo}#${ref.number}`);
-          await this.registry?.track(ref, scope).catch(() => undefined);
+          await this.registry?.track(ref, scope).catch(catalogFault("track", { chatId: chat.id, repo: ref.repo, number: ref.number }));
         }
       }
     }
@@ -614,7 +614,7 @@ export class PrReviewWatcher {
     keys: Set<string>;
   } | null> {
     if (!this.registry) return null;
-    const rows = await this.registry.due(this.now()).catch(() => null);
+    const rows = await this.registry.due(this.now()).catch(catalogFault("due list"));
     if (!rows) return null;
     return { rows, keys: new Set(rows.map((r) => `${r.repo}#${r.number}`)) };
   }
@@ -633,7 +633,7 @@ export class PrReviewWatcher {
     if (now - this.lastDiscoverAt < this.discoverMs) return;
     this.lastDiscoverAt = now;
     for (const { projectId, ref } of await this.discoverFn()) {
-      await this.registry.track(ref, { projectId }).catch(() => undefined);
+      await this.registry.track(ref, { projectId }).catch(catalogFault("track", { projectId, repo: ref.repo, number: ref.number }));
     }
   }
 
@@ -658,10 +658,10 @@ export class PrReviewWatcher {
         if (!snap) {
           await registry
             .noteError(row.repo, row.number, "GitHub could not be read for this PR")
-            .catch(() => undefined);
+            .catch(catalogFault("error note", { repo: row.repo, number: row.number }));
           return;
         }
-        await registry.record(snap, { projectId: row.projectId }).catch(() => undefined);
+        await registry.record(snap, { projectId: row.projectId }).catch(catalogFault("record", { repo: row.repo, number: row.number }));
         await this.maybeSpawnReview(snap, { projectId: row.projectId })
           .catch(log.swallow("reviewer spawn check failed", { repo: row.repo, number: row.number }));
       });
@@ -743,7 +743,7 @@ export class PrReviewWatcher {
         maxRounds,
         problem: resolved?.problem,
       })
-      .catch(() => undefined);
+      .catch(catalogFault("policy note", { repo: snapshot.repo, number: snapshot.number }));
     const policy = resolved?.policy;
     if (!policy?.enabled) return;
 
@@ -783,7 +783,7 @@ export class PrReviewWatcher {
     if (chat) {
       await registry
         .noteReviewChat(snapshot.repo, snapshot.number, chat.chatId)
-        .catch(() => undefined);
+        .catch(catalogFault("reviewer chat note", { repo: snapshot.repo, number: snapshot.number }));
       this.bus.publish({
         type: "notice",
         level: "info",
@@ -821,7 +821,7 @@ export class PrReviewWatcher {
     // the queue the whole time, zero rounds spent, merged unreviewed.
     if (due && !due.has(`${repo}#${ref.number}`)) {
       await this.withPrLock(repo, ref.number, async () => {
-        const row = (await this.registry?.snapshot(repo, ref.number).catch(() => null)) ?? null;
+        const row = (await this.registry?.snapshot(repo, ref.number).catch(catalogFault("snapshot", { chatId: chat.id, repo, number: ref.number }))) ?? null;
         // The same starvation, for the green memory: while the owner loops
         // `watch_pr` this branch is all the sweep ever runs, so without syncing here
         // the green it already saw through `watch_pr` looks brand-new once the row
@@ -838,7 +838,7 @@ export class PrReviewWatcher {
           if (fresh) seedFromRow(st, row);
           else st.green = greenFingerprint(row) ?? null;
         }
-        await this.maybeSpawnReviewFromRow(row, scope).catch(() => undefined);
+        await this.maybeSpawnReviewFromRow(row, scope).catch(log.swallow("reviewer spawn check failed", { chatId: chat.id, repo, number: ref.number }));
       });
       return null;
     }
@@ -852,18 +852,18 @@ export class PrReviewWatcher {
       if (!polled) {
         await this.registry
           ?.noteError(repo, ref.number, "GitHub could not be read for this PR")
-          .catch(() => undefined);
+          .catch(catalogFault("error note", { chatId: chat.id, repo, number: ref.number }));
         return null;
       }
       // Seed BEFORE `record`: that call overwrites the row with this very poll,
       // and diffing a snapshot against itself would hide what arrived while the
       // server was down.
       if (!this.seen.has(this.key(chat.id, ref))) {
-        const prior = (await this.registry?.snapshot(repo, ref.number).catch(() => null)) ?? null;
+        const prior = (await this.registry?.snapshot(repo, ref.number).catch(catalogFault("snapshot", { chatId: chat.id, repo, number: ref.number }))) ?? null;
         const st = this.stateFor(chat.id, ref);
         if (prior) seedFromRow(st, prior);
       }
-      await this.registry?.record(polled, scope).catch(() => undefined);
+      await this.registry?.record(polled, scope).catch(catalogFault("record", { chatId: chat.id, repo, number: ref.number }));
       await this.maybeSpawnReview(polled, scope)
         .catch(log.swallow("reviewer spawn check failed", { chatId: chat.id, repo, number: ref.number }));
       return polled;

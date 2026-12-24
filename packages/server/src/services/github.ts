@@ -52,6 +52,7 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
+import { githubLog, graphqlFailed, notJson } from "./gh-fault.js";
 
 /* ------------------------------------------------------------------ execa seam */
 
@@ -1248,6 +1249,7 @@ export class GitHubService {
     try {
       return JSON.parse(out) as T;
     } catch (e) {
+      notJson(args);
       throw new Error(`gh ${args.slice(0, 2).join(" ")}: invalid JSON (${String(e)})`);
     }
   }
@@ -1486,7 +1488,7 @@ export class GitHubService {
     // Same rule `prReviewState` documents: GraphQL reports failures IN the
     // payload, and a body with `errors` and no `data` parses perfectly well
     // while meaning "we learned nothing".
-    if (!raw || raw.errors?.length) return null;
+    if (!raw || graphqlFailed(raw, "PR poll", { repo, number: prNumber })) return null;
     const pr = raw.data?.repository?.pullRequest;
     if (!pr || typeof pr.number !== "number") return null;
 
@@ -1731,12 +1733,8 @@ export class GitHubService {
       const chat = await this.store.getChat(chatId);
       if (!chat) return;
       const ref: PRRef = {
-        number: pr.number,
-        url: pr.url,
-        branch: pr.branch,
-        repo,
-        title: pr.title,
-        state: pr.state,
+        number: pr.number, url: pr.url, branch: pr.branch,
+        repo, title: pr.title, state: pr.state,
       };
       const others = (chat.prs ?? []).filter((p) => p.number !== pr.number);
       const saved = await this.store.saveChat({
@@ -1745,8 +1743,9 @@ export class GitHubService {
         updatedAt: Date.now(),
       });
       this.bus.publish({ type: "chat-update", chat: saved });
-    } catch {
-      /* best-effort — a chat-attach failure shouldn't fail the ship */
+    } catch (err) {
+      // Best-effort: this must not fail the ship. Unlogged, the chat just never showed its PR.
+      githubLog.warn("PR not attached to its chat", { chatId, repo, number: pr.number, err });
     }
   }
 
@@ -1973,7 +1972,7 @@ export class GitHubService {
     // empty queue is indistinguishable from "nobody is queued", which is
     // precisely the false alarm `watch_pr`'s stall signal must never raise.
     if (!reqRaw || !revRaw) return null;
-    if (reqRaw.errors?.length || !reqRaw.data) return null;
+    if (graphqlFailed(reqRaw, "review queue", { repo, number: prNumber }) || !reqRaw.data) return null;
     const requested = (
       reqRaw.data.repository?.pullRequest?.reviewRequests?.nodes ?? []
     )

@@ -36,6 +36,7 @@ import {
 } from "@dispatch/shared";
 import type { GitHubService } from "./github.js";
 import type { Store } from "../store/index.js";
+import { readFault } from "../store/read-fault.js";
 
 /**
  * The GitHub surface a verification needs — two reads, kept structural so this
@@ -103,7 +104,7 @@ export async function resolveReviewer(
   );
   if (!policy.enabled || policy.identity !== "dedicated") return { policy };
 
-  const cred = await store.getReviewer().catch(() => null);
+  const cred = await store.getReviewer().catch(readFault("reviewer credential"));
   if (!cred) {
     // Disabled, not downgraded. The project said "review as somebody else"; the
     // honest answer to "there is no somebody else" is to do nothing and say so.
@@ -186,7 +187,7 @@ export async function verifyReviewer(
   store: ReviewerStore,
   input: { token?: string; repo?: string } = {},
 ): Promise<ReviewerVerify> {
-  const token = input.token ?? (await store.getReviewer().catch(() => null))?.token;
+  const token = input.token ?? (await store.getReviewer().catch(readFault("reviewer credential")))?.token;
   const checks: ReviewerCheck[] = [];
   if (!token) {
     return {

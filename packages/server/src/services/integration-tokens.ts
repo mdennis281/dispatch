@@ -200,7 +200,7 @@ export class IntegrationTokenService {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
-    await this.flushUsed().catch(() => {});
+    await this.flushUsed().catch(logger("integration-tokens").swallow("last-used times not saved at shutdown"));
   }
 
   /* ------------------------------------------------------------ rate limit */

@@ -61,6 +61,7 @@ import type { CheckpointService } from "./checkpoint.js";
 import type { ArtifactService } from "./artifacts.js";
 import { formatBytes, mediaTypeFromName } from "./media-types.js";
 import { alreadyLogged, logger, traced } from "../log.js";
+import { readFault } from "../store/read-fault.js";
 
 const log = logger("retention");
 
@@ -308,7 +309,7 @@ export class RetentionService {
     for (const chat of chats) {
       const key = reviewTargetKey(chat);
       if (!key) continue;
-      const pr = await this.store.getPrRecord(key).catch(() => null);
+      const pr = await this.store.getPrRecord(key).catch(readFault("PR record", { chatId: chat.id, pr: key }));
       if (!pr || (pr.state !== "merged" && pr.state !== "closed")) continue;
       const settledAt = settledAtMs(pr);
       if (settledAt === null || settledAt > cutoff) continue;
@@ -435,7 +436,10 @@ export class RetentionService {
         if (lastTs <= cutoff) expire.push(name);
         else nextAt = Math.min(nextAt, lastTs + windowMs);
       }
-      const removed = await this.store.expireChatAssets(chat.id, expire, now);
+      const removed = await this.store
+        .expireChatAssets(chat.id, expire, now)
+        .catch(log.fallback(null, "chat images not expired, will retry", { chatId: chat.id }));
+      if (!removed) continue;
       if (removed.length) {
         touched++;
         files += removed.length;

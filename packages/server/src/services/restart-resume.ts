@@ -377,7 +377,7 @@ export class RestartResumeService {
   async stopResumed(): Promise<string[]> {
     const ids = this.settled.filter((s) => s.outcome === "resumed").map((s) => s.chatId);
     for (const id of ids) {
-      await this.interrupt(id).catch(() => {});
+      await this.interrupt(id).catch(log.swallow("auto-resumed chat not interrupted", { chatId: id }));
       await this.notice(id, "Auto-resume stopped — this chat is yours again.");
     }
     this.dismissed = true;
