@@ -254,7 +254,7 @@ export function overrideConsentPrompt(
  * ones a careful human applies before clicking merge — plus {@link MERGE_HOLD_LABEL},
  * which is how a human parks one specific PR without switching the feature off.
  *
- * An unreadable thread list BLOCKS. Everywhere else in this file a failed read
+ * An unreadable thread list BLOCKS. Everywhere else in the PR tools a failed read
  * degrades to "nothing new"; here it would mean merging over review comments we
  * simply couldn't see, so it's the one place that fails closed.
  *

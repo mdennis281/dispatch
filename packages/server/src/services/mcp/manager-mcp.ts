@@ -1,9 +1,11 @@
 /**
  * manager-mcp — Dispatch's own MCP tools, for every provider.
  *
- * ONE factory, EIGHT servers. `createManagerTools` builds every tool definition
- * and owns the helpers they share; {@link createManagerMcpServers} partitions
- * that output by {@link ManagerCategory} into one MCP-SDK `McpServer` per
+ * ONE factory, a server per category. The tools live in the family modules
+ * beside this file, one `create*Tools(ctx)` each, and share their helpers through
+ * tool-kit.ts. `createManagerTools` assembles the families;
+ * {@link createManagerMcpServers} partitions that output by
+ * {@link ManagerCategory} into one MCP-SDK `McpServer` per
  * category. Registered on EVERY live session (see `SessionBroker.buildOptions`),
  * so the tools appear to the agent as `mcp__dispatch-<category>__<tool>` —
  * `mcp__dispatch-session__wait`, `mcp__dispatch-github__create_pr`.
@@ -912,10 +914,10 @@ export function managerToolDescriptors(
  * Build Dispatch's own MCP servers for one session — one per {@link ManagerCategory},
  * keyed by the server name the runtime should register it under.
  *
- * A PARTITION, not eight factories: `createManagerTools` still holds every
- * definition and every shared helper (`textResult`, the binding checks, the PR
- * renderers), and this only decides which server each one is handed to. Splitting
- * the factory itself would let those helpers drift apart file by file.
+ * A PARTITION, not a factory per server: `createManagerTools` assembles every
+ * definition, and this only decides which server each one is handed to. The
+ * families share `textResult`, tool-kit.ts and the PR renderers (pr-tool-kit.ts)
+ * rather than each keeping a copy that could drift.
  *
  * Plain MCP-SDK `McpServer`s, not provider configs: the agent sees the tools as
  * `mcp__dispatch-session__wait`, `mcp__dispatch-github__create_pr`, and so on,

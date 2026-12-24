@@ -783,7 +783,7 @@ export function makePrCreateBinding(
    * The bound `cwd` is fixed when the session is built, so it is stale for any
    * agent that moved afterwards — notably one the Claude Code harness put in
    * `.claude/worktrees/` via its own `EnterWorktree`, which the server never
-   * hears about. See `PrCreateWhere` in manager-mcp.ts for what that cost.
+   * hears about. See `PrCreateWhere` in pr-create-tool.ts for what that cost.
    *
    * The same-repository check is the whole safety story, and it is deliberately
    * `--git-common-dir` rather than a path-prefix test: linked worktrees share one
