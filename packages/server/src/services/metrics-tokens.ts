@@ -124,18 +124,24 @@ export function tokenLabeller(settings: SubscriptionSettings | null | undefined)
   };
 }
 
-export class TokenLedger {
+export interface TokenLedgerOptions {
+  now?: () => number;
   /**
    * Told about every write, after it lands. The limit sampler hangs off this:
    * a turn that just spent from an account is the best reason to read that
    * account's windows again.
    */
   onRecord?: (lines: readonly TokenLine[]) => void;
+}
 
-  constructor(
-    private readonly db: StateDb,
-    private readonly now: () => number = Date.now,
-  ) {}
+export class TokenLedger {
+  private readonly now: () => number;
+  private readonly onRecord: TokenLedgerOptions["onRecord"];
+
+  constructor(private readonly db: StateDb, opts: TokenLedgerOptions = {}) {
+    this.now = opts.now ?? Date.now;
+    this.onRecord = opts.onRecord;
+  }
 
   /** Insert lines; returns rows actually written (duplicates are absorbed). */
   record(lines: readonly TokenLine[]): number {

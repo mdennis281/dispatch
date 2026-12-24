@@ -31,7 +31,7 @@ beforeEach(async () => {
     now: () => NOW,
     flushMs: 0,
   });
-  tokens = new TokenLedger(store.stateDb, () => NOW);
+  tokens = new TokenLedger(store.stateDb, { now: () => NOW });
 });
 afterEach(async () => {
   metrics.dispose();

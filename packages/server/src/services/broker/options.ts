@@ -14,6 +14,7 @@ import type {
   ProjectConfig,
   SubApp,
   BrowserMcpConfig,
+  ResolvedReviewAgent,
 } from "@dispatch/shared";
 import type { ResolvedAgentContext, ProjectConfigDefaults } from "@dispatch/shared";
 import type { Store } from "../../store/index.js";
@@ -34,7 +35,8 @@ import type {
   ReadChatQuery,
   ReadChatResult,
 } from "../inspect.js";
-import type { GitHubService } from "../github.js";
+import type { GitHubService, PrPollSnapshot } from "../github.js";
+import type { SessionPrRegistry } from "./pr-bindings.js";
 import type { RunnerService } from "../runner.js";
 import type { WorktreeService } from "../worktree.js";
 import type { PluginToolRegistry } from "../../plugins/tools.js";
@@ -243,6 +245,40 @@ export interface SessionBrokerOptions {
   metrics?: MetricsService;
   /** The token ledger (Metrics → Tokens). Optional and fire-and-forget, like `metrics`. */
   tokens?: TokenLedger;
+  /**
+   * This project's reviewer identity — the committed policy joined to the
+   * app-wide credential.
+   *
+   * A function rather than a field on the resolved workflow because the token is
+   * a SECRET living outside the repo: `resolveWorkflow` is pure and runs in a
+   * package with no filesystem, so the join has to happen somewhere that can
+   * read the config dir. Absent → `post_review` posts as whoever `gh` is.
+   */
+  resolveReviewer?: (
+    projectId: string | undefined,
+  ) => Promise<{ policy: ResolvedReviewAgent; token?: string } | null>;
+  /**
+   * Hand every `watch_pr` poll to the PR catalog.
+   *
+   * This is what makes ONE poll body worth having. An agent watching its own PR
+   * is already asking GitHub the exact question the background sweep asks, at a
+   * far tighter interval; before this, that answer was read once and thrown
+   * away, and the app went on believing whatever the last sweep had seen.
+   */
+  onPrSnapshot?: (chatId: string, snapshot: PrPollSnapshot) => void;
+  /**
+   * The tracked-PR catalog, for the PR tools' cards. Absent → the tools answer
+   * in prose and the transcript renders them the way it always did.
+   */
+  prRegistry?: SessionPrRegistry;
+  /**
+   * How deep a chat already sits in the sidebar's tree (see `chat-nesting.ts`).
+   *
+   * A function rather than a lookup of the broker's own: the walk follows the
+   * REVIEWER edge as well as the direct one, so it needs the PR records. Absent → every chat reads as depth 0 and the cap never bites, which is
+   * the right failure for a policy whose whole job is to be soft.
+   */
+  chatNestingDepth?: (chatId: string) => Promise<number>;
   /**
    * Called when a turn ends in ERROR, with the SDK's message. The broker doesn't
    * interpret it — the ResumeScheduler decides whether it was a usage limit and

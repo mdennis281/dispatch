@@ -1,13 +1,11 @@
 /**
- * Spawned chats and the word that comes back from them: `spawn_chat` itself, how
- * deep a tree may get, and the two notices that wake a chat whose child or whose
- * background command has finished.
+ * Spawned chats and the word that comes back from them: `spawn_chat` itself, and
+ * the two notices that wake a chat whose child or whose background command has
+ * finished.
  */
 import { isChatWorking, type Chat } from "@dispatch/shared";
-import { readFault } from "../../store/read-fault.js";
 import { ChatCompletionNotices } from "../chat-completion-notice.js";
 import type { CreateChatInput } from "../chat-creation.js";
-import { chatNestingDepth } from "../chat-nesting.js";
 import { spawnChat } from "../chat-spawn.js";
 import type { ServiceOverrides, Services } from "../container.js";
 import { readRunOutcome } from "../run-outcome.js";
@@ -21,7 +19,7 @@ export type SpawningWiringDeps = Pick<Services, "store" | "bus" | "broker" | "te
   ensureSession: (chatId: string) => Promise<unknown>;
 };
 
-/** Also gives the broker `spawnChat` and `chatNestingDepth`. */
+/** Also gives the broker `spawnChat`. */
 export function wireSpawning(
   { store, bus, broker, terminals, chatMessenger, overrides, hasPendingWork, createChat, ensureSession }: SpawningWiringDeps,
 ): Pick<Services, "chatCompletionNotices"> & { terminalExitNotices: TerminalExitNotices } {
@@ -82,18 +80,6 @@ export function wireSpawning(
       await broker.sendMessage(chatId, text, { parts, sendMode: "steer", keepPendingQuestions: true });
     },
   });
-  // The nesting walk needs BOTH parent edges, and the reviewer one is a PR
-  // record rather than a chat field — so it is assigned here, where the store
-  // is, for the same reason `spawnChat` below is.
-  broker.chatNestingDepth = (chatId) =>
-    chatNestingDepth(chatId, {
-      getChat: (id) => store.chatOrNull(id),
-      prAuthorChatId: (key) =>
-        store
-          .getPrRecord(key)
-          .then((row) => row?.chatId ?? null)
-          .catch(readFault("PR record", { pr: key })),
-    });
   broker.spawnChat = (input) =>
     spawnChat({ store, broker, chatCompletionNotices, createChat, ensureSession }, input);
   return { chatCompletionNotices, terminalExitNotices };

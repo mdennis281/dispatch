@@ -23,6 +23,7 @@ import { SecretRefresher } from "./secret-refresh.js";
 import type { EventBus } from "../bus.js";
 import { createChat, ensureSession, type CreateChatInput } from "./chat-creation.js";
 import type { ChatMessenger } from "./chat-messenger.js";
+import { nestingDepthOf } from "./chat-spawn.js";
 import type { ChannelChatService } from "./channel-chats.js";
 import type { ChatSummaryService } from "./chat-summary.js";
 import type { ChatCompletionNotices } from "./chat-completion-notice.js";
@@ -77,6 +78,7 @@ import type { FailoverService } from "./failover.js";
 import type { RestartResumeService } from "./restart-resume.js";
 import type { PauseService } from "./pause.js";
 import type { TrunkSyncService } from "./trunk-sync.js";
+import { brokerPrCatalog, recordWatchedPoll, reviewerFor } from "./pr-review-hooks.js";
 import type { PrReviewWatcher } from "./pr-review-watcher.js";
 import type { PrRegistry } from "./pr-registry.js";
 import type { LaunchTask } from "./unattended-chats.js";
@@ -91,7 +93,7 @@ import { wireRecovery } from "./wiring/recovery.js";
 import { wireSpawning } from "./wiring/spawning.js";
 import { wireTerminals } from "./wiring/terminals.js";
 import { wireUnattended } from "./wiring/unattended.js";
-import { wireUsageLedger, wireUsageLimits } from "./wiring/usage.js";
+import { wireUsage } from "./wiring/usage.js";
 import { wireWorkspace } from "./wiring/workspace.js";
 import { wireWorktrees } from "./wiring/worktrees.js";
 import { FileIndexService } from "./file-index.js";
@@ -385,13 +387,16 @@ export function createServices(
     git: () => git,
     plugins: () => plugins,
   });
-  const { metrics, metricsBackfill, tokens, tokenBackfill } = wireUsageLedger({ store, overrides });
+  const { metrics, metricsBackfill, tokens, tokenBackfill, limits, limitSampler, metricsReader } = wireUsage({
+    store, bus, harnesses, overrides,
+  });
   const {
     secrets, projectConfig, memory, authored, agentContextFor, houseRules, claudeMemory, slashCommands,
     memoryCommitter, memoryHistory, projectConfigArchive, inspect,
   } = wireProjectConfig({ config, store, bus, overrides, trunkSync: () => trunkSync });
   const {
-    github, ci, issues, artifacts, worktrees, git, growth, commitMessage, runner, processes,
+    trunkSync, github, prRegistry, ci, issues, artifacts, checkpoints, worktrees, git, growth, commitMessage,
+    runner, processes,
   } = wireWorkspace({
     store, bus, harnesses, projectConfig, secrets, sshKeys, terminals, overrides,
     processTracker: () => processTracker,
@@ -436,6 +441,10 @@ export function createServices(
       createProject: (body) => createProject({ store, bus, git, projectConfigArchive }, body),
       metrics,
       tokens,
+      resolveReviewer: (projectId) => reviewerFor(store, projectId),
+      onPrSnapshot: (chatId, snapshot) => recordWatchedPoll(prRegistry, chatId, snapshot),
+      prRegistry: brokerPrCatalog(prRegistry),
+      chatNestingDepth: (chatId) => nestingDepthOf(store, chatId),
     });
   const { procTableReader, refreshKnownChats, processTracker, chatProcesses, resources } = wireProcesses({
     store, broker, terminals, processes, overrides,
@@ -449,8 +458,8 @@ export function createServices(
       generateText:
         process.env.DISPATCH_FAKE_SDK === "1" ? makeFakeTitleGenerator() : undefined,
     });
-  const { checkpoints, worktreeDetector, worktreeReaper, retention } = wireWorktrees({
-    store, bus, broker, worktrees, terminals, runner, artifacts, overrides,
+  const { worktreeDetector, worktreeReaper, retention } = wireWorktrees({
+    store, bus, broker, checkpoints, worktrees, terminals, runner, artifacts, overrides,
     deleteChat: (chatId) => deleteChat(services, chatId),
   });
   // The half of the settle rule that is a FACT, not elapsed time: a queued message,
@@ -459,9 +468,6 @@ export function createServices(
     broker.hasPendingWork(chatId) || chatMessenger.hasPending(chatId) || resume.isRecovering(chatId);
   const { notifier, webhooks, eventFeed, chatStream, push, attention, home } = wireOutbound({
     config, store, bus, broker, metrics, overrides, hasPendingWork,
-  });
-  const { limits, limitSampler, metricsReader } = wireUsageLimits({
-    store, bus, harnesses, metrics, tokens, overrides,
   });
   // "Is there a newer Dispatch than this one." Inert on a payload built from
   // source: with no release-manifest.json there is nothing to compare against.
@@ -493,8 +499,8 @@ export function createServices(
     store, bus, harnesses, logins, broker, chatProcesses, overrides,
     ensureSession: openSession,
   });
-  const { trunkSync, prRegistry, prReviewWatcher } = wirePullRequests({
-    store, bus, projectConfig, github, broker, overrides, launchTask,
+  const { prReviewWatcher } = wirePullRequests({
+    store, bus, github, prRegistry, broker, overrides, launchTask,
     ensureSession: openSession,
   });
   const { issueWatcher, scheduleRunner } = wireUnattended({

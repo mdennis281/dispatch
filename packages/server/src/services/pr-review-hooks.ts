@@ -9,7 +9,7 @@ import { prRecordKey, PrSnapshotSchema, realProjects, type PRRef, type PrRecord,
 import type { Store } from "../store/index.js";
 import { readFault } from "../store/read-fault.js";
 import type { SessionPrRegistry } from "./broker/pr-bindings.js";
-import type { GitHubService } from "./github.js";
+import type { GitHubService, PrPollSnapshot } from "./github.js";
 import { catalogFault, type PrRegistry } from "./pr-registry.js";
 import type { PrReviewAgentHooks, PrReviewWatcher } from "./pr-review-watcher.js";
 import { resolveReviewer } from "./reviewer.js";
@@ -48,6 +48,17 @@ export function brokerPrCatalog(prRegistry: PrRegistry): SessionPrRegistry {
     noteReviewRequestError: (repo, number, error) =>
       prRegistry.noteReviewRequestError(repo, number, error),
   };
+}
+
+// Every `watch_pr` poll lands in the catalog too. An agent watching its PR
+// polls far more tightly than the background sweep can afford to; before this
+// that answer was read once and discarded.
+export function recordWatchedPoll(
+  prRegistry: Pick<PrRegistry, "record">,
+  chatId: string,
+  snapshot: PrPollSnapshot,
+): void {
+  void prRegistry.record(snapshot, { chatId }).catch(log.swallow("PR snapshot record failed", { chatId }));
 }
 
 /**
