@@ -21,6 +21,7 @@
  */
 import { CLAUDE_CAPABILITIES, ClaudeHarness, type QueryFn } from "@dispatch/plugin-claude/harness";
 import { CLAUDE_PROVIDER } from "@dispatch/plugin-claude/descriptor";
+import type { ProviderDescriptor } from "@dispatch/shared";
 import { HarnessRegistry } from "./index.js";
 import type { Harness } from "./types.js";
 import type { Store } from "../store/index.js";
@@ -29,18 +30,36 @@ export function claudeOnlyRegistry(query?: QueryFn): HarnessRegistry {
   return new HarnessRegistry({ providers: [{ harness: claudeTestHarness(query), descriptor: CLAUDE_PROVIDER }] });
 }
 
+/**
+ * For a suite that builds the whole APP. That loads the shipped plugins, whatever
+ * provider the suite gave its broker, and the host goes to them for a login, for
+ * usage, and for the title of a chat somebody wrote to. So a test ran the
+ * developer's own `claude auth status` and `codex app-server`, had the real
+ * model name its chats on their account, and left a `.claude.json` in every
+ * config folder it made up. Here the plugins register as usual, and what the
+ * host asks of them by itself is answered without starting anything.
+ */
+export class QuietRegistry extends HarnessRegistry {
+  override register(harness: Harness, descriptor: ProviderDescriptor): void {
+    super.register(Object.assign(quiet(harness), { listModels: async () => [], generateText: async () => "" }), descriptor);
+  }
+}
+
+/** Installed, as far as anyone asks, and never asked for real. */
+function quiet<H extends Harness>(harness: H): H {
+  const { kind } = harness;
+  harness.runtime = () => ({ kind, source: "bundled", available: true });
+  harness.readLimits = async () => null;
+  // The host probes a registered provider's login in the background now
+  // (#428); the real probe would spawn `claude auth status` from a test.
+  // "Not checked" is the one answer that neither refuses nor admits a turn.
+  harness.probeLogin = async () => ({ checked: false, loggedIn: false, error: "not probed in tests" });
+  return harness;
+}
+
 /** The Claude {@link claudeOnlyRegistry} holds. */
 export function claudeTestHarness(query?: QueryFn): Harness {
-  if (query) {
-    const harness = new ClaudeHarness({ query });
-    harness.runtime = () => ({ kind: "claude", source: "bundled", available: true });
-    harness.readLimits = async () => null;
-    // The host probes a registered provider's login in the background now
-    // (#428); the real probe would spawn `claude auth status` from a test.
-    // "Not checked" is the one answer that neither refuses nor admits a turn.
-    harness.probeLogin = async () => ({ checked: false, loggedIn: false, error: "not probed in tests" });
-    return harness;
-  }
+  if (query) return quiet(new ClaudeHarness({ query }));
   return {
     kind: "claude",
     capabilities: CLAUDE_CAPABILITIES,
