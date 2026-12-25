@@ -23,7 +23,7 @@ import type { QueryFn } from "@dispatch/plugin-claude/harness";
 import { GitHubService, type ExecaLike } from "../services/github.js";
 import { CiService } from "../services/ci.js";
 import { GLOBAL_PROJECT_ID, providerIds, type WsServerEvent } from "@dispatch/shared";
-import { claudeOnlyRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
+import { claudeOnlyRegistry, QuietRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
 
 /* --------------------------------------------------------------- scripted SDK */
 
@@ -237,14 +237,16 @@ async function boot(query: QueryFn, overrides: Partial<ServerConfig> = {}): Prom
   const github = new GitHubService({ bus, store, exec: fakeGhExec });
   // Its own fake exec too: the default would make real `gh api` calls.
   const ci = new CiService({ resolveRepo: (p) => github.repoForProject(p), exec: fakeGhExec });
-  app = await buildApp({ config, store, bus, serviceOverrides: { broker, github, ci } });
+  app = await buildApp({ config, store, bus, serviceOverrides: { broker, github, ci, harnesses: new QuietRegistry() } });
   await app.listen({ port: 0, host: "127.0.0.1" });
   port = (app.server.address() as AddressInfo).port;
 }
 
 afterEach(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true });
+  // Retried, because Windows refuses to delete what a scanner has just opened,
+  // and a clean-up that throws fails the test before it.
+  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
 
 async function makeProject(): Promise<string> {
@@ -435,7 +437,7 @@ describe("routes — REST CRUD", () => {
       url: "/api/subscriptions",
       payload: {
         subscriptions: [
-          { id: "claude2", name: "Second", provider: "claude", configDir: "/nowhere/.claude2" },
+          { id: "claude2", name: "Second", provider: "claude", configDir: join(dir, "absent", ".claude2") },
         ],
       },
     });
@@ -465,13 +467,16 @@ describe("routes — REST CRUD", () => {
   it("GET /api/subscriptions carries each account's OWN cached login (#428)", async () => {
     // The composer judges a chat by its account's login, the way the broker
     // does; the provider-wide one on /api/harnesses is the default account's.
+    // No probes: saving the list starts one in the background, and an answer
+    // that arrived late replaced the one recorded below.
+    vi.spyOn(app.services.logins, "refresh").mockResolvedValue(undefined);
     const put = await app.inject({
       method: "PUT",
       url: "/api/subscriptions",
       payload: {
         subscriptions: [
           { id: "claude1", name: "Main", provider: "claude" },
-          { id: "claude2", name: "Second", provider: "claude", configDir: "/nowhere/.claude2" },
+          { id: "claude2", name: "Second", provider: "claude", configDir: join(dir, "absent", ".claude2") },
         ],
       },
     });
@@ -482,7 +487,7 @@ describe("routes — REST CRUD", () => {
       checked: true,
       loggedIn: false,
     });
-    expect(listed.find((s: { id: string }) => s.id === "claude1").login?.loggedIn).not.toBe(false);
+    expect(listed.find((s: { id: string }) => s.id === "claude1").login).not.toEqual({ checked: true, loggedIn: false });
   });
 
   it("GET /api/usage/subscriptions lists only logged-in accounts, each with a window list", async () => {
@@ -493,7 +498,7 @@ describe("routes — REST CRUD", () => {
       url: "/api/subscriptions",
       payload: {
         subscriptions: [
-          { id: "ghost", name: "Ghost", provider: "claude", configDir: "/nowhere/.ghost" },
+          { id: "ghost", name: "Ghost", provider: "claude", configDir: join(dir, "absent", ".ghost") },
         ],
       },
     });
