@@ -277,12 +277,11 @@ export function PrFlowMetrics() {
               values: report.totals,
             },
           ]
-        : report.stages.map(({ stage, values }) => ({
-            key: stage,
-            label: PR_STAGE_LABELS[stage],
-            total: report.summary.stages[stage].current[stat] ?? 0,
-            values,
-          }));
+        : report.stages.flatMap(({ stage, values }) => {
+            // A stage nobody recorded is left out: its legend would say "0s".
+            const total = report.summary.stages[stage].current[stat];
+            return total === null ? [] : [{ key: stage, label: PR_STAGE_LABELS[stage], total, values }];
+          });
     return { buckets: report.buckets, bucket: report.bucket, series };
   }, [report, split, stat]);
 

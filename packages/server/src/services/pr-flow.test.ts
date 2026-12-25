@@ -181,7 +181,7 @@ const RAW = {
     nodes: [{
       commit: {
         committedDate: iso(35),
-        statusCheckRollup: { contexts: { nodes: [{ completedAt: iso(42) }, {}, { completedAt: iso(75) }] } },
+        statusCheckRollup: { contexts: { nodes: [{ completedAt: iso(38) }, { createdAt: iso(42) }, {}, { completedAt: iso(75) }] } },
       },
     }],
   },

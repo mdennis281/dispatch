@@ -33,7 +33,7 @@ interface RawPr {
     nodes?: {
       commit?: {
         committedDate?: string;
-        statusCheckRollup?: { contexts?: { nodes?: { completedAt?: string | null }[] } } | null;
+        statusCheckRollup?: { contexts?: { nodes?: { completedAt?: string | null; createdAt?: string }[] } } | null;
       };
     }[];
   };
@@ -44,7 +44,7 @@ const FIELDS =
   "createdAt mergedAt author{login} " +
   "first:commits(first:1){nodes{commit{authoredDate}}} " +
   "last:commits(last:1){nodes{commit{committedDate " +
-  "statusCheckRollup{contexts(first:50){nodes{... on CheckRun{completedAt}}}}}}} " +
+  "statusCheckRollup{contexts(first:50){nodes{... on CheckRun{completedAt} ... on StatusContext{createdAt}}}}}}} " +
   "reviews(first:20){nodes{author{login} submittedAt}}";
 
 /** Code scanning files its alerts as a "review". Nobody reviewed anything. */
@@ -70,7 +70,8 @@ export function githubMilestones(pr: RawPr): GithubMilestones | null {
   const head = pr.last?.nodes?.[0]?.commit;
   const pushed = at(head?.committedDate);
   const checks = (head?.statusCheckRollup?.contexts?.nodes ?? [])
-    .map((c) => at(c.completedAt))
+    // A commit status has no end, only when it was last reported.
+    .map((c) => at(c.completedAt ?? c.createdAt))
     // A deploy or release job reports on the same commit AFTER the merge.
     .filter((t): t is number => t !== null && t <= mergedAt);
   return {
