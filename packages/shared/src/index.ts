@@ -57,6 +57,7 @@ export * from "./chat-search.js";
 export * from "./version.js";
 export * from "./scheduler.js";
 export * from "./wire.js";
+export * from "./panel-events.js";
 export * from "./metrics.js";
 export * from "./metrics-tokens.js";
 export * from "./pr-flow.js";

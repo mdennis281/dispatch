@@ -101,31 +101,31 @@ it("does each thing to the PR, then reads its row again", async () => {
     { op: "merge", chatId: "c1", prNumber: 5 },
   )).toMatchInlineSnapshot(`
     "202 {"op":"refresh","projectId":"p1","prNumber":5} | {"ok":true}
-      refreshPr("acme/widgets",5,{})
+      refreshPr("acme/widgets",5,{"projectId":"p1"})
       refresh("acme/widgets#5")
     202 {"op":"merge","projectId":"p1","prNumber":5,"chatId":"c1"} | {"ok":true}
-      merge("acme/widgets",5,"squash",{"chatId":"c1"})
+      merge("acme/widgets",5,"squash",{"chatId":"c1","projectId":"p1"})
       refresh("acme/widgets#5")
     202 {"op":"hold","projectId":"p1","prNumber":5} | {"ok":true}
-      hold("acme/widgets",5,true,{})
+      hold("acme/widgets",5,true,{"projectId":"p1"})
       refresh("acme/widgets#5")
     202 {"op":"unhold","projectId":"p1","prNumber":5} | {"ok":true}
-      hold("acme/widgets",5,false,{})
+      hold("acme/widgets",5,false,{"projectId":"p1"})
       refresh("acme/widgets#5")
     202 {"op":"label","projectId":"p1","prNumber":5,"label":"x"} | {"ok":true}
-      setLabel("acme/widgets",5,"x",true,{})
+      setLabel("acme/widgets",5,"x",true,{"projectId":"p1"})
       refresh("acme/widgets#5")
     202 {"op":"unlabel","projectId":"p1","prNumber":5,"label":"x"} | {"ok":true}
-      setLabel("acme/widgets",5,"x",false,{})
+      setLabel("acme/widgets",5,"x",false,{"projectId":"p1"})
       refresh("acme/widgets#5")
     202 {"op":"rerun","projectId":"p1","prNumber":5} | {"ok":true}
-      rerunFailedChecks("acme/widgets",5,{})
+      rerunFailedChecks("acme/widgets",5,{"projectId":"p1"})
       refresh("acme/widgets#5")
     202 {"op":"review","projectId":"p1","prNumber":5} | {"ok":true}
-      requestReview("acme/widgets",5,"copilot-pull-request-reviewer[bot]",{})
+      requestReview("acme/widgets",5,"copilot-pull-request-reviewer[bot]",{"projectId":"p1"})
       refresh("acme/widgets#5")
     202 {"op":"merge","chatId":"c1","prNumber":5} | {"ok":true}
-      merge("acme/widgets",5,"squash",{"chatId":"c1"})
+      merge("acme/widgets",5,"squash",{"chatId":"c1","projectId":"p1"})
       refresh("acme/widgets#5")"
   `);
 });
@@ -137,18 +137,18 @@ it("finds a resolved thread's PR by the thread, and names the project's own revi
     { op: "resolve-thread", projectId: "reviewed", threadId: "T1", chatId: "c1" },
   )).toMatchInlineSnapshot(`
     "202 {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | {"ok":true}
-      resolveThread("T1",{})
+      resolveThread("T1",{"projectId":"p1"})
       findByThread("T1")
       refresh("acme/widgets#5")
     202 {"op":"resolve-thread","projectId":"reviewed","threadId":"T1","chatId":"c1"} | {"ok":true}
-      resolveThread("T1",{"chatId":"c1","reviewAgentLogin":"review-bot"})
+      resolveThread("T1",{"chatId":"c1","projectId":"reviewed","reviewAgentLogin":"review-bot"})
       findByThread("T1")
       refresh("acme/widgets#5")"
   `);
   vi.spyOn(app.services.prRegistry, "findByThread").mockResolvedValue(null as never);
   expect(await done({ op: "resolve-thread", projectId: "p1", threadId: "T2" })).toMatchInlineSnapshot(`
     "202 {"op":"resolve-thread","projectId":"p1","threadId":"T2"} | {"ok":true}
-      resolveThread("T2",{})"
+      resolveThread("T2",{"projectId":"p1"})"
   `);
 });
 
@@ -159,11 +159,11 @@ it("starts a workflow on the branch that was named, or the project's own", async
     { op: "dispatch", projectId: "trunk", workflow: "ci.yml", ref: "feat/x", inputs: { a: "1" } },
   )).toMatchInlineSnapshot(`
     "202 {"op":"dispatch","projectId":"p1","workflow":"ci.yml"} | {"ok":true}
-      dispatch("acme/widgets","ci.yml","main",{},{})
+      dispatch("acme/widgets","ci.yml","main",{},{"projectId":"p1"})
     202 {"op":"dispatch","projectId":"trunk","workflow":"ci.yml"} | {"ok":true}
-      dispatch("acme/widgets","ci.yml","trunk",{},{})
+      dispatch("acme/widgets","ci.yml","trunk",{},{"projectId":"trunk"})
     202 {"op":"dispatch","projectId":"trunk","workflow":"ci.yml","ref":"feat/x","inputs":{"a":"1"}} | {"ok":true}
-      dispatch("acme/widgets","ci.yml","feat/x",{"a":"1"},{})"
+      dispatch("acme/widgets","ci.yml","feat/x",{"a":"1"},{"projectId":"trunk"})"
   `);
 });
 
@@ -195,10 +195,10 @@ it("calls the action done when only the catalog could not be read", async () => 
     { op: "resolve-thread", projectId: "p1", threadId: "T1" },
   )).toMatchInlineSnapshot(`
     "202 {"op":"merge","projectId":"p1","prNumber":5} | {"ok":true}
-      merge("acme/widgets",5,"squash",{})
+      merge("acme/widgets",5,"squash",{"projectId":"p1"})
     202 {"op":"ship","chatId":"c1"} | {"ok":true}
       ship("<project p1>","feat/x",{"cwd":"<dir>/wt/feat-x","chatId":"c1"})
     202 {"op":"resolve-thread","projectId":"p1","threadId":"T1"} | {"ok":true}
-      resolveThread("T1",{})"
+      resolveThread("T1",{"projectId":"p1"})"
   `);
 });

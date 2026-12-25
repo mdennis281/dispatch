@@ -7,6 +7,13 @@ import { useMemory } from "../memory.js";
 import { useConfig } from "../config.js";
 import type { Handlers } from "./handlers.js";
 
+/**
+ * The right panel holds the open project's rows, and every window hears every
+ * project's events. PRs are matched by number, and numbers repeat across repos.
+ */
+const isOpen = (projectId: string | undefined): boolean =>
+  projectId !== undefined && projectId === useProjects.getState().activeProjectId;
+
 export const projectEvents = {
   "project-update": (evt) => {
     useProjects.getState().upsertProject(evt.project);
@@ -44,11 +51,14 @@ export const projectEvents = {
   },
 
   "worktree-update": (evt) => {
-    usePanels.getState().upsertWorktree(evt.worktree);
+    // A path is unique, so a row on screen takes any update: a detach sends one
+    // that names no project.
+    const shown = usePanels.getState().worktrees.some((w) => w.path === evt.worktree.path);
+    if (shown || isOpen(evt.worktree.projectId)) usePanels.getState().upsertWorktree(evt.worktree);
   },
 
   "pr-update": (evt) => {
-    usePanels.getState().upsertPr(evt.pr);
+    if (isOpen(evt.projectId)) usePanels.getState().upsertPr(evt.pr);
   },
 
   // The catalog's live feed. Distinct from `pr-update` above, which is a
@@ -59,6 +69,6 @@ export const projectEvents = {
   },
 
   "workflow-update": (evt) => {
-    usePanels.getState().upsertRun(evt.run);
+    if (isOpen(evt.projectId)) usePanels.getState().upsertRun(evt.run);
   },
 } satisfies Partial<Handlers>;

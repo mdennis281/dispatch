@@ -160,10 +160,8 @@ export interface PRMergeState {
   mergedAt?: string;
 }
 
-/** Optional per-call context threaded onto published events. */
-export interface OpCtx {
-  chatId?: string;
-}
+/** Optional per-call context threaded onto published events. `projectId` is the repo's own project. */
+export type OpCtx = { chatId?: string; projectId?: string };
 
 /** What resolving a thread also cleaned up from Dispatch's own blocking review. */
 export interface ResolveThreadOutcome {
@@ -1713,7 +1711,7 @@ export class GitHubService {
     }
     // `gh pr create` path requests the review itself; shipCmd already did.
     if (!project.shipCmd) await this.requestReview(repo, pr.number, COPILOT_LOGIN, { chatId });
-    const full = await this.enrich(repo, pr, chatId);
+    const full = await this.enrich(repo, pr, { chatId, projectId: project.id });
     // Persist the PR onto the chat so the per-chat PRs panel (and the PR badge /
     // header chip) can scope to it. Without this the chat's `prs` stayed `[]` in
     // production and the whole panel was unreachable — the pr-update event only
@@ -2204,7 +2202,7 @@ export class GitHubService {
   async rerunRun(
     repo: string,
     runId: number,
-    opts: { failedOnly?: boolean; chatId?: string } = {},
+    opts: OpCtx & { failedOnly?: boolean } = {},
   ): Promise<void> {
     const r = this.assertRepo(repo);
     const args = ["run", "rerun", String(runId), "--repo", r];
@@ -2215,8 +2213,8 @@ export class GitHubService {
       "info",
       opts.chatId,
     );
-    const run = await this.getRun(repo, runId, { chatId: opts.chatId });
-    if (run) this.emitRun(run, opts.chatId);
+    const run = await this.getRun(repo, runId, opts);
+    if (run) this.emitRun(run, opts);
   }
 
   /** Re-run the failed workflow runs on a PR's head branch. Returns count. */
@@ -2499,7 +2497,7 @@ export class GitHubService {
     repo: string,
     prNumber: number,
     method: MergeMethod = "squash",
-    opts: { deleteBranch?: boolean; chatId?: string } = {},
+    opts: OpCtx & { deleteBranch?: boolean } = {},
   ): Promise<PRInfo | null> {
     const r = this.assertRepo(repo);
     const flag = method === "merge" ? "--merge" : method === "rebase" ? "--rebase" : "--squash";
@@ -2508,7 +2506,7 @@ export class GitHubService {
     await this.gh(args);
     this.emitNotice(`Merged PR #${prNumber} (${method})`, "info", opts.chatId);
     this.notePrMerged(opts.chatId);
-    return this.refreshPr(repo, prNumber, { chatId: opts.chatId });
+    return this.refreshPr(repo, prNumber, opts);
   }
 
   /**
@@ -2538,7 +2536,7 @@ export class GitHubService {
       "info",
       opts.chatId,
     );
-    return this.refreshPr(repo, prNumber, { chatId: opts.chatId });
+    return this.refreshPr(repo, prNumber, opts);
   }
 
   /** Hold / un-hold a PR (the `hold` label the auto-merge gate honours). */
@@ -2550,7 +2548,7 @@ export class GitHubService {
   async refreshPr(repo: string, prNumber: number, opts: OpCtx = {}): Promise<PRInfo | null> {
     const pr = await this.getPr(repo, prNumber);
     if (!pr) return null;
-    return this.enrich(repo, pr, opts.chatId);
+    return this.enrich(repo, pr, opts);
   }
 
   /* -------------------------------------------------------------- ACTIONS */
@@ -2659,14 +2657,14 @@ export class GitHubService {
     );
     if (!raw) return null;
     const run = this.mapRun(raw);
-    this.emitRun(run, opts.chatId);
+    this.emitRun(run, opts);
     return run;
   }
 
   /* --------------------------------------------------------------- internals */
 
   /** Enrich a PR with CI checks + review threads (best-effort), emit, return. */
-  private async enrich(repo: string, pr: PRInfo, chatId?: string): Promise<PRInfo> {
+  private async enrich(repo: string, pr: PRInfo, ctx: OpCtx): Promise<PRInfo> {
     try {
       pr.checks = await this.prChecks(repo, pr.number);
     } catch {
@@ -2677,7 +2675,7 @@ export class GitHubService {
     } catch {
       /* threads optional */
     }
-    this.emitPr(pr, chatId);
+    this.emitPr(pr, ctx);
     return pr;
   }
 
@@ -2738,11 +2736,11 @@ export class GitHubService {
 
   /* ----------------------------------------------------------------- events */
 
-  private emitPr(pr: PRInfo, chatId?: string): void {
-    this.bus.publish({ type: "pr-update", chatId, pr });
+  private emitPr(pr: PRInfo, { chatId, projectId }: OpCtx): void {
+    this.bus.publish({ type: "pr-update", chatId, projectId, pr });
   }
-  private emitRun(run: WorkflowRun, chatId?: string): void {
-    this.bus.publish({ type: "workflow-update", chatId, run });
+  private emitRun(run: WorkflowRun, { chatId, projectId }: OpCtx): void {
+    this.bus.publish({ type: "workflow-update", chatId, projectId, run });
   }
   private emitNotice(text: string, level: "info" | "warn" | "error", chatId?: string): void {
     this.bus.publish({ type: "notice", chatId, level, text });

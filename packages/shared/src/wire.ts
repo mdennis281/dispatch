@@ -14,15 +14,13 @@ import {
   PermissionDecisionSchema,
   SendModeSchema,
 } from "./common.js";
+import { PrUpdateEventSchema, WorkflowUpdateEventSchema, WorktreeUpdateEventSchema } from "./panel-events.js";
 import { SchedulerEventSchema } from "./scheduler.js";
 import {
   ChatSchema,
   ProjectSchema,
   RunnerInstanceSchema,
-  PRInfoSchema,
   PrRecordSchema,
-  WorkflowRunSchema,
-  WorktreeInfoSchema,
   TerminalInfoSchema,
   ProjectMemorySchema,
 } from "./domain.js";
@@ -218,13 +216,6 @@ export const RunnerUpdateEventSchema = z.object({
   runner: RunnerInstanceSchema,
 });
 
-/** A PR's rich status changed. */
-export const PrUpdateEventSchema = z.object({
-  type: z.literal("pr-update"),
-  chatId: z.string().optional(),
-  pr: PRInfoSchema,
-});
-
 /**
  * A tracked PR's registry row changed — the PR catalog's live feed.
  *
@@ -239,20 +230,6 @@ export const PrUpdateEventSchema = z.object({
 export const PrRecordUpdateEventSchema = z.object({
   type: z.literal("pr-record-update"),
   record: PrRecordSchema,
-});
-
-/** A GitHub Actions run's state changed. */
-export const WorkflowUpdateEventSchema = z.object({
-  type: z.literal("workflow-update"),
-  chatId: z.string().optional(),
-  run: WorkflowRunSchema,
-});
-
-/** A worktree was created / its diff-vs-base stats changed. */
-export const WorktreeUpdateEventSchema = z.object({
-  type: z.literal("worktree-update"),
-  chatId: z.string().optional(),
-  worktree: WorktreeInfoSchema,
 });
 
 /** A persistent terminal was created / changed state (cwd/status/busy). */

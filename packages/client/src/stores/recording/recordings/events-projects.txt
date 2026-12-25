@@ -55,11 +55,21 @@
   panels.upsertWorktree(<worktree a>)
   eventTap.publishServerEvent({type: "worktree-update", chatId: "c1", worktree: <worktree a>})
 
+## worktree-update: a new one in a project that is not open
+
+* worktree-update
+  eventTap.publishServerEvent({type: "worktree-update", worktree: <worktree b of p2>})
+
 ## pr-update
 
 * pr-update
   panels.upsertPr(<PR 7>)
-  eventTap.publishServerEvent({type: "pr-update", chatId: "c1", pr: <PR 7>})
+  eventTap.publishServerEvent({type: "pr-update", chatId: "c1", projectId: "p1", pr: <PR 7>})
+
+## pr-update: in a project that is not open
+
+* pr-update
+  eventTap.publishServerEvent({type: "pr-update", projectId: "p2", pr: <PR 7>})
 
 ## pr-record-update
 
@@ -71,4 +81,9 @@
 
 * workflow-update
   panels.upsertRun(<run 5>)
-  eventTap.publishServerEvent({type: "workflow-update", chatId: "c1", run: <run 5>})
+  eventTap.publishServerEvent({type: "workflow-update", chatId: "c1", projectId: "p1", run: <run 5>})
+
+## workflow-update: in a project that is not open
+
+* workflow-update
+  eventTap.publishServerEvent({type: "workflow-update", projectId: "p2", run: <run 5>})

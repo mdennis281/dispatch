@@ -103,6 +103,7 @@ export const runner = row("runner r1", RunnerInstanceSchema, { id: "r1", worktre
 export const terminal = row("terminal t1", TerminalInfoSchema, { id: "t1", chatId: "c1", name: "build", cwd: "/repos/p1", status: "live", createdAt: 1 });
 export const prRecord = row("PR record 7", PrRecordSchema, { key: "o/r#7", repo: "o/r", number: 7, url: "u", firstSeenAt: 1, lastChangedAt: 2 });
 export const worktree = row("worktree a", WorktreeInfoSchema, { path: "/trees/p1/a", branch: "a", projectId: "p1" });
+export const worktreeElsewhere = row("worktree b of p2", WorktreeInfoSchema, { path: "/trees/p2/b", branch: "b", projectId: "p2" });
 export const pr = row("PR 7", PRInfoSchema, { number: 7, url: "u", title: "t", state: "open", branch: "a", baseBranch: "main", isDraft: false });
 export const run = row("run 5", WorkflowRunSchema, { id: 5, name: "CI", status: "completed" });
 export const memory = row("memory m1", ProjectMemorySchema, { projectId: "p1", name: "m1", description: "d", type: "project", body: "b", file: "m1.md" });

@@ -61,7 +61,7 @@ export async function runGhAction(
   const { github, store } = services;
   const project = await resolveProject(services, action);
   const repo = await github.repoForProject(project);
-  const ctx = { chatId: action.chatId };
+  const ctx = { chatId: action.chatId, projectId: project.id };
   const needPr = (): number => {
     if (action.prNumber === undefined) {
       throw new GhInputError(`gh-action "${action.op}" requires a prNumber`);

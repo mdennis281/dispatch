@@ -1312,8 +1312,19 @@ describe("routes — gh-action", () => {
       payload: { op: "refresh", projectId, prNumber: 5 },
     });
     expect(res.statusCode).toBe(202);
-    const pr = seen.find((e) => e.type === "pr-update");
-    expect(pr && pr.type === "pr-update" && pr.pr.number).toBe(5);
+    // Every window hears this, and a PR number alone does not say whose PR it is.
+    expect(seen.find((e) => e.type === "pr-update")).toMatchObject({ projectId, pr: { number: 5 } });
+  });
+
+  it("GET /api/github/pr/:number names the project in the pr-update it publishes", async () => {
+    await boot(makeFakeQuery(() => [resultMsg()]));
+    const projectId = await makeProject();
+    const seen: WsServerEvent[] = [];
+    bus.subscribe((e) => seen.push(e));
+
+    const res = await app.inject({ method: "GET", url: `/api/github/pr/5?projectId=${projectId}` });
+    expect(res.statusCode).toBe(200);
+    expect(seen.find((e) => e.type === "pr-update")).toMatchObject({ projectId, pr: { number: 5 } });
   });
 
   it("resolves a panel thread with Dispatch's dedicated reviewer identity", async () => {
@@ -1345,6 +1356,7 @@ describe("routes — gh-action", () => {
     expect(res.statusCode).toBe(202);
     expect(resolve).toHaveBeenCalledWith("PRRT_panel", {
       chatId: undefined,
+      projectId,
       reviewAgentLogin: "dispatch-review",
     });
   });
