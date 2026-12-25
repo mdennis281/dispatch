@@ -98,7 +98,7 @@ describe("isEntityId", () => {
 
 describe("Store refuses an id that would leave its root", () => {
   it("deleteChat cannot remove a directory outside the store", async () => {
-    // The severe one. Unguarded, `removeTemp(chatDir(id))`
+    // The severe one. Unguarded, `rm(chatDir(id), { recursive: true, force: true })`
     // took this whole tree; verified by running exactly this against the old code.
     const victim = join(dir, "..", `precious-${process.pid}`);
     await mkdir(victim, { recursive: true });
