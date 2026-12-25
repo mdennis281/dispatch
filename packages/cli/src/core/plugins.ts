@@ -748,9 +748,12 @@ export async function linkPlugin(
   return { plugin, outcome: replaced ? "replaced" : "linked", dir: target };
 }
 
-/** Whether there is anything under this id for {@link removePlugin} to remove, valid or not. */
-export function pluginInstalled(configDir: string, id: string): Promise<boolean> {
-  return exists(join(pluginsRoot(configDir), id));
+/**
+ * Whether there is a plugin of exactly this id, valid or not. By name, and not by asking for the
+ * path: Windows finds `alpha` under `Alpha` and `alpha/` too, but what is filed under the id is not.
+ */
+export async function pluginInstalled(configDir: string, id: string): Promise<boolean> {
+  return (await readdir(pluginsRoot(configDir)).catch((): string[] => [])).includes(id);
 }
 
 /** `dispatch plugin remove`: delete the directory, or unlink it if it was linked. */

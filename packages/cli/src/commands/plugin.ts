@@ -10,7 +10,7 @@
  * pre-rename `CM_CONFIG_DIR`), then `DISPATCH_DATA_DIR` for the single-root
  * layout a source checkout runs with.
  */
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { PLUGIN_API_VERSION, resolvePluginDependencies } from "@dispatch/shared";
 import type { PluginChange } from "@dispatch/shared";
 import {
@@ -268,13 +268,22 @@ async function cmdRemove(args: ParsedArgs): Promise<void> {
           .join("; ")})`,
     );
   }
-  // Before the folder: without one there is nothing to remove, so a grant that could not be
-  // revoked after it had no second try, and waited there for the next plugin of this id.
-  const sshGrants = (await pluginInstalled(configDir, id)) ? await revokeOrRefuse(configDir, id, `${id} was not removed: its SSH key grants`) : 0;
-  const { removed, dir } = await removePlugin(configDir, id);
-  if (!removed) {
+  const dir = join(pluginsRoot(configDir), id);
+  if (!(await pluginInstalled(configDir, id))) {
     if (emitJson(args, { ok: false, id, dir })) return;
     throw new CmError(`No plugin "${id}" to remove.`);
+  }
+  // Before the folder: without one there is nothing to remove, so a grant that could not be
+  // revoked after it had no second try, and waited there for the next plugin of this id.
+  const sshGrants = await revokeOrRefuse(configDir, id, `${id} was not removed: its SSH key grants`);
+  try {
+    await removePlugin(configDir, id);
+  } catch (err) {
+    if (!sshGrants) throw err;
+    throw new CmError(
+      `${id} is not removed: its folder could not be deleted (${err instanceof Error ? err.message : String(err)}). ` +
+        `Its ${sshGrants} SSH key grant(s) are revoked already. Run this again to finish, or to keep it, grant the keys again under Settings → SSH keys.`,
+    );
   }
   await setPluginSource(configDir, id, undefined);
   const purge = has(args, "purge")

@@ -3,10 +3,17 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { removePlugin } from "../core/plugins.js";
 import { runPluginCommand } from "./plugin.js";
 import { plainKeyProtector } from "../../../server/src/services/data-key.js";
 import { SshKeyStore } from "../../../server/src/services/ssh-keys/store.js";
 import { removeTemp } from "../../../server/src/temp.testkit.js";
+
+// The real one, until a test says that a delete fails.
+vi.mock("../core/plugins.js", async (original) => {
+  const real = await original<typeof import("../core/plugins.js")>();
+  return { ...real, removePlugin: vi.fn(real.removePlugin) };
+});
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -182,6 +189,26 @@ describe("SSH keys a plugin was allowed to use", () => {
     await removeTemp(dir);
     await expect(runPluginCommand(["remove", "alpha", "--config-dir", configDir])).rejects.toThrow('No plugin "alpha" to remove.');
     expect(await holders()).toEqual(["alpha", "other"]);
+  });
+
+  it.each(["Alpha", "alpha/", "./alpha", ".."])("stay, and the plugin too, when %s is what is to be removed", async (typed) => {
+    const { configDir, holders, dir } = await granted();
+    // The file system finds the folder by some of these names, and a grant is filed under none.
+    await expect(runPluginCommand(["remove", typed, "--config-dir", configDir])).rejects.toThrow(`No plugin "${typed}" to remove.`);
+    expect(existsSync(dir)).toBe(true);
+    expect(await holders()).toEqual(["alpha", "other"]);
+  });
+
+  it("are said to be gone when the folder then cannot be deleted", async () => {
+    const { remove, holders, io } = await granted();
+    vi.mocked(removePlugin).mockRejectedValueOnce(new Error("EBUSY: resource busy or locked"));
+    await expect(remove()).rejects.toThrow(
+      "alpha is not removed: its folder could not be deleted (EBUSY: resource busy or locked). " +
+        "Its 1 SSH key grant(s) are revoked already. Run this again to finish, or to keep it, grant the keys again under Settings → SSH keys.",
+    );
+    expect(await holders()).toEqual(["other"]);
+    await remove();
+    expect(io.out()).toContain("Removed alpha");
   });
 
   it("stop a remove and an add that cannot revoke them, with nothing changed, until they can", async () => {
