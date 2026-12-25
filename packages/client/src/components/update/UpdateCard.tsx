@@ -12,17 +12,17 @@
  * the app and closes every open chat view; a stray click on a card that appeared
  * under the cursor should not be able to do that.
  */
-import { useState } from "react";
 import { ArrowUpCircle, X } from "lucide-react";
 import { Button } from "../ui/Button.js";
 import { IconButton } from "../ui/IconButton.js";
+import { useNotices } from "../../stores/notices.js";
 import { useUpdate } from "../../stores/update.js";
 
 export function UpdateCard() {
   const status = useUpdate((s) => s.status);
   const install = useUpdate((s) => s.install);
   const dismiss = useUpdate((s) => s.dismiss);
-  const [error, setError] = useState<string | null>(null);
+  const pushToast = useNotices((s) => s.push);
   const latest = status?.latest;
   if (!latest) return null;
 
@@ -50,14 +50,15 @@ export function UpdateCard() {
             . Updating stops the app and starts it again — running agents stop with it,
             and their transcripts are kept.
           </p>
-          {error && <p className="mt-1 text-xs leading-snug text-danger">{error}</p>}
           <div className="mt-1.5 flex items-center gap-2">
             <Button
               variant="primary"
               onClick={() => {
-                setError(null);
-                void install().then((res) => {
-                  if (!res.ok) setError(res.error ?? "The update could not be started.");
+                // A toast, not a line in here: the card is off the screen while an install
+                // is being asked for, so by the time one is refused this is a new card
+                // that remembers nothing. The reason used to vanish with the old one.
+                void install().then(({ failure }) => {
+                  if (failure) pushToast(failure);
                 });
               }}
             >

@@ -81,7 +81,7 @@ export function UpdateBanner() {
     setError(null);
     setConfirmStepBack(false);
     void install(tag).then((res) => {
-      if (!res.ok) setError(res.error ?? "The update could not be started.");
+      if (res.failure) setError(`${res.failure.text}: ${res.failure.detail}`);
     });
   };
 

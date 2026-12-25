@@ -8,6 +8,7 @@
 import { create } from "zustand";
 import type { UpdateChannel, UpdateStatus } from "@dispatch/shared";
 import { api } from "../lib/api.js";
+import { takedownFailure, type TakedownFailure } from "../lib/takedownFailure.js";
 import {
   clearFlight,
   dismissVersion,
@@ -45,11 +46,11 @@ interface UpdateStore {
   /** Subscribe to a channel; resolves once the new channel's head is known. */
   setChannel: (channel: UpdateChannel) => Promise<void>;
   /**
-   * Ask the server to install. Resolves false with a reason if it refused.
+   * Ask the server to install. Resolves with a `failure` if it refused or never answered.
    * `tag` names the channel head explicitly — the only way to ask for a
    * step-back, since a downgrade is never reported as `available`.
    */
-  install: (tag?: string) => Promise<{ ok: boolean; error?: string }>;
+  install: (tag?: string) => Promise<{ failure?: TakedownFailure }>;
   /**
    * Take over an install this tab did not start — a second tab, or this tab
    * after a reload that beat the shutdown. The baseline has to be probed rather
@@ -144,7 +145,7 @@ export const useUpdate = create<UpdateStore>((set, get) => ({
   install: async (tag) => {
     // Latched before the request so a double-click cannot post twice; the
     // server refuses a second install anyway, but the UI should not offer it.
-    if (get().installing) return { ok: true };
+    if (get().installing) return {};
     set({ installing: true });
 
     // Probed BEFORE the install is asked for, while the answer is unambiguously
@@ -155,10 +156,6 @@ export const useUpdate = create<UpdateStore>((set, get) => ({
 
     try {
       const res = await api.update.install(tag);
-      if (!res.ok) {
-        set({ installing: false });
-        return res;
-      }
       // The server's answer names the build, not the card that was clicked: it
       // re-resolves the channel head before accepting, and a release that
       // landed since the last check is the one now being installed.
@@ -170,10 +167,10 @@ export const useUpdate = create<UpdateStore>((set, get) => ({
       };
       writeFlight(flight);
       set({ flight });
-      return res;
+      return {};
     } catch (err) {
       set({ installing: false });
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return { failure: takedownFailure("Update", err) };
     }
   },
 
