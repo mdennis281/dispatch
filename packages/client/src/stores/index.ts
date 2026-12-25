@@ -1042,15 +1042,15 @@ export function hydrateToolCall(
 
 /** Load the right-panel views (worktrees, PRs, Actions) for a project. */
 export async function loadProjectPanels(projectId: string): Promise<void> {
-  const worktrees: WorktreeInfo[] = await api.worktrees
-    .list(projectId)
-    .catch(() => []);
-  const prs: PRInfo[] = await api.github
-    .prs(projectId, { state: "all", limit: 40 })
-    .catch(() => []);
-  const workflowRuns: WorkflowRun[] = await api.github
-    .runs(projectId, { limit: 20 })
-    .catch(() => []);
+  // These reads can take seconds, so the human may be in another project by the
+  // time one answers. Its rows would replace that project's.
+  const left = () => useProjects.getState().activeProjectId !== projectId;
+  const worktrees: WorktreeInfo[] = await api.worktrees.list(projectId).catch(() => []);
+  if (left()) return;
+  const prs: PRInfo[] = await api.github.prs(projectId, { state: "all", limit: 40 }).catch(() => []);
+  if (left()) return;
+  const workflowRuns: WorkflowRun[] = await api.github.runs(projectId, { limit: 20 }).catch(() => []);
+  if (left()) return;
   usePanels.getState().hydrate({
     worktrees,
     diffs: usePanels.getState().diffs,
