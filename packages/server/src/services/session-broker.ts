@@ -35,11 +35,7 @@ import {
 } from "@dispatch/shared";
 import { DISPATCH_INPUT_SUBTYPE, guardRecoveryInput, withRuntimeMcpReport, type SentContext } from "@dispatch/shared";
 import {
-  compactCommand,
   compactedText,
-  normalizeCompactFocus,
-  oneLineFocus,
-  perModelThreshold,
 } from "@dispatch/shared";
 import { nanoid } from "nanoid";
 import type {
@@ -74,7 +70,7 @@ import {
   resolveWorkflow,
   type ResolvedAgentContext,
 } from "@dispatch/shared";
-import type { AppSettings, Store } from "../store/index.js";
+import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import type { TerminalService } from "./terminal.js";
 import type { MemoryService } from "./memory.js";
@@ -154,6 +150,7 @@ import {
 } from "./broker/cards.js";
 import { CardRequests } from "./broker/card-requests.js";
 import { beginOpening, dropOutbox, noteEvent, noteSent, runtimeEnded, stopStart, type StopStartDeps } from "./broker/cold-start.js";
+import { ContextControl } from "./broker/context-control.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
@@ -175,6 +172,7 @@ import { channelReminder, outboxText, peerReminder, splitAttachments } from "./b
 import {
   statusForTool,
   deriveTarget,
+  RETIRABLE_STATUS,
 } from "./broker/session-policy.js";
 
 // Old import path for what moved to ./broker/.
@@ -200,12 +198,6 @@ const log = logger("broker");
  * can linger. Polling faster would buy nothing a 30-minute window cares about.
  */
 const IDLE_SWEEP_MS = 60_000;
-/**
- * Statuses a session may be RETIRED from — a turn has settled and the runtime is
- * just sitting there. Also the statuses `idleSince` is stamped on, since a state
- * the sweep can't act on has no deadline worth keeping.
- */
-const RETIRABLE_STATUS: ReadonlySet<ChatStatus> = new Set(["idle", "failed"]);
 
 /** Max time `stop()`/`dispose()` waits for a subprocess consume loop to unwind. */
 const STOP_TIMEOUT_MS = 5_000;
@@ -287,6 +279,7 @@ export class SessionBroker {
   private readonly media: TranscriptMedia;
   private readonly usage: UsageLedger;
   private readonly meter: ContextMeter;
+  private readonly context: ContextControl;
   private readonly guards: ToolGuards;
   private readonly secretCards: SecretCards;
   private readonly mcpRefresh: McpRefresh;
@@ -434,7 +427,7 @@ export class SessionBroker {
       create: (chat, project, cwd) => this.create(chat, project, cwd),
       resume: (chat, project, cwd) => this.resume(chat, project, cwd),
       stop: (chatId) => this.stop(chatId),
-      retireNativeSession: (session, why) => this.retireNativeSession(session, why),
+      retireNativeSession: (session, why) => this.context.retireNativeSession(session, why),
       projectForChat: (chatId) => this.projectForChat(chatId),
       patchChat: (chatId, patch) => this.patchChat(chatId, patch),
     });
@@ -446,6 +439,22 @@ export class SessionBroker {
       pauseState: () => this.pauseState,
       projectPauses: () => this.projectPauses,
       chatPauses: () => this.chatPauses,
+    });
+    this.context = new ContextControl({
+      store: this.store,
+      slots: this.slots,
+      usage: this.usage,
+      harnesses: () => this.harnesses,
+      genId: this.genId,
+      now: this.now,
+      mustGet: (chatId) => this.mustGet(chatId),
+      emit: (session, message) => this.emit(session, message),
+      controlTurns: (session) => this.controlTurns(session),
+      schedule: (session) => this.schedule(session),
+      flushOutbox: (session) => this.flushOutbox(session),
+      stop: (chatId) => this.stop(chatId),
+      onTurnEnd: (session) => this.onTurnEnd(session),
+      patchChat: (chatId, patch) => this.patchChat(chatId, patch),
     });
     const cardHost: CardHost = {
       bus: this.bus,
@@ -623,7 +632,7 @@ export class SessionBroker {
     // A fast Send after selecting a persona must wait for the idle runtime to retire.
     if (session.personaChange) await session.personaChange.catch(() => {});
     // A model switch or Settings edit moved this chat's compact threshold.
-    await this.refreshContextLimit(session);
+    await this.context.refreshContextLimit(session);
     // Before the user row is written, not only in `buildOptions`: the row below
     // is stamped `effort: session.effort`, and on an unpinned chat's FIRST turn
     // of a session that was still `create()`'s placeholder — so the transcript
@@ -941,159 +950,9 @@ export class SessionBroker {
     return this.meter.usage(this.sessions.get(chatId));
   }
 
-  /**
-   * Compact the session's context in place via the SDK's native `/compact`
-   * command (summarize-and-continue, keeping the session id). Runs as a turn on
-   * the existing subprocess; a notice marks it in the transcript. No-op guard is
-   * unnecessary — an empty context compacts to nothing harmlessly.
-   */
-  async compact(chatId: string, focus?: string): Promise<void> {
-    const session = this.mustGet(chatId);
-    // An explicit focus wins; otherwise the app-wide standing one, so the meter
-    // button and an agent's bare `compact_context` both honour it.
-    const resolved = normalizeCompactFocus(focus) ?? (await this.defaultCompactFocus());
-    await this.emit(session, {
-      kind: "notice",
-      id: this.genId(),
-      chatId,
-      ts: this.now(),
-      sessionId: session.sessionId,
-      level: "info",
-      // One transcript line; the focus itself keeps its shape on the way to the
-      // adapter.
-      text: resolved ? `Compacting context — keep: ${oneLineFocus(resolved)}` : "Compacting context…",
-    });
-    // A runtime whose compaction is a turn gets it queued like one: behind the
-    // running turn, opening its own, and STARTING the session if it is not
-    // live — handed to the adapter on the side, it was dropped by a session
-    // that had not started and never showed the chat as busy.
-    if (session.harnessSession && !this.controlTurns(session)) {
-      void session.harnessSession.compact(resolved);
-      return;
-    }
-    session.outbox.push({
-      id: this.genId(),
-      text: compactCommand(resolved),
-      control: true,
-      command: { kind: "compact", focus: resolved },
-      priority: "next",
-    });
-    this.schedule(session);
-  }
-
-  /** The standing compaction focus from settings, or undefined when none is set. */
-  private async defaultCompactFocus(): Promise<string | undefined> {
-    const settings = await this.store.settingsOrNull();
-    return normalizeCompactFocus(settings?.autoCompact?.instructions);
-  }
-
-  /**
-   * The token count past which THIS session's context should be compacted at
-   * turn end, or undefined for "the model's own maximum". Per-model entries
-   * beat the global per-chat limit; the per-model key is matched the way the
-   * picker matches ids, so "opus[1m]" set in Settings still fires for a chat
-   * whose runtime reported "claude-opus-4-8[1m]".
-   */
-  private compactThreshold(
-    session: LiveSession,
-    settings: AppSettings | null,
-  ): number | undefined {
-    if ((settings?.autoCompact?.enabled ?? true) === false) return undefined;
-    const perModel = settings?.autoCompact?.perModel ?? {};
-    for (const id of [session.modelOverride, session.model]) {
-      if (!id) continue;
-      const hit = perModelThreshold(perModel, id);
-      if (hit) return hit;
-    }
-    return settings?.harness?.contextLimits?.perChatTokens;
-  }
-
-  /**
-   * Make the session about to take a message enforce the chat's CURRENT
-   * threshold. Every runtime Dispatch ships fixes it at spawn — Claude accepts
-   * `applyFlagSettings({ autoCompactWindow })` and changes nothing (measured:
-   * a chat switched from a 100k-limit model to a 150k one kept compacting at
-   * 100k), and Codex's `thread/settings/update` has no such field — so after a
-   * model switch or a Settings edit the old limit kept firing. A provider that
-   * implements `setContextTokenLimit` takes it live; otherwise the idle runtime
-   * is retired and the message resumes it with the new one (context intact —
-   * the same retire-and-resume the persona switch and idle sweep do).
-   */
-  private async refreshContextLimit(session: LiveSession): Promise<void> {
-    if (!session.started || session.turnOpen) return;
-    if (!session.harnessSession) return;
-    if (!RETIRABLE_STATUS.has(session.status) || session.outbox.length > 0) return;
-    const settings = await this.store.settingsOrNull();
-    const limit = this.compactThreshold(session, settings);
-    // The window hint moves the trigger as surely as the limit does — but only
-    // on a runtime that reads it, and the one sign of that is a session that
-    // takes both live. Codex declares `nativeContextLimit` and ignores the
-    // hint, so counting it there retired an idle Codex chat over a Claude-only
-    // setting it never reads.
-    const windowHint = settings?.autoCompact?.window;
-    const live = session.harnessSession;
-    const hintMoved = Boolean(live?.setContextTokenLimit) && windowHint !== session.compactWindowHint;
-    if (limit === session.compactLimit && !hintMoved) {
-      session.compactWindowHint = windowHint;
-      return;
-    }
-    // A runtime that never reads the limit is held to it by the turn-end
-    // check alone, which reads Settings live: just move the host's number.
-    const caps = this.harnesses?.find(session.harnessKind)?.capabilities;
-    if (!caps?.nativeContextLimit) {
-      session.compactLimit = limit;
-      session.compactWindowHint = windowHint;
-      return;
-    }
-    if (live?.setContextTokenLimit) {
-      try {
-        // The adapter accepts a move its runtime would not notice (Claude:
-        // two limits that clamp to one window) and refuses one it would.
-        await live.setContextTokenLimit(limit, windowHint);
-        session.compactLimit = limit;
-        session.compactWindowHint = windowHint;
-        return;
-      } catch {
-        /* fall through to the respawn */
-      }
-    }
-    // Re-checked after the awaits: a message may have started the turn meanwhile.
-    if (session.turnOpen || !RETIRABLE_STATUS.has(session.status)) return;
-    // Quiet, like the idle sweep: a retired runtime is not a finished task.
-    session.switching = true;
-    await this.stop(session.chatId);
-  }
-
-  /**
-   * Auto-compact when the last turn left the context past its threshold. The
-   * broker's own trigger, applied identically to every provider — Claude also
-   * has the SDK's native window-based trigger and Codex its
-   * `model_auto_compact_token_limit`; this is the one that reads Settings.
-   */
-  private async compactIfPastThreshold(session: LiveSession, ok: boolean): Promise<void> {
-    // A compaction is a turn like any other; a pause holds it too.
-    if (!ok || this.slots.pauseFor(session)) return;
-    const settings = await this.store.settingsOrNull();
-    const limit = this.compactThreshold(session, settings);
-    if (!limit || (session.lastContextTokens ?? 0) < limit) return;
-    // Already tried at this exact reading — see `autoCompactedAt`.
-    if (session.autoCompactedAt === session.lastContextTokens) return;
-    session.autoCompactedAt = session.lastContextTokens;
-    const focus = normalizeCompactFocus(settings?.autoCompact?.instructions);
-    if (session.harnessSession && !this.controlTurns(session)) {
-      void session.harnessSession.compact(focus);
-      return;
-    }
-    // Flushed now rather than scheduled: the caller is the turn end, which next
-    // sees the runtime holding input and keeps the chat running for it.
-    session.outbox.push({
-      id: this.genId(),
-      text: compactCommand(focus),
-      control: true,
-      command: { kind: "compact", focus },
-      priority: "next",
-    });
-    this.flushOutbox(session);
+  /** Compact the context in place. See {@link ContextControl.compact}. */
+  compact(chatId: string, focus?: string): Promise<void> {
+    return this.context.compact(chatId, focus);
   }
 
   /**
@@ -1155,93 +1014,9 @@ export class SessionBroker {
     this.setStatus(session, "idle", { state: "idle" });
   }
 
-  /**
-   * Clear the model's context via the SDK's native `/clear` command — starts the
-   * next turn fresh. The persisted transcript (messages.jsonl) is intentionally
-   * left intact; only the model's working context is reset. A notice records it.
-   */
+  /** Clear the model's context, keeping the transcript. See {@link ContextControl.clearContext}. */
   clearContext(chatId: string): void {
-    const session = this.mustGet(chatId);
-    void this.emit(session, {
-      kind: "notice",
-      id: this.genId(),
-      chatId,
-      ts: this.now(),
-      sessionId: session.sessionId,
-      level: "info",
-      text: "Cleared the model's context (transcript kept).",
-    });
-    if (session.harnessSession && !this.controlTurns(session)) {
-      // Codex has native compaction but no in-thread `/clear`: retire the native
-      // thread and let the next user message create a fresh one. Dispatch's
-      // transcript remains the durable conversation record.
-      this.retireNativeSession(session);
-      return;
-    }
-    // In-band where the runtime has it: the CLI keeps its process and every
-    // MCP server it holds, where a retire-and-respawn would rebuild them all.
-    session.outbox.push({
-      id: this.genId(),
-      text: "/clear",
-      control: true,
-      command: { kind: "clear" },
-      priority: "next",
-    });
-    this.schedule(session);
-  }
-
-  /**
-   * Retire the NATIVE session, keeping the Dispatch chat.
-   *
-   * The next user message spawns a fresh one, which is the only way a change
-   * the provider cannot apply in place (a model on ACP) actually takes effect.
-   * Dispatch's transcript is the durable conversation record, so nothing the
-   * user can see is lost; what goes is the provider-side thread and the cost
-   * baseline that belonged to it — measuring a fresh thread's `total_cost_usd`
-   * against a dead one's total would understate its first turn.
-   *
-   * `clearContext` calls this too, so there is ONE implementation of "retire
-   * the thread" rather than two copies that can drift.
-   */
-  private retireNativeSession(session: LiveSession, why?: string): void {
-    const live = session.harnessSession;
-    if (!live) return;
-    // DELIBERATELY NOT `switching = true`. That flag exists for `onDone` to
-    // consume — it is what makes a stop during a harness/account switch settle
-    // quietly instead of publishing a `done` attention item and a push. This
-    // path never reaches `onDone`: the consumer only calls it while
-    // `session.harnessSession === live` (see the stream loop), and the line
-    // below clears that first. So the flag would never be read, would sit
-    // `true` on a session object that outlives the turn, and would silently
-    // swallow the NEXT genuine session-end notification for that chat.
-    session.harnessSession = undefined;
-    session.started = false;
-    session.sessionId = undefined;
-    this.usage.resetBaseline(session);
-    session.managerGrant?.revoke();
-    session.managerGrant = undefined;
-    void live.dispose();
-    // The retired runtime's in-flight manager waits go with it, as on `stop`.
-    session.abortController?.abort();
-    void this.patchChat(session.chatId, {
-      sessionId: undefined,
-      costBaselineUsd: undefined,
-      tokenBaseline: undefined,
-    });
-    // Said out loud, because a silently restarted session looks like a chat
-    // that forgot what it was doing. `clearContext` emits its own notice before
-    // calling here, so it passes no reason and gets no second one.
-    if (why) {
-      void this.emit(session, {
-        kind: "notice",
-        id: this.genId(),
-        chatId: session.chatId,
-        ts: this.now(),
-        level: "info",
-        text: `Restarted the agent (${why}) — this provider cannot change it on a live session.`,
-      });
-    }
-    this.onTurnEnd(session);
+    this.context.clearContext(chatId);
   }
 
   /** Stop the live subprocess (tree-kill via abort) but keep the chat record. */
@@ -2253,7 +2028,7 @@ export class SessionBroker {
         }
       }
       const appSettings = await this.store.settingsOrNull();
-      const contextTokenLimit = this.compactThreshold(session, appSettings);
+      const contextTokenLimit = this.context.compactThreshold(session, appSettings);
       // What this spawn enforces — see `refreshContextLimit` and `meterWindow`.
       session.compactLimit = contextTokenLimit;
       session.compactWindowHint = appSettings?.autoCompact?.window;
@@ -2977,7 +2752,7 @@ export class SessionBroker {
         if (!ok) this.onTurnError?.(session.chatId, event.result ?? event.limit?.reason, event.limit);
         // `event.ok`, not `ok`: a stopped turn counts as settled for status, but
         // Stop must not be what kicks off an auto-compact turn.
-        await this.compactIfPastThreshold(session, event.ok);
+        await this.context.compactIfPastThreshold(session, event.ok);
         // Paused: settle and park rather than chaining a fresh turn. See
         // `holdsForPause`.
         const holdForPause = this.slots.holdsForPause(session, session.harnessSession?.pending() ?? 0);
