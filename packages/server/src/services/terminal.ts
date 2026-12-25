@@ -75,17 +75,11 @@ import { nanoid } from "nanoid";
 import {
   applyRegistryQuery,
   LOCAL_TERMINAL_BACKEND,
-  TERMINAL_RUN_HOOK_MAX_TIMEOUT_MS,
-  TERMINAL_RUN_HOOK_TIMEOUT_MS,
-  UNREADABLE_TERMINAL_BACKEND_REASON,
   type RegistryQuery,
-  type TerminalAfterRunInfo,
-  type TerminalBackend,
   type TerminalExitReason,
   type TerminalRunEvent,
   type TerminalRunFilter,
   type TerminalRunInFlight,
-  type TerminalBackendFallback,
   type TerminalInfo,
   type TerminalOrigin,
   type TerminalRecord,
@@ -94,22 +88,23 @@ import {
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { logger } from "../log.js";
-import { IDLE_PARTIAL_CHARS, RunOutput, takeLines } from "./run-output.js";
+import { IDLE_PARTIAL_CHARS, takeLines } from "./run-output.js";
 import { outputLost, rowNotSaved } from "./terminal-write-fault.js";
 import { BackgroundEnds } from "./terminal/background.js";
+import { CommandRunner, DEFAULT_STALL_PAUSE_MAX_MS, type CommandDeps } from "./terminal/commands.js";
+import { ShellConnector } from "./terminal/connect.js";
 import { RunsInFlight } from "./terminal/runs.js";
 import {
-  commandWrite, defaultKillTree, defaultSpawnShell, probeLine, shellFlavour,
+  defaultKillTree, defaultSpawnShell, shellFlavour,
   type KillTreeFn, type ShellFlavour, type ShellProcess, type SpawnShell,
 } from "./terminal/shell.js";
-import { ConnectingShell, terminalKey, type InFlightRun, type RunEnd, type Terminal } from "./terminal/state.js";
-import { capitalize, endedPhrase, labelOf, lostRunText, seconds, stallNotice, truncate, unstalled } from "./terminal/text.js";
-import {
-  BACKGROUND_TAIL_LINES, DEFAULT_BACKEND_SPAWN_TIMEOUT_MS, MAX_BACKEND_SPAWN_TIMEOUT_MS,
-  type BackgroundEnd, type RunTerminalArgs, type RunTerminalResult, type TerminalBackendResolution, type TerminalBackendSource,
-  type TerminalLine, type TerminalRanOn, type TerminalServiceOptions,
+import { ConnectingShell, terminalKey, type Terminal } from "./terminal/state.js";
+import { endedPhrase, labelOf, seconds, truncate, unstalled } from "./terminal/text.js";
+import type {
+  BackgroundEnd, RunTerminalArgs, RunTerminalResult, TerminalBackendSource, TerminalLine, TerminalServiceOptions,
 } from "./terminal/types.js";
 
+export { DEFAULT_STALL_PAUSE_MAX_MS } from "./terminal/commands.js";
 export {
   commandWrite, defaultSpawnShell, probeLine, shellFlavour,
   type KillTreeFn, type ShellFlavour, type ShellProcess, type ShellReadable, type ShellStdin, type SpawnShell,
@@ -121,59 +116,9 @@ export {
 } from "./terminal/types.js";
 
 const flushLog = logger("terminals");
-const UNREADABLE_SELECTION = "Dispatch could not read which machine this chat's terminals run on";
-
-/* ------------------------------------------------------------------- markers */
-
-/** A distinctive prefix + a per-run nonce → a marker that can't collide with
- *  real command output. The marker line the shell prints after each command is
- *  `<prefix><nonce>|<exit>|<ok>|<cwd>` (cwd last; a path may itself contain `|`). */
-const SENTINEL_PREFIX = "CMTERMSENTINEL_";
-
-/**
- * How long, in total, transport stalls may pause one command's deadline. A
- * stall is "not given up yet", and a backend whose half-open connection never
- * resolves would otherwise leave the call waiting forever (review on #476).
- */
-export const DEFAULT_STALL_PAUSE_MAX_MS = 600_000;
-
-/** Default per-command timeout (10 min) — a runaway build shouldn't wedge a run. */
-const DEFAULT_TIMEOUT_MS = 600_000;
 
 /** How long a terminal's transcript is kept before the sweep drops it. */
 export const DEFAULT_RETENTION_MS = 7 * 24 * 60 * 60_000;
-
-/** How a run hook ended, as {@link TerminalService.callHook} reports it. */
-type HookOutcome<T> =
-  | { kind: "done"; value: T }
-  | { kind: "threw"; message: string }
-  | { kind: "timeout" }
-  | { kind: "cancelled" }
-  | { kind: "exited" };
-
-/** A hook's notices, minus anything that is not a non-empty string. */
-function cleanNotices(lines: unknown): string[] {
-  if (!Array.isArray(lines)) return [];
-  return lines.filter((l): l is string => typeof l === "string" && l.trim() !== "").map((l) => l.trimEnd());
-}
-
-/**
- * What `afterRun` leaves for the result. The command already ran, so a hook
- * that fails is a NOTICE, never a failed run — but it is said, because it
- * usually means changes the command made over there did not come back.
- */
-function afterNotices(o: HookOutcome<unknown>, label: string, ms: number): string[] {
-  switch (o.kind) {
-    case "done":
-      return cleanNotices((o.value as { notices?: unknown } | undefined)?.notices);
-    case "threw":
-      return [`${label} failed after the command ran: ${o.message}`];
-    case "timeout":
-      return [`${label} did not finish its after-run step within ${Math.round(ms / 1000)}s.`];
-    default:
-      return [];
-  }
-}
 
 /* =============================================================== TerminalService */
 
@@ -197,6 +142,8 @@ export class TerminalService {
   private readonly terminals = new Map<string, Terminal>();
   private readonly inFlight: RunsInFlight;
   private readonly background: BackgroundEnds;
+  private readonly commands: CommandRunner;
+  private readonly connector: ShellConnector;
   /**
    * Rows whose shell this process does not own — restored at boot, or left
    * behind by a shell that has since exited. Readable, not runnable.
@@ -233,6 +180,18 @@ export class TerminalService {
     this.stallPauseMaxMs = Math.max(0, opts.stallPauseMaxMs ?? DEFAULT_STALL_PAUSE_MAX_MS);
     this.inFlight = new RunsInFlight(this.now);
     this.background = new BackgroundEnds(this.terminals, this.now);
+    const { terminals, inFlight, background, backends, now, genId, stallPauseMaxMs, bus, flavour } = this;
+    const record: CommandDeps["record"] = (term, stream, chunk) => this.record(term, stream, chunk);
+    const publishUpdate: CommandDeps["publishUpdate"] = (term) => this.publishUpdate(term);
+    this.commands = new CommandRunner({ terminals, inFlight, background, backends, now, genId, stallPauseMaxMs, record, publishUpdate });
+    this.connector = new ShellConnector({
+      terminals, backends, bus, flavour, record, publishUpdate,
+      spawnLocal: (cwd, chatId, projectId) => this.spawnLocal(cwd, chatId, projectId),
+      onData: (term, stream, chunk) => this.onData(term, stream, chunk),
+      onExit: (term, reason) => this.onExit(term, reason),
+      onStall: (term, info) => this.onStall(term, info),
+      onResume: (term) => this.onResume(term),
+    });
   }
 
   /* --------------------------------------------------------------- run */
@@ -309,7 +268,7 @@ export class TerminalService {
       () =>
         this.locationConflict(term!, name, args.location) ??
         this.backgroundBusy(term!, name) ??
-        this.exec(term!, args),
+        this.commands.exec(term!, args),
     );
     term.queue = run.catch(() => {});
     return run;
@@ -475,746 +434,24 @@ export class TerminalService {
       // The run queue STARTS on the connect, so `run()` — which chains onto
       // `term.queue` — writes nothing until there is a real shell to write to.
       // `connect` never rejects.
-      term.queue = this.connect(term, connecting, ident, cwd, location);
+      term.queue = this.connector.connect(term, connecting, ident, cwd, location);
     } else {
-      this.attach(term, proc);
+      this.connector.attach(term, proc);
     }
 
     this.publishUpdate(term);
     return term;
   }
 
-  /** Wire a live shell's streams into this terminal. */
-  private attach(term: Terminal, proc: ShellProcess): void {
-    term.proc = proc;
-    proc.stdout.on("data", (c) => this.onData(term, "stdout", c.toString()));
-    proc.stderr.on("data", (c) => this.onData(term, "stderr", c.toString()));
-    // On a BACKEND's handle an error is the transport failing, and it usually
-    // arrives BEFORE the `exit` that would have said so — first one wins in
-    // `onExit`, so without a reason here a dropped connection still read as a
-    // quiet `exit=n/a` (review on #476). A local shell keeps the old meaning.
-    const lost = (err: unknown): TerminalExitReason | undefined =>
-      term.backend
-        ? { kind: "transport-lost", detail: err instanceof Error && err.message ? err.message : "the connection failed" }
-        : undefined;
-    proc.on("error", (err) => this.onExit(term, lost(err)));
-    proc.on("exit", (_code, reason) => this.onExit(term, exitReasonOf(reason)));
-    // Only a backend handle emits these; a local child never does, so a local
-    // shell's behaviour is untouched by listening.
-    proc.on("stalled", (info) => this.onStall(term, info));
-    proc.on("resumed", () => this.onResume(term));
-    // stdin is its own emitter: writing to a shell that has already died raises
-    // EPIPE/ERR_STREAM_DESTROYED ASYNCHRONOUSLY, which the try/catch around the
-    // `.write()` calls in `run` cannot see. Unlistened, that 'error' event is an
-    // uncaught exception — a dead terminal would have taken the server with it.
-    proc.stdin.on?.("error", (err) => this.onExit(term, lost(err)));
-  }
+  /* ----------------------------------------------------- plugin machines */
 
-  /**
-   * Resolve which backend this chat's shell belongs on and bring it up there,
-   * falling back to a local shell — loudly — when that is not possible.
-   * Never rejects: it IS the terminal's run queue.
-   */
-  private async connect(
-    term: Terminal,
-    placeholder: ConnectingShell,
-    ident: { chatId: string; projectId?: string },
-    cwd: string,
-    location?: string,
-  ): Promise<void> {
-    // Closed while connecting: `kill()` already took it off the map. Detached
-    // (its backend went away) leaves it ON the map, and that one must end as an
-    // exited shell rather than sit forever behind a placeholder.
-    const abandoned = (): boolean => {
-      if (!placeholder.killed) return false;
-      if (this.terminals.get(term.id) === term) this.onExit(term);
-      return true;
-    };
-    let res: TerminalBackendResolution;
-    try {
-      res = await this.backends!.resolve(ident, location);
-    } catch (err) {
-      // The selection could not be read (a locked or corrupt chat row), so this chat may be
-      // pinned to a sandbox or another OS. Opening a local shell, as this used to, ran the
-      // agent's commands on the host. `location: "local"` never gets here and still works.
-      flushLog.warn("terminal location unreadable, no shell started", { chatId: term.chatId, err });
-      if (!abandoned()) this.cannotStart(term, cwd, "refuse", location, location ?? "", UNREADABLE_SELECTION);
-      return;
-    }
-    if (abandoned()) return;
-    term.placement = res.requested;
-
-    if (!res.backend) {
-      if (res.offline) {
-        this.cannotStart(term, cwd, res.fallback, res.requested, res.label ?? res.requested, res.offline);
-      } else if (res.missing) {
-        const label = res.label ?? res.requested;
-        const named = label === res.requested ? `"${res.requested}"` : `"${res.requested}" (${label})`;
-        this.cannotStart(
-          term,
-          cwd,
-          res.fallback,
-          res.requested,
-          label,
-          res.unreadable
-            ? `the terminal backend ${named} is not one this version can use: ${UNREADABLE_TERMINAL_BACKEND_REASON}`
-            : `the terminal backend ${named} is not installed, or its plugin is switched off`,
-        );
-      } else {
-        this.attach(term, this.spawnLocal(cwd, term.chatId, term.projectId));
-      }
-      return;
-    }
-
-    const backend = res.backend;
-    // The label in force, not the registration's: `updateBackend` renames in place.
-    const label = res.label ?? backend.label;
-    term.location = { backend: backend.id, label, state: "connecting" };
-    this.record(term, "stderr", `[dispatch] Starting a shell on ${label}…`);
-    this.publishUpdate(term);
-
-    const timeoutMs = Math.min(
-      MAX_BACKEND_SPAWN_TIMEOUT_MS,
-      Math.max(1_000, backend.spawnTimeoutMs ?? DEFAULT_BACKEND_SPAWN_TIMEOUT_MS),
-    );
-    let handle: ShellProcess;
-    let remoteCwd: string | undefined;
-    try {
-      const spawned = Promise.resolve().then(
-        () =>
-          backend.spawn({
-            chatId: ident.chatId,
-            projectId: ident.projectId,
-            name: term.name,
-            cwd,
-            repoPath: res.repoPath,
-            ...(res.worktreePath ? { worktreePath: res.worktreePath } : {}),
-            ...(res.branch ? { branch: res.branch } : {}),
-            signal: placeholder.abort.signal,
-          }) as Promise<ShellProcess>,
-      );
-      const raw = await settleWithin(spawned, timeoutMs, placeholder.abort, (cut) => {
-        term.cutConnect = cut;
-      });
-      // A backend reached through another plugin's API goes inert, not
-      // throwing, once that plugin goes down (shared `createPluginMembrane`):
-      // its `spawn` then hands back `undefined`, and reading `.cwd` off that
-      // made the human's notice a TypeError.
-      if (!raw || typeof raw !== "object") throw new Error("it handed back no shell");
-      const declared = (raw as { cwd?: unknown }).cwd;
-      remoteCwd = typeof declared === "string" && declared ? declared : undefined;
-      handle = withoutPid(raw);
-    } catch (err) {
-      term.cutConnect = undefined;
-      if (abandoned()) return;
-      const why = err instanceof Error ? err.message : String(err);
-      // Relabelled while connecting? Say the name the human sees now.
-      const current = term.location?.label ?? label;
-      this.cannotStart(
-        term,
-        cwd,
-        res.fallback ?? backend.fallback,
-        backend.id,
-        current,
-        `${current} could not start a shell: ${why}`,
-      );
-      return;
-    }
-    term.cutConnect = undefined;
-    if (abandoned()) {
-      try {
-        handle.kill();
-      } catch {
-        /* already gone */
-      }
-      return;
-    }
-    term.flavour = backend.shell === "powershell" ? "powershell" : "posix";
-    term.backendId = backend.id;
-    term.backend = backend;
-    if (remoteCwd) term.cwd = remoteCwd;
-    term.location = { backend: backend.id, label: term.location?.label ?? label, state: "ready" };
-    term.notice = res.note;
-    this.attach(term, handle);
-    this.publishUpdate(term);
-  }
-
-  /** The backend could not supply a shell: fall back or refuse, as its policy says. */
-  private cannotStart(
-    term: Terminal,
-    cwd: string,
-    policy: TerminalBackendFallback | undefined,
-    backendId: string | undefined,
-    label: string,
-    reason: string,
-  ): void {
-    if (policy === "refuse" || !backendId) this.refuse(term, backendId, label, reason);
-    else this.fallBack(term, cwd, backendId, label, reason);
-  }
-
-  /**
-   * Start NOTHING in place of a backend that refuses a local fallback, end the
-   * terminal, and say why everywhere {@link fallBack} would. A Mac's
-   * `xcodebuild` or a POSIX `rm -rf` handed to PowerShell on this host is what
-   * it prevents; a refused run costs only a retry. The terminal ends EXITED, so
-   * the next command on its name opens a fresh one and asks the backend again.
-   */
-  private refuse(term: Terminal, backendId: string | undefined, label: string, reason: string): void {
-    const why = backendId ? `${label} never falls back to a shell on the Dispatch host` : "the Dispatch host may be the wrong machine";
-    const text = `${capitalize(reason)}. Nothing was run: ${why}.`;
-    if (backendId) term.location = { backend: backendId, label, state: "failed", error: reason };
-    term.failure = backendId
-      ? `Terminal '${term.name}' did not start on ${label} (\`${backendId}\`): ${reason}. Nothing ran — ` +
-        `${label} does not fall back to a local shell. Run the command again to retry ${label}.`
-      : `Terminal '${term.name}' did not start: ${reason}. Nothing ran. Run the command again to retry.`;
-    this.record(term, "stderr", `[dispatch] ${text}`);
-    this.bus.publish({ type: "notice", chatId: term.chatId, level: "error", text: `Terminal '${term.name}': ${text}` });
-    this.onExit(term);
-  }
-
-  /** Bring up a LOCAL shell in place of the backend the chat asked for, and say so everywhere. */
-  private fallBack(term: Terminal, cwd: string, backendId: string, label: string, reason: string): void {
-    const text = `${capitalize(reason)}. This shell is running LOCALLY on the Dispatch host instead.`;
-    term.flavour = this.flavour;
-    term.location = { backend: backendId, label, state: "fallback", fallback: reason };
-    term.notice =
-      `WARNING: ${text} Commands in terminal '${term.name}' run on this machine, not on ${label}; ` +
-      `close it and open a new one to retry.`;
-    this.record(term, "stderr", `[dispatch] ${text}`);
-    this.bus.publish({
-      type: "notice",
-      chatId: term.chatId,
-      level: "warn",
-      text: `Terminal '${term.name}': ${text}`,
-    });
-    this.attach(term, this.spawnLocal(cwd, term.chatId, term.projectId));
-    this.publishUpdate(term);
-  }
-
-  /**
-   * End every shell a backend is serving — its plugin is going away, and with
-   * it whatever was carrying the stdio. Each says so in its transcript and ends
-   * as an exited shell, so the next command on that name re-resolves (local,
-   * or wherever the chat points now) instead of writing into a dead channel.
-   * Returns how many it ended.
-   */
-  /**
-   * A registered backend's label or status changed. Its shells' rows take the
-   * new label — a renamed machine is the same machine, so nothing is
-   * restarted. And a spawn still waiting on a backend that just went OFFLINE
-   * is cut short now, under its fallback policy, rather than left to time out.
-   * A shell already running there is left alone: its own transport reports
-   * trouble (`stalled`, `exit`), and an offline flag may be wrong about it.
-   */
+  /** A registered backend's label or status changed. */
   backendChanged(backendId: string, change: { label: string; status?: { state: string; detail?: string } }): void {
-    for (const term of this.terminals.values()) {
-      if (term.status !== "live" || term.location?.backend !== backendId) continue;
-      if (term.location.label !== change.label) {
-        term.location = { ...term.location, label: change.label };
-        this.publishUpdate(term);
-      }
-      if (change.status?.state === "offline" && term.location.state === "connecting" && term.cutConnect) {
-        const detail = change.status.detail ? ` (${change.status.detail})` : "";
-        term.cutConnect(`it went offline${detail} while the shell was starting`);
-      }
-    }
+    this.connector.backendChanged(backendId, change);
   }
-
-  detachBackend(backendId: string, reason = "its plugin was switched off"): number {
-    let n = 0;
-    for (const term of [...this.terminals.values()]) {
-      if (term.status !== "live") continue;
-      const connectingThere =
-        term.location?.backend === backendId && term.location.state === "connecting";
-      if (term.backendId !== backendId && !connectingThere) continue;
-      n += 1;
-      // A placeholder's kill only flags it — `connect` ends it. A live handle
-      // whose plugin is gone may never emit `exit`, so end it here, and FIRST:
-      // a handle that does emit on `kill()` would otherwise end it with no
-      // reason. Whatever was running went with the transport, so its outcome
-      // is unknown.
-      const proc = term.proc;
-      if (proc instanceof ConnectingShell) {
-        this.record(term, "stderr", `[dispatch] The terminal backend "${backendId}" went away (${reason}); this shell has ended.`);
-      } else {
-        this.onExit(term, { kind: "transport-lost", detail: `the terminal backend "${backendId}" went away: ${reason}` });
-      }
-      try {
-        proc.kill();
-      } catch {
-        /* the backend may already have torn its transport down */
-      }
-    }
-    return n;
-  }
-
-  /** Write one command + its sentinel probe, and resolve when the marker lands. */
-  private exec(term: Terminal, args: RunTerminalArgs): Promise<RunTerminalResult> {
-    // Taken here, at the run that will actually report back — not when the
-    // shell opened, which for a UI-opened terminal may be long before any
-    // agent ran anything in it.
-    const notice = [term.notice, term.respawnNotice].filter(Boolean).join("\n\n") || undefined;
-    term.notice = undefined;
-    term.respawnNotice = undefined;
-    // No `ranOn`: it ran nowhere, and naming the backend would say it had.
-    if (term.failure) {
-      return Promise.resolve({ output: "", exitCode: null, cwd: term.cwd, error: term.failure });
-    }
-    const run = this.execInner(term, args);
-    const ranOn = this.ranOn(term);
-    return notice || ranOn
-      ? run.then((r) => ({ ...r, ...(notice ? { notice } : {}), ...(ranOn ? { ranOn } : {}) }))
-      : run;
-  }
-
-  /**
-   * Where this shell's commands run, for the result — or undefined on an
-   * install where no backend is in play, so those results stay byte-identical.
-   */
-  private ranOn(term: Terminal): TerminalRanOn | undefined {
-    const loc = term.location;
-    if (!loc) {
-      if (!this.backends?.size) return undefined;
-      return { id: LOCAL_TERMINAL_BACKEND, label: "this machine" };
-    }
-    if (loc.state === "fallback") {
-      return { id: LOCAL_TERMINAL_BACKEND, label: "this machine", fallbackFrom: loc.label };
-    }
-    return { id: loc.backend, label: loc.label };
-  }
-
-  private execInner(term: Terminal, args: RunTerminalArgs): Promise<RunTerminalResult> {
-    if (term.status === "exited") {
-      return Promise.resolve({
-        output: "",
-        exitCode: null,
-        cwd: term.cwd,
-        error: "Terminal has exited.",
-      });
-    }
-    // Only a shell a backend is SERVING has hooks — never a fallback, never a
-    // local shell — and a backend that declares neither takes the very path
-    // every shell took before hooks existed.
-    const backend = term.backend;
-    if (backend?.beforeRun || backend?.afterRun) return this.execHooked(term, args, backend);
-    this.beginRun(term, args.command, { background: Boolean(args.background) });
-    return this.writeAndWait(term, args).then((end) => end.result);
-  }
-
-  /** Mark the shell busy with `command` and echo it into the read-only stream. */
-  private beginRun(term: Terminal, command: string, opts: { runId?: string; background?: boolean } = {}): void {
-    term.busy = true;
-    term.lastCommand = command;
-    term.updatedAt = this.now();
-    const rec: InFlightRun = {
-      runId: opts.runId ?? nanoid(),
-      term,
-      startedAt: term.updatedAt,
-      command,
-      background: opts.background === true,
-      afterPending: false,
-    };
-    term.runId = rec.runId;
-    this.inFlight.add(rec);
-    // The run this shell held before is no longer its current one — over now,
-    // unless its own `afterRun` is still bringing changes back.
-    this.inFlight.settleRuns(term);
-    this.inFlight.emitRun("started", rec);
-    this.publishUpdate(term);
-    // Echo the command into the read-only stream (piped shells don't echo input).
-    this.record(term, "command", command);
-  }
-
-  /**
-   * A run on a shell whose backend has `beforeRun` / `afterRun`.
-   *
-   * `beforeRun` is awaited BEFORE the command is written and its time is not
-   * charged to the command's timeout — the timer in `writeAndWait` only starts
-   * at the write. That is the whole point of the hook over the stdin sniffing a
-   * backend had to do before it existed: a sync that takes a minute used to eat
-   * the command's own deadline, and a sync that FAILED could only print a
-   * warning and let the command run against a stale checkout. Here a refusal
-   * means the command never reaches the shell.
-   */
-  private async execHooked(term: Terminal, args: RunTerminalArgs, backend: TerminalBackend): Promise<RunTerminalResult> {
-    const command = args.command;
-    const label = labelOf(term);
-    const hookMs = Math.min(
-      TERMINAL_RUN_HOOK_MAX_TIMEOUT_MS,
-      Math.max(1_000, backend.runHookTimeoutMs ?? TERMINAL_RUN_HOOK_TIMEOUT_MS),
-    );
-    const base = {
-      runId: nanoid(),
-      chatId: term.chatId,
-      ...(term.projectId ? { projectId: term.projectId } : {}),
-      terminal: term.name,
-      command,
-      cwd: term.cwd,
-      background: Boolean(args.background),
-    };
-    // Before-hook lines, then whatever core said about the run itself (a
-    // stall), then after-hook lines — the order things happened in.
-    const notices: string[] = [];
-    const afterLines: string[] = [];
-    const withNotices = (r: RunTerminalResult): RunTerminalResult => {
-      const all = [...notices, ...(r.notices ?? []), ...afterLines];
-      return all.length ? { ...r, notices: all } : r;
-    };
-    // The SAME id the hooks get, so a backend can pair what `runs()` / `onRun`
-    // report with its own `beforeRun` / `afterRun`.
-    this.beginRun(term, command, { runId: base.runId, background: base.background });
-
-    if (backend.beforeRun) {
-      const before = await this.callHook(term, args.signal, hookMs, true, (signal) =>
-        backend.beforeRun!({ ...base, signal }),
-      );
-      let refusal: string | undefined;
-      if (before.kind === "done") {
-        notices.push(...cleanNotices(before.value?.notices));
-        if (typeof before.value?.refuse === "string") {
-          refusal = before.value.refuse.trim() || `${label} refused to run this command.`;
-        }
-      } else if (before.kind === "threw") {
-        refusal = `${label} could not prepare this command, so it was not run: ${before.message}`;
-      } else if (before.kind === "timeout") {
-        refusal = `${label} did not finish preparing this command within ${Math.round(hookMs / 1000)}s, so it was not run.`;
-      } else {
-        // Nobody is waiting (a session interrupt) or there is no shell left to
-        // write to — the same answers a run gives for those without a hook.
-        this.endRun(term, null);
-        return withNotices({
-          output: "",
-          exitCode: null,
-          cwd: term.cwd,
-          error: before.kind === "cancelled" ? "Cancelled (session interrupted)." : "Terminal has exited.",
-        });
-      }
-      this.recordNotices(term, label, notices);
-      if (refusal !== undefined) {
-        this.record(term, "stderr", `[dispatch] Not run: ${refusal}`);
-        this.endRun(term, null);
-        return withNotices({ output: "", exitCode: null, cwd: term.cwd, error: refusal, refused: true });
-      }
-    }
-
-    // From here the run is not over until its `afterRun` has settled — inline
-    // or detached. Without the hold, a backgrounded or cancelled command freed
-    // the shell at its marker, the run read as ended, and a lock built on it
-    // let a local `pnpm install` start while `afterRun` was still syncing the
-    // command's changes into the same checkout.
-    if (backend.afterRun) this.inFlight.holdRun(base.runId);
-    const release = (): void => this.inFlight.releaseRun(base.runId);
-    const after = backend.afterRun
-      ? (end: RunEnd, callerSignal: AbortSignal | undefined): Promise<string[]> =>
-          this.callHook(term, callerSignal, hookMs, false, (signal) =>
-            backend.afterRun!({
-              ...base,
-              exitCode: end.result.exitCode,
-              durationMs: end.durationMs,
-              outcome: end.outcome as TerminalAfterRunInfo["outcome"],
-              ...(end.outcome === "shell-exited" && end.result.shellExit
-                ? { exitReason: end.result.shellExit }
-                : {}),
-              signal,
-            }),
-          ).then((o) => afterNotices(o, label, hookMs))
-      : undefined;
-    // The tail of a run nobody is waiting on any more — a backgrounded command
-    // ending long after its result went back, or a cancelled one. Its notices
-    // can only go to the transcript.
-    const detached = (end: RunEnd): void => {
-      if (!after) return;
-      void after(end, undefined).then((lines) => {
-        this.recordNotices(term, label, lines);
-        release();
-      });
-    };
-
-    const end = await this.writeAndWait(term, args, { holdBusy: Boolean(after), onLateEnd: detached });
-    if (!after) return withNotices(end.result);
-    // Never written: no `afterRun` will come. Backgrounded: `detached` releases
-    // it when the command really ends.
-    if (end.outcome === "not-written") release();
-    if (end.outcome === "backgrounded" || end.outcome === "not-written") return withNotices(end.result);
-    if (end.outcome === "cancelled") {
-      detached(end);
-      return withNotices(end.result);
-    }
-    const lines = await after(end, args.signal);
-    this.recordNotices(term, label, lines);
-    afterLines.push(...lines);
-    release();
-    if (term.status === "live") this.endRun(term, end.result.exitCode);
-    return withNotices(end.result);
-  }
-
-  /** Free the shell after a hooked run that `writeAndWait` did not free itself. */
-  private endRun(term: Terminal, exitCode: number | null): void {
-    term.busy = false;
-    term.lastExitCode = exitCode;
-    term.updatedAt = this.now();
-    // A shell closed while its hook ran has already told the panel it is gone;
-    // an update now would bring the row back.
-    if (this.terminals.get(term.id) === term) this.publishUpdate(term);
-    else this.inFlight.settleRuns(term);
-  }
-
-  /** A backend's notices, into the transcript a human reads in the Terminals panel. */
-  private recordNotices(term: Terminal, label: string, lines: readonly string[]): void {
-    for (const line of lines) this.record(term, "stderr", `[${label}] ${line}`);
-  }
-
-  /**
-   * Call a run hook and wait for it — but never past `ms`, a cancelled caller,
-   * or (with `stopOnExit`) the shell dying under it. Never rejects. The hook's
-   * signal is aborted whenever core stops waiting for any reason but the hook
-   * settling, so a well-behaved hook stops too.
-   */
-  private callHook<T>(
-    term: Terminal,
-    callerSignal: AbortSignal | undefined,
-    ms: number,
-    stopOnExit: boolean,
-    fn: (signal: AbortSignal) => T | Promise<T>,
-  ): Promise<HookOutcome<T>> {
-    const ctl = new AbortController();
-    return new Promise<HookOutcome<T>>((resolve) => {
-      let done = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const onCancel = (): void => settle({ kind: "cancelled" });
-      const stop = (): void => settle({ kind: "exited" });
-      const settle = (o: HookOutcome<T>): void => {
-        if (done) return;
-        done = true;
-        if (timer) clearTimeout(timer);
-        callerSignal?.removeEventListener("abort", onCancel);
-        if (term.hookStop === stop) term.hookStop = undefined;
-        if (o.kind !== "done" && o.kind !== "threw") ctl.abort();
-        resolve(o);
-      };
-      if (callerSignal?.aborted) return settle({ kind: "cancelled" });
-      if (stopOnExit && term.status === "exited") return settle({ kind: "exited" });
-      timer = setTimeout(() => settle({ kind: "timeout" }), ms);
-      timer.unref?.();
-      callerSignal?.addEventListener("abort", onCancel);
-      if (stopOnExit) term.hookStop = stop;
-      Promise.resolve()
-        .then(() => fn(ctl.signal))
-        .then(
-          (value) => settle({ kind: "done", value }),
-          (err: unknown) => settle({ kind: "threw", message: err instanceof Error ? err.message : String(err) }),
-        );
-    });
-  }
-
-  /**
-   * Write one command + its sentinel probe, and settle when the marker lands
-   * (or the deadline, a cancel, or the shell's exit says to stop waiting).
-   *
-   * The deadline starts HERE, at the write — anything that ran before it (a
-   * backend's `beforeRun`) is not the command's time. `hooked` is only passed
-   * for a shell whose backend has run hooks: `holdBusy` keeps the shell busy
-   * past the marker while `afterRun` is still to come, and `onLateEnd` hears
-   * when a BACKGROUNDED command finally ends.
-   */
-  private writeAndWait(
-    term: Terminal,
-    args: RunTerminalArgs,
-    hooked?: { holdBusy: boolean; onLateEnd: (end: RunEnd) => void },
-  ): Promise<RunEnd> {
-    const command = args.command;
-    const marker = `${SENTINEL_PREFIX}${this.genId()}`;
-    let writtenAt = this.now();
-
-    return new Promise<RunEnd>((resolve) => {
-      let settled = false;
-      let returnedEarly = false;
-      const cleanups: (() => void)[] = [];
-      // Time this command spent with its transport stalled — paused out of
-      // its deadline, and said in the result so a slow run is explained.
-      let stalledMs = 0;
-      let stalledFrom: number | undefined;
-      // Fires when the pause budget runs out mid-stall: the clock restarts.
-      let stallCap: ReturnType<typeof setTimeout> | undefined;
-      let capped = false;
-      const finish = (res: RunTerminalResult, outcome: RunEnd["outcome"]): void => {
-        if (settled) return;
-        settled = true;
-        for (const c of cleanups) c();
-        if (stalledFrom !== undefined) stalledMs += Date.now() - stalledFrom;
-        stalledFrom = undefined;
-        const r =
-          stalledMs > 0 && outcome !== "not-written"
-            ? { ...res, notices: [...(res.notices ?? []), stallNotice(term, stalledMs, capped)] }
-            : res;
-        term.pending = undefined;
-        const bg = term.background;
-        term.background = undefined;
-        // Still busy while `afterRun` has yet to report on a command that is
-        // over (or overran) — the caller frees it once that hook settles.
-        term.busy = Boolean(
-          hooked?.holdBusy && !returnedEarly && (outcome === "finished" || outcome === "timed-out"),
-        );
-        if (typeof r.exitCode === "number" || r.exitCode === null) {
-          term.lastExitCode = r.exitCode;
-        }
-        term.updatedAt = this.now();
-        this.publishUpdate(term);
-        const end: RunEnd = { result: r, outcome, durationMs: this.now() - writtenAt };
-        if (returnedEarly) {
-          if (outcome !== "not-written") {
-            hooked?.onLateEnd(end);
-            if (bg) this.background.backgroundEnded(term, bg, end, output);
-          }
-          return;
-        }
-        resolve(end);
-      };
-
-      const output = args.background ? RunOutput.background(BACKGROUND_TAIL_LINES) : RunOutput.foreground();
-      term.pending = {
-        marker,
-        output,
-        resolve: ({ exitCode, cwd, exited }) => {
-          term.cwd = cwd || term.cwd;
-          // A shell that ended under the command, with the reason its backend
-          // gave. Without one this is what it always was — no exit code, no
-          // error — because a local shell that ran `exit` is not a failure.
-          const reason = exited ? term.exitReason : undefined;
-          finish(
-            {
-              output: output.text(),
-              exitCode,
-              cwd: term.cwd,
-              ...(reason ? { shellExit: reason } : {}),
-              ...(reason && reason.kind !== "exited" ? { error: lostRunText(term, reason) } : {}),
-            },
-            exited ? "shell-exited" : "finished",
-          );
-        },
-        pause: () => {
-          if (stalledFrom !== undefined || settled || capped) return;
-          stalledFrom = Date.now();
-          disarm();
-          stallCap = setTimeout(spendBudget, Math.max(0, this.stallPauseMaxMs - stalledMs));
-          stallCap.unref?.();
-        },
-        resume: () => {
-          if (stalledFrom === undefined || settled) return;
-          if (stallCap) clearTimeout(stallCap);
-          stallCap = undefined;
-          stalledMs += Date.now() - stalledFrom;
-          stalledFrom = undefined;
-          arm();
-        },
-      };
-      // The pause budget is spent while still stalled: count the stall up to
-      // here and let the deadline run again. Any later stall no longer pauses.
-      const spendBudget = (): void => {
-        stallCap = undefined;
-        if (stalledFrom === undefined || settled) return;
-        stalledMs += Date.now() - stalledFrom;
-        stalledFrom = undefined;
-        capped = true;
-        arm();
-      };
-
-      // Timeout: report partial output but keep the shell alive. A background
-      // command has no deadline — never finishing is the point — and both the
-      // timeout and the abort path below would clear `pending`/`background`,
-      // marking the shell free while a dev server is still holding it.
-      //
-      // The deadline PAUSES while the backend's transport is stalled: a remote
-      // blip is not the command being slow, and spending its deadline on one
-      // turned a Wi-Fi hiccup into a "timed out" build that was still fine.
-      const timeoutMs = args.timeoutMs && args.timeoutMs > 0 ? args.timeoutMs : DEFAULT_TIMEOUT_MS;
-      let remaining = timeoutMs;
-      let armedAt = 0;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const arm = (): void => {
-        if (args.background || timer || settled) return;
-        armedAt = Date.now();
-        timer = setTimeout(() => {
-          timer = undefined;
-          finish(
-            {
-              output: output.text(),
-              exitCode: null,
-              cwd: term.cwd,
-              timedOut: true,
-              error: `Command timed out after ${timeoutMs}ms (still running in the background).`,
-            },
-            "timed-out",
-          );
-        }, remaining);
-      };
-      const disarm = (): void => {
-        if (!timer) return;
-        clearTimeout(timer);
-        timer = undefined;
-        remaining = Math.max(0, remaining - (Date.now() - armedAt));
-      };
-      cleanups.push(disarm, () => {
-        if (stallCap) clearTimeout(stallCap);
-      });
-      // Already stalled when it starts: the clock waits for `resumed` (or the
-      // pause budget).
-      if (term.stall) term.pending?.pause?.();
-      else arm();
-
-      // Session abort → stop waiting (shell survives for the next turn).
-      const sig = args.background ? undefined : args.signal;
-      if (sig) {
-        const cancelled = (): RunTerminalResult => ({
-          output: output.text(),
-          exitCode: null,
-          cwd: term.cwd,
-          error: "Cancelled (session interrupted).",
-        });
-        if (sig.aborted) {
-          finish(cancelled(), "not-written");
-          return;
-        }
-        const onAbort = (): void => finish(cancelled(), "cancelled");
-        sig.addEventListener("abort", onAbort);
-        cleanups.push(() => sig.removeEventListener("abort", onAbort));
-      }
-
-      // The probe: the marker line `<marker>|<exit>|<ok>|<cwd>`, in whichever
-      // dialect the shell under this terminal speaks.
-      const probe = probeLine(marker, term.flavour);
-      writtenAt = this.now();
-      try {
-        term.proc.stdin.write(commandWrite(command, term.flavour, !term.wroteCommand, Boolean(args.background)));
-        term.wroteCommand = true;
-        term.proc.stdin.write(probe + "\n");
-      } catch (err) {
-        finish(
-          {
-            output: output.text(),
-            exitCode: null,
-            cwd: term.cwd,
-            error: err instanceof Error ? err.message : String(err),
-          },
-          "not-written",
-        );
-        return;
-      }
-
-      // Backgrounded: hand the caller back the shell NOW. `pending` deliberately
-      // stays armed — when the command does eventually exit, its marker lands,
-      // `finish` runs, and the terminal reports itself free again.
-      if (args.background) {
-        term.background = { command, since: this.now(), notify: args.notifyOnExit !== false };
-        this.publishUpdate(term);
-        returnedEarly = true;
-        resolve({
-          result: { output: "", exitCode: null, cwd: term.cwd, backgrounded: true },
-          outcome: "backgrounded",
-          durationMs: 0,
-        });
-      }
-    });
+  /** End every shell a backend is serving, because its plugin is going away. Returns how many it ended. */
+  detachBackend(backendId: string, reason?: string): number {
+    return this.connector.detachBackend(backendId, reason);
   }
 
   /* ------------------------------------------------------- stream handling */
@@ -1972,83 +1209,3 @@ function filterLines(
   return opts.tail && opts.tail > 0 ? out.slice(-opts.tail) : out.slice();
 }
 
-/**
- * The handle's `exit` reason, if it gave one. Only an object with a known
- * `kind` counts: a real ChildProcess passes the SIGNAL NAME there ("SIGTERM"),
- * and reading that as a reason would turn every local shell's death into a
- * failed command.
- */
-function exitReasonOf(raw: unknown): TerminalExitReason | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const { kind, detail } = raw as { kind?: unknown; detail?: unknown };
-  if (kind !== "exited" && kind !== "transport-lost" && kind !== "killed") return undefined;
-  return typeof detail === "string" && detail.trim() ? { kind, detail: detail.trim() } : { kind };
-}
-
-/**
- * A backend handle re-shaped so it CANNOT carry a pid. Core reads `pid` as a
- * local process it may tree-kill and walk the process table under; a remote
- * shell's number would name some unrelated process on this machine.
- */
-function withoutPid(h: ShellProcess): ShellProcess {
-  return {
-    stdin: h.stdin,
-    stdout: h.stdout,
-    stderr: h.stderr,
-    kill: (signal?: string) => h.kill(signal),
-    // Every event passes through — `stalled` / `resumed` included, which a
-    // backend's handle emits through this same `on`.
-    on: ((event: "exit" | "error" | "stalled" | "resumed", listener: (...args: never[]) => void) => {
-      h.on(event as "exit", listener as (code: number | null) => void);
-    }) as ShellProcess["on"],
-  };
-}
-
-/**
- * `p`, or a rejection once `ms` passes or `abort` fires. Either way the
- * signal is aborted so the backend can stop provisioning, and a handle that
- * arrives LATE is killed rather than leaked — the terminal has already moved
- * on to a local shell and nothing else holds a reference to it.
- */
-function settleWithin(
-  p: Promise<ShellProcess>,
-  ms: number,
-  abort: AbortController,
-  /** Handed a way to give up early, with a reason — the backend went offline. */
-  onCut?: (cut: (why: string) => void) => void,
-): Promise<ShellProcess> {
-  return new Promise<ShellProcess>((resolve, reject) => {
-    let done = false;
-    const giveUp = (why: string): void => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      abort.signal.removeEventListener("abort", onAbort);
-      if (!abort.signal.aborted) abort.abort();
-      reject(new Error(why));
-    };
-    const onAbort = (): void => giveUp("the terminal was closed while connecting");
-    const timer = setTimeout(() => giveUp(`no shell after ${Math.round(ms / 1000)}s`), ms);
-    timer.unref?.();
-    abort.signal.addEventListener("abort", onAbort);
-    // A handle that lands after a cut is killed below, like one after the timeout.
-    onCut?.(giveUp);
-    p.then(
-      (h) => {
-        if (done) {
-          try {
-            h.kill();
-          } catch {
-            /* nothing to leak */
-          }
-          return;
-        }
-        done = true;
-        clearTimeout(timer);
-        abort.signal.removeEventListener("abort", onAbort);
-        resolve(h);
-      },
-      (err: unknown) => giveUp(err instanceof Error ? err.message : String(err)),
-    );
-  });
-}
