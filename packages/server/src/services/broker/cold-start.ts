@@ -1,5 +1,5 @@
-/** Stopping a turn whose process is still being started, or is still opening its conversation. */
-import type { Chat, ChatMessage } from "@dispatch/shared";
+/** A turn whose process is still being started or still opening its conversation, and what the next start resumes. */
+import { isConversationGone, type Chat, type ChatMessage, type HarnessEvent } from "@dispatch/shared";
 import type { EventBus } from "../../bus.js";
 import { logger } from "../../log.js";
 import type { LiveSession } from "./live-session.js";
@@ -33,6 +33,56 @@ export function beginOpening(session: LiveSession): void {
   session.resumeSessionId = undefined;
   session.forkAtUuid = undefined;
   session.fork = false;
+}
+
+/**
+ * Whether an event shows that the conversation is open. Goose reports usage while
+ * it reloads one, and Claude fails the turn when it cannot open one, then exits.
+ */
+export function showsOpen(event: HarnessEvent): boolean {
+  return event.type !== "usage" && event.type !== "notice" && !(event.type === "turn-end" && !event.ok);
+}
+
+/**
+ * The runtime is gone, by itself or because its session was ended. The next start
+ * resumes what this one had open, or was to open: `beginOpening` took that off the
+ * session and nothing put it back, so the message after a crash began a new
+ * conversation, in a chat that looked the same as before.
+ */
+export function runtimeEnded(session: LiveSession, deps: StopStartDeps, err?: unknown): void {
+  const { harnessSession: live, opening } = session;
+  session.harnessSession = undefined;
+  session.opening = undefined;
+  // So is the catalogue it owed a refresh on.
+  session.pendingPolicyRestart = false;
+  if (!live) return;
+  if (isConversationGone(err)) {
+    forgetConversation(session, deps);
+    return tell(session, deps, "warn", GONE);
+  }
+  if (!opening) {
+    session.resumeSessionId = session.sessionId;
+    return;
+  }
+  const { sent, ...from } = opening;
+  // Also the way out for a conversation that can never be opened: without it, every message would fail.
+  if (sent.some((item) => item.command?.kind === "clear")) return forgetConversation(session, deps);
+  Object.assign(session, from);
+  if (from.resumeSessionId && !session.stopping) tell(session, deps, "info", KEPT);
+}
+
+const GONE =
+  "The agent's conversation for this chat no longer exists, so it could not be continued. Your next message starts a " +
+  "new one. The transcript is still here, but the agent does not remember it.";
+const KEPT =
+  "The agent ended before it had opened this chat's conversation, so your message did not reach it. The chat has kept " +
+  "its conversation: send the message again to continue it. If this keeps happening, \"Clear context\" starts a new one.";
+
+function tell(session: LiveSession, deps: StopStartDeps, level: "info" | "warn", text: string): void {
+  // After the error it explains, which is written later in this same tick.
+  queueMicrotask(() => {
+    void deps.emit({ kind: "notice", id: deps.genId(), chatId: session.chatId, ts: deps.now(), level, text });
+  });
 }
 
 /**
@@ -105,8 +155,7 @@ export function stopStart(session: LiveSession, deps: StopStartDeps): true {
 
 /**
  * Drop what a chat was still going to send, as its session ends. A runtime that
- * is still opening its conversation, or ended while it was, has not run what it
- * was given either.
+ * is still opening its conversation has not run what it was given either.
  *
  * A session that had already ended keeps its messages for the next start. Not a
  * clear: a switch to another account and a shutdown both throw the session away.
@@ -128,6 +177,7 @@ function forgetConversation(session: LiveSession, deps: Pick<StopStartDeps, "usa
   session.resumeSessionId = undefined;
   session.forkAtUuid = undefined;
   session.fork = false;
+  session.opening = undefined; // Or the runtime's end would put it all back.
   deps.usage.resetBaseline(session);
   // Chained, for a shutdown to wait for: the next run resumes whatever the record names.
   session.writeChain = session.writeChain

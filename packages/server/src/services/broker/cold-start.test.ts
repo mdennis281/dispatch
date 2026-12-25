@@ -5,7 +5,7 @@
 import { access, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PROVIDER_UNAVAILABLE, providerFor, type Chat, type HarnessKind } from "@dispatch/shared";
+import { PROVIDER_UNAVAILABLE, providerFor, runtimeDeath, type Chat, type HarnessKind } from "@dispatch/shared";
 import { HarnessRegistry } from "../../harness/index.js";
 import { bundledSkills } from "../bundled-skills.js";
 import { skillsTargetDir } from "../skill-materializer.js";
@@ -306,6 +306,144 @@ describe("ending a session whose process is still starting", () => {
     await t.finish("c1");
     await t.broker.stop("c1");
     await expect.poll(copied).toEqual([]);
+  });
+});
+
+/** Nothing put the conversation back, so the next message began a new one, in a chat that looked the same as before. */
+describe("a runtime that dies by itself", () => {
+  const init = { type: "init", sessionId: "s1", model: "m" } as const;
+  const failed = { type: "turn-end", ok: false, subtype: "error_during_execution" } as const;
+  /** Send "one" to a chat and wait until its runtime has it. The chat rests on the conversation "old" unless told otherwise. */
+  async function sentOne(chat: Partial<Chat> = { sessionId: "old" }, before: () => unknown = () => {}) {
+    t = await scriptedBroker();
+    t.broker.resume(await t.store.saveChat({
+      id: "c1", projectId: "p1", title: "Untitled", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+      worktrees: [], prs: [], createdAt: 1, ...chat,
+    } as unknown as Chat));
+    await before();
+    await t.broker.sendMessage("c1", "one");
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(() => sent().length).toBeGreaterThan(0);
+  }
+  /** What the next message is started with, once the chat has settled from the death. */
+  async function next() {
+    await expect.poll(() => ["error", "done"].includes(t.broker.getStatus("c1")!)).toBe(true);
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(2);
+    await expect.poll(sent).toEqual(["two"]);
+    const { resumeSessionId, fork, forkAtId } = t.specs[1]!;
+    return { resumeSessionId, fork, forkAtId };
+  }
+  const notices = async () => (await t.rows("c1")).flatMap((r) => (r.kind === "notice" ? [r.text] : []));
+  const crash = new Error("process exited with code 1");
+
+  it.each([
+    ["with an error", () => t.runtime().die(crash)],
+    // Claude does this when it cannot open the conversation: a failed turn, and only then the exit.
+    ["after failing the turn", () => (t.runtime().emit(failed), t.runtime().die(crash))],
+    // And Goose this.
+    ["after a notice and a failed turn, without a word", () => (t.runtime().emit({ type: "notice", level: "error", text: "closed" }, failed), t.runtime().die())],
+    ["without a word", () => t.runtime().die()],
+  ])("%s, before its conversation is open: the next message picks the conversation up", async (_how, die) => {
+    await sentOne();
+    die();
+    expect(await next()).toMatchObject({ resumeSessionId: "old", fork: false });
+    expect((await notices()).filter((text) => /has kept its conversation.*Clear context/s.test(text))).toHaveLength(1);
+  });
+
+  it("and says why before it says the conversation is kept", async () => {
+    await sentOne();
+    t.runtime().die(crash);
+    await expect.poll(notices).toHaveLength(2);
+    expect((await notices())[0]).toBe("Session error: process exited with code 1");
+  });
+
+  it("on the way to a rollback: the next message still goes to the rolled-back conversation", async () => {
+    await sentOne({ sessionId: "old" }, () => t.broker.fork("c1", "uuid-1"));
+    t.runtime().die(crash);
+    expect(await next()).toEqual({ resumeSessionId: "old", fork: true, forkAtId: "uuid-1" });
+  });
+
+  it("while it opened a rollback that is then stopped by hand: the same", async () => {
+    await sentOne({ sessionId: "old" }, () => t.broker.fork("c1", "uuid-1"));
+    await t.broker.stop("c1");
+    expect(await next()).toEqual({ resumeSessionId: "old", fork: true, forkAtId: "uuid-1" });
+    expect(await notices()).toEqual([]);
+  });
+
+  it.each([["with an error", crash], ["without a word", undefined]])("%s, after its conversation was open: the same, for the one it had open", async (_how, err) => {
+    await sentOne();
+    t.runtime().emit(init);
+    await expect.poll(async () => (await t.store.getChat("c1"))!.sessionId).toBe("s1");
+    t.runtime().die(err);
+    expect(await next()).toMatchObject({ resumeSessionId: "s1", fork: false });
+    expect((await notices()).filter((text) => /conversation/.test(text))).toEqual([]);
+  });
+
+  it("because the conversation no longer exists: says so, and the next message starts a new one", async () => {
+    await sentOne({ sessionId: "old", costBaselineUsd: 3 });
+    t.runtime().emit(failed);
+    t.runtime().die(runtimeDeath("No conversation found with session ID: old", /No conversation found/));
+    expect(await next()).toMatchObject({ resumeSessionId: undefined, fork: false });
+    const told = await notices();
+    expect(told).toHaveLength(2);
+    expect(told[1]).toMatch(/no longer exists.*next message starts a new one/s);
+    const saved = (await t.store.getChat("c1"))!;
+    expect([saved.sessionId, saved.costBaselineUsd]).toEqual([undefined, undefined]);
+  });
+
+  it("with no conversation to lose: only the error is reported", async () => {
+    await sentOne({});
+    t.runtime().die(crash);
+    expect(await next()).toMatchObject({ resumeSessionId: undefined });
+    expect(await notices()).toEqual(["Session error: process exited with code 1"]);
+  });
+
+  it("does not bring back a conversation that was cleared while it was being opened, when the next start fails", async () => {
+    await sentOne();
+    // Codex: the clear ends the runtime at once.
+    t.broker.clearContext("c1");
+    vi.spyOn(t.broker as unknown as { buildOptions: () => Promise<never> }, "buildOptions").mockRejectedValueOnce(new Error("setup failed"));
+    await t.broker.sendMessage("c1", "lost");
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("error");
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(2);
+    expect(t.specs[1]!.resumeSessionId).toBeUndefined();
+  });
+
+  it("nor one that was cleared under a pause, when the session is ended", async () => {
+    t = await scriptedBroker({ capabilities: { controlTurns: true } });
+    t.broker.resume(await t.store.saveChat({
+      id: "c1", projectId: "p1", title: "Untitled", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+      sessionId: "old", worktrees: [], prs: [], createdAt: 1,
+    } as unknown as Chat));
+    await t.broker.sendMessage("c1", "one");
+    await expect.poll(() => t.specs.length).toBe(1);
+    await t.broker.pauseAll(async () => {
+      t.broker.clearContext("c1");
+      await t.broker.stop("c1");
+    });
+    expect(t.broker.getSession("c1")!.sessionId).toBeUndefined();
+    t.broker.resumeAll();
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(2);
+    expect(t.specs[1]!.resumeSessionId).toBeUndefined();
+  });
+
+  // The way out when a conversation can never be opened again: without it every message would fail.
+  it("before it ran a cleared context: the next message starts a new conversation", async () => {
+    await sentOne();
+    t.runtime().die(crash);
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("error");
+    t.broker.clearContext("c1");
+    await expect.poll(() => t.specs.length).toBe(2);
+    await expect.poll(sent).toEqual(["/clear"]);
+    t.runtime().die(crash);
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("error");
+    await expect.poll(async () => (await t.store.getChat("c1"))!.sessionId).toBeUndefined();
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(3);
+    expect(t.specs[2]!.resumeSessionId).toBeUndefined();
   });
 });
 
