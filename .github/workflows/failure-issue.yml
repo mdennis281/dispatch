@@ -87,6 +87,33 @@ jobs:
             | awk '!seen[$0]++' \
             | head -n 40 || true)"
 
+          # A runner that is stopped mid-job leaves its step `cancelled`, not
+          # `failure`, and the report used to blame the last merge for it (#743:
+          # an OS upgrade restarted the runner service). `--log-failed` cannot
+          # be trusted to show it: depending on the shape of the log archive it
+          # returns either nothing or the whole job log, so ask the raw job log.
+          # The shutdown's own lines are not a real failure, but anything else
+          # in the excerpt is, and a test that failed first is still the thing
+          # to fix. The log goes through a variable, not a pipe: `grep -q` exits
+          # on its first match, and `pipefail` would turn the SIGPIPE that gives
+          # `gh` into "not found".
+          runner_died=""
+          real="$(grep -vE '^##\[error\](The runner has received a shutdown signal|The operation was canceled)' \
+            <<<"$excerpt" || true)"
+          if [ -z "$real" ]; then
+            job_ids="$(gh run view "$RUN_ID" --json jobs \
+              --jq '.jobs[] | select(.conclusion == "failure") | .databaseId' \
+              2>/dev/null || true)"
+            for id in $job_ids; do
+              log="$(gh api "repos/$GH_REPO/actions/jobs/$id/logs" 2>/dev/null || true)"
+              if grep -qE '^[0-9T:.-]+Z ##\[error\]The runner has received a shutdown signal' <<<"$log"; then
+                runner_died="yes"
+                excerpt="The runner was shut down while the job was running. No test or build step reported a failure."
+                break
+              fi
+            done
+          fi
+
           # What could have broken it: everything merged since this workflow last
           # passed. `@` is dropped because a commit title naming a package such as
           # `@types/node` would otherwise notify whoever holds that login.
@@ -107,6 +134,30 @@ jobs:
             note="Promote tests a release tag, which can be older than these. Rule out any merged after the tag in the run's \"resolve target\" job."
           fi
 
+          if [ -n "$runner_died" ]; then
+            next="$(cat <<EOF
+          ### Who fixes it
+          Probably not a merge: the machine running the job stopped it. Do not hand this to the chat behind the last PR.
+
+          1. Find what stopped the runner: read the system journal on the runner named at the top of the job log, at the time the log ends. A package upgrade, a reboot and running out of memory are the usual causes. A GitHub-hosted runner has no journal to read: skip to step 3.
+          2. Fix that on the runner. If the journal shows the job itself did it, it is a code problem after all.
+          3. If no later run has covered this commit, re-run the failed jobs.
+          EOF
+          )"
+          else
+            next="$(cat <<EOF
+          ### Who fixes it
+          Delegate the fix to the chat that broke it. It already has the context.
+
+          1. Find the change that caused this. The merges below are the suspects.
+          2. Find the chat that opened that PR: \`chat_find\` with the PR number.
+          3. Send it this issue's number and what broke, with \`chat_send\`. It fixes it in a new PR whose description says \`Fixes #N\`, N being this issue.
+
+          Fix it yourself only if no chat owns the cause: a flaky test, a runner problem, or a chat that no longer exists.
+          EOF
+          )"
+          fi
+
           body="$(cat <<EOF
           **$WORKFLOW** failed on \`$BRANCH\` @ \`${SHA:0:12}\` (event: \`$EVENT\`, attempt $ATTEMPT).
 
@@ -121,14 +172,7 @@ jobs:
           ${excerpt:-(no error lines found in the failed logs — see the run)}
           \`\`\`
 
-          ### Who fixes it
-          Delegate the fix to the chat that broke it. It already has the context.
-
-          1. Find the change that caused this. The merges below are the suspects.
-          2. Find the chat that opened that PR: \`chat_find\` with the PR number.
-          3. Send it this issue's number and what broke, with \`chat_send\`. It fixes it in a new PR whose description says \`Fixes #N\`, N being this issue.
-
-          Fix it yourself only if no chat owns the cause: a flaky test, a runner problem, or a chat that no longer exists.
+          $next
 
           ### Merged since the last passing run
           ${suspects:-_(none listed: no new merges, no earlier passing run, or the lookup failed)_}
