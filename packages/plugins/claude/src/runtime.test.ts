@@ -50,8 +50,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   versions.clear();
-  await removeTemp(dir);
-  await removeTemp(home);
+  await Promise.all([removeTemp(dir), removeTemp(home)]);
 });
 
 describe("bundledVersion", () => {
