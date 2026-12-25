@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { Chat, WorkflowRun, WorkflowWithLastRun, WorkflowInput } from "@dispatch/shared";
 import { usePanels } from "../../stores/panels.js";
+import { refreshRuns } from "../../stores/projectLoads.js";
 import { useProjects } from "../../stores/projects.js";
 import { api } from "../../lib/api.js";
 import { useView } from "../../stores/view.js";
@@ -340,15 +341,9 @@ export function GithubActionsSection({ chat }: { chat: Chat }) {
     // History is showing and fold it into the store.
     if (view === "history") {
       jobs.push(
-        api.github
-          .runs(projectId, { limit: 20 })
-          .then((rs) => {
-            const upsert = usePanels.getState().upsertRun;
-            for (const r of rs) upsert(r);
-          })
-          .catch(() => {
-            /* stale history is better than a blanked list on a gh hiccup */
-          }),
+        refreshRuns(projectId).catch(() => {
+          /* stale history is better than a blanked list on a gh hiccup */
+        }),
       );
     }
     void Promise.allSettled(jobs).finally(() => setLoading(false));

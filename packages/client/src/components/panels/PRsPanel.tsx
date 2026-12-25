@@ -28,12 +28,12 @@ import type {
   ReviewDecision,
 } from "@dispatch/shared";
 import { usePanels } from "../../stores/panels.js";
+import { refreshPr } from "../../stores/projectLoads.js";
 import { usePrReviewAgent } from "../../stores/prs.js";
 import { ReviewAgentChip, ReviewerProblemNotice } from "../pr/ReviewAgentChip.js";
 import { checkIsFailing, checksVerdict, summarizeChecks } from "../pr/checks.js";
 import { reviewVerdict } from "../pr/reviewDecision.js";
 import { actions } from "../../lib/actions.js";
-import { api } from "../../lib/api.js";
 import { worktreeMatchesChat } from "./panelBus.js";
 import { GithubActionsSection } from "./GithubActionsPanel.js";
 import { Chip, type Tone } from "../ui/Chip.js";
@@ -82,8 +82,7 @@ function usePrDetailSync(projectId: string, primary: PRInfo | undefined) {
     if (prNumber == null) return;
     setRefreshing(true);
     try {
-      const detail = await api.github.prDetail(projectId, prNumber);
-      if (detail) usePanels.getState().upsertPr(detail);
+      await refreshPr(projectId, prNumber);
     } catch {
       /* best-effort — a failed gh read just keeps the last-known status */
     } finally {
