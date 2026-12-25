@@ -15,11 +15,12 @@
  * team decision on one machine.
  */
 import { GLOBAL_PROJECT_ID, MANAGER_SERVER_NAMES } from "@dispatch/shared";
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { FastifyInstance } from "fastify";
 import type { McpCatalog, Project } from "@dispatch/shared";
 import { buildApp } from "../app.js";
@@ -599,6 +600,17 @@ describe("GET /api/projects/:projectId/mcp", () => {
 });
 
 describe("PUT /api/projects/:projectId/mcp/:name/enabled", () => {
+  // The catalog that comes back lists the tools of every server that is on, and
+  // Playwright is a real one: pinning it on started it. What these cases are
+  // about is which servers are on, so none gets past being asked to start.
+  const start = vi.spyOn(StdioClientTransport.prototype, "start");
+  beforeEach(() => {
+    start.mockReset().mockRejectedValue(new Error("no MCP server starts in this suite"));
+  });
+  afterAll(() => {
+    start.mockRestore();
+  });
+
   /** A live app with one project rooted at a real temp dir. */
   async function setup(): Promise<{ projectId: string; repo: string; sourceDir: string }> {
     dir = await mkdtemp(join(tmpdir(), "cm-mcp-toggle-"));
@@ -712,6 +724,9 @@ describe("PUT /api/projects/:projectId/mcp/:name/enabled", () => {
     // …and it takes effect: the auto-gate said off, the pin says on.
     const pw = (res.json() as McpCatalog).servers.find((s) => s.name === "playwright")!;
     expect(pw.enablement).toMatchObject({ app: true, byDefault: false, effective: true });
+    // On means asked for its tools. An off one is never started.
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(pw).toMatchObject({ status: "error", error: "no MCP server starts in this suite" });
   });
 
   it("clears a pin with null and inherits again", async () => {
