@@ -9,7 +9,6 @@ import {
   MessagesSquare,
   RefreshCw,
   AlertTriangle,
-  Loader2,
   Pencil,
   Trash2,
   Eye,
@@ -58,6 +57,9 @@ import {
 import { TranscriptSearch } from "./TranscriptSearch.js";
 import { useChatRename } from "./useChatRename.js";
 import { transcriptView } from "./transcriptView.js";
+import { OLDER_SKELETON_PX, TranscriptSkeleton } from "./TranscriptSkeleton.js";
+import { ITEMS_ATTR } from "./transcriptMotion.js";
+import { useTranscriptMotion } from "./useTranscriptMotion.js";
 import { useChatMessages, useChatPage, useMessages } from "../../stores/messages.js";
 import { loadExemptions, loadOlderMessages, reloadChatMessages } from "../../stores/index.js";
 import { useChats } from "../../stores/chats.js";
@@ -101,7 +103,7 @@ function workingLabelFor(a: AgentActivity | undefined): string {
  * older page is fetched. Generous enough that the page usually lands before
  * they actually arrive at the top.
  */
-const OLDER_PAGE_TRIGGER_PX = 400;
+const OLDER_PAGE_TRIGGER_PX = 400 + OLDER_SKELETON_PX;
 
 /**
  * Cap on pages fetched back-to-back while the reader sits at the top without
@@ -114,7 +116,7 @@ const MAX_CHAINED_PAGES = 8;
 /** Stable empty array so the selector doesn't hand back a new [] every render. */
 const EMPTY_EXEMPTIONS: WorkflowExemption[] = [];
 
-/** Shared frame for the three "nothing to show" states below. */
+/** Shared frame for the two "nothing to show" states below. */
 function TranscriptPlaceholder({
   icon,
   title,
@@ -141,23 +143,6 @@ function EmptyTranscript() {
     <TranscriptPlaceholder icon={<MessagesSquare />} title="No messages yet">
       <p className="text-xs text-muted">Send a message below to start the turn.</p>
     </TranscriptPlaceholder>
-  );
-}
-
-/**
- * The transcript request is in flight.
- *
- * Worth its own state rather than falling back to {@link EmptyTranscript}:
- * under the load that makes this fetch slow, the empty state would flash
- * "No messages yet" at someone whose history is about to appear — and it reads
- * as a verdict, not as a wait.
- */
-function LoadingTranscript() {
-  return (
-    <TranscriptPlaceholder
-      icon={<Loader2 className="animate-spin" />}
-      title="Loading transcript…"
-    />
   );
 }
 
@@ -231,7 +216,7 @@ export function ChatView({ chat }: { chat: Chat }) {
   // The live-browser badge and "Watch live" read this; it fetches only the
   // probe, never a frame.
   useBrowserProbe(chat.id);
-  const { hasMore, loadingOlder, load } = useChatPage(chat.id);
+  const { hasMore, loadingOlder, load, loaded } = useChatPage(chat.id);
   const activity = useChats((s) => s.activity[chat.id]);
   const prSettled = useChats((s) => s.prSettled[chat.id] ?? false);
   const exemptions = useChats((s) => s.exemptions[chat.id] ?? EMPTY_EXEMPTIONS);
@@ -253,6 +238,7 @@ export function ChatView({ chat }: { chat: Chat }) {
   const [atBottom, setAtBottom] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [loadingSearchHistory, setLoadingSearchHistory] = useState(false);
+  const columnRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
@@ -424,7 +410,8 @@ export function ChatView({ chat }: { chat: Chat }) {
   }, []);
 
   // Switching chats: snap to the latest and reset the follow + header-edit state.
-  useEffect(() => {
+  // Before paint, because useTranscriptMotion (below) measures the result.
+  useLayoutEffect(() => {
     atBottomRef.current = true;
     setAtBottom(true);
     rename.cancel();
@@ -540,6 +527,15 @@ export function ChatView({ chat }: { chat: Chat }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-check per loaded window
   }, [chat.id, hasMore, loadingOlder, messages]);
 
+  // A chat switch re-anchors: the new transcript's first row isn't a "prepend".
+  // Before the restore below, which would otherwise act on an anchor taken for a
+  // page the PREVIOUS chat was still loading, and open this one mid-history.
+  useLayoutEffect(() => {
+    firstRowIdRef.current = undefined;
+    anchorRef.current = null;
+    autoChainRef.current = 0;
+  }, [chat.id]);
+
   // Prepending rows above the viewport shifts everything down by the new
   // content's height; without this the reader gets yanked back to the top on
   // every page (and on iOS, which has no native scroll anchoring before Safari
@@ -548,12 +544,10 @@ export function ChatView({ chat }: { chat: Chat }) {
     const firstId = messages[0]?.id;
     const prevFirstId = firstRowIdRef.current;
     firstRowIdRef.current = firstId;
-    if (!prevFirstId || firstId === prevFirstId) {
-      // A page that failed or came back empty never changes the first row. Drop
-      // its anchor, or a later trim (which does) would "restore" to it.
-      if (!loadingOlder) anchorRef.current = null;
-      return;
-    }
+    // Still waiting. A page that came back empty never changes the first row but
+    // does restore: it takes the loader grid away from above the reader. Either
+    // way the anchor is spent, or a later trim would "restore" to it.
+    if (!prevFirstId || (firstId === prevFirstId && loadingOlder)) return;
     const el = scrollRef.current;
     const anchor = anchorRef.current;
     anchorRef.current = null;
@@ -578,20 +572,30 @@ export function ChatView({ chat }: { chat: Chat }) {
     el.scrollTop = next;
   }, [messages, loadingOlder]);
 
-  // A chat switch re-anchors: the new transcript's first row isn't a "prepend".
-  useEffect(() => {
-    firstRowIdRef.current = undefined;
-    anchorRef.current = null;
-    autoChainRef.current = 0;
-  }, [chat.id]);
-
   // Which body the pane shows, and whether a failure needs saying beside the
   // rows. Extracted and unit-tested — see `transcriptView.ts` for the two cases
   // that were wrong when this logic lived inline here.
-  const { view, banner: failedBanner } = transcriptView({
+  const {
+    view,
+    banner: failedBanner,
+    partial,
+  } = transcriptView({
     rowCount: messages.length + ghostCount,
     running,
     load,
+    loaded,
+  });
+
+  /** The first page is still on its way, with or without rows that beat it here. */
+  const awaitingMessages = view === "loading" || partial;
+
+  const leavingMessages = useTranscriptMotion({
+    chatId: chat.id,
+    scrollRef,
+    columnRef,
+    awaiting: awaitingMessages,
+    loadingOlder,
+    pin: followBottom,
   });
 
   return (
@@ -862,10 +866,23 @@ export function ChatView({ chat }: { chat: Chat }) {
       {/* transcript */}
       <div className="relative min-h-0 flex-1">
         <ScrollArea ref={scrollRef} onScroll={onScroll} data-transcript className="h-full">
-          <div className="mx-auto max-w-[860px] py-2">
-            {view === "loading" ? (
-              <LoadingTranscript />
-            ) : view === "failed" ? (
+          <div
+            ref={columnRef}
+            className={cn(
+              "mx-auto max-w-[860px] py-2",
+              // The skeleton takes the spare height, so it needs a column with some.
+              awaitingMessages && "flex min-h-full flex-col",
+            )}
+          >
+            {/* One place for both states: a row arriving turns "loading" into
+                "partial", and a second loader mounting there blinked. */}
+            {awaitingMessages && (
+              <TranscriptSkeleton size="fill" active>
+                <Spinner size={11} />
+                {partial ? "Loading the rest of the messages…" : "Loading messages…"}
+              </TranscriptSkeleton>
+            )}
+            {view === "loading" ? null : view === "failed" ? (
               <FailedTranscript onRetry={() => void reloadChatMessages(chat.id)} />
             ) : view === "empty" ? (
               <EmptyTranscript />
@@ -879,8 +896,8 @@ export function ChatView({ chat }: { chat: Chat }) {
                     scrollTop 0 the browser emits no scroll event however hard you
                     scroll up, so an explicit control is the one affordance that
                     can never leave the reader stranded at the top. */}
-                {hasMore && (
-                  <div className="flex justify-center py-3">
+                {hasMore && !partial && (
+                  <TranscriptSkeleton size="older" active={loadingOlder}>
                     <button
                       onClick={loadOlderNow}
                       disabled={loadingOlder}
@@ -895,10 +912,11 @@ export function ChatView({ chat }: { chat: Chat }) {
                         "Load earlier messages"
                       )}
                     </button>
-                  </div>
+                  </TranscriptSkeleton>
                 )}
                 <div
                   ref={transcriptRef}
+                  {...{ [ITEMS_ATTR]: "" }}
                   className="flex flex-col divide-y divide-line-soft/70"
                   onCopy={(e) => clampSelectionToMessage(e.currentTarget)}
                 >
@@ -915,6 +933,7 @@ export function ChatView({ chat }: { chat: Chat }) {
             )}
           </div>
         </ScrollArea>
+        {leavingMessages}
 
         {!atBottom && (
           <button

@@ -24,9 +24,15 @@ export interface ChatPage {
    * `failed` is only reached once the retries in `ensureChatMessages` are spent.
    */
   load: "idle" | "loading" | "ready" | "failed";
+  /**
+   * The newest page has landed at least once, so any rows held are a whole
+   * window and not just the live rows that beat it here. A reconnect re-reads
+   * the page, and `load: "loading"` alone made that look like a first load.
+   */
+  loaded: boolean;
 }
 
-const DEFAULT_PAGE: ChatPage = { hasMore: false, loadingOlder: false, load: "idle" };
+const DEFAULT_PAGE: ChatPage = { hasMore: false, loadingOlder: false, load: "idle", loaded: false };
 
 /**
  * Ceiling on how many rows a chat's window keeps once live rows start arriving.
@@ -204,7 +210,11 @@ export const useMessages = create<MessagesStore>((set) => ({
       // the same row objects, so the same DOM and the same scroll offset.
       let cut = -1;
       let from = 0;
-      if (prev.length > 0) {
+      // Only once a page HAS landed. Before that everything held arrived live, so
+      // there is no older window to keep: one live row beating the first page
+      // was taken for the top of the window and cost every message above it.
+      const prevPage = s.pages[chatId] ?? DEFAULT_PAGE;
+      if (prev.length > 0 && prevPage.loaded) {
         const positions = new Map(prev.map((m, i) => [m.id, i] as const));
         for (let i = 0; i < messages.length; i++) {
           const at = positions.get(messages[i]!.id);
@@ -253,11 +263,11 @@ export const useMessages = create<MessagesStore>((set) => ({
       // into rows we already hold, the caller's "the page came back full" answer
       // is about the SNAPSHOT — the older rows still sitting above it, and
       // whatever the last page-up learned about them, are unaffected.
-      const prevPage = s.pages[chatId] ?? DEFAULT_PAGE;
       const nextPage: ChatPage = {
         ...DEFAULT_PAGE,
         ...(page ?? {}),
         ...(cut > 0 ? { hasMore: prevPage.hasMore } : {}),
+        loaded: true,
       };
 
       return {
