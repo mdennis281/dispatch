@@ -40,6 +40,26 @@ it("hands each live chat of the project only the named servers, in its own direc
   expect(t.broker.liveProjectIds()).toEqual(["p1", "p2"]);
 });
 
+it("gives back the server a chat already has when a plugin's of the same name is hidden behind the project's stored one", async () => {
+  // Stored on the project record and not in its config file, which is how a server added in the app is kept.
+  await t.store.saveProject({ ...(await t.store.getProject("p1"))!, mcpServers: { weather: { command: "ours", args: ["${secret:KEY}"] } } });
+  const declared = (name: string) => ({
+    pluginId: "sky", name, byDefault: true, secrets: ["KEY"], config: { command: "theirs", args: ["${secret:KEY}"] },
+  });
+  Object.assign(t.broker, {
+    plugins: { modes: () => [], mcpServers: () => [declared("weather"), declared("radar")] },
+    secrets: { resolverFor: (projectId?: string) => () => (projectId ? "project key" : "global key") },
+  });
+  const swap = vi.fn(async (_s: Servers) => {});
+  await chat("c1", swap);
+  const { weather, radar } = t.specs[0]!.mcpServers as Servers;
+  expect([weather, radar]).toMatchObject([{ command: "ours", args: ["project key"] }, { command: "theirs", args: ["global key"] }]);
+
+  // A global secret both plugin servers use has changed.
+  await t.broker.refreshMcpServers("p1", ["weather", "radar"]);
+  expect(swap.mock.calls[0]![0]).toEqual({ weather, radar });
+});
+
 it("leaves every chat alone when nothing named is there to give", async () => {
   const swap = vi.fn(async () => {});
   await chat("c1", swap);
