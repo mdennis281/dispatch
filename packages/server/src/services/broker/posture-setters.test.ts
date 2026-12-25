@@ -538,11 +538,11 @@ describe("setSubscription", () => {
     await resumesOnNextMessage();
   });
 
-  it.each([
+  it.each<[string, Harness["transferSession"], string[]]>([
     ["the provider cannot copy one", undefined, []],
     ["the copy is refused", async () => false, []],
-    ["the copy breaks", async (): Promise<boolean> => { throw new Error("denied"); }, ["session not carried to the other account"]],
-  ] as const)("falls back to a transcript handoff when %s", async (_why, transferSession, logged) => {
+    ["the copy breaks", async () => { throw new Error("denied"); }, ["session not carried to the other account"]],
+  ])("falls back to a transcript handoff when %s", async (_why, transferSession, logged) => {
     await traced();
     await accounts();
     await idleChat({ subscriptionId: "one" });
