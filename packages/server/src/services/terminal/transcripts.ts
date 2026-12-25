@@ -183,7 +183,7 @@ export class Transcripts {
 
   /** Flush a closed shell's tail and keep its row as an archived one. */
   async archiveOnClose(term: Terminal): Promise<void> {
-    if (!this.deps.store) return;
+    if (!this.deps.store || term.purged) return;
     const batch = term.unflushed;
     term.unflushed = [];
     if (batch.length) await this.deps.store.appendTerminalLines(term.logId, batch).catch(outputLost(term, batch.length));

@@ -89,6 +89,8 @@ interface Harness {
   svc: TerminalService;
   /** Local shells the service spawned. */
   local: FakeShell[];
+  /** Set `error` and spawning a local shell throws it. */
+  host: { error?: Error };
   chats: Map<string, { terminalBackend?: string; projectId?: string; worktreePath?: string }>;
   projectDefaults: Map<string, string>;
   /** The allowed-locations layers, mutable per test. Empty ⇒ no choice (the default). */
@@ -124,6 +126,7 @@ function setup(
     ...(memory ? { memory } : {}),
   });
   const local: FakeShell[] = [];
+  const host: Harness["host"] = {};
   let n = 0;
   const svc = new TerminalService({
     bus,
@@ -131,6 +134,7 @@ function setup(
     ...svcOpts,
     deps: {
       spawn: (cwd) => {
+        if (host.error) throw host.error;
         const s = new FakeShell(cwd);
         local.push(s);
         return s;
@@ -143,7 +147,7 @@ function setup(
   // As wiring/terminals.ts wires it.
   registry.onChange((id, change) => svc.backendChanged(id, change));
   services.push(svc);
-  return { registry, svc, local, chats, projectDefaults, allowed, branchAsked };
+  return { registry, svc, local, host, chats, projectDefaults, allowed, branchAsked };
 }
 
 /** A backend whose spawn the test controls. */
@@ -324,6 +328,23 @@ describe("async spawn", () => {
     expect(late.killed).toBe(true);
     expect(h.local).toHaveLength(0);
   });
+
+  // The command used to "start" on the terminal that was gone, and the updates it
+  // published after `terminal-closed` put the row back in the panel, as live.
+  it("a command waiting for a terminal that is closed while it connects never starts", async () => {
+    const h = setup();
+    h.registry.register(fakeBackend({ spawn: () => new Promise(() => {}) }), "plug");
+    h.chats.set("c1", { terminalBackend: "box" });
+    const runs: string[] = [];
+    h.svc.onRun((e) => runs.push(e.kind));
+    const run = h.svc.run({ chatId: "c1", name: "t", command: "say hi", cwd: "/w" });
+    await flush();
+    h.svc.kill("c1::t");
+
+    expect(await run).toMatchObject({ output: "", exitCode: null, error: "Terminal has exited." });
+    expect(runs).toEqual([]);
+    expect(events.at(-1)).toMatchObject({ type: "terminal-closed", terminalId: "c1::t" });
+  });
 });
 
 describe("fallback", () => {
@@ -430,6 +451,49 @@ describe("a chat whose terminal location cannot be read", () => {
     expect(h.registry.wantsResolve({ chatId: "c2" })).toBe(false);
     h.registry.seed([{ id: "c1" }], false);
     expect(h.registry.wantsResolve({ chatId: "c2" })).toBe(true);
+  });
+});
+
+// The spawn's error used to leave `connect`, which nobody awaits for a terminal opened
+// from the UI: an unhandled rejection, and a terminal "live" for good with no shell.
+describe("a local shell that cannot be started", () => {
+  const notices = () => events.flatMap((e) => (e.type === "notice" ? [e.text] : []));
+
+  it("ends the terminal and says why, and the next command tries again", async () => {
+    const h = setup();
+    h.registry.register(fakeBackend(), "plug");
+    h.host.error = new Error("spawn ENOMEM");
+    h.svc.create("c1", "t", "/w");
+    await flush();
+
+    expect(h.svc.listChat("c1")[0]).toMatchObject({ status: "exited" });
+    expect(notices()).toEqual([
+      "Terminal 't': The Dispatch host could not start a shell: spawn ENOMEM. Nothing was run.",
+    ]);
+
+    const again = await h.svc.run({ chatId: "c1", name: "t", command: "say hi", cwd: "/w" });
+    expect(again).toMatchObject({ output: "", exitCode: null, error: expect.stringMatching(/did not start: .*spawn ENOMEM\. Nothing ran/) });
+
+    h.host.error = undefined;
+    expect(await h.svc.run({ chatId: "c1", name: "t", command: "say hi", cwd: "/w" })).toMatchObject({ output: "hi", exitCode: 0 });
+  });
+
+  it("in place of a backend's: reports both failures, and never that it is running locally", async () => {
+    const h = setup();
+    h.registry.register(fakeBackend({ spawn: async () => Promise.reject(new Error("pveproxy is down")) }), "plug");
+    h.chats.set("c1", { terminalBackend: "box" });
+    h.host.error = new Error("spawn ENOMEM");
+    const res = await h.svc.run({ chatId: "c1", name: "t", command: "say hi", cwd: "/w" });
+
+    const both = /Test box could not start a shell: pveproxy is down, and the Dispatch host could not start a shell: spawn ENOMEM/;
+    expect(res.error).toMatch(both);
+    // `failed` is what keeps the row in the panel, with the reason and a Retry.
+    expect(h.svc.listChat("c1")[0]).toMatchObject({
+      status: "exited",
+      location: { backend: "box", state: "failed", error: expect.stringMatching(both) },
+    });
+    expect(notices()).toEqual([expect.stringMatching(both)]);
+    expect(notices()[0]).not.toMatch(/LOCALLY/);
   });
 });
 

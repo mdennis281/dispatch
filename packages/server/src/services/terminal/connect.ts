@@ -84,6 +84,9 @@ export class ShellConnector {
     const abandoned = (): boolean => {
       if (!placeholder.killed) return false;
       if (this.deps.terminals.get(term.id) === term) this.deps.onExit(term);
+      // The commands waiting for this shell go next, and one that found it still
+      // "live" started: its updates put the closed terminal back in the panel.
+      else term.status = "exited";
       return true;
     };
     let res: TerminalBackendResolution;
@@ -117,7 +120,8 @@ export class ShellConnector {
             : `the terminal backend ${named} is not installed, or its plugin is switched off`,
         );
       } else {
-        this.attach(term, this.deps.spawnLocal(cwd, term.chatId, term.projectId));
+        const local = this.startLocal(term, cwd);
+        if (local) this.attach(term, local);
       }
       return;
     }
@@ -223,13 +227,45 @@ export class ShellConnector {
       ? `Terminal '${term.name}' did not start on ${label} (\`${backendId}\`): ${reason}. Nothing ran — ` +
         `${label} does not fall back to a local shell. Run the command again to retry ${label}.`
       : `Terminal '${term.name}' did not start: ${reason}. Nothing ran. Run the command again to retry.`;
+    this.endUnstarted(term, text);
+  }
+
+  /** End a terminal that never got a shell, and say why in it and in the chat. */
+  private endUnstarted(term: Terminal, text: string): void {
     this.deps.record(term, "stderr", `[dispatch] ${text}`);
     this.deps.bus.publish({ type: "notice", chatId: term.chatId, level: "error", text: `Terminal '${term.name}': ${text}` });
     this.deps.onExit(term);
   }
 
+  /**
+   * Spawn a local shell, or end the terminal and return undefined. A spawn can throw
+   * (no memory or file handles left on the host), and nobody awaits `connect` for a
+   * terminal opened from the UI: it stayed "live" for good with no shell behind it.
+   * A missing folder or program does not throw: the child emits `error`, and `attach`
+   * ends the terminal on that.
+   */
+  private startLocal(
+    term: Terminal,
+    cwd: string,
+    insteadOf?: { backendId: string; label: string; reason: string },
+  ): ShellProcess | undefined {
+    try {
+      return this.deps.spawnLocal(cwd, term.chatId, term.projectId);
+    } catch (err) {
+      const failed = `the Dispatch host could not start a shell: ${err instanceof Error ? err.message : String(err)}`;
+      const reason = insteadOf ? `${insteadOf.reason}, and ${failed}` : failed;
+      if (insteadOf) term.location = { backend: insteadOf.backendId, label: insteadOf.label, state: "failed", error: reason };
+      term.failure = `Terminal '${term.name}' did not start: ${reason}. Nothing ran. Run the command again to retry.`;
+      this.endUnstarted(term, `${capitalize(reason)}. Nothing was run.`);
+      return undefined;
+    }
+  }
+
   /** Bring up a LOCAL shell in place of the backend the chat asked for, and say so everywhere. */
   private fallBack(term: Terminal, cwd: string, backendId: string, label: string, reason: string): void {
+    // Before anything says it is running here, because it may not be.
+    const local = this.startLocal(term, cwd, { backendId, label, reason });
+    if (!local) return;
     const text = `${capitalize(reason)}. This shell is running LOCALLY on the Dispatch host instead.`;
     term.flavour = this.deps.flavour;
     term.location = { backend: backendId, label, state: "fallback", fallback: reason };
@@ -243,17 +279,10 @@ export class ShellConnector {
       level: "warn",
       text: `Terminal '${term.name}': ${text}`,
     });
-    this.attach(term, this.deps.spawnLocal(cwd, term.chatId, term.projectId));
+    this.attach(term, local);
     this.deps.publishUpdate(term);
   }
 
-  /**
-   * End every shell a backend is serving — its plugin is going away, and with
-   * it whatever was carrying the stdio. Each says so in its transcript and ends
-   * as an exited shell, so the next command on that name re-resolves (local,
-   * or wherever the chat points now) instead of writing into a dead channel.
-   * Returns how many it ended.
-   */
   /**
    * A registered backend's label or status changed. Its shells' rows take the
    * new label — a renamed machine is the same machine, so nothing is
@@ -276,6 +305,13 @@ export class ShellConnector {
     }
   }
 
+  /**
+   * End every shell a backend is serving — its plugin is going away, and with
+   * it whatever was carrying the stdio. Each says so in its transcript and ends
+   * as an exited shell, so the next command on that name re-resolves (local,
+   * or wherever the chat points now) instead of writing into a dead channel.
+   * Returns how many it ended.
+   */
   detachBackend(backendId: string, reason = "its plugin was switched off"): number {
     let n = 0;
     for (const term of [...this.deps.terminals.values()]) {

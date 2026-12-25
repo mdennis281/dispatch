@@ -54,6 +54,8 @@ export interface Terminal {
   };
   /** Set while the backend's transport is stalled (its handle's `stalled` event). */
   stall?: { since: number; detail?: string };
+  /** Its record was deleted while it was being killed, so the kill must not archive it. */
+  purged?: boolean;
   /** Why the shell ended, when its backend said. */
   exitReason?: TerminalExitReason;
   /**
