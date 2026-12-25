@@ -7,6 +7,7 @@ import { StateDb } from "../store/db.js";
 import { MetricsService } from "./metrics.js";
 import { TokenLedger } from "./metrics-tokens.js";
 import { LimitLedger } from "./limit-ledger.js";
+import { PrFlowLedger } from "./pr-flow-ledger.js";
 import { MetricsReadAborted, MetricsReader } from "./metrics-reader.js";
 import { removeTemp } from "../temp.testkit.js";
 
@@ -22,6 +23,7 @@ function makeReader(useWorker = true): MetricsReader {
     metrics,
     tokens: new TokenLedger(db),
     limits,
+    prFlow: new PrFlowLedger(db),
     useWorker,
     testHooks: true,
   });

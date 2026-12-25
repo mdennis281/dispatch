@@ -26,12 +26,15 @@ import type {
   MetricSpanSummary,
   MetricSpanTotalsResponse,
   MetricTotalsResponse,
+  PrFlowQueryInput,
+  PrFlowReport,
   TokenQueryInput,
   TokenReport,
 } from "@dispatch/shared";
 import type { MetricsService } from "./metrics.js";
 import { tokenLabeller, type TokenLedger } from "./metrics-tokens.js";
 import type { HeldReading, LimitLedger } from "./limit-ledger.js";
+import type { PrFlowLedger } from "./pr-flow-ledger.js";
 
 type Settings = Parameters<typeof tokenLabeller>[0];
 type Scope = { from?: number; to?: number; filter?: MetricFilter };
@@ -57,6 +60,7 @@ export interface MetricsReadMethods {
   recentSpans: [SpanScope & { limit?: number }, MetricSpan[]];
   chatRuntime: [void, ChatRuntimeResponse];
   ledgerCounts: [void, { rows: number; spans: number }];
+  prFlow: [PrFlowQueryInput, PrFlowReport];
   tokens: [{ query: TokenQueryInput; settings: Settings }, TokenReport];
   limits: [
     {
@@ -76,13 +80,14 @@ export interface MetricsReadDeps {
   metrics: MetricsService;
   tokens: TokenLedger;
   limits: LimitLedger;
+  prFlow: PrFlowLedger;
 }
 
 export type MetricsReadTable = {
   [K in MetricsReadMethod]: (arg: MetricsReadMethods[K][0]) => MetricsReadMethods[K][1];
 };
 
-export function createReadMethods({ metrics, tokens, limits }: MetricsReadDeps): MetricsReadTable {
+export function createReadMethods({ metrics, tokens, limits, prFlow }: MetricsReadDeps): MetricsReadTable {
   return {
     series: (q) => metrics.series(q),
     totals: (q) => metrics.totals(q),
@@ -98,6 +103,7 @@ export function createReadMethods({ metrics, tokens, limits }: MetricsReadDeps):
       const s = metrics.stats();
       return { rows: s.rows, spans: s.spans };
     },
+    prFlow: (q) => prFlow.report(q),
     // Labels resolve against the settings AS THEY ARE NOW, so renaming an
     // account renames its history — the id is what the ledger stored.
     tokens: ({ query, settings }) => tokens.report(query, tokenLabeller(settings)),

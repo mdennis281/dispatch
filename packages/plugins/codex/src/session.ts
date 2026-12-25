@@ -44,7 +44,7 @@ import type {
 } from "@dispatch/shared";
 import { CodexStreamDecoder, codexToolCall, legacySubagentToolUseId, questionsOf } from "./stream.js";
 import { toCodexPosture, toDeveloperInstructions, clampEffort } from "./options.js";
-import { HarnessEventQueue } from "@dispatch/shared";
+import { HarnessEventQueue, runtimeDeath } from "@dispatch/shared";
 import { catchToolGuard } from "@dispatch/shared";
 import { codexCompactNote, normalizeCompactFocus } from "@dispatch/shared";
 import type { CodexConnection, RpcFrame, ServerRequest } from "./rpc.js";
@@ -160,7 +160,9 @@ export class CodexSession implements HarnessSession {
    */
   private outbox: HarnessInput[] = [];
   /** Messages in a `turn/steer` / `turn/start` call that hasn't answered yet. */
-  private inflight = 0;
+  private inflight?: HarnessInput[];
+  /** The host has the last turn's end and waits for the one that call opens. Read once {@link dropPending} emptied it. */
+  private turnOwed = false;
   /** That call. Until a `turn/start` answers, its turn has no id to stop it by. */
   private submitting?: Promise<boolean>;
   /**
@@ -245,10 +247,6 @@ export class CodexSession implements HarnessSession {
     this.out.push(...events);
   }
 
-  private end(): void {
-    this.out.end();
-  }
-
   /* --------------------------------------------------------- sending */
 
   send(input: HarnessInput): void {
@@ -257,7 +255,7 @@ export class CodexSession implements HarnessSession {
     this.outbox.push(input);
     if (!this.started) {
       this.started = true;
-      void this.open().catch((err) => this.fail(err));
+      void this.open().catch((err) => this.die(err));
     } else {
       void this.flush().catch((err) => this.fail(err));
     }
@@ -267,7 +265,15 @@ export class CodexSession implements HarnessSession {
     // In-flight counts: a call racing a turn end may come back refused and be
     // held, and the broker reads this at that turn end to decide whether the
     // chat is still running.
-    return this.outbox.length + this.inflight;
+    return this.outbox.length + (this.inflight?.length ?? 0);
+  }
+
+  /** Its turn was stopped. A message still held would go out as a turn of its own, after "Interrupted.". */
+  dropPending(): void {
+    this.outbox = [];
+    // Emptied in place: refused now, the call has nothing left to hold or to send again.
+    this.inflight?.splice(0);
+    this.turnOwed = !this.turnId && !this.turnEndDue();
   }
 
   /** Open (or resume/fork) the thread, then drain whatever is queued. */
@@ -319,7 +325,7 @@ export class CodexSession implements HarnessSession {
       permissionMode: this.spec.permissionMode,
     });
 
-    await this.flush();
+    this.releaseHeld();
   }
 
   /** Send everything queued: start a turn, or steer the running one. */
@@ -336,18 +342,15 @@ export class CodexSession implements HarnessSession {
     if (!input.length) return;
 
     const endsBefore = this.turnsCompleted;
-    this.inflight = batch.length;
-    let sent: boolean;
+    this.inflight = batch;
+    let sent = true;
     try {
       sent = await (this.submitting = this.submit(input));
-    } catch (err) {
-      this.inflight = 0;
-      this.releaseHeld();
-      throw err;
+    } finally {
+      this.inflight = undefined;
+      if (sent) this.releaseHeld();
+      else this.hold(batch, endsBefore);
     }
-    this.inflight = 0;
-    if (sent) this.releaseHeld();
-    else this.hold(batch, endsBefore);
   }
 
   /**
@@ -366,9 +369,10 @@ export class CodexSession implements HarnessSession {
       } catch (err) {
         // Keep `turnId`: that turn is still running, and interrupt needs it.
         if (isNotSteerable(err)) return false;
-        // The turn ended between our check and the call — fall through and
-        // open a new one rather than dropping the user's message.
+        // The turn ended between our check and the call: open a new one rather than drop the user's message.
+        // Not if that turn was stopped, unless the next is owed: then it opens, for `interrupt` to end.
         this.turnId = undefined;
+        if (!this.inflight?.length && !this.turnOwed) return true;
       }
     }
 
@@ -406,13 +410,14 @@ export class CodexSession implements HarnessSession {
       this.nonSteerable = true;
       return;
     }
-    // It completed while we were asking. Its turn end hasn't reached the host
-    // yet, or is being handled: the host's next pull releases the batch. Else
-    // nothing else will, so go now.
-    if (this.handedTurnEnd || this.guardBarrier || this.out.some((e) => e.type === "turn-end")) {
-      return;
-    }
-    this.releaseHeld();
+    // It completed while we were asking. While its end is due, the host's next
+    // pull releases the batch. Else nothing else will, so go now.
+    if (!this.turnEndDue()) this.releaseHeld();
+  }
+
+  /** A turn's end has not reached the host yet, or the host is still handling it. */
+  private turnEndDue(): boolean {
+    return this.handedTurnEnd || !!this.guardBarrier || this.out.some((e) => e.type === "turn-end");
   }
 
   /**
@@ -915,19 +920,14 @@ export class CodexSession implements HarnessSession {
 
   async setModel(model: string): Promise<void> {
     this.model = model;
-    if (this.threadId) {
-      await this.conn.call("thread/settings/update", { threadId: this.threadId, model });
-    }
+    if (this.threadId) await this.conn.call("thread/settings/update", { threadId: this.threadId, model });
   }
 
   async setEffort(effort: Effort): Promise<void> {
     this.effort = effort;
     if (this.threadId) {
       const supported = this.opts.supportedEfforts?.(this.model) ?? [];
-      await this.conn.call("thread/settings/update", {
-        threadId: this.threadId,
-        effort: clampEffort(effort, supported),
-      });
+      await this.conn.call("thread/settings/update", { threadId: this.threadId, effort: clampEffort(effort, supported) });
     }
   }
 
@@ -942,13 +942,7 @@ export class CodexSession implements HarnessSession {
       try {
         await this.conn.call("thread/inject_items", {
           threadId: this.threadId,
-          items: [
-            {
-              type: "message",
-              role: "user",
-              content: [{ type: "input_text", text: codexCompactNote(f) }],
-            },
-          ],
+          items: [{ type: "message", role: "user", content: [{ type: "input_text", text: codexCompactNote(f) }] }],
         });
       } catch {
         /* compact anyway */
@@ -1022,6 +1016,12 @@ export class CodexSession implements HarnessSession {
     this.emit({ type: "turn-end", ok: false, subtype: "error", result: message });
   }
 
+  /** There is no thread to send to, now or later. Failing only the turn left the next message waiting for ever. */
+  private die(err: unknown): Promise<void> {
+    this.out.end(runtimeDeath(err instanceof Error ? err.message : String(err), /no rollout found for thread/));
+    return this.dispose();
+  }
+
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
@@ -1048,7 +1048,7 @@ export class CodexSession implements HarnessSession {
     } finally {
       // These are local ownership operations and must run even when both RPCs
       // time out; otherwise the shared-process ref and event stream leak.
-      this.end();
+      this.out.end();
       this.release();
     }
   }

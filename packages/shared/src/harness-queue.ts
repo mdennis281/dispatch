@@ -15,6 +15,7 @@ export class HarnessEventQueue<T> {
   private readonly items: T[] = [];
   private waiter?: () => void;
   private closed = false;
+  private death?: Error;
 
   /** Queue items and wake a parked consumer. A no-op once ended: late events have nowhere to go. */
   push(...items: T[]): void {
@@ -23,8 +24,12 @@ export class HarnessEventQueue<T> {
     this.wake();
   }
 
-  /** No more items will come. A parked consumer wakes, drains what is left, then sees done. */
-  end(): void {
+  /**
+   * No more items will come. A parked consumer wakes, drains what is left, then sees done, or `death` once: the
+   * runtime died (see `HarnessSession.events`). A queue that has already ended stays as it ended.
+   */
+  end(death?: Error): void {
+    if (!this.closed) this.death = death;
     this.closed = true;
     this.wake();
   }
@@ -65,7 +70,12 @@ export class HarnessEventQueue<T> {
     for (;;) {
       const item = this.items.shift();
       if (item !== undefined) return { value: item, done: false };
-      if (this.closed) return { value: undefined as never, done: true };
+      if (this.closed) {
+        const death = this.death;
+        this.death = undefined;
+        if (death) throw death;
+        return { value: undefined as never, done: true };
+      }
       await this.wait();
     }
   }

@@ -6,7 +6,7 @@ import {
   WATCH_PR_DEFAULT_TIMEOUT_SECONDS,
 } from "@dispatch/shared";
 import type { CodexConnection, RpcFrame, ServerRequest } from "./rpc.js";
-import type { HarnessEvent, HarnessSessionSpec } from "@dispatch/shared";
+import { isConversationGone, type HarnessEvent, type HarnessSessionSpec } from "@dispatch/shared";
 
 /**
  * A scripted stand-in for {@link CodexConnection}: records every call and lets
@@ -78,13 +78,14 @@ function makeSession(overrides: Partial<HarnessSessionSpec> = {}) {
     cwd: "/repo",
     ...overrides,
   };
+  let releases = 0;
   const session = new CodexSession({
     spec,
     conn: fake.conn,
-    release: () => {},
+    release: () => void releases++,
     genId: () => `id-${++n}`,
   });
-  return { session, fake };
+  return { session, fake, released: () => releases };
 }
 
 /** Drain up to `count` events, or stop when the stream ends. */
@@ -655,6 +656,119 @@ describe("CodexSession during a compaction turn", () => {
     expect(texts(fake.calls.at(-1))).toEqual(["hello"]);
   });
 
+  it("does not send a held message once its turn was stopped", async () => {
+    const { session, fake, events } = await running();
+    fake.refuse("turn/steer", NOT_STEERABLE);
+    session.send({ text: "one" });
+    await fake.tick();
+    session.send({ text: "two" });
+    expect(session.pending()).toBe(2);
+
+    session.dropPending();
+    expect(session.pending()).toBe(0);
+    await session.interrupt();
+    fake.push("turn/completed", completed("turn-1"));
+    await untilTurnEnd(events);
+    void events.next();
+    await fake.tick();
+    expect(fake.calls.at(-1)?.method).toBe("turn/interrupt");
+
+    // Only what was waiting is gone. The next message runs.
+    session.send({ text: "three" });
+    await fake.tick();
+    expect(texts(fake.calls.at(-1))).toEqual(["three"]);
+  });
+
+  it("does not hold a message refused just after its turn was stopped, but keeps a newer one", async () => {
+    const { session, fake, events } = await running();
+    fake.refuse("turn/steer", NOT_STEERABLE);
+    session.send({ text: "one" });
+    // "one" is still on the wire. At a turn end now, nothing may count it.
+    session.dropPending();
+    expect(session.pending()).toBe(0);
+    session.send({ text: "sent after Stop" });
+    await fake.tick();
+    expect(session.pending()).toBe(1);
+
+    fake.push("turn/completed", completed("turn-1"));
+    await untilTurnEnd(events);
+    void events.next();
+    await fake.tick();
+    expect(fake.calls.at(-1)?.method).toBe("turn/start");
+    expect(texts(fake.calls.at(-1))).toEqual(["sent after Stop"]);
+  });
+
+  it("does not send what was waiting behind a message Codex took as its turn was stopped", async () => {
+    const { session, fake } = await running();
+    session.send({ text: "one" });
+    session.send({ text: "two" });
+    session.dropPending();
+    await fake.tick();
+    expect(fake.calls.filter((c) => c.method === "turn/steer").map(texts)).toEqual([["one"]]);
+    expect(session.pending()).toBe(0);
+  });
+
+  describe("stopped while a message is on its way to a turn that has just ended", () => {
+    /** "late" is being steered into turn-1, which is over. `refuse` brings Codex's answer. */
+    async function steering() {
+      const s = await running();
+      let refuse!: () => void;
+      s.fake.reply("turn/steer", new Promise((_, reject) => {
+        refuse = () => reject(new Error("expected active turn id turn-1 but found none"));
+      }));
+      s.session.send({ text: "late" });
+      return { ...s, refuse };
+    }
+    const methods = (fake: { calls: { method: string }[] }) => fake.calls.slice(-2).map((c) => c.method);
+
+    it("does not open a turn for it when Codex has yet to report that end", async () => {
+      const { session, fake, refuse } = await steering();
+      session.dropPending();
+      refuse();
+      await fake.tick();
+      expect(methods(fake)).toEqual(["turn/start", "turn/steer"]);
+    });
+
+    it("does not open a turn for it when the host has yet to see that end", async () => {
+      const { session, fake, events, refuse } = await steering();
+      fake.push("turn/completed", completed("turn-1"));
+      session.dropPending();
+      const stopped = session.interrupt();
+      await untilTurnEnd(events);
+      // The host settles the chat on this, so nothing may start after it.
+      expect(session.pending()).toBe(0);
+      void events.next();
+      refuse();
+      await stopped;
+      await fake.tick();
+      expect(methods(fake)).toEqual(["turn/start", "turn/steer"]);
+    });
+
+    it("opens the turn and stops it when the host took that end and waits for the next", async () => {
+      const { session, fake, events, refuse } = await steering();
+      fake.push("turn/completed", completed("turn-1"));
+      await untilTurnEnd(events);
+      expect(session.pending()).toBe(1);
+      void events.next();
+      session.dropPending();
+      const stopped = session.interrupt();
+      refuse();
+      await stopped;
+      // Without a turn there is no turn end, and the chat would show as running for good.
+      expect(methods(fake)).toEqual(["turn/start", "turn/interrupt"]);
+    });
+  });
+
+  it("does not keep a message whose turn failed to start, or it would go out again", async () => {
+    const { session, fake, events } = await running();
+    fake.push("turn/completed", completed("turn-1"));
+    await untilTurnEnd(events);
+    fake.refuse("turn/start", new Error("model not found"));
+    session.send({ text: "one" });
+    expect(await untilTurnEnd(events)).toMatchObject({ ok: false, result: "model not found" });
+    expect(session.pending()).toBe(0);
+  });
+
   it("still opens a new turn when the steered turn simply ended in between", async () => {
     const { session, fake } = await running();
     fake.refuse("turn/steer", new Error("expected active turn id turn-1 but found none"));
@@ -1102,6 +1216,60 @@ describe("CodexSession usage limits", () => {
   });
 });
 
+// The turn was reported as failed and the session stayed, with no thread: whatever was sent next waited for ever.
+describe("CodexSession when its thread cannot be opened", () => {
+  async function refused(spec: Partial<HarnessSessionSpec>, method: string, words: string) {
+    const { session, fake, released } = makeSession(spec);
+    fake.refuse(method, new Error(words));
+    session.send({ text: "one" });
+    const heard: HarnessEvent[] = [];
+    const died = await (async () => {
+      for await (const e of session.events) heard.push(e);
+    })().then(() => undefined, (err: Error) => err);
+    return { session, fake, released, heard, died };
+  }
+
+  it("dies with the reason, and gives the shared connection back", async () => {
+    const { session, fake, released, heard, died } = await refused({}, "thread/start", "cwd does not exist");
+    expect(died?.message).toBe("cwd does not exist");
+    expect(isConversationGone(died)).toBe(false);
+    expect(heard).toEqual([]);
+    await fake.tick();
+    expect(released()).toBe(1);
+    session.send({ text: "two" });
+    await fake.tick();
+    expect(fake.calls.map((c) => c.method)).toEqual(["thread/start"]);
+  });
+
+  // Codex 0.167's own words, for a thread it has no transcript of.
+  it.each(["thread/resume", "thread/fork"])("says so when the thread to continue does not exist (%s)", async (method) => {
+    const { died } = await refused({ resumeSessionId: "old", fork: method === "thread/fork" }, method, "no rollout found for thread id old");
+    expect(isConversationGone(died)).toBe(true);
+  });
+
+  it("still only fails the turn when the thread is open and the turn is refused", async () => {
+    const { session, fake, released } = makeSession();
+    fake.refuse("turn/start", new Error("model is overloaded"));
+    session.send({ text: "one" });
+    expect(await take(session, 2)).toMatchObject([{ type: "init" }, { type: "turn-end", ok: false, result: "model is overloaded" }]);
+    session.send({ text: "two" });
+    await fake.tick();
+    expect(fake.calls.filter((c) => c.method === "turn/start")).toHaveLength(2);
+    expect(released()).toBe(0);
+  });
+
+  it("stays quiet when it was stopped before the refusal came", async () => {
+    const { session, fake } = makeSession();
+    let refuse!: (err: Error) => void;
+    fake.reply("thread/start", new Promise((_resolve, reject) => (refuse = reject)));
+    session.send({ text: "one" });
+    await fake.tick();
+    await session.dispose();
+    refuse(new Error("codex app-server connection disposed"));
+    expect(await take(session, 5)).toEqual([]);
+  });
+});
+
 describe("CodexSession control", () => {
   it("interrupts the active turn by id", async () => {
     const { session, fake } = makeSession();
@@ -1256,7 +1424,7 @@ describe("CodexSession control", () => {
     });
   });
 
-  it("reports a failed open as a failed turn instead of throwing", async () => {
+  it("dies when Codex opens a thread with no id", async () => {
     const fake = fakeConn();
     fake.reply("thread/start", {});
     const session = new CodexSession({
@@ -1273,9 +1441,7 @@ describe("CodexSession control", () => {
     });
     const events = take(session, 1);
     session.send({ text: "go" });
-    expect(await events).toEqual([
-      { type: "turn-end", ok: false, subtype: "error", result: "codex returned a thread with no id" },
-    ]);
+    await expect(events).rejects.toThrow("codex returned a thread with no id");
   });
 
   it("releases its connection hold on dispose", async () => {
