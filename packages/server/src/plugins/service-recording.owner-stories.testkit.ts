@@ -197,14 +197,15 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
     "what an uninstall can do without": async (r) => {
       hoarder(r);
       await r.boot();
-      r.breaks("runner.stop", "ssh.pluginRemoved", "sharedState.purge", "secrets.delete");
+      r.breaks("runner.stop");
       await r.call("uninstall", "alpha", { purge: true });
     },
     "what it cannot, once the folder is gone": async (r) => {
-      for (const call of ["cleanups.dropPlugin", "store.updateSettings writes", "db.run"]) {
+      const credentials = ["ssh.pluginRemoved", "sharedState.purge", "secrets.delete"];
+      for (const calls of [credentials, ["cleanups.dropPlugin"], ["store.updateSettings writes"], ["db.run"]]) {
         hoarder(r);
         await r.boot();
-        r.breaks(call);
+        r.breaks(...calls);
         await r.call("uninstall", "alpha", { purge: true });
         await r.call("uninstall", "alpha", { purge: true });
       }

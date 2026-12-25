@@ -1003,12 +1003,13 @@ When the directory cannot be deleted (Windows, while something has it open), the
 request fails with the reason, but the plugin has been stopped by then. Its row says
 so ("Restart to load") and gives the reason, and Uninstall can be run again.
 
-When something fails after the directory is gone (the database is locked, `config.json`
-cannot be written), the request fails too, and the plugin keeps a row with the status
-`uninstalled` ("Uninstall unfinished") and the reason. All it offers is Uninstall,
-which then removes what is left. The row does not survive a restart. After one, what is
-left is what an uninstall without "Also delete its data" leaves: installing the plugin
-again and uninstalling it with the box ticked removes it.
+When something else cannot be removed (an SSH key grant, the entry in `config.json`, the
+stored values, the shared state, a secret), the rest still is, but the request fails, and
+the plugin keeps a row with the status `uninstalled` ("Uninstall unfinished"). The row
+names each thing that is left and why, a secret by its name only. All it offers is
+Uninstall, which removes what is left, the data too if the first try was to delete it.
+The row does not survive a restart. After one, revoke a grant under Settings → SSH keys;
+installing the plugin again and uninstalling it with "Also delete its data" removes the rest.
 
 **Built-in plugins** get none of this: no Update ("Built-in, updates with
 Dispatch"), no Uninstall, and Install refuses their ids. The enable toggle stays.

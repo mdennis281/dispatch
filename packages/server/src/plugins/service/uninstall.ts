@@ -1,6 +1,7 @@
 /** Removing a plugin and, when asked, everything it kept outside its own folder. */
 import { realpath } from "node:fs/promises";
 import { pluginSecretAllowed, type PluginUninstallPreview, type PluginUninstallResult } from "@dispatch/shared";
+import { logger } from "../../log.js";
 import type { Store } from "../../store/index.js";
 import type { PluginCleanupQueue } from "../cleanup.js";
 import type { PluginContextDeps } from "../context.js";
@@ -22,8 +23,9 @@ export interface PluginUninstallerDeps {
   stopper: Pick<PluginStopper, "deactivateOne">;
   processHost: Pick<PluginProcessHost, "unregister"> | undefined;
   cleanups: Pick<PluginCleanupQueue, "dropPlugin"> | undefined;
-  fault: (kind: string, err: unknown) => void;
 }
+
+const log = logger("plugins");
 
 export class PluginUninstaller {
   /**
@@ -90,6 +92,7 @@ export class PluginUninstaller {
       ...(linkTarget ? { linkTarget } : {}),
       active: rec.phase === "active",
       hasClient: !!rec.manifest?.client,
+      ...(rec.uninstallFailed?.purge ? { purge: true } : {}),
       // Named up front, so the dialog can say why Uninstall is refused before
       // the owner clicks it rather than after.
       usedBy: rec.uninstallFailed?.folderGone ? [] : this.deps.dependencies.dependentsOf(id).map((r) => r.id),
@@ -117,7 +120,8 @@ export class PluginUninstaller {
    * Without `purge` the toggle and settings stay, so reinstalling the same id
    * picks up where it left off.
    *
-   * One that failed can be run again, and does what is left to do.
+   * One that failed can be run again, and does what is left to do. It deletes the
+   * data if the one that failed was to: some of it is gone by then.
    */
   async uninstall(id: string, opts: { purge?: boolean } = {}): Promise<PluginUninstallResult> {
     const rec = this.uninstallable(id);
@@ -126,13 +130,12 @@ export class PluginUninstaller {
     if (!folderGone) this.refuseIfNeeded(rec);
     const preview = await this.uninstallPreview(id);
     const wasRunning = rec.phase === "active" || rec.phase === "error" || !!rec.uninstallFailed?.wasRunning;
+    const purge = !!opts.purge || !!preview.purge;
     if (!folderGone) await this.removeFolder(rec, wasRunning);
-    let purged: PluginUninstallResult["purged"];
-    try {
-      purged = await this.removeLeftovers(id, opts.purge ? preview.data : undefined);
-    } catch (err) {
-      const error = `Uninstalled, but not everything it left behind was removed: ${describe(err)}. Uninstall it again to finish.`;
-      rec.uninstallFailed = { error, wasRunning, folderGone: true };
+    const failed = await this.removeLeftovers(id, purge ? preview.data : undefined);
+    if (failed.length) {
+      const error = `Uninstalled, but not everything it left behind was removed: ${failed.join("; ")}. Uninstall it again to finish.`;
+      rec.uninstallFailed = { error, wasRunning, folderGone: true, purge };
       this.unfinished.set(id, rec);
       throw new PluginLifecycleError(error, 500);
     }
@@ -141,13 +144,14 @@ export class PluginUninstaller {
     // already imported has no unload hook (the same limit a toggle-off has),
     // so it lingers there until the tab reloads.
     const clientLoaded = preview.hasClient && rec.enabled && wasRunning;
+    const { sharedSecrets: _kept, ...purged } = preview.data;
     return {
       id,
       removed: preview.removes,
       deactivated: wasRunning,
       needsRestart: clientLoaded,
       ...(clientLoaded ? { note: "Its browser code stays loaded in tabs that are already open until they reload." } : {}),
-      ...(purged ? { purged } : {}),
+      ...(purge ? { purged } : {}),
     };
   }
 
@@ -200,57 +204,60 @@ export class PluginUninstaller {
     this.deps.dependencies.resolve();
   }
 
-  /** What it kept outside its folder. With `purge`, its data too. Every step can be run again. */
-  private async removeLeftovers(
-    id: string,
-    purge: PluginUninstallPreview["data"] | undefined,
-  ): Promise<PluginUninstallResult["purged"]> {
+  /**
+   * What it kept outside its folder. With `purge`, its data too. Answers what could
+   * not be removed, and why. One that fails does not keep the next from being tried:
+   * a locked database is no reason to leave a secret or an SSH key grant behind.
+   */
+  private async removeLeftovers(id: string, purge: PluginUninstallPreview["data"] | undefined): Promise<string[]> {
+    const { ctxDeps, cleanups, store } = this.deps;
+    const failed: string[] = [];
+    const remove = async (what: string, run: () => unknown, reason = describe) => {
+      try {
+        await run();
+      } catch (err) {
+        // Not a `fault`: that sends the error's own text to every open tab, and
+        // the uninstall is about to fail and say this itself.
+        log.warn("an uninstall left something behind", { plugin: id, what, err });
+        failed.push(`${what} (${reason(err)})`);
+      }
+    };
     // SSH key grants go on EVERY uninstall, purge or not. Settings and secrets
     // stay so a reinstall picks up where it left off; a credential stays with
     // the code it was handed to, and whatever is installed under this id next
     // must be granted it again by the owner. Re-granting is one click.
-    await this.deps.ctxDeps.ssh?.pluginRemoved(id).catch((err) => {
-      this.deps.fault(`plugin "${id}" uninstall: its SSH key grants were not removed`, err);
-    });
+    await remove("its SSH key grants", () => ctxDeps.ssh?.pluginRemoved(id));
     // Whatever it never managed to clean up is past saving: the code that
     // could run those hooks is gone, and a row nobody can retry would sit on
     // nothing forever. Its `onShutdown("uninstall")` above was the last word.
-    this.deps.cleanups?.dropPlugin(id);
-    await this.deps.store.updateSettings((current) => {
-      const plugins = { ...current.plugins };
-      if (purge) {
-        delete plugins[id];
-      } else if (plugins[id]) {
-        const { source: _dropped, ...rest } = plugins[id]!;
-        if (Object.keys(rest).length) plugins[id] = rest;
-        else delete plugins[id];
-      }
-      return { ...current, plugins };
-    });
-    if (!purge) return undefined;
-    const db = this.deps.store.stateDb;
-    db.prepare("DELETE FROM plugin_kv WHERE plugin = ?").run(id);
-    db.prepare("DELETE FROM plugin_oauth_token WHERE plugin = ?").run(id);
-    try {
-      this.deps.ctxDeps.sharedState?.purge(id);
-    } catch (err) {
-      this.deps.fault(`plugin "${id}" uninstall: its shared state was not deleted`, err);
-    }
-    const deleted: string[] = [];
+    await remove("its failed cleanups", () => cleanups?.dropPlugin(id));
+    await remove("its entry in config.json", () =>
+      store.updateSettings((current) => {
+        const plugins = { ...current.plugins };
+        if (purge) {
+          delete plugins[id];
+        } else if (plugins[id]) {
+          const { source: _dropped, ...rest } = plugins[id]!;
+          if (Object.keys(rest).length) plugins[id] = rest;
+          else delete plugins[id];
+        }
+        return { ...current, plugins };
+      }),
+    );
+    if (!purge) return failed;
+    const db = store.stateDb;
+    await remove("its stored values", () => db.prepare("DELETE FROM plugin_kv WHERE plugin = ?").run(id));
+    await remove("its sign-ins", () => db.prepare("DELETE FROM plugin_oauth_token WHERE plugin = ?").run(id));
+    await remove("its shared state", () => ctxDeps.sharedState?.purge(id));
     for (const name of purge.secrets) {
-      try {
-        await this.deps.ctxDeps.secrets.delete({ scope: "global", name });
-        deleted.push(name);
-      } catch (err) {
-        this.deps.fault(`plugin "${id}" uninstall: secret ${name} was not deleted`, err);
-      }
+      await remove(`the secret ${name}`, () => ctxDeps.secrets.delete({ scope: "global", name }), codeOf);
     }
-    return {
-      settings: purge.settings,
-      kvKeys: purge.kvKeys,
-      ...(purge.sharedKeys !== undefined ? { sharedKeys: purge.sharedKeys } : {}),
-      secrets: deleted,
-      oauth: purge.oauth,
-    };
+    return failed;
   }
+}
+
+/** The code of a failure and never its text, for what must not be able to quote a secret's value. */
+function codeOf(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : "the server log says why";
 }

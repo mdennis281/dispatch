@@ -410,7 +410,7 @@ export function PluginUninstallDialog({
   onRemoved: (result: PluginUninstallResult) => void;
 }) {
   const [preview, setPreview] = useState<PluginUninstallPreview | null>(null);
-  const [purge, setPurge] = useState(false);
+  const [wantsPurge, setPurge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -428,6 +428,9 @@ export function PluginUninstallDialog({
       live = false;
     };
   }, [open, plugin.id]);
+
+  // Begun is begun: the server deletes the rest of the data whatever the box says.
+  const purge = wantsPurge || !!preview?.purge;
 
   const close = () => {
     if (!busy) onClose();
@@ -534,7 +537,7 @@ export function PluginUninstallDialog({
               type="checkbox"
               className="mt-0.5"
               checked={purge}
-              disabled={busy}
+              disabled={busy || !!preview.purge}
               onChange={(e) => setPurge(e.target.checked)}
               data-testid="plugin-uninstall-purge"
             />

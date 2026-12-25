@@ -87,6 +87,9 @@ interface HostOpts {
   hookTimeoutMs?: number;
   /** Names stored in the global secret store. */
   secrets?: Set<string>;
+  /** What the owner's SSH keys and the shared state hold for a plugin. */
+  ssh?: { pluginRemoved: (id: string) => Promise<void> };
+  sharedState?: { count: (id: string) => number; purge: (id: string) => void };
 }
 
 async function paths(): Promise<{ configDir: string; dataDir: string }> {
@@ -134,6 +137,8 @@ async function host(opts: HostOpts) {
         resolve: () => undefined,
         delete: async ({ name }: { name: string }) => opts.secrets?.delete(name),
       } as never,
+      ...(opts.ssh ? { ssh: opts.ssh as never } : {}),
+      ...(opts.sharedState ? { sharedState: opts.sharedState as never } : {}),
       inspect: { findChats: never, readChat: never } as never,
       memory: { recall: never, write: never, delete: never } as never,
       attention: { list: () => [], get: () => undefined } as never,
@@ -368,80 +373,127 @@ describe("an uninstall that cannot delete the folder", () => {
 });
 
 describe("an uninstall that fails once the folder is gone", () => {
-  type Host = Awaited<ReturnType<typeof host>>;
-
-  /** A running plugin with a browser half, a stored setting, a stored value and a secret. */
+  /** A running plugin with a browser half and one of everything a plugin can leave behind. */
   async function withData() {
     const base = await paths();
     const dir = join(base.configDir, "plugins", "one");
     await writePlugin(base.configDir, "one");
     await appendFile(join(dir, "plugin.yaml"), "client: ./client/index.js\nsecrets: [ONE_TOKEN]\n");
     const one = recorder();
-    const secrets = new Set(["ONE_TOKEN"]);
-    const h = await host({ base, modules: { one: one.mod }, secrets });
+    const kept = { secrets: new Set(["ONE_TOKEN"]), grants: 1, shared: 1 };
+    const ssh = { pluginRemoved: vi.fn(async () => void (kept.grants = 0)) };
+    const sharedState = { count: () => kept.shared, purge: vi.fn(() => void (kept.shared = 0)) };
+    const h = await host({ base, modules: { one: one.mod }, secrets: kept.secrets, ssh, sharedState });
     await h.svc.setSettings("one", { a: 1 });
     h.store.stateDb.prepare("INSERT INTO plugin_kv (plugin, key, value, updated_at) VALUES ('one', 'k', '1', 0)").run();
     const left = async () => ({
       entry: (await h.store.getSettings()).plugins?.one,
       kv: h.store.stateDb.prepare("SELECT key FROM plugin_kv WHERE plugin = 'one'").all().length,
-      secrets: [...secrets],
+      secrets: [...kept.secrets],
+      grants: kept.grants,
+      shared: kept.shared,
     });
     vi.mocked(removePlugin).mockClear();
-    return { ...h, dir, one, left };
+    return { ...h, dir, one, left, ssh, sharedState, secretsLeft: kept.secrets };
   }
+  type Host = Awaited<ReturnType<typeof withData>>;
+  const nothing = { entry: undefined, kv: 0, secrets: [] as string[], grants: 0, shared: 0 };
+  const noLuck = () => {
+    throw new Error("no luck");
+  };
 
-  /** Each thing that can fail after the folder, failing once. */
-  const failing: Record<string, (h: Host) => void> = {
-    "its failed cleanups cannot be dropped": (h) => {
-      vi.spyOn(h.cleanups, "dropPlugin").mockImplementationOnce(() => {
-        throw new Error("no luck");
-      });
+  /** Each thing that can fail after the folder: failing once, what the row says of it, and what is left then. */
+  const failing: Record<string, { fail: (h: Host) => void; reason: string; left?: Partial<Awaited<ReturnType<Host["left"]>>> }> = {
+    "its SSH key grants cannot be revoked": {
+      fail: (h) => h.ssh.pluginRemoved.mockRejectedValueOnce(new Error("no luck")),
+      reason: "its SSH key grants (no luck)",
+      left: { grants: 1 },
     },
-    "config.json cannot be written": (h) => {
-      vi.spyOn(h.store, "updateSettings").mockRejectedValueOnce(new Error("no luck"));
+    "its shared state cannot be deleted": {
+      fail: (h) => h.sharedState.purge.mockImplementationOnce(noLuck),
+      reason: "its shared state (no luck)",
+      left: { shared: 1 },
     },
-    "its stored values cannot be deleted": (h) => {
-      const db = h.store.stateDb;
-      const prepare = db.prepare.bind(db);
-      let failed = false;
-      vi.spyOn(db, "prepare").mockImplementation((sql) => {
-        if (!failed && sql.startsWith("DELETE FROM plugin_kv")) {
-          failed = true;
-          throw new Error("no luck");
-        }
-        return prepare(sql);
-      });
+    "a secret cannot be deleted": {
+      // The store's own words stay out of the reason: it is the one thing here that handles secret values.
+      fail: (h) => vi.spyOn(h.secretsLeft, "delete").mockImplementationOnce(() => {
+        throw Object.assign(new Error("cannot write hunter2"), { code: "EPERM" });
+      }),
+      reason: "the secret ONE_TOKEN (EPERM)",
+      left: { secrets: ["ONE_TOKEN"] },
+    },
+    "its failed cleanups cannot be dropped": {
+      fail: (h) => vi.spyOn(h.cleanups, "dropPlugin").mockImplementationOnce(noLuck),
+      reason: "its failed cleanups (no luck)",
+    },
+    "config.json cannot be written": {
+      fail: (h) => vi.spyOn(h.store, "updateSettings").mockRejectedValueOnce(new Error("no luck")),
+      reason: "its entry in config.json (no luck)",
+      left: { entry: { settings: { a: 1 } } },
+    },
+    "its stored values cannot be deleted": {
+      fail: (h) => {
+        const db = h.store.stateDb;
+        const prepare = db.prepare.bind(db);
+        let failed = false;
+        vi.spyOn(db, "prepare").mockImplementation((sql) => {
+          if (!failed && sql.startsWith("DELETE FROM plugin_kv")) {
+            failed = true;
+            noLuck();
+          }
+          return prepare(sql);
+        });
+      },
+      reason: "its stored values (no luck)",
+      left: { kv: 1 },
     },
   };
 
-  it.each(Object.keys(failing))("keeps a row that says so, and can be finished: %s", async (what) => {
+  it.each(Object.keys(failing))("removes the rest, keeps a row that says so, and can be finished: %s", async (what) => {
     const h = await withData();
-    failing[what]!(h);
-    await expect(h.svc.uninstall("one", { purge: true })).rejects.toMatchObject({ status: 500, message: expect.stringMatching(/no luck/) });
+    const { fail, reason, left } = failing[what]!;
+    fail(h);
+    const error = `Uninstalled, but not everything it left behind was removed: ${reason}. Uninstall it again to finish.`;
+    await expect(h.svc.uninstall("one", { purge: true })).rejects.toMatchObject({ status: 500, message: error });
 
     expect(existsSync(h.dir)).toBe(false);
+    expect(await h.left()).toEqual({ ...nothing, ...left });
     const row = h.svc.get("one")!;
-    expect(row).toMatchObject({ id: "one", name: "one", status: "uninstalled", enabled: false });
-    expect(row.error).toBe("Uninstalled, but not everything it left behind was removed: no luck. Uninstall it again to finish.");
+    expect(row).toMatchObject({ id: "one", name: "one", status: "uninstalled", enabled: false, error });
     // Nothing of it can be loaded, switched on or handed a credential.
     expect(row).toMatchObject({ hasServer: false, capabilities: [], origin: "unknown" });
     expect(row.clientUrl ?? row.needsRestart).toBeUndefined();
     expect(h.svc.list()).toEqual([row]);
     await expect(h.svc.setEnabled("one", true)).rejects.toMatchObject({ status: 404 });
 
-    expect((await h.svc.uninstallPreview("one")).data).toMatchObject({ secrets: ["ONE_TOKEN"] });
-    expect(await h.svc.uninstall("one", { purge: true })).toMatchObject({
+    // The data was to go, so it goes, though nobody says so again.
+    expect(await h.svc.uninstallPreview("one")).toMatchObject({ purge: true, data: { secrets: left?.secrets ?? [] } });
+    expect(await h.svc.uninstall("one")).toMatchObject({
       removed: "directory",
       deactivated: true,
       note: expect.stringMatching(/until they reload/),
-      purged: { secrets: ["ONE_TOKEN"] },
+      purged: { secrets: left?.secrets ?? [] },
     });
     expect(h.svc.list()).toEqual([]);
-    expect(await h.left()).toEqual({ entry: undefined, kv: 0, secrets: [] });
+    expect(await h.left()).toEqual(nothing);
     // Its hooks had their one call, and its folder was deleted once.
     expect(h.one.calls.slice(-2)).toEqual(["onShutdown:uninstall", "deactivate"]);
     expect(h.one.calls.filter((c) => c === "deactivate")).toHaveLength(1);
     expect(removePlugin).toHaveBeenCalledTimes(1);
+    await h.svc.dispose();
+  });
+
+  it("names everything that failed, and no secret's value", async () => {
+    const h = await withData();
+    for (const what of ["its SSH key grants cannot be revoked", "its shared state cannot be deleted", "a secret cannot be deleted"]) failing[what]!.fail(h);
+    await expect(h.svc.uninstall("one", { purge: true })).rejects.toMatchObject({ status: 500 });
+    const { error } = h.svc.get("one")!;
+    expect(error).toContain("removed: its SSH key grants (no luck); its shared state (no luck); the secret ONE_TOKEN (EPERM). Uninstall");
+    expect(error).not.toContain("hunter2");
+    // A fault is shown in every open tab, in the failure's own words.
+    expect(h.faults).toEqual([]);
+    await h.svc.uninstall("one");
+    expect(await h.left()).toEqual(nothing);
     await h.svc.dispose();
   });
 
@@ -452,15 +504,18 @@ describe("an uninstall that fails once the folder is gone", () => {
       await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500 });
       expect(h.svc.get("one")!.error).toMatch(`no luck ${i}`);
     }
+    failing["its SSH key grants cannot be revoked"]!.fail(h);
+    await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500, message: expect.stringMatching(/SSH key grants/) });
+    expect((await h.svc.uninstallPreview("one")).purge).toBeUndefined();
     expect((await h.svc.uninstall("one")).purged).toBeUndefined();
     expect(h.svc.list()).toEqual([]);
-    expect(await h.left()).toEqual({ entry: { settings: { a: 1 } }, kv: 1, secrets: ["ONE_TOKEN"] });
+    expect(await h.left()).toEqual({ entry: { settings: { a: 1 } }, kv: 1, secrets: ["ONE_TOKEN"], grants: 0, shared: 1 });
     await h.svc.dispose();
   });
 
   it("is not held up by a plugin that needs it, and leaves a folder put there since", async () => {
     const h = await withData();
-    failing["config.json cannot be written"]!(h);
+    failing["config.json cannot be written"]!.fail(h);
     await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500 });
     await writePlugin(h.configDir, "needy");
     await appendFile(join(h.configDir, "plugins", "needy", "plugin.yaml"), "dependencies:\n  one:\n    uses: [x@1]\n");
@@ -475,7 +530,7 @@ describe("an uninstall that fails once the folder is gone", () => {
 
   it("gives its row to the plugin once it is installed again", async () => {
     const h = await withData();
-    failing["config.json cannot be written"]!(h);
+    failing["config.json cannot be written"]!.fail(h);
     await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500 });
     await writePlugin(h.configDir, "one");
     await h.svc.noteInstalled("one");
