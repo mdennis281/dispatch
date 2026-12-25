@@ -273,7 +273,7 @@
       "count": 3
     }
   },
-  "packages/server/src/services/terminal.ts": {
+  "packages/server/src/services/terminal/commands.ts": {
     "prefer-const": {
       "count": 1
     }
