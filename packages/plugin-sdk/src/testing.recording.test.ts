@@ -257,7 +257,6 @@ story("settings", async (r) => {
   await r.step("set not an object", () => ctx.settings.set(5));
   await r.step("the test sets: everybody is told, also of nothing new", () => t.settings.set(t.settings.get()));
   await r.step("both sides read one object", () => t.settings.get() === ctx.settings.get());
-  await r.step("the test's own object is left alone", () => given);
   await r.step("stop listening", () => off());
   await r.step("stop listening again", () => off());
   await r.step("the test sets once more", () => t.settings.set({ z: 1 }));
@@ -692,13 +691,20 @@ story("terminals", async (r) => {
     await r.step(`beforeRun, ${label}`, () => h.t.terminals.beforeRun("h", run));
     await r.step(`afterRun, ${label}`, () => h.t.terminals.afterRun("h", { ...run, runId: "given", exitCode: 1 } as Loose));
   }
+  const c = only(r, ["terminals"]);
+  c.ctx.terminals.registerBackend(back("c", { beforeRun: r.fn("beforeRun"), afterRun: r.fn("afterRun") }));
+  await r.step("one counter for all runs: startRun", () => c.t.terminals.startRun({ chatId: "c1" }).runId);
+  await r.step("beforeRun, with core's defaults", () => c.t.terminals.beforeRun("c", run));
+  await r.step("afterRun, with core's defaults", () => c.t.terminals.afterRun("c", run));
+  await r.step("startRun again", () => c.t.terminals.startRun({ chatId: "c1" }).runId);
   await r.step("beforeRun, not registered", () => t.terminals.beforeRun("nope", run));
   await r.step("afterRun, not registered", () => t.terminals.afterRun("nope", run));
   await r.step("spawnProcess, no such hook", () => t.terminals.spawnProcess("box", { chatId: "c1" }));
   await r.step("spawnProcess, not registered", () => t.terminals.spawnProcess("nope", { chatId: "c1" }));
   const handle = { stdout: { on: r.fn("stdout.on") }, stdin: { write: r.fn("stdin.write") }, on: r.fn("handle.on") };
   ctx.terminals.registerBackend(back("proc", { spawnProcess: r.fn("proc.spawnProcess", async () => handle), onChatIdle: r.fn("proc.onChatIdle"), onChatDeleted: r.fn("proc.onChatDeleted", () => Promise.reject(new Error("still busy"))) }));
-  await r.step("spawnProcess", () => t.terminals.spawnProcess("proc", { chatId: "c1", name: "srv" }));
+  await r.step("spawnProcess, with core's defaults", () => t.terminals.spawnProcess("proc", { chatId: "c1" }));
+  await r.step("spawnProcess with more", () => t.terminals.spawnProcess("proc", { chatId: "c1", name: "srv", cwd: "/x" }));
   ctx.terminals.registerBackend(back("last", { onChatIdle: r.fn("last.onChatIdle"), onChatDeleted: r.fn("last.onChatDeleted") }));
   await r.step("chatIdle", () => t.terminals.chatIdle("c1", "p1"));
   await r.step("chatDeleted, one hook fails", () => t.terminals.chatDeleted("c1", "p1"));
@@ -715,6 +721,96 @@ story("terminals", async (r) => {
   await r.step("startRun", () => none.t.terminals.startRun({ chatId: "c1", command: "ls" }));
   await r.step("beforeRun", () => none.t.terminals.beforeRun("x", run));
   await r.step("chatDeleted", () => none.t.terminals.chatDeleted("c1"));
+});
+
+/**
+ * The recorder prints values, and a copy prints like its original. So every object
+ * that goes into the kit or comes out of it is here once more, by identity: true
+ * means the caller holds the very object, and sees or makes changes through it.
+ */
+story("shared-or-copied", async (r) => {
+  r.title("options");
+  const nested = { x: 1 };
+  const given = {
+    settings: { nested }, kv: { obj: nested }, secrets: { A: "a" }, projects: [{ id: "p1" }], chats: [{ ...CHATS[0] }], sshKeys: [KEYS[0]],
+    instance: { id: "i" }, sharedStore: createTestSharedStore({ now: () => 1 }), dependents: [{ id: "d", uses: ["api@1"] }], provides: { api: [1] },
+  } as Loose;
+  const { t, ctx } = only(r, [...PLUGIN_CAPABILITIES], given);
+  await r.step("settings", () => ({ whole: t.settings.get() === given.settings, nested: t.settings.get().nested === nested }));
+  await r.step("a kv value", () => ({ value: t.kv.get("obj") === nested }));
+  await r.step("ssh keys", async () => ({ list: t.ssh.keys === given.sshKeys, row: t.ssh.keys[0] === given.sshKeys[0], listed: (await ctx.ssh.keys())[0] === given.sshKeys[0] }));
+  await r.step("instance", () => ({ whole: ctx.instance === given.instance }));
+  await r.step("projects", async () => ({ row: (await ctx.projects.list())[0] === given.projects[0], got: (await ctx.projects.get("p1")) === given.projects[0] }));
+  await r.step("chats", async () => ({ row: (await ctx.chats.list())[0] === given.chats[0], found: (await ctx.chats.find({}))[0] === given.chats[0], prs: (await ctx.chats.state("c1")).prs === given.chats[0].prs }));
+  await r.step("dependents", () => ({ row: ctx.provides.dependents()[0] === given.dependents[0], uses: ctx.provides.dependents()[0].uses === given.dependents[0].uses }));
+  r.title("changed by the test after the context was made: does the plugin see it?");
+  await r.step("projects", async () => (given.projects.push({ id: "p2" }), (await ctx.projects.list()).length));
+  await r.step("chats", async () => (given.chats.push({ ...CHATS[2] }), [(await ctx.chats.list()).length, (await ctx.chats.find({})).length, (await ctx.chats.state("c3"))?.title]));
+  await r.step("ssh keys", async () => (given.sshKeys.push(KEYS[1]), (await ctx.ssh.keys()).length));
+  await r.step("settings", () => ((given.settings.late = 1), ctx.settings.get()));
+  await r.step("kv", () => ((given.kv.late = 1), ctx.kv.get("late")));
+  await r.step("secrets", () => ((given.secrets.LATE = "1"), ctx.secrets.get("LATE")));
+  r.title("handed in by a call");
+  const next = { a: 1 };
+  await r.step("t.settings.set", () => (t.settings.set(next), { whole: t.settings.get() === next }));
+  await r.step("ctx.settings.set", async () => ({ returned: (await ctx.settings.set({ b: 1 })) === ctx.settings.get() }));
+  const payload = {};
+  await r.step("emit", () => (ctx.emit(payload), { payload: t.emitted[0]!.payload === payload }));
+  const err = new Error("x");
+  await r.step("log.error", () => (ctx.log.error("m", err), { err: t.log[0]!.err === err }));
+  await r.step("kv.set", async () => (await ctx.kv.set("k", nested), { value: t.kv.get("k") === nested }));
+  const fact = { name: "n", description: "d", body: "b" };
+  await r.step("memory.remember", async () => (await ctx.memory.remember("p", fact), { fact: t.memory.get("p")!.get("n") === fact }));
+  const request = { title: "t" };
+  await r.step("approvals.request", async () => { const result = await ctx.approvals.request("c", request); return { request: t.approvals[0]!.request === request, result: t.approvals[0]!.result === result }; });
+  const harness = { kind: "h" }, descriptor = { id: "h" };
+  await r.step("providers.register", () => (ctx.providers.register(harness, descriptor), { harness: t.providers[0]!.harness === (harness as Loose), descriptor: t.providers[0]!.descriptor === (descriptor as Loose) }));
+  const answer = { answer: "a" };
+  t.attention.push({ id: "q", kind: "question" } as Loose);
+  await r.step("attention", async () => (await ctx.attention.answer("q", answer), { answer: t.answered[0]!.answer === answer, row: (await ctx.attention.list())[0] === t.attention[0] }));
+  const inputSchema = { type: "object" }, args = {};
+  await r.step("tools", async () => {
+    let got: unknown;
+    ctx.tools.register({ name: "x", description: "d", inputSchema, handler: (a: unknown) => void (got = a) });
+    await t.tools.call("x", args);
+    return { schema: t.tools.get("x")!.inputSchema === (inputSchema as Loose), args: got === args };
+  });
+  await r.step("routes", async () => {
+    const init = { body: {}, params: { a: "1" }, query: { q: "1" }, headers: { h: "1" } };
+    let req: Loose;
+    ctx.routes((router: Loose) => router.get("/x", (q: Loose) => (req = q).body));
+    const res = await t.routes.call("get", "/x?z=1", init);
+    return { body: req.body === init.body, params: req.params === init.params, query: req.query === init.query, headers: req.headers === init.headers, returned: res.body === init.body, init };
+  });
+  r.title("shared state");
+  const stored = { deep: {} };
+  await r.step("set", async () => (await ctx.shared.set("k", stored), { stored: [...given.sharedStore.values.values()][0].value === stored }));
+  await r.step("get, entry and a refused compareAndSet", async () => {
+    const inside = [...given.sharedStore.values.values()][0];
+    const entry = await ctx.shared.entry("k");
+    const { current } = await ctx.shared.compareAndSet("k", null, 1);
+    return { get: (await ctx.shared.get("k")) === inside.value, entry: entry === inside, entryValue: entry.value === inside.value, current: current === inside, currentValue: current.value === inside.value };
+  });
+  r.title("terminals, processes and ports");
+  const backend = { id: "box", spawn: async () => ({}) }, port = { chatId: "c", remotePort: 1, localPort: 2, url: "http://h" }, status = { state: "online" }, update = { label: "L" };
+  await r.step("a backend", () => (ctx.terminals.registerBackend(backend), { backend: t.terminalBackends.get("box") === (backend as Loose) }));
+  await r.step("a port", () => (ctx.terminals.publishPort("box", port), { given: t.terminalPorts[0] === (port as Loose), listed: ctx.terminals.ports("c")[0] === t.terminalPorts[0] }));
+  await r.step("a status and an update", () => (ctx.terminals.setStatus("box", status), ctx.terminals.updateBackend("box", update), { status: t.terminalStatus.get("box") === (status as Loose), update: t.terminalUpdates.get("box") === (update as Loose) }));
+  await r.step("a run", () => {
+    let told: unknown;
+    ctx.terminals.onRun((e: Loose) => (told = e.run));
+    const mine = { chatId: "c", backend: "box" };
+    const run = t.terminals.startRun(mine);
+    run.command = "changed by the test";
+    return { given: run === (mine as Loose), told: told === run, listed: ctx.terminals.runs()[0] === run, seen: ctx.terminals.runs()[0].command };
+  });
+  t.runnerProcesses.push({ id: "r", ports: [1] } as Loose);
+  t.processes.set("w", { id: "w", status: "idle", ports: [1] });
+  await r.step("runner and processes", async () => {
+    const [row] = await ctx.runner.list(), [proc] = await ctx.processes.list();
+    const reserved = await ctx.runner.reservedPorts();
+    return { row: row === t.runnerProcesses[0], ports: row.ports === t.runnerProcesses[0]!.ports, reserved: reserved[0] === t.reservedPorts[0], proc: proc === t.processes.get("w"), procPorts: proc.ports === t.processes.get("w")!.ports };
+  });
 });
 
 story("lifecycle", async (r) => {

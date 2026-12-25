@@ -1,0 +1,96 @@
+# options
+t = createTestContext({ id: "me", capabilities: ["events", "routes", "chats:read", "chats:write", "memory", "secrets", "secrets:write", "kv", "mcp", "process", "oauth", "ui", "providers", "terminals", "approvals", "runner", "shared", "tools", "ssh"], settings: { nested: { x: 1 } }, kv: { obj: { x: 1 } }, secrets: { A: "a" }, projects: [{ id: "p1" }], chats: [{ id: "c1", title: "First Chat", projectId: "p1", status: "idle", archived: false, updatedAt: 10, prs: [{ number: 1 }] }], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }], instance: { id: "i" }, sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 }, dependents: [{ id: "d", uses: ["api@1"] }], provides: { api: [1] } })
+- settings
+    returns { whole: false, nested: true }
+- a kv value
+    returns { value: true }
+- ssh keys
+    resolves { list: false, row: true, listed: true } after 2 turns
+- instance
+    returns { whole: false }
+- projects
+    resolves { row: true, got: true } after 3 turns
+- chats
+    reads stateOf
+    resolves { row: true, found: true, prs: true } after 4 turns
+- dependents
+    reads dependents, dependents
+    returns { row: false, uses: false }
+
+# changed by the test after the context was made: does the plugin see it?
+- projects
+    resolves 2 after 2 turns
+- chats
+    reads stateOf
+    resolves [2, 2, "third"] after 4 turns
+- ssh keys
+    resolves 1 after 2 turns
+- settings
+    returns { nested: { x: 1 } }
+- kv
+    resolves undefined after 1 turns
+- secrets
+    reads manifestSecrets
+    resolves undefined after 1 turns
+
+# handed in by a call
+- t.settings.set
+    returns { whole: false }
+    t.settings.get() is now { a: 1 }
+- ctx.settings.set
+    resolves { returned: true } after 2 turns
+    t.settings.get() is now { a: 1, b: 1 }
+- emit
+    returns { payload: true }
+    t.emitted is now [{ payload: {} }]
+- log.error
+    returns { err: true }
+    t.log is now [{ level: "error", message: "m", err: Error: x }]
+- kv.set
+    resolves { value: false } after 2 turns
+    t.kv is now Map("obj" => { x: 1 }, "k" => { x: 1 })
+- memory.remember
+    resolves { fact: true } after 2 turns
+    t.memory is now Map("p" => Map("n" => { name: "n", description: "d", body: "b" }))
+- approvals.request
+    reads approve
+    resolves { request: true, result: true } after 5 turns
+    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "timeout", at: 1700000000000 } }]
+- providers.register
+    returns { harness: true, descriptor: true }
+    t.providers is now [{ harness: { kind: "h" }, descriptor: { id: "h" } }]
+- attention
+    resolves { answer: true, row: true } after 3 turns
+    t.answered is now [{ itemId: "q", answer: { answer: "a" } }]
+    t.attention is now [{ id: "q", kind: "question" }]
+- tools
+    reads name
+    resolves { schema: true, args: true } after 3 turns
+    t.tools.list() is now ["x"]
+- routes
+    resolves { body: true, params: false, query: false, headers: false, returned: true, init: { body: {}, params: { a: "1" }, query: { q: "1" }, headers: { h: "1" } } } after 3 turns
+    t.routes.list() is now ["GET /x"]
+
+# shared state
+- set
+    resolves { stored: false } after 2 turns
+- get, entry and a refused compareAndSet
+    resolves { get: false, entry: false, entryValue: false, current: false, currentValue: false } after 4 turns
+
+# terminals, processes and ports
+- a backend
+    returns { backend: true }
+    t.terminalBackends is now Map("box" => { id: "box", spawn: fn spawn/0 })
+- a port
+    returns { given: false, listed: true }
+    t.terminalPorts is now [{ chatId: "c", remotePort: 1, localPort: 2, url: "http://h", backend: "box", remoteUrl: "http://localhost:1" }]
+- a status and an update
+    returns { status: false, update: false }
+    t.terminalStatus is now Map("box" => { state: "online" })
+    t.terminalUpdates is now Map("box" => { label: "L" })
+- a run
+    returns { given: false, told: false, listed: false, seen: "changed by the test" }
+- runner and processes
+    resolves { row: false, ports: false, reserved: false, proc: false, procPorts: true } after 4 turns
+    t.processes is now Map("w" => { id: "w", status: "idle", ports: [1] })
+    t.runnerProcesses is now [{ id: "r", ports: [1] }]

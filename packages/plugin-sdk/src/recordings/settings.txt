@@ -34,8 +34,6 @@ t = createTestContext({ id: "me", capabilities: [], settings: { a: 1, nested: { 
     returns undefined
 - both sides read one object
     returns true
-- the test's own object is left alone
-    returns { a: 1, nested: { x: 1 } }
 - stop listening
     returns true
 - stop listening again

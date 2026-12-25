@@ -202,6 +202,18 @@ t8 = createTestContext({ id: "me", capabilities: ["terminals"] })
 - afterRun, a thrown string
     calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
     rejects "broke" after 1 turns
+t9 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- one counter for all runs: startRun
+    returns "test-run-1"
+    t9.terminalBackends is now Map("c" => { id: "c", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+- beforeRun, with core's defaults
+    calls beforeRun({ runId: "test-run-2", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
+    resolves { ran: true, notices: [] } after 2 turns
+- afterRun, with core's defaults
+    calls afterRun({ runId: "test-run-3", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 0, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
+    resolves { notices: [] } after 2 turns
+- startRun again
+    returns "test-run-4"
 - beforeRun, not registered
     rejects Error: no terminal backend "nope" registered — have: box, me/x after 1 turns
 - afterRun, not registered
@@ -210,8 +222,8 @@ t8 = createTestContext({ id: "me", capabilities: ["terminals"] })
     rejects Error: terminal backend "box" has no spawnProcess, so core never places a process on it after 1 turns
 - spawnProcess, not registered
     rejects Error: no terminal backend "nope" registered — have: box, me/x after 1 turns
-- spawnProcess
-    calls proc.spawnProcess({ purpose: "mcp", name: "srv", cwd: "/repo", signal: signal, chatId: "c1" })
+- spawnProcess, with core's defaults
+    calls proc.spawnProcess({ purpose: "mcp", name: "test", cwd: "/repo", signal: signal, chatId: "c1" })
     calls stdout.on("data", fn (anonymous)/1)
     calls handle.on("stalled", fn (anonymous)/0)
     calls handle.on("resumed", fn (anonymous)/0)
@@ -219,6 +231,14 @@ t8 = createTestContext({ id: "me", capabilities: ["terminals"] })
     calls handle.on("error", fn (anonymous)/0)
     resolves { handle: { stdout: { on: fn (anonymous)/0 }, stdin: { write: fn (anonymous)/0 }, on: fn (anonymous)/0 }, fromProcess: [], garbage: [], events: [], request: fn request/2, notify: fn notify/2, next: fn next/1 } after 2 turns
     t.terminalBackends is now Map("box" => { id: "box", spawn: fn (anonymous)/0, fallback: "local", dispose: fn (anonymous)/0 }, "me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
+- spawnProcess with more
+    calls proc.spawnProcess({ purpose: "mcp", name: "srv", cwd: "/x", signal: signal, chatId: "c1" })
+    calls stdout.on("data", fn (anonymous)/1)
+    calls handle.on("stalled", fn (anonymous)/0)
+    calls handle.on("resumed", fn (anonymous)/0)
+    calls handle.on("exit", fn (anonymous)/0)
+    calls handle.on("error", fn (anonymous)/0)
+    resolves { handle: { stdout: { on: fn (anonymous)/0 }, stdin: { write: fn (anonymous)/0 }, on: fn (anonymous)/0 }, fromProcess: [], garbage: [], events: [], request: fn request/2, notify: fn notify/2, next: fn next/1 } after 2 turns
 - chatIdle
     calls proc.onChatIdle({ chatId: "c1", projectId: "p1" })
     calls last.onChatIdle({ chatId: "c1", projectId: "p1" })
@@ -247,7 +267,7 @@ t8 = createTestContext({ id: "me", capabilities: ["terminals"] })
     rejects Error: dispose broke after 2 turns
 
 # without the capability
-t9 = createTestContext({ id: "me", capabilities: [] })
+t10 = createTestContext({ id: "me", capabilities: [] })
 - startRun
     returns { runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", command: "ls", background: false, startedAt: 1700000000000, chatId: "c1" }
 - beforeRun
