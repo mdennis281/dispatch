@@ -9,7 +9,8 @@ import type { Handlers } from "./handlers.js";
 
 /**
  * The right panel holds the open project's rows, and every window hears every
- * project's events. PRs are matched by number, and numbers repeat across repos.
+ * project's events. So a new row needs the open project's id. A row on screen
+ * takes any update about itself: two projects can be folders of one repo.
  */
 const isOpen = (projectId: string | undefined): boolean =>
   projectId !== undefined && projectId === useProjects.getState().activeProjectId;
@@ -51,14 +52,15 @@ export const projectEvents = {
   },
 
   "worktree-update": (evt) => {
-    // A path is unique, so a row on screen takes any update: a detach sends one
-    // that names no project.
+    // A detach sends an update that names no project.
     const shown = usePanels.getState().worktrees.some((w) => w.path === evt.worktree.path);
     if (shown || isOpen(evt.worktree.projectId)) usePanels.getState().upsertWorktree(evt.worktree);
   },
 
   "pr-update": (evt) => {
-    if (isOpen(evt.projectId)) usePanels.getState().upsertPr(evt.pr);
+    // By url: the store matches PRs by number, and numbers repeat across repos.
+    const shown = usePanels.getState().prs.some((p) => p.url === evt.pr.url);
+    if (shown || isOpen(evt.projectId)) usePanels.getState().upsertPr(evt.pr);
   },
 
   // The catalog's live feed. Distinct from `pr-update` above, which is a
@@ -69,6 +71,7 @@ export const projectEvents = {
   },
 
   "workflow-update": (evt) => {
-    if (isOpen(evt.projectId)) usePanels.getState().upsertRun(evt.run);
+    const shown = usePanels.getState().workflowRuns.some((r) => r.id === evt.run.id);
+    if (shown || isOpen(evt.projectId)) usePanels.getState().upsertRun(evt.run);
   },
 } satisfies Partial<Handlers>;

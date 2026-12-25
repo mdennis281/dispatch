@@ -106,6 +106,9 @@ export const worktree = row("worktree a", WorktreeInfoSchema, { path: "/trees/p1
 export const worktreeElsewhere = row("worktree b of p2", WorktreeInfoSchema, { path: "/trees/p2/b", branch: "b", projectId: "p2" });
 export const pr = row("PR 7", PRInfoSchema, { number: 7, url: "u", title: "t", state: "open", branch: "a", baseBranch: "main", isDraft: false });
 export const run = row("run 5", WorkflowRunSchema, { id: 5, name: "CI", status: "completed" });
+// Same number as PR 7, in another repo.
+export const prElsewhere = row("PR 7 of p2", PRInfoSchema, { ...pr, url: "u2" });
+export const runElsewhere = row("run 6 of p2", WorkflowRunSchema, { ...run, id: 6 });
 export const memory = row("memory m1", ProjectMemorySchema, { projectId: "p1", name: "m1", description: "d", type: "project", body: "b", file: "m1.md" });
 export const artifact = row("artifact x1", ArtifactSummarySchema, {
   id: "x1", chatId: "c1", title: "Page", type: "html", createdAt: 1, updatedAt: 2, versions: [{ n: 2, createdAt: 2, size: 9 }],

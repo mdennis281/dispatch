@@ -147,12 +147,12 @@ const PROJECTS = {
   ],
   "pr-update": [
     on("pr-update", { type: "pr-update", chatId: "c1", projectId: "p1", pr: fx.pr }),
-    on("pr-update: in a project that is not open", { type: "pr-update", projectId: "p2", pr: fx.pr }),
+    on("pr-update: in a project that is not open", { type: "pr-update", projectId: "p2", pr: fx.prElsewhere }),
   ],
   "pr-record-update": [on("pr-record-update", { type: "pr-record-update", record: fx.prRecord })],
   "workflow-update": [
     on("workflow-update", { type: "workflow-update", chatId: "c1", projectId: "p1", run: fx.run }),
-    on("workflow-update: in a project that is not open", { type: "workflow-update", projectId: "p2", run: fx.run }),
+    on("workflow-update: in a project that is not open", { type: "workflow-update", projectId: "p2", run: fx.runElsewhere }),
   ],
 } satisfies Scenarios;
 

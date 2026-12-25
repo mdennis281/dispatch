@@ -69,7 +69,7 @@
 ## pr-update: in a project that is not open
 
 * pr-update
-  eventTap.publishServerEvent({type: "pr-update", projectId: "p2", pr: <PR 7>})
+  eventTap.publishServerEvent({type: "pr-update", projectId: "p2", pr: <PR 7 of p2>})
 
 ## pr-record-update
 
@@ -86,4 +86,4 @@
 ## workflow-update: in a project that is not open
 
 * workflow-update
-  eventTap.publishServerEvent({type: "workflow-update", projectId: "p2", run: <run 5>})
+  eventTap.publishServerEvent({type: "workflow-update", projectId: "p2", run: <run 6 of p2>})
