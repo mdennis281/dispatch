@@ -22,12 +22,12 @@
 import { CLAUDE_CAPABILITIES, ClaudeHarness, type QueryFn } from "@dispatch/plugin-claude/harness";
 import { CLAUDE_PROVIDER } from "@dispatch/plugin-claude/descriptor";
 import type { ProviderDescriptor } from "@dispatch/shared";
-import { HarnessRegistry } from "./index.js";
+import { HarnessRegistry, type HarnessRegistryOpts } from "./index.js";
 import type { Harness } from "./types.js";
 import type { Store } from "../store/index.js";
 
 export function claudeOnlyRegistry(query?: QueryFn): HarnessRegistry {
-  return new HarnessRegistry({ providers: [{ harness: claudeTestHarness(query), descriptor: CLAUDE_PROVIDER }] });
+  return new QuietRegistry([{ harness: claudeTestHarness(query), descriptor: CLAUDE_PROVIDER }]);
 }
 
 /**
@@ -38,10 +38,19 @@ export function claudeOnlyRegistry(query?: QueryFn): HarnessRegistry {
  * model name its chats on their account, and left a `.claude.json` in every
  * config folder it made up. Here the plugins register as usual, and what the
  * host asks of them by itself is answered without starting anything.
+ *
+ * Every app a test builds has one unless it is handed another registry
+ * (`real-providers.setup.ts`). `given` are the suite's own and stay as they are.
  */
 export class QuietRegistry extends HarnessRegistry {
+  constructor(given: NonNullable<HarnessRegistryOpts["providers"]> = []) {
+    super();
+    for (const { harness, descriptor } of given) super.register(harness, descriptor);
+  }
+
   override register(harness: Harness, descriptor: ProviderDescriptor): void {
-    super.register(Object.assign(quiet(harness), { listModels: async () => [], generateText: async () => "" }), descriptor);
+    const answers = { listModels: async () => [], contextWindows: async () => ({}), generateText: async () => "" };
+    super.register(Object.assign(quiet(harness), answers), descriptor);
   }
 }
 
