@@ -650,10 +650,6 @@ scenario("question", "stepping aside while a question is open", { chat: ECHO }, 
   await rig.step("away and back: a draft is never hidden", async () => {
     await rig.openChat(ALPHA);
     await rig.openChat(ECHO);
-    // Whether the caret lands by itself here is a coin toss: the frame that focuses
-    // the box races the render that un-hides it. Settled by hand, so this records
-    // the part that is decided.
-    await rig.editor.click();
   });
   await rig.step("remove it: stub again", () =>
     rig.composer.getByRole("button", { name: "remove attachment" }).click({ force: true }),
