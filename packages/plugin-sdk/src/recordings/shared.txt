@@ -40,8 +40,8 @@ other = createTestContext({ id: "me2", capabilities: ["shared"], sharedStore: { 
     resolves 0 after 1 turns
 - set after a delete: the version is not reused
     resolves 5 after 1 turns
-- list
-    resolves ["k", "n"] after 1 turns
+- list, sorted
+    resolves ["a", "k", "n"] after 3 turns
 - list a prefix
     resolves ["k"] after 1 turns
 - another plugin's list
@@ -50,7 +50,7 @@ other = createTestContext({ id: "me2", capabilities: ["shared"], sharedStore: { 
     resolves true after 1 turns
 - delete again
     resolves false after 1 turns
-    store { values: Map("me2\u0000k" => { value: "theirs", version: 1, updatedAt: 1000, updatedBy: "test-instance" }, "me\u0000n" => { value: 1, version: 5, updatedAt: 1000, updatedBy: "A" }), locks: Map(), seq: Map("me" => 5, "me2" => 1), now: fn now/0 }
+    store { values: Map("me2\u0000k" => { value: "theirs", version: 1, updatedAt: 1000, updatedBy: "test-instance" }, "me\u0000n" => { value: 1, version: 5, updatedAt: 1000, updatedBy: "A" }, "me\u0000a" => { value: 1, version: 6, updatedAt: 1000, updatedBy: "A" }), locks: Map(), seq: Map("me" => 6, "me2" => 1), now: fn now/0 }
 
 # what the host refuses
 - get("")
@@ -88,9 +88,9 @@ other = createTestContext({ id: "me2", capabilities: ["shared"], sharedStore: { 
 - a value too big
     rejects Error: shared: the value is over 1048576 bytes as JSON after 1 turns
 - the refused write used up a version
-    resolves 8 after 1 turns
+    resolves 9 after 1 turns
 - a key and a value exactly at their limits
-    resolves [9, true] after 3 turns
+    resolves [10, true] after 3 turns
 - a lock name and lease times exactly at their limits
     resolves [1000, 3600000] after 5 turns
 - lock("")
@@ -175,7 +175,7 @@ other = createTestContext({ id: "me2", capabilities: ["shared"], sharedStore: { 
 - lock, waiting until time is up
     is still waiting
     resolves undefined after 5 ms
-    store { values: Map("me2\u0000k" => { value: "theirs", version: 1, updatedAt: 1000, updatedBy: "test-instance" }, "me\u0000n" => { value: 1, version: 5, updatedAt: 1000, updatedBy: "A" }, "me\u0000k" => { value: 1, version: 8, updatedAt: 1000, updatedBy: "A" }), locks: Map("me\u0000l" => { token: "0.006", instanceId: "A", role: "stable", acquiredAt: 56000, expiresAt: 86000 }), seq: Map("me" => 9, "me2" => 1), now: fn now/0 }
+    store { values: Map("me2\u0000k" => { value: "theirs", version: 1, updatedAt: 1000, updatedBy: "test-instance" }, "me\u0000n" => { value: 1, version: 5, updatedAt: 1000, updatedBy: "A" }, "me\u0000a" => { value: 1, version: 6, updatedAt: 1000, updatedBy: "A" }, "me\u0000k" => { value: 1, version: 9, updatedAt: 1000, updatedBy: "A" }), locks: Map("me\u0000l" => { token: "0.006", instanceId: "A", role: "stable", acquiredAt: 56000, expiresAt: 86000 }), seq: Map("me" => 10, "me2" => 1), now: fn now/0 }
 
 # a store of its own
 x = createTestContext({ id: "me", capabilities: ["shared"] })

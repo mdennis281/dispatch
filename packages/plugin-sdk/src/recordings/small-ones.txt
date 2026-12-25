@@ -13,7 +13,13 @@ t = createTestContext({ id: "me", capabilities: ["memory"] })
     t.memory is now Map("p1" => Map("one" => { name: "one", description: "First", body: "Body C" }, "two" => { name: "two", description: "Second", body: "Body B" }))
 - recall all
     resolves "## one\nFirst\n\nBody C\n\n---\n\n## two\nSecond\n\nBody B" after 1 turns
-- recall by a word
+- recall by body b
+    resolves "## two\nSecond\n\nBody B" after 1 turns
+- recall by BODY B
+    resolves "## two\nSecond\n\nBody B" after 1 turns
+- recall by SECOND
+    resolves "## two\nSecond\n\nBody B" after 1 turns
+- recall by Two
     resolves "## two\nSecond\n\nBody B" after 1 turns
 - recall, no match
     resolves "" after 1 turns

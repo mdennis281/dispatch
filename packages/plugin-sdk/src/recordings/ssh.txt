@@ -66,13 +66,19 @@ t = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", n
     t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }]
 - revoke one it does not have
     returns undefined
+- a listener that adds another: here it is told at once
+    calls onChange([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    calls added while telling([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    returns undefined
+    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }]
 - stop listening
     returns true
 - stop listening again
     returns false
 - revoke unheard
+    calls added while telling([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }])
     returns undefined
-    t.ssh.keys is now [{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }]
+    t.ssh.keys is now [{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }]
 - the test's own list is left alone
     returns 2
 

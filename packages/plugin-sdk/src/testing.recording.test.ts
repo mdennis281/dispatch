@@ -260,15 +260,17 @@ story("settings", async (r) => {
   await r.step("stop listening", () => off());
   await r.step("stop listening again", () => off());
   await r.step("the test sets once more", () => t.settings.set({ z: 1 }));
-  await r.step("a listener that adds and throws", () => {
-    ctx.settings.onChange(() => {
-      ctx.settings.onChange(r.fn("added while telling"));
-      throw new Error("listener broke");
-    });
+  let adds = 0;
+  const offAdder = ctx.settings.onChange(() => void ctx.settings.onChange(r.fn(`added while telling, ${++adds}`)));
+  await r.step("set with a listener that adds another: it is told from the next time on", () => ctx.settings.set({ y: 1 }));
+  await r.step("the test sets with it", () => t.settings.set({ y: 2 }));
+  offAdder();
+  await r.step("a listener that throws", () => {
+    ctx.settings.onChange(() => { throw new Error("listener broke"); });
     ctx.settings.onChange(r.fn("after the throw"));
   });
-  await r.step("set with it", () => ctx.settings.set({ q: 1 }));
-  await r.step("the test sets with it", () => t.settings.set({ q: 2 }));
+  await r.step("set with that one", () => ctx.settings.set({ q: 1 }));
+  await r.step("the test sets with that one", () => t.settings.set({ q: 2 }));
   r.title("with a schema");
   const s = only(r, [], { settings: { url: 7, n: 1 }, settingsSchema: { type: "object", properties: { url: { type: "string" }, n: { type: "number", minimum: 0 } }, required: ["n"], additionalProperties: false } });
   s.ctx.settings.onChange(r.fn("listener"));
@@ -326,6 +328,8 @@ story("ssh", async (r) => {
   await r.step("a fingerprint wins over a name", () => ctx.ssh.agent({ key: "aaa" }));
   await r.step("revoke", () => t.ssh.revoke("k1"));
   await r.step("revoke one it does not have", () => t.ssh.revoke("k1"));
+  const offAdder = ctx.ssh.onChange(() => (offAdder(), void ctx.ssh.onChange(r.fn("added while telling"))));
+  await r.step("a listener that adds another: here it is told at once", () => t.ssh.grant({ id: "k6", name: "six", fingerprint: "SHA256:fff" } as Loose));
   await r.step("stop listening", () => off());
   await r.step("stop listening again", () => off());
   await r.step("revoke unheard", () => t.ssh.revoke("k2"));
@@ -441,7 +445,7 @@ story("shared", async (r) => {
   await r.step("compareAndSet to undefined", () => a.compareAndSet("new", 4, undefined));
   await r.step("set to undefined", () => a.set("n", undefined));
   await r.step("set after a delete: the version is not reused", () => a.set("n", 1));
-  await r.step("list", () => a.list());
+  await r.step("list, sorted", async () => (await a.set("a", 1), await a.list()));
   await r.step("list a prefix", () => a.list("k"));
   await r.step("another plugin's list", () => other.list());
   await r.step("delete", () => a.delete("k"));
@@ -533,7 +537,7 @@ story("routes", async (r) => {
         return reply.statusCode;
       }));
       router.put("/items/:id", r.fn("put", (_req: Loose, reply: Loose) => { reply.send({ sent: true }); return "ignored"; }));
-      router.delete("/items/:id", r.fn("delete", (_req: Loose, reply: Loose) => void reply.send(undefined)));
+      router.delete("/items/:id", r.fn("delete", (_req: Loose, reply: Loose) => { reply.send(undefined); return "ignored"; }));
       router.get("/throws", () => { throw new Error("handler broke"); });
       router.get("/rejects", () => Promise.reject(new Error("handler broke")));
       return "what define returns";
@@ -545,7 +549,7 @@ story("routes", async (r) => {
   await r.step("a query in the path and beside it", () => t.routes.call("get", "/chats/1/x?a=1&b=2&a=3", { query: { b: "given", c: ["x", "y"] }, params: { chatId: "given", more: "1" }, headers: { "X-Up": "1" }, body: { b: 1 } }));
   await r.step("status and headers, value returned", () => t.routes.call("post", "/items", { body: "b" }));
   await r.step("sent wins over returned", () => t.routes.call("put", "/items/7"));
-  await r.step("sent nothing", () => t.routes.call("delete", "/items/7"));
+  await r.step("sent nothing, and that wins over returned", () => t.routes.call("delete", "/items/7"));
   await r.step("a throw", () => t.routes.call("get", "/throws"));
   await r.step("a rejection", () => t.routes.call("get", "/rejects"));
   await r.step("a parameter that does not decode", () => t.routes.call("get", "/chats/%/x"));
@@ -635,7 +639,7 @@ story("small-ones", async (r) => {
   await r.step("remember another", () => m.ctx.memory.remember("p1", { name: "two", description: "Second", body: "Body B" }));
   await r.step("remember the first anew", () => m.ctx.memory.remember("p1", { name: "one", description: "First", body: "Body C" }));
   await r.step("recall all", () => m.ctx.memory.recall("p1"));
-  await r.step("recall by a word", () => m.ctx.memory.recall("p1", "body b"));
+  for (const word of ["body b", "BODY B", "SECOND", "Two"]) await r.step(`recall by ${word}`, () => m.ctx.memory.recall("p1", word));
   await r.step("recall, no match", () => m.ctx.memory.recall("p1", "zzz"));
   await r.step("recall for another project", () => m.ctx.memory.recall("p2"));
   await r.step("forget", () => m.ctx.memory.forget("p1", "one"));
@@ -704,6 +708,10 @@ story("terminals", async (r) => {
   for (const f of [undefined, {}, { chatId: "c1" }, { projectId: "p1" }, { backend: "box" }, { chatId: "c1", backend: "box" }]) await r.step(`runs(${show(f)})`, () => ctx.terminals.runs(f));
   await r.step("endRun", () => t.terminals.endRun("own"));
   await r.step("endRun, not there", () => t.terminals.endRun("own"));
+  const offAdder = ctx.terminals.onRun(() => void ctx.terminals.onRun(r.fn("added while telling")));
+  await r.step("a listener that adds another: it is told from the next time on", () => t.terminals.startRun({ chatId: "c3", runId: "adds" }).runId);
+  offAdder();
+  await r.step("the next time", () => t.terminals.endRun("adds"));
   await r.step("stop listening", () => offRun());
   await r.step("stop listening again", () => offRun());
   await r.step("endRun unheard", () => t.terminals.endRun("test-run-2"));

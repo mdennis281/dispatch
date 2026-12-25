@@ -30,7 +30,7 @@ t2 = createTestContext({ id: "me", capabilities: ["routes"] })
 - sent wins over returned
     calls put({ method: "PUT", url: "/items/7", params: { id: "7" }, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
     resolves { status: 200, headers: {}, body: { sent: true } } after 2 turns
-- sent nothing
+- sent nothing, and that wins over returned
     calls delete({ method: "DELETE", url: "/items/7", params: { id: "7" }, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
     resolves { status: 200, headers: {}, body: undefined } after 2 turns
 - a throw

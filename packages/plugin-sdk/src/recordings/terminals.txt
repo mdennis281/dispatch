@@ -131,12 +131,22 @@ t = createTestContext({ id: "me", capabilities: ["terminals"] })
     returns true
 - endRun, not there
     returns false
+- a listener that adds another: it is told from the next time on
+    calls onRun({ kind: "started", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    calls onRun after the throw({ kind: "started", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    returns "adds"
+- the next time
+    calls onRun({ kind: "ended", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    calls onRun after the throw({ kind: "ended", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    calls added while telling({ kind: "ended", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    returns true
 - stop listening
     returns true
 - stop listening again
     returns false
 - endRun unheard
     calls onRun after the throw({ kind: "ended", run: { runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }, at: 1700000000000 })
+    calls added while telling({ kind: "ended", run: { runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }, at: 1700000000000 })
     returns true
 
 # core's calls

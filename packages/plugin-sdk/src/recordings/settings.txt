@@ -42,14 +42,27 @@ t = createTestContext({ id: "me", capabilities: [], settings: { a: 1, nested: { 
     calls second({ z: 1 })
     returns undefined
     t.settings.get() is now { z: 1 }
-- a listener that adds and throws
-    returns undefined
-- set with it
-    calls second({ z: 1, q: 1 })
-    rejects Error: listener broke after 1 turns
-    t.settings.get() is now { z: 1, q: 1 }
+- set with a listener that adds another: it is told from the next time on
+    calls second({ z: 1, y: 1 })
+    resolves { z: 1, y: 1 } after 1 turns
+    t.settings.get() is now { z: 1, y: 1 }
 - the test sets with it
+    calls second({ y: 2 })
+    calls added while telling, 1({ y: 2 })
+    returns undefined
+    t.settings.get() is now { y: 2 }
+- a listener that throws
+    returns undefined
+- set with that one
+    calls second({ y: 2, q: 1 })
+    calls added while telling, 1({ y: 2, q: 1 })
+    calls added while telling, 2({ y: 2, q: 1 })
+    rejects Error: listener broke after 1 turns
+    t.settings.get() is now { y: 2, q: 1 }
+- the test sets with that one
     calls second({ q: 2 })
+    calls added while telling, 1({ q: 2 })
+    calls added while telling, 2({ q: 2 })
     throws Error: listener broke
     t.settings.get() is now { q: 2 }
 
