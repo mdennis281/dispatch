@@ -517,6 +517,15 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.call("setEnabled", "base", true);
       await r.call("setEnabled", "zeta", false);
     },
+    "one that goes down with another is not handed out any more, though its own switch is on": async (r) => {
+      r.plugin("base", { provides: { x: [1] }, hooks: { activate: serving({ "x@1": EMPTY }) } });
+      r.plugin("mid", { uses: { base: { uses: ["x@1"] } }, provides: { x: [1] }, hooks: { activate: serving({ "x@1": EMPTY }) } });
+      r.plugin("top", { uses: { mid: { uses: ["x@1"], optional: true } }, hooks: {
+        activate: (ctx) => void ctx.dependencies!.onLost("mid", () => ctx.log.info(`mid is ${ctx.dependencies!.get("mid", "x", 1) ? "there" : "gone"}`)),
+      } });
+      await r.boot();
+      await r.call("setEnabled", "base", false);
+    },
     "one that never lets go": async (r) => {
       family(r, { alpha: { hooks: { activate: (ctx) => void ctx.dependencies!.onLost("base", () => r.hold("alpha lets go")) } } });
       await r.boot();

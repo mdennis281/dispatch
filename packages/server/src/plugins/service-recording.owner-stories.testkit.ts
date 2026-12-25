@@ -349,6 +349,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.call("uninstall", "beta");
       r.plugin("alpha", { manifest: { version: "2.0.0" } });
       await r.call("noteInstalled", "alpha");
+      await r.does("the old alpha writes", () => r.ctx.alpha!.settings.set!({ c: 3 }));
     },
     "a link": async (r) => {
       r.plugin("alpha", { found: { linked: true } });

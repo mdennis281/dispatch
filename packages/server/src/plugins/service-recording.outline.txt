@@ -366,6 +366,13 @@ links: the plugin the others use is switched off
   setEnabled("zeta", false): read write = zeta disabled [zeta disabled]
   dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = undefined
 
+links: one that goes down with another is not handed out any more, though its own switch is on
+  load(): read discover:shipped discover = undefined [base active] [mid active] [top active] host(loaded) nodes(base@1.0.0,mid@1.0.0,top@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) cleanups.retry import:mid/server/index.js timer:30000 unref clear mid.activate(instance,dependencies,provides) timer:30000 unref clear log:info([plugin:mid] active (v1.0.0)) cleanups.retry import:top/server/index.js timer:30000 unref clear top.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:top] active (v1.0.0)) cleanups.retry = undefined
+  setEnabled("base", false): read write timer:10000 unref log:info([plugin:top] mid is gone) clear log:warn([dispatch] plugin "mid" stopped: needs base, which was switched off) = base disabled [base disabled] [mid blocked "needs base, which was switched off"]
+  dispose(): = undefined
+
 links: one that never lets go
   load(): read discover:shipped discover = undefined [alpha active] [base active] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,zeta@1.0.0)
   activateShipped(): = undefined
@@ -817,6 +824,7 @@ uninstall: and leave what it kept
   uninstallPreview("beta"): read db.get shared.count db.all secrets = {"id":"beta","name":"BETA","origin":"local","dir":"<root>/config/plugins/beta","removes":"directory","active":true,"hasClient":false,"usedBy":[],"data":{"settings":false,"kvKeys":0,"secrets":["SHARED_KEY"],"sharedSecrets":[],"oauth":[]}}
   uninstall("beta"): read db.get shared.count db.all secrets rm:beta ssh.removed cleanups.drop read write = {"id":"beta","removed":"directory","deactivated":true,"needsRestart":false} [beta gone] nodes(gamma@1.0.0)
   noteInstalled("alpha"): read discover = alpha disabled [alpha disabled needsRestart] nodes(gamma@1.0.0,alpha@2.0.0)
+  the old alpha writes: = REJECTS PluginNotFound 404 "no plugin "alpha""
   dispose(): = undefined
 
 uninstall: a link
