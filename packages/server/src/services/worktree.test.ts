@@ -17,6 +17,7 @@ import {
   type ExecFn,
 } from "./worktree.js";
 import { samePath } from "./path-key.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* ------------------------------------------------------------ pure parsers */
 
@@ -265,7 +266,7 @@ describe("WorktreeService on a real temp repo", () => {
   });
   afterEach(async () => {
     for (const s of stores) s.close();
-    await rm(root, { recursive: true, force: true });
+    await removeTemp(root);
   });
 
   function project(): Project {
@@ -634,7 +635,7 @@ describe("WorktreeService — the attribution registry (real git)", () => {
   });
   afterEach(async () => {
     store.close();
-    await rm(root, { recursive: true, force: true });
+    await removeTemp(root);
   });
 
   function project(over: Partial<Project> = {}): Project {

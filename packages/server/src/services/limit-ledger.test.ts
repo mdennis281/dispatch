@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LimitReading } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { HOLD_MS, LimitLedger, REMOVE_AFTER_MISSES } from "./limit-ledger.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -22,7 +23,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 const fiveHour = (percent: number, resetsAt: number | null): LimitReading => ({

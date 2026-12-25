@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, ChatStatus, WsServerEvent } from "@dispatch/shared";
@@ -13,6 +13,7 @@ import { Store } from "../store/index.js";
 import { NOTICE_SETTLE_MS } from "./chat-completion-notice.js";
 import { WebhookService, WEBHOOK_TEST_EVENT, signWebhookBody, verifyWebhookSignature } from "./webhooks.js";
 import type { WebhookCaller } from "./webhook-policy.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const USER: WebhookCaller = { kind: "user" };
 const T0 = Date.parse("2026-10-21T12:00:00.000Z");
@@ -142,7 +143,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 const userRow = (chatId: string) =>

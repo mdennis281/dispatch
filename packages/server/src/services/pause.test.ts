@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { PauseState } from "@dispatch/shared";
 import { PauseService } from "./pause.js";
 import type { SessionBroker } from "./session-broker.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /** The slice of the broker the service drives, with the pause it would hold. */
 function fakeBroker() {
@@ -81,7 +82,7 @@ describe("PauseService", () => {
     dir = await mkdtemp(join(tmpdir(), "pause-"));
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   function make(overrides: { killChat?: (id: string) => Promise<void> } = {}) {

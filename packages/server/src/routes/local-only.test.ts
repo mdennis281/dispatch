@@ -5,7 +5,7 @@
  * first-owner setup before its owner reached it.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -13,6 +13,7 @@ import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { isLocalRequest, isLoopbackAddress, LOCAL_ONLY_MESSAGE } from "../local-only.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const sessionHeaders = { "x-dispatch-session": "refresh" } as const;
@@ -20,7 +21,7 @@ const LAN = "10.0.0.42";
 // RFC 6455's sample nonce, encoded here rather than written out: the base64
 // literal next to a `-key` header name trips gitleaks' generic-api-key rule.
 const WS_KEY = Buffer.from("the sample nonce").toString("base64");
-afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
+afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => removeTemp(dir))); });
 
 async function app() {
   const dir = await mkdtemp(join(tmpdir(), "dispatch-local-only-"));

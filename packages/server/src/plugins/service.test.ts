@@ -5,7 +5,7 @@
  * preservation, the `plugin-event`, and deactivation.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { PluginService } from "./service.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const HELLO = resolve(here, "../../../../examples/plugins/hello-server");
@@ -23,7 +24,7 @@ const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close().catch(() => {})));
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function root(): Promise<{ configDir: string; dataDir: string }> {

@@ -10,7 +10,7 @@
  * resolved by the same rule) and that the failure modes are honest status codes.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
@@ -24,6 +24,7 @@ import { TerminalService, type ShellProcess, type SpawnShell } from "../services
 import { unwrapCommandWrite } from "../services/terminal.testkit.js";
 import { GLOBAL_PROJECT_ID } from "@dispatch/shared";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /** A shell that only knows how to echo the service's sentinel marker back. */
 class FakeShell extends EventEmitter implements ShellProcess {
@@ -81,7 +82,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 async function makeChat(): Promise<string> {

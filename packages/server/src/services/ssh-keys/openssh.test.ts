@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createPrivateKey, generateKeyPairSync, type KeyObject } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,6 +19,7 @@ import {
   toSshKey,
   verifySsh,
 } from "./openssh.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 /** Assembled, not literal — see the note on ARMOUR in openssh.ts (gitleaks). */
 const armour = (body: string) => {
@@ -169,7 +170,7 @@ describe("openssh keys", () => {
   // The real thing, where it's installed: our parser and fingerprint against
   // ssh-keygen's own output for keys ssh-keygen wrote.
   const hasKeygen = spawnSync("ssh-keygen", ["-?"], { encoding: "utf8" }).error === undefined;
-  it.skipIf(!hasKeygen).each(["ed25519", "rsa", "ecdsa"])("matches ssh-keygen for a %s key it generated", (type) => {
+  it.skipIf(!hasKeygen).each(["ed25519", "rsa", "ecdsa"])("matches ssh-keygen for a %s key it generated", async (type) => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-openssh-"));
     try {
       const file = join(dir, "k");
@@ -181,7 +182,7 @@ describe("openssh keys", () => {
       const printed = execFileSync("ssh-keygen", ["-lf", `${file}.pub`], { encoding: "utf8" });
       expect(printed).toContain(fingerprint(parsed.key.blob));
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 });

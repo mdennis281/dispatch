@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AttentionItem, NotificationPrefs } from "@dispatch/shared";
@@ -13,6 +13,7 @@ import {
   type WebPushLike,
   type PushSubscriptionJson,
 } from "./push.js";
+import { removeTemp } from "../temp.testkit.js";
 
 function sub(n = 1): PushSubscriptionJson {
   return {
@@ -121,7 +122,7 @@ describe("PushService", () => {
   });
   afterEach(async () => {
     vi.unstubAllEnvs();
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   function make() {

@@ -9,7 +9,7 @@
  * armed, and the chat that had spawned two of them was told they had finished.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { registerProvider, type Chat, type ChatMessage, type RuntimeLoginStatus } from "@dispatch/shared";
@@ -26,6 +26,7 @@ import { ProviderLogins } from "./provider-logins.js";
 import { FAILOVER_PROMPT, RESUME_PROMPT, ResumeScheduler } from "./resume-scheduler.js";
 import { readRunOutcome } from "./run-outcome.js";
 import { accountOf, chatSubscription } from "./subscriptions.js";
+import { removeTemp } from "../temp.testkit.js";
 
 registerProvider(CLAUDE_PROVIDER);
 
@@ -168,7 +169,7 @@ describe("a usage limit with a fallback account that will not work", () => {
     resume.dispose();
     await resume.drain();
     logs.restore();
-    rmSync(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   function child(id: string): Chat {

@@ -10,7 +10,7 @@
  * pass against a server that returns 400 and does the damage anyway.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile, readdir } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -21,6 +21,7 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { SessionBroker } from "../services/session-broker.js";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /** Root holding BOTH the store and the bystander files a traversal would reach. */
 let sandbox: string;
@@ -59,7 +60,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await app?.close();
   store?.close();
-  await rm(sandbox, { recursive: true, force: true });
+  await removeTemp(sandbox);
 });
 
 /** Every spelling that reaches `../../<name>` through the router, plus friends. */

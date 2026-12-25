@@ -11,7 +11,7 @@
  * does too) rather than on a subprocess.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
@@ -21,12 +21,13 @@ import { Store } from "../store/index.js";
 import { INTEGRATION_RATE_LIMIT_PER_MINUTE, externalManagerTools } from "@dispatch/shared";
 import { INTEGRATION_MCP_PATH, isManagerBridgePath, isIntegrationBridgePath } from "../services/mcp/manager-http.js";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const sessionHeaders = { "x-dispatch-session": "refresh" } as const;
 afterEach(async () => {
   vi.useRealTimers();
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTemp(dir)));
 });
 
 async function app() {

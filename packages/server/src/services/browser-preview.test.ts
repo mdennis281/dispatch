@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import fastifyWebsocket from "@fastify/websocket";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeBrowserPreviewFrame, type BrowserPreviewServerMessage, type WsServerEvent } from "@dispatch/shared";
@@ -20,6 +20,7 @@ import {
   jpegSize,
   type PreviewViewer,
 } from "./browser-preview.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /** Just enough JPEG for `jpegSize`: SOI, then a SOF0 for 1280×800. */
 const FAKE_JPEG = Buffer.from([
@@ -143,7 +144,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await service.dispose();
   await fake.stop();
-  await rm(owner, { recursive: true, force: true });
+  await removeTemp(owner);
 });
 
 describe("status", () => {

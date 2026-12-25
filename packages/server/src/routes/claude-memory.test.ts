@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store/index.js";
@@ -15,6 +15,7 @@ import { claudeOnlyRegistry } from "../harness/registry.testkit.js";
 import { ClaudeMemoryService } from "../services/claude-memory.js";
 import { registerErrorPath } from "../http/error-path.js";
 import { registerMemoryRoutes } from "./memory.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let store: Store;
@@ -41,7 +42,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await app?.close();
   store.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 it("serves the listing while Claude is registered", async () => {

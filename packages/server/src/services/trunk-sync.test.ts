@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Project } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { TrunkSyncService } from "./trunk-sync.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let repo: string;
@@ -64,7 +65,7 @@ beforeEach(async () => {
 afterEach(async () => {
   bus.clear();
   store.close();
-  await rm(root, { recursive: true, force: true }).catch(() => {});
+  await removeTemp(root).catch(() => {});
 });
 
 const svc = (memoryDir?: string) =>

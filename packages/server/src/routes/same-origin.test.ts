@@ -10,7 +10,7 @@
  * - DNS rebinding: a rebound page is SAME-origin, so only its Host gives it away.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,7 @@ import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { FOREIGN_HOST_MESSAGE, FOREIGN_ORIGIN_MESSAGE, hostnameOf, isOwnHost, isOwnOrigin, type OriginContext } from "../same-origin.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const sessionHeaders = { "x-dispatch-session": "refresh" } as const;
@@ -29,7 +30,7 @@ const upgrade = { connection: "upgrade", upgrade: "websocket", "sec-websocket-ve
 const HOST = "127.0.0.1:4318";
 const EVIL = "https://evil.example";
 const STREAM = "/api/chats/c1/browser/playwright/t1/stream";
-afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
+afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => removeTemp(dir))); });
 
 async function app() {
   const dir = await mkdtemp(join(tmpdir(), "dispatch-same-origin-"));

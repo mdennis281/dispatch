@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,6 +18,7 @@ import {
   inspectCwd,
   readCurrentBranch,
 } from "./workflow.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* ------------------------------------------------ real git repo + worktree fixture */
 
@@ -45,7 +46,7 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
-  await rm(root, { recursive: true, force: true }).catch(() => {});
+  await removeTemp(root).catch(() => {});
 });
 
 describe("git dir inspection", () => {

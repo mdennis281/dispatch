@@ -9,7 +9,7 @@
  * keys) is `normalizeAppSettings.test.ts` in the client package.
  */
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -18,6 +18,7 @@ import { buildApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { AppSettingsSchema, Store, type AppSettings } from "../store/index.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string | undefined;
 let app: FastifyInstance | undefined;
@@ -25,7 +26,7 @@ let app: FastifyInstance | undefined;
 afterEach(async () => {
   await app?.close();
   app = undefined;
-  if (dir) await rm(dir, { recursive: true, force: true });
+  if (dir) await removeTemp(dir);
   dir = undefined;
 });
 

@@ -22,7 +22,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { win32 as pathWin32 } from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -41,6 +41,7 @@ import {
   type ManagerMcpGitHub,
 } from "./manager-mcp.js";
 import { claudeOnlyRegistry } from "../../harness/registry.testkit.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 /* ------------------------------------------------------------------ fixtures */
 
@@ -177,7 +178,7 @@ describe("manager-mcp integration — wait_for_chat over a real SessionBroker", 
   afterEach(async () => {
     await broker?.dispose().catch(() => {});
     store.close();
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await removeTemp(dir);
   });
 
   it("resolves when the target chat transitions to idle on the live bus", async () => {
@@ -695,7 +696,7 @@ describe("manager-mcp integration — memory tools over a real MemoryService", (
   afterEach(async () => {
     await broker?.dispose().catch(() => {});
     store.close();
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await removeTemp(dir);
   });
 
   it("remember→recall→forget round-trips on disk AND drives the broker start-injection", async () => {

@@ -5,7 +5,7 @@
  * the listing and ranking).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -17,6 +17,7 @@ import { FileIndexService } from "../services/file-index.js";
 import { chatRoot } from "./files.js";
 import type { ExecFn } from "../services/worktree.js";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let app: FastifyInstance;
 let dir: string;
@@ -46,7 +47,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 async function makeChat(): Promise<{ chatId: string; projectId: string }> {

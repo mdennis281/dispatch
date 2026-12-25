@@ -5,12 +5,13 @@
  * work down to ~45ms.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "./index.js";
 import { readFull, readJsonlLines, readJsonlTail, writeJsonAtomic } from "./fsq.js";
 import type { Project, Chat } from "@dispatch/shared";
+import { removeTemp } from "../temp.testkit.js";
 
 /**
  * An opt-in seam over `readdir`. `vi.spyOn` cannot reach it — the Store binds the
@@ -64,7 +65,7 @@ afterEach(async () => {
   hoisted.readdirOverride = null;
   hoisted.failReads = null;
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 function project(id: string): Project {
@@ -212,7 +213,7 @@ describe("Store chat record cache", () => {
     await writeJsonAtomic(join(dir, "chats", "c2", "chat.json"), chat("c2", "p1"));
     expect((await store.listChats("p1")).map((c) => c.id).sort()).toEqual(["c1", "c2"]);
 
-    await rm(join(dir, "chats", "c2"), { recursive: true, force: true });
+    await removeTemp(join(dir, "chats", "c2"));
     expect((await store.listChats("p1")).map((c) => c.id)).toEqual(["c1"]);
   });
 
@@ -308,14 +309,14 @@ describe("Store.listChats — error handling", () => {
   it("reports no chats when the dir is simply absent (ENOENT)", async () => {
     const bare = await mkdtemp(join(tmpdir(), "cm-bare-"));
     expect(await new Store(bare).listChats()).toEqual([]);
-    await rm(bare, { recursive: true, force: true });
+    await removeTemp(bare);
   });
 
   it("reports no chats when the path is not a directory (ENOTDIR)", async () => {
     const bare = await mkdtemp(join(tmpdir(), "cm-bare-"));
     await writeFile(join(bare, "chats"), "not a directory", "utf8");
     expect(await new Store(bare).listChats()).toEqual([]);
-    await rm(bare, { recursive: true, force: true });
+    await removeTemp(bare);
   });
 
   it("does NOT swallow a real failure like EACCES", async () => {

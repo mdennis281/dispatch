@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +14,7 @@ import {
   migrateStoredAgentTools,
   type ManagerToolMigrationStore,
 } from "./manager-tool-migration.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const legacy = (tool: string) => `${LEGACY_MANAGER_TOOL_PREFIX}${tool}`;
 
@@ -128,7 +129,7 @@ describe("warning about config we do not own", () => {
       expect(warnings[0]).toContain(legacy("terminal"));
       expect(warnings[0]).toContain(legacy("worktree"));
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -144,7 +145,7 @@ describe("warning about config we do not own", () => {
       await migrateManagerToolNames(fakeStore([]), [dir], () => {});
       expect(await (await import("node:fs/promises")).readFile(file, "utf8")).toBe(before);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -163,7 +164,7 @@ describe("warning about config we do not own", () => {
       expect(on.warnings.length).toBeGreaterThan(0);
       expect(off.warnings).toEqual([]);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -183,7 +184,7 @@ describe("warning about config we do not own", () => {
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toContain(legacy("terminal"));
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -197,7 +198,7 @@ describe("warning about config we do not own", () => {
       );
       expect(await findForeignStaleToolNames([dir], dir)).toHaveLength(1);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -206,7 +207,7 @@ describe("warning about config we do not own", () => {
     try {
       expect(await findForeignStaleToolNames([dir], NO_HOME)).toEqual([]);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -222,7 +223,7 @@ describe("warning about config we do not own", () => {
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toContain(LEGACY_MANAGER_SERVER_ENTRY);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -239,7 +240,7 @@ describe("warning about config we do not own", () => {
       );
       expect(await findForeignStaleToolNames([dir], NO_HOME)).toEqual([]);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -253,7 +254,7 @@ describe("warning about config we do not own", () => {
       );
       expect(await findForeignStaleToolNames([dir], NO_HOME)).toEqual([]);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 });

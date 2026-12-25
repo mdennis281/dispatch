@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { resolveProjectPaths } from "@dispatch/cli/core";
 import type { ModeConfig } from "@dispatch/shared";
 import { GLOBAL_MODE_ID } from "@dispatch/shared";
 import { createModeEditor, readModesDir, type ModeStore } from "./mode-editor.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 /** An in-memory `.data` — the `global` scope. */
 function fakeStore(seed: ModeConfig[] = []): ModeStore & { rows: Map<string, ModeConfig> } {
@@ -34,7 +35,7 @@ describe("mode-editor", () => {
     await mkdir(join(root, ".dispatch"), { recursive: true });
     await writeFile(join(root, ".dispatch", "project.yaml"), "name: t\n", "utf8");
   });
-  afterEach(() => rm(root, { recursive: true, force: true }));
+  afterEach(() => removeTemp(root));
 
   it("writes a project mode as YAML the config loader's shape, and reads it back", async () => {
     const editor = createModeEditor({
@@ -218,7 +219,7 @@ describe("protected built-in modes", () => {
       expect(read?.scope).toBe("builtin");
       expect(read?.permissionMode).not.toBe("bypassPermissions");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 

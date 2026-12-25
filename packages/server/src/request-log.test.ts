@@ -9,7 +9,7 @@
  * wrong events.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -22,6 +22,7 @@ import {
   REQUEST_LOG_MAX_BYTES,
   SLOW_REQUEST_MS,
 } from "./request-log.js";
+import { removeTemp } from "./temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -67,7 +68,7 @@ afterEach(async () => {
   // race the appends and fail ENOTEMPTY on Windows — which is exactly how the
   // module-global first draft was caught.
   await app.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("requests.log", () => {

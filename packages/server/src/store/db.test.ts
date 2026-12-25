@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import {
   findLegacyState,
 } from "./db.js";
 import { markMigration } from "./db.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let db: StateDb;
@@ -22,7 +23,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   db.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("StateDb", () => {

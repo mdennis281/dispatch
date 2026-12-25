@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { connect, type Socket } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SSH_KEY_ANSWERS } from "@dispatch/shared";
 import { plainKeyProtector } from "../data-key.js";
 import { SshReader } from "./openssh.js";
 import { SshKeysService, slashPipe, type SshKeyAsk } from "./service.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 /** The comments an agent endpoint lists — one REQUEST_IDENTITIES round trip. */
 async function listed(endpoint: string): Promise<string[]> {
@@ -49,7 +50,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await svc.dispose();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 const answering = (answer: string | null, seen: unknown[] = []): SshKeyAsk =>

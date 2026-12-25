@@ -8,7 +8,7 @@
  * out as something other than `approved`.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -29,6 +29,7 @@ import { answerAttentionItem, AttentionAnswerError } from "./mcp/attention-tools
 import { dispatchClientAction } from "../routes/dispatch.js";
 import { socketActor } from "../routes/ws.js";
 import type { Services } from "./container.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -48,7 +49,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await Promise.all(brokers.map((b) => b.dispose().catch(() => {})));
   store.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(dir);
 });
 
 function chatFor(id: string): Chat {

@@ -8,7 +8,7 @@
  * output listed in each example's .gitignore left out).
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -26,6 +26,7 @@ import { scanText, runtimeNpmImports, stripComments } from "./scan.js";
 import { extractTar, unsafeEntryName } from "./tar.js";
 import { chunked, entriesFromDir, gzip, makeTar, type TarEntry } from "./test-tar.js";
 import { PluginInspectError, parseLsRemote, parsePluginUrl, resolvePluginRef } from "./url.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const EXAMPLES = resolve(here, "../../../../../examples/plugins");
@@ -47,7 +48,7 @@ const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close().catch(() => {})));
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function tmp(prefix = "dispatch-inspect-test-"): Promise<string> {

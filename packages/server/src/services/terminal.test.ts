@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, win32 as pathWin32 } from "node:path";
 import type { WsServerEvent } from "@dispatch/shared";
@@ -15,6 +15,7 @@ import {
 } from "./terminal.js";
 import type { RunOutput } from "./run-output.js";
 import { unwrapCommandWrite } from "./terminal.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* ------------------------------------------------------------------ fixtures */
 
@@ -836,7 +837,7 @@ describe("TerminalService — durable roster and transcripts", () => {
     }
     liveServices = [];
     store.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   it("persists the row and the transcript, and outlives the process that ran it", async () => {

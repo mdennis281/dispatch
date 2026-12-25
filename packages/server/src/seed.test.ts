@@ -2,12 +2,13 @@
  * seedDefaultsIfEmpty — seeds an empty dataDir once, no-ops thereafter.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "./store/index.js";
 import { seedDefaultsIfEmpty } from "./seed.js";
 import { realProjects } from "@dispatch/shared";
+import { removeTemp } from "./temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -20,7 +21,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("seedDefaultsIfEmpty", () => {

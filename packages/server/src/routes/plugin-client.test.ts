@@ -3,7 +3,7 @@
  * on `PUT /api/chats/:id` — the two server seams the client host relies on.
  */
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -13,12 +13,13 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { contentTypeFor, resolveInside } from "./plugin-client.js";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close().catch(() => {})));
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function root(): Promise<{ configDir: string; dataDir: string }> {

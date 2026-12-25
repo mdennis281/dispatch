@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,6 +11,7 @@ import {
 import { EventBus } from "../bus.js";
 import { StateDb } from "../store/db.js";
 import { EventCursorError, EventFeedService, eventReachFor, type EventFeedDeps } from "./event-feed.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const ALL = eventReachFor(null);
 let dir: string;
@@ -89,7 +90,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const f of feeds) f.dispose();
   db.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("EventFeedService — derivations", () => {

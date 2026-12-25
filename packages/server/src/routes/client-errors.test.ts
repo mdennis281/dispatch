@@ -3,7 +3,7 @@
  * written down when a browser does not stop.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { CLIENT_ERROR_MAX_BYTES, CLIENT_ERROR_PATH } from "@dispatch/shared";
@@ -12,6 +12,7 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { captureLogs, resetLoggingForTest } from "../log.js";
 import { REPORTS_PER_HOUR, REPORTS_PER_HOUR_IN_ALL, REPORTS_PER_MINUTE, ReportBudget } from "./client-errors.js";
+import { removeTemp } from "../temp.testkit.js";
 
 type App = Awaited<ReturnType<typeof buildApp>>;
 
@@ -24,7 +25,7 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 afterEach(async () => {
   resetLoggingForTest({});
   await Promise.all(apps.splice(0).map((a) => a.close()));
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function app(): Promise<App> {

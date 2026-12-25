@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import {
   markerOwnerAlive,
   MATERIALIZED_MARKER,
 } from "./skill-materializer.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let srcDir: string;
 let cwd: string;
@@ -21,8 +22,8 @@ beforeEach(async () => {
   cwd = await mkdtemp(join(tmpdir(), "cm-skill-cwd-"));
 });
 afterEach(async () => {
-  await rm(srcDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(srcDir);
+  await removeTemp(cwd);
 });
 
 /** Author a `<name>/SKILL.md` (+ optional extra file) under the source dir. */

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { connect, type Socket } from "node:net";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentServer, type AgentIdentity } from "./agent.js";
 import { generateEd25519, SshReader, SshWriter, verifySsh } from "./openssh.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 /** A minimal ssh-agent client: one request, one framed reply. */
 function request(sock: Socket, body: Buffer): Promise<Buffer> {
@@ -45,7 +46,7 @@ let agent: AgentServer | null = null;
 afterEach(async () => {
   await agent?.close();
   agent = null;
-  if (dir) await rm(dir, { recursive: true, force: true });
+  if (dir) await removeTemp(dir);
 });
 
 describe("AgentServer", () => {

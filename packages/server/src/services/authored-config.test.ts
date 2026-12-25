@@ -6,7 +6,7 @@
  * silently fight each other.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ import {
   renderSkill,
   assertName,
 } from "./authored-config.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let service: AuthoredConfigService;
@@ -26,7 +27,7 @@ beforeEach(async () => {
   service = new AuthoredConfigService({ globalRoot: root });
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 async function writeFileIn(path: string, text: string): Promise<void> {
@@ -160,7 +161,7 @@ describe("AuthoredConfigService", () => {
       const dirs = service.appSkills().filter((s) => s.dir === "mcp-setup").map((s) => s.description);
       expect(dirs).toEqual(["mine", "from the plugin", expect.any(String)]);
       // Without the global copy the plugin's is first — it wins over shipped.
-      await rm(join(root, "skills"), { recursive: true, force: true });
+      await removeTemp(join(root, "skills"));
       expect(service.appSkills().find((s) => s.dir === "mcp-setup")!.description).toBe("from the plugin");
     });
 

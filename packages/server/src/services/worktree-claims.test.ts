@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendFile, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatMessage } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { TranscriptClaims } from "./worktree-claims.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -16,7 +17,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  await removeTemp(dir);
 });
 
 let seq = 0;

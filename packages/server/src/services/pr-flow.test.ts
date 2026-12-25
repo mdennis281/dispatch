@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PrRecordSchema, type PrRecord } from "@dispatch/shared";
 import { StateDb } from "../store/db.js";
+import { removeTemp } from "../temp.testkit.js";
 import { PrFlowCollector } from "./pr-flow.js";
 import { fetchMilestones, type FlowAnswer } from "./pr-flow-github.js";
 import { PrFlowLedger, summarise, type PrFlowRecord } from "./pr-flow-ledger.js";
@@ -237,7 +238,7 @@ describe("ledger and collector", () => {
   });
   afterEach(async () => {
     db.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   const row = (n: number, startMin: number, mergedMin: number, projectId = "p1"): PrFlowRecord => ({

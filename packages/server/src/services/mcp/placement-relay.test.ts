@@ -10,12 +10,13 @@
 import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TerminalProcessHandle } from "@dispatch/shared";
 import { McpPlacementService, RELAY_TOKEN_ENV } from "./placement.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const SHIM = join(dirname(fileURLToPath(import.meta.url)), "lazy-browser-shim.mjs");
 
@@ -100,7 +101,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const c of children.splice(0)) c.kill();
   for (const s of services.splice(0)) await s.dispose();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 async function setup() {

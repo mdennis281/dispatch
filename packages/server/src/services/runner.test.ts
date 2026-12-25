@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { EventEmitter } from "node:events";
@@ -18,6 +18,7 @@ import {
   type SpawnFn,
 } from "./runner.js";
 import { loadConfig } from "../config.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* The stand-in worktree every runner fixture starts from. It has to be
  * absolute on the HOST platform: `start()` joins it with the sub-app's `cwd`
@@ -44,7 +45,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (service) await service.stopAll().catch(() => {});
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 async function waitFor(

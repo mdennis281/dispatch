@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -28,6 +28,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GLOBAL_MODE_ID, GLOBAL_PROJECT_ID, resolveWorkflow } from "@dispatch/shared";
 import type { ContextUsage, WsServerEvent } from "@dispatch/shared";
 import { EXEMPTION_ANSWERS } from "./mcp/manager-mcp.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let transfers: unknown[][] = [];
 /**
@@ -208,7 +209,7 @@ describe("SessionBroker neutral harness path", () => {
     // single rmdir then loses the race with ENOTEMPTY and fails a release run
     // (#582). Retrying is the backstop — tests that know which write is
     // pending should still wait for it.
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await removeTemp(dir);
   });
 
   it("injects the selected persona for Codex and keeps it through provider switching", async () => {
@@ -1507,7 +1508,7 @@ describe("SessionBroker neutral harness path", () => {
         // No cwd from the runtime: not tracked, rather than tracked wrongly.
         expect(await guard("Edit", { file_path: join(other, "d.ts") }, { ...sub })).toBeNull();
       } finally {
-        await rm(base, { recursive: true, force: true });
+        await removeTemp(base);
       }
     });
 

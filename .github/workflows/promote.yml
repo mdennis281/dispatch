@@ -233,6 +233,9 @@ jobs:
       - name: Build (shared + cli + built-in plugins)
         run: pnpm --filter @dispatch/shared --filter @dispatch/cli --filter "./packages/plugins/**" build
 
+      # `routes/fs.test.ts` became `services/path-probe.test.ts` in #701. A name
+      # that matches nothing is skipped without a word, so a file that moves has
+      # to be listed under its new name as well; the old one is for older tags.
       - name: Test (windows-sensitive files)
         run: >
           pnpm --filter @dispatch/server exec vitest run
@@ -246,7 +249,10 @@ jobs:
           src/services/terminal.stdin.test.ts
           src/services/file-index.test.ts
           src/services/runner.test.ts
+          src/temp.testkit.test.ts
+          src/real-providers.test.ts
           src/routes/fs.test.ts
+          src/services/path-probe.test.ts
           src/services/fs-explorer.test.ts
           src/services/worktree-links.test.ts
           src/services/mcp/manager-mcp.integration.test.ts

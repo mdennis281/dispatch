@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store/index.js";
@@ -9,6 +9,7 @@ import { AttentionQueue } from "./attention.js";
 import { HomeService } from "./home.js";
 import { GLOBAL_PROJECT_ID } from "@dispatch/shared";
 import type { AttentionItem, Chat, Project } from "@dispatch/shared";
+import { removeTemp } from "../temp.testkit.js";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -76,7 +77,7 @@ beforeEach(async () => {
 afterEach(async () => {
   metrics.dispose();
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("the sparkline's buckets", () => {

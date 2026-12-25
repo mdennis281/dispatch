@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginInfo } from "@dispatch/shared";
@@ -14,6 +14,7 @@ import { plainKeyProtector } from "../services/data-key.js";
 import { SshKeysService } from "../services/ssh-keys/service.js";
 import { registerErrorPath } from "../http/error-path.js";
 import { registerSshKeyRoutes } from "./ssh-keys.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let store: Store;
@@ -39,7 +40,7 @@ afterEach(async () => {
   await app.close();
   await ssh.dispose();
   store.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 it("offers the plugins granted `ssh`, and hands a key to one", async () => {

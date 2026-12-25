@@ -1,7 +1,7 @@
 /** Editing a mode over HTTP: which copy is written, and that nothing else on it moves. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modesForProject, type ModeCatalogEntry, type ModeConfig } from "@dispatch/shared";
@@ -10,6 +10,7 @@ import { EventBus } from "../bus.js";
 import { registerErrorPath } from "../http/error-path.js";
 import { ProjectConfigService } from "../services/project-config.js";
 import { registerModeRoutes } from "./modes.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let store: Store;
@@ -50,7 +51,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   store.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 const putFile = (id: string, payload: Record<string, unknown>) => app.inject({ method: "PUT", url: `/api/modes/${id}?project=p1`, payload });

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isLimitSentence, parseSessionLimit, composeMessageText, type Chat, type MessagePart } from "@dispatch/shared";
@@ -8,6 +8,7 @@ import { EventBus } from "../bus.js";
 import { captureLogs } from "../log.js";
 import { RETRY_DELAYS_MS } from "./limit-recovery.js";
 import { ResumeScheduler, RESUME_PROMPT, RESUME_READ_RETRY_MS, FAILOVER_PROMPT } from "./resume-scheduler.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /** The sentence the SDK actually ends the turn with (verbatim from a transcript). */
 const LIMIT = "You've hit your session limit · resets 4:50pm (America/Chicago)";
@@ -425,7 +426,7 @@ describe("ResumeScheduler", () => {
     expect(s.isArmed("c1")).toBe(false);
   });
 
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => removeTemp(dir));
 });
 
 describe("ResumeScheduler — falling back instead of waiting", () => {
@@ -490,7 +491,7 @@ describe("ResumeScheduler — falling back instead of waiting", () => {
     } as Chat);
   });
 
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => removeTemp(dir));
 
   it("prefers a fallback account over waiting out the window", async () => {
     const s = make();

@@ -4,7 +4,7 @@
  * the outside (rows, bus events, the chat record), so a test keeps meaning the
  * same thing when the code behind it moves to another module.
  */
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, ChatMessage, PermissionRequest, Project, WsServerEvent } from "@dispatch/shared";
@@ -15,6 +15,7 @@ import type { Harness, HarnessEvent, HarnessInput, HarnessSession, HarnessSessio
 import { Store } from "../../store/index.js";
 import { SessionBroker } from "../session-broker.js";
 import type { SessionBrokerOptions } from "./options.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 /** A runtime that says only what `emit` tells it to. */
 export class ScriptedSession implements HarnessSession {
@@ -178,7 +179,7 @@ export async function scriptedBroker(
     async dispose() {
       await broker.dispose().catch(() => undefined);
       store.close();
-      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      await removeTemp(dir);
     },
   };
 }

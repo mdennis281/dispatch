@@ -8,7 +8,7 @@
  * plain object it can inspect — the manifests on disk are real.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -23,12 +23,13 @@ import { Store } from "../store/index.js";
 import { TerminalBackendRegistry } from "../services/terminal-backends.js";
 import { PluginCleanupQueue } from "./cleanup.js";
 import { PluginService } from "./service.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const stores: Store[] = [];
 afterEach(async () => {
   for (const s of stores.splice(0)) s.close();
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 const tick = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));

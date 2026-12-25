@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UpdateChannel } from "@dispatch/shared";
@@ -10,6 +10,7 @@ import {
   type ReleaseChannelStore,
 } from "./release.js";
 import { EventBus } from "../bus.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /**
  * Every fixture path is created under the real temp dir rather than written as a
@@ -60,7 +61,7 @@ function jsonResponse(body: unknown, init: { status?: number; etag?: string } = 
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(join(d, ".."), { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(join(d, ".."))));
 });
 
 async function fixture(manifest: unknown = MANIFEST, stamp?: unknown): Promise<string> {

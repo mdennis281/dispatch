@@ -4,7 +4,7 @@
  * that already exists and git refusing were one status and none was logged.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -15,6 +15,7 @@ import { UNEXPECTED_ERROR_MESSAGE } from "../http/error-path.js";
 import { captureLogs, resetLoggingForTest } from "../log.js";
 import { Store } from "../store/index.js";
 import { WorktreeService, type ExecFn } from "../services/worktree.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let app: FastifyInstance;
 let dir: string;
@@ -39,7 +40,7 @@ afterEach(() => vi.restoreAllMocks());
 
 afterAll(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await removeTemp(dir);
 });
 
 const refused: ExecFn = async () => ({ stdout: "", stderr: "fatal: invalid reference: nope", exitCode: 128 });

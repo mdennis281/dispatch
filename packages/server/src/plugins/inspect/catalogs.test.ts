@@ -4,7 +4,7 @@
  * good listing, a switched-off catalog is never fetched, and `installed` is
  * re-read on every read rather than frozen at refresh time.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,6 +19,7 @@ import {
 import type { AppSettings } from "../../store/index.js";
 import { PluginCatalogService } from "./catalogs.js";
 import { PluginInspectError } from "./url.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const SHA = "c".repeat(40);
 
@@ -59,7 +60,7 @@ function collection(url: string, members: Array<[id: string, version?: string]>)
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 function harness(

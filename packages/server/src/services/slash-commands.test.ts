@@ -7,11 +7,12 @@
  * here guards a way the list could quietly become wrong.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AuthoredConfigService } from "./authored-config.js";
 import { SlashCommandService } from "./slash-commands.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let globalRoot: string;
 let projectRoot: string;
@@ -27,9 +28,9 @@ beforeEach(async () => {
   service = new SlashCommandService({ authored });
 });
 afterEach(async () => {
-  await rm(globalRoot, { recursive: true, force: true });
-  await rm(projectRoot, { recursive: true, force: true });
-  await rm(cwd, { recursive: true, force: true });
+  await removeTemp(globalRoot);
+  await removeTemp(projectRoot);
+  await removeTemp(cwd);
 });
 
 async function write(path: string, text: string): Promise<void> {
