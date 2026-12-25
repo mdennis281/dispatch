@@ -157,7 +157,7 @@ import {
   SELF_GATED_TOOLS,
 } from "./broker/cards.js";
 import { CardRequests } from "./broker/card-requests.js";
-import { beginOpening, stopStart } from "./broker/cold-start.js";
+import { beginOpening, dropOutbox, stopStart } from "./broker/cold-start.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
@@ -874,8 +874,7 @@ export class SessionBroker {
       return session.started && stopStart(session, {
         bus: this.bus, cards: this.cards, slots: this.slots, usage: this.usage, genId: this.genId, now: this.now,
         emit: (row) => this.emit(session, row), patchChat: (patch) => this.patchChat(chatId, patch),
-        onTurnEnd: () => this.onTurnEnd(session, { stopped: true }),
-        parkForPause: () => this.parkForPause(session),
+        onTurnEnd: () => this.onTurnEnd(session, { stopped: true }), parkForPause: () => this.parkForPause(session),
       });
     }
     // A late Codex guard and the Composer's Stop button both end as
@@ -1208,6 +1207,7 @@ export class SessionBroker {
       existing.switching = true;
       await this.stop(chatId);
       this.sessions.delete(chatId);
+      if (!existing.sessionId) chat.sessionId = undefined; // The stop carried out a "Clear context" still waiting.
     }
 
     const from = accountOf(current);
@@ -1591,6 +1591,7 @@ export class SessionBroker {
     // screen down, for the same reason.
     session.resumeSessionId = session.sessionId;
     session.startToken = undefined;
+    dropOutbox(session, { usage: this.usage, patchChat: (patch) => this.patchChat(chatId, patch) });
     // Already terminal — nothing to tear down. Never re-run onDone (that would
     // emit a duplicate "Session ended" attention item, e.g. from dispose()).
     if ((session.status === "done" || session.status === "error") && !session.started) {
@@ -1602,7 +1603,6 @@ export class SessionBroker {
     // stopped session's spans have a known end, and an open row would otherwise
     // be truncated back to the last heartbeat by the next boot.
     session.activity.dispose(this.now());
-    session.outbox = [];
     this.dequeue(chatId);
 
     if (session.started && session.harnessSession) {
@@ -2099,7 +2099,7 @@ export class SessionBroker {
   async stopKeepingQueued(chatId: string): Promise<void> {
     const session = this.sessions.get(chatId);
     if (!session) return;
-    const held = session.outbox;
+    const held = session.outbox.splice(0); // Out of `stop`'s sight, which would carry out a "Clear context" ahead of it.
     const wasQueued = session.status === "queued" || this.slots.isQueuedToStart(chatId);
     await this.stop(chatId);
     if (held.length === 0 && !wasQueued) return;
@@ -2500,7 +2500,7 @@ export class SessionBroker {
     // Delivering it whenever the provider happens to return — maybe tomorrow,
     // into a conversation that has moved on — would be a turn nobody asked for
     // at that moment. Its row stays in the transcript beside the notice.
-    session.outbox.length = 0;
+    dropOutbox(session, { usage: this.usage, patchChat: (patch) => this.patchChat(session.chatId, patch) });
     this.onError(session, new ProviderUnavailableError(unavailable));
   }
 
