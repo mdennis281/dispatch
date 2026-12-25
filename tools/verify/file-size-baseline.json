@@ -4,7 +4,6 @@
   "files": {
     "packages/client/src/components/chat/ImageAnnotator.tsx": 1284,
     "packages/client/src/components/config/ReviewerSection.tsx": 1105,
-    "packages/client/src/components/layout/Sidebar.tsx": 1873,
     "packages/client/src/components/mcp/McpCatalogView.tsx": 1047,
     "packages/plugin-sdk/src/testing.ts": 2027,
     "packages/plugins/claude/src/session.ts": 1024,
