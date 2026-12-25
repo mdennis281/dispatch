@@ -3,7 +3,7 @@
 * hello
   connection.setState("open")
   connection.onHello(1000000, "1.0.0")
-  staleReload.planStaleReload("dev", "1.0.0")
+  staleReload.planStaleReload("dev", "1.0.0", <sessionStorage>)
   connection.noteHydrating(true)
   attention.beginSync()
   -> projects.list()
@@ -24,6 +24,7 @@
   <- terminals.list()
   <- prs.list()
   projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
+  -> worktrees.list("p1")
   -> chats.totals()
   -> harnesses.list()
   subscriptions.load()
@@ -36,6 +37,9 @@
   scheduler.load()
   -> scheduler.get()
   chats.hydrate([<chat c1>, <chat c2>, <chat c3>])
+  messages.evictExcept(["c1"])
+  messages.setPage("c1", {load: "loading"})
+  -> chats.messages("c1", {limit: 150})
   attention.hydrate([<item finished>], {start: 0})
   browserNotify.setAttentionBadge(1)
   runners.hydrate([<runner r1>], {})
@@ -52,12 +56,12 @@
   navigation.openPicker()
   -> worktrees.list("p1")
   messages.evictExcept(["c1"])
-  messages.setPage("c1", {load: "loading"})
-  -> chats.messages("c1", {limit: 150})
   -> chats.exemptions("c1")
   -> attention.pendingPermissions()
   connection.noteHydrated()
   connection.noteHydrating(false)
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
   <- chats.totals()
   chats.noteTotals({p1: 12}, 10)
   <- harnesses.list()
@@ -71,31 +75,38 @@
   update.set(<update status>)
   <- restartResume.get()
   <- scheduler.get()
-  <- terminals.backends()
-  terminals.setBackends([], [])
-  <- worktrees.list("p1")
-  -> github.prs("p1", {state: "all", limit: 40})
   <- chats.messages("c1", {limit: 150})
   pendingSends.reconcile("c1", [<first of c1>, <second of c1>])
   messages.setForChat("c1", [<first of c1>, <second of c1>], {hasMore: false, load: "ready"})
   -> attention.pendingPermissions()
   -> chats.checkpoints("c1")
+  <- terminals.backends()
+  terminals.setBackends([], [])
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
   <- chats.exemptions("c1")
   chats.setExemptions("c1", [])
   <- attention.pendingPermissions()
   messages.upsertPermissionRequest("c1", <card ask-1>)
   browserPreview.syncControlRequests([<card ask-1>], 1000000)
-  <- models.list("claude")
-  models.setModels([<model>], "claude")
   <- github.prs("p1", {state: "all", limit: 40})
   -> github.runs("p1", {limit: 20})
+  <- models.list("claude")
+  models.setModels([<model>], "claude")
   <- attention.pendingPermissions()
   messages.upsertPermissionRequest("c1", <card ask-1>)
   <- chats.checkpoints("c1")
   checkpoints.hydrate("c1", ["checkpoint-of-c1"])
+  <- github.prs("p1", {state: "all", limit: 40})
+  -> github.runs("p1", {limit: 20})
   <- github.runs("p1", {limit: 20})
   panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
   -> memory.list("p1")
+  <- github.runs("p1", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p1")
+  <- memory.list("p1")
+  memory.setForProject("p1", [<memory m1>])
   <- memory.list("p1")
   memory.setForProject("p1", [<memory m1>])
 
@@ -344,16 +355,44 @@
 + <- prs.list()
 + prs.hydrate([<PR record 7>])
 
-### when it fails: chats.totals()
+### when it fails: worktrees.list("p1")
 
   @ connection.noteHydrating(false)
+- <- worktrees.list("p1")
++ <- worktrees.list("p1") FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+
+### when it answers last: worktrees.list("p1")
+
+  @ connection.noteHydrating(false)
+- <- worktrees.list("p1")
+- -> github.prs("p1", {state: "all", limit: 40})
+  @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
+- <- github.prs("p1", {state: "all", limit: 40})
+- -> github.runs("p1", {limit: 20})
+  @ -> memory.list("p1")
++ <- memory.list("p1")
++ memory.setForProject("p1", [<memory m1>])
++ <- worktrees.list("p1")
++ -> github.prs("p1", {state: "all", limit: 40})
++ <- github.prs("p1", {state: "all", limit: 40})
++ -> github.runs("p1", {limit: 20})
+  @ memory.setForProject("p1", [<memory m1>])
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
+
+### when it fails: chats.totals()
+
+  @ -> github.prs("p1", {state: "all", limit: 40})
 - <- chats.totals()
 - chats.noteTotals({p1: 12}, 10)
 + <- chats.totals() FAILS 503
 
 ### when it answers last: chats.totals()
 
-  @ connection.noteHydrating(false)
+  @ -> github.prs("p1", {state: "all", limit: 40})
 - <- chats.totals()
 - chats.noteTotals({p1: 12}, 10)
   @ memory.setForProject("p1", [<memory m1>])
@@ -397,7 +436,7 @@
 - browserNotify.setAttentionBadge(1)
 - -> models.list("claude")
 + <- settings.get() FAILS 503
-  @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
+  @ -> github.runs("p1", {limit: 20})
 - <- models.list("claude")
 - models.setModels([<model>], "claude")
 
@@ -408,7 +447,7 @@
 - settings.apply(<settings>)
 - browserNotify.setAttentionBadge(1)
 - -> models.list("claude")
-  @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
+  @ -> github.runs("p1", {limit: 20})
 - <- models.list("claude")
 - models.setModels([<model>], "claude")
   @ memory.setForProject("p1", [<memory m1>])
@@ -461,55 +500,16 @@
   @ memory.setForProject("p1", [<memory m1>])
 + <- scheduler.get()
 
-### when it fails: terminals.backends()
-
-  @ <- scheduler.get()
-- <- terminals.backends()
-- terminals.setBackends([], [])
-+ <- terminals.backends() FAILS 503
-
-### when it answers last: terminals.backends()
-
-  @ <- scheduler.get()
-- <- terminals.backends()
-- terminals.setBackends([], [])
-  @ memory.setForProject("p1", [<memory m1>])
-+ <- terminals.backends()
-+ terminals.setBackends([], [])
-
-### when it fails: worktrees.list("p1")
-
-  @ terminals.setBackends([], [])
-- <- worktrees.list("p1")
-+ <- worktrees.list("p1") FAILS 503
-  @ <- github.runs("p1", {limit: 20})
-- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-+ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-
-### when it answers last: worktrees.list("p1")
-
-  @ terminals.setBackends([], [])
-- <- worktrees.list("p1")
-- -> github.prs("p1", {state: "all", limit: 40})
-  @ models.setModels([<model>], "claude")
-- <- github.prs("p1", {state: "all", limit: 40})
-- -> github.runs("p1", {limit: 20})
-  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
-+ <- worktrees.list("p1")
-+ -> github.prs("p1", {state: "all", limit: 40})
-+ <- github.prs("p1", {state: "all", limit: 40})
-+ -> github.runs("p1", {limit: 20})
-
 ### when it fails: chats.messages("c1", {limit: 150})
 
-  @ -> github.prs("p1", {state: "all", limit: 40})
+  @ <- scheduler.get()
 - <- chats.messages("c1", {limit: 150})
 - pendingSends.reconcile("c1", [<first of c1>, <second of c1>])
 - messages.setForChat("c1", [<first of c1>, <second of c1>], {hasMore: false, load: "ready"})
 - -> attention.pendingPermissions()
 - -> chats.checkpoints("c1")
 + <- chats.messages("c1", {limit: 150}) FAILS 503
-  @ -> github.runs("p1", {limit: 20})
+  @ models.setModels([<model>], "claude")
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
 - <- chats.checkpoints("c1")
@@ -529,13 +529,13 @@
 
 ### when it answers last: chats.messages("c1", {limit: 150})
 
-  @ -> github.prs("p1", {state: "all", limit: 40})
+  @ <- scheduler.get()
 - <- chats.messages("c1", {limit: 150})
 - pendingSends.reconcile("c1", [<first of c1>, <second of c1>])
 - messages.setForChat("c1", [<first of c1>, <second of c1>], {hasMore: false, load: "ready"})
 - -> attention.pendingPermissions()
 - -> chats.checkpoints("c1")
-  @ -> github.runs("p1", {limit: 20})
+  @ models.setModels([<model>], "claude")
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
 - <- chats.checkpoints("c1")
@@ -551,16 +551,60 @@
 + <- chats.checkpoints("c1")
 + checkpoints.hydrate("c1", ["checkpoint-of-c1"])
 
-### when it fails: chats.exemptions("c1")
+### when it fails: terminals.backends()
 
   @ -> chats.checkpoints("c1")
+- <- terminals.backends()
+- terminals.setBackends([], [])
++ <- terminals.backends() FAILS 503
+
+### when it answers last: terminals.backends()
+
+  @ -> chats.checkpoints("c1")
+- <- terminals.backends()
+- terminals.setBackends([], [])
+  @ memory.setForProject("p1", [<memory m1>])
++ <- terminals.backends()
++ terminals.setBackends([], [])
+
+### when it fails: worktrees.list("p1") (request 2)
+
+  @ terminals.setBackends([], [])
+- <- worktrees.list("p1")
++ <- worktrees.list("p1") FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+
+### when it answers last: worktrees.list("p1") (request 2)
+
+  @ terminals.setBackends([], [])
+- <- worktrees.list("p1")
+- -> github.prs("p1", {state: "all", limit: 40})
+  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
+- <- github.prs("p1", {state: "all", limit: 40})
+- -> github.runs("p1", {limit: 20})
+  @ -> memory.list("p1")
++ <- memory.list("p1")
++ memory.setForProject("p1", [<memory m1>])
++ <- worktrees.list("p1")
++ -> github.prs("p1", {state: "all", limit: 40})
++ <- github.prs("p1", {state: "all", limit: 40})
++ -> github.runs("p1", {limit: 20})
+  @ memory.setForProject("p1", [<memory m1>])
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
+
+### when it fails: chats.exemptions("c1")
+
+  @ -> github.prs("p1", {state: "all", limit: 40})
 - <- chats.exemptions("c1")
 - chats.setExemptions("c1", [])
 + <- chats.exemptions("c1") FAILS 503
 
 ### when it answers last: chats.exemptions("c1")
 
-  @ -> chats.checkpoints("c1")
+  @ -> github.prs("p1", {state: "all", limit: 40})
 - <- chats.exemptions("c1")
 - chats.setExemptions("c1", [])
   @ memory.setForProject("p1", [<memory m1>])
@@ -586,25 +630,9 @@
 + messages.upsertPermissionRequest("c1", <card ask-1>)
 + browserPreview.syncControlRequests([<card ask-1>], 1000000)
 
-### when it fails: models.list("claude")
-
-  @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
-- <- models.list("claude")
-- models.setModels([<model>], "claude")
-+ <- models.list("claude") FAILS 503
-
-### when it answers last: models.list("claude")
-
-  @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
-- <- models.list("claude")
-- models.setModels([<model>], "claude")
-  @ memory.setForProject("p1", [<memory m1>])
-+ <- models.list("claude")
-+ models.setModels([<model>], "claude")
-
 ### when it fails: github.prs("p1", {state: "all", limit: 40})
 
-  @ models.setModels([<model>], "claude")
+  @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
 - <- github.prs("p1", {state: "all", limit: 40})
 + <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
   @ <- github.runs("p1", {limit: 20})
@@ -613,23 +641,44 @@
 
 ### when it answers last: github.prs("p1", {state: "all", limit: 40})
 
-  @ models.setModels([<model>], "claude")
+  @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
 - <- github.prs("p1", {state: "all", limit: 40})
 - -> github.runs("p1", {limit: 20})
-  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
+  @ -> memory.list("p1")
++ <- memory.list("p1")
++ memory.setForProject("p1", [<memory m1>])
 + <- github.prs("p1", {state: "all", limit: 40})
 + -> github.runs("p1", {limit: 20})
+  @ memory.setForProject("p1", [<memory m1>])
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
+
+### when it fails: models.list("claude")
+
+  @ -> github.runs("p1", {limit: 20})
+- <- models.list("claude")
+- models.setModels([<model>], "claude")
++ <- models.list("claude") FAILS 503
+
+### when it answers last: models.list("claude")
+
+  @ -> github.runs("p1", {limit: 20})
+- <- models.list("claude")
+- models.setModels([<model>], "claude")
+  @ memory.setForProject("p1", [<memory m1>])
++ <- models.list("claude")
++ models.setModels([<model>], "claude")
 
 ### when it fails: attention.pendingPermissions() (request 2)
 
-  @ -> github.runs("p1", {limit: 20})
+  @ models.setModels([<model>], "claude")
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
 + <- attention.pendingPermissions() FAILS 503
 
 ### when it answers last: attention.pendingPermissions() (request 2)
 
-  @ -> github.runs("p1", {limit: 20})
+  @ models.setModels([<model>], "claude")
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
   @ memory.setForProject("p1", [<memory m1>])
@@ -653,17 +702,73 @@
 + <- chats.checkpoints("c1")
 + checkpoints.hydrate("c1", ["checkpoint-of-c1"])
 
-### when it fails: github.runs("p1", {limit: 20})
+### when it fails: github.prs("p1", {state: "all", limit: 40}) (request 2)
 
   @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
+- <- github.prs("p1", {state: "all", limit: 40})
++ <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
+
+### when it answers last: github.prs("p1", {state: "all", limit: 40}) (request 2)
+
+  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
+- <- github.prs("p1", {state: "all", limit: 40})
+- -> github.runs("p1", {limit: 20})
+  @ -> memory.list("p1")
++ <- memory.list("p1")
++ memory.setForProject("p1", [<memory m1>])
++ <- github.prs("p1", {state: "all", limit: 40})
++ -> github.runs("p1", {limit: 20})
+  @ memory.setForProject("p1", [<memory m1>])
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
+
+### when it fails: github.runs("p1", {limit: 20})
+
+  @ -> github.runs("p1", {limit: 20})
 - <- github.runs("p1", {limit: 20})
 - panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
 + <- github.runs("p1", {limit: 20}) FAILS 503
 + panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
 
+### when it answers last: github.runs("p1", {limit: 20})
+
+  @ -> memory.list("p1")
++ <- memory.list("p1")
++ memory.setForProject("p1", [<memory m1>])
+  @ memory.setForProject("p1", [<memory m1>])
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
+
+### when it fails: github.runs("p1", {limit: 20}) (request 2)
+
+  @ -> memory.list("p1")
+- <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ <- github.runs("p1", {limit: 20}) FAILS 503
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
+
+### when it answers last: github.runs("p1", {limit: 20}) (request 2)
+
+  @ -> memory.list("p1")
++ <- memory.list("p1")
++ memory.setForProject("p1", [<memory m1>])
+  @ memory.setForProject("p1", [<memory m1>])
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
+
 ### when it fails: memory.list("p1")
 
   @ -> memory.list("p1")
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
++ <- memory.list("p1") FAILS 503
+
+### when it fails: memory.list("p1") (request 2)
+
+  @ memory.setForProject("p1", [<memory m1>])
 - <- memory.list("p1")
 - memory.setForProject("p1", [<memory m1>])
 + <- memory.list("p1") FAILS 503

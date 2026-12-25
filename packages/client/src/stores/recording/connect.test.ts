@@ -110,7 +110,7 @@ it("a connect that does not land", () =>
       when: async (app) => {
         app.down.set("prs.list", 503);
         await app.start("hello, with the PR list failing", () => app.hello());
-        await app.settle({ forMs: 6_000 });
+        await app.settle({ forMs: 24_000 });
         app.down.clear();
         await app.step("the server recovers", () => {});
       },

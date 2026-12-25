@@ -33,7 +33,7 @@
 * open project p2 again
   projects.setActiveProject("p2")
 
-## started twice it follows once, and stopped not at all
+## started again it still follows once, and stopped not at all
 
 * open chat c2
   chats.setActiveChat("c2")

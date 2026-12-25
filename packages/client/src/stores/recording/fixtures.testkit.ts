@@ -38,6 +38,8 @@ function named<T extends object>(name: string, row: T): T {
   names.set(row, `<${name}>`);
   return row;
 }
+/** A browser storage with nothing in it that keeps nothing. */
+export const storage = (name: string) => named(name, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 const row = <T extends object>(name: string, schema: { parse: (v: unknown) => T }, value: object): T =>
   named(name, schema.parse(value));
 

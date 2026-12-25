@@ -342,9 +342,94 @@
   eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "idle"})
 * open project p2
   projects.setActiveProject("p2")
+  -> worktrees.list("p2")
+  <- worktrees.list("p2")
+  -> github.prs("p2", {state: "all", limit: 40})
+  <- github.prs("p2", {state: "all", limit: 40})
+  -> github.runs("p2", {limit: 20})
+  <- github.runs("p2", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p2")
+  <- memory.list("p2")
+  memory.setForProject("p2", [<memory m1>])
   .. 400 ms
   -> worktrees.list("p1")
   <- worktrees.list("p1")
+
+### when it fails: worktrees.list("p2")
+
+  @ -> worktrees.list("p2")
+- <- worktrees.list("p2")
++ <- worktrees.list("p2") FAILS 503
+  @ <- github.runs("p2", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+
+### when it answers last: worktrees.list("p2")
+
+  @ -> worktrees.list("p2")
++ .. 400 ms
++ -> worktrees.list("p1")
++ <- worktrees.list("p1")
+  @ memory.setForProject("p2", [<memory m1>])
+- .. 400 ms
+- -> worktrees.list("p1")
+- <- worktrees.list("p1")
+
+### when it fails: github.prs("p2", {state: "all", limit: 40})
+
+  @ -> github.prs("p2", {state: "all", limit: 40})
+- <- github.prs("p2", {state: "all", limit: 40})
++ <- github.prs("p2", {state: "all", limit: 40}) FAILS 503
+  @ <- github.runs("p2", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
+
+### when it answers last: github.prs("p2", {state: "all", limit: 40})
+
+  @ -> github.prs("p2", {state: "all", limit: 40})
++ .. 400 ms
++ -> worktrees.list("p1")
++ <- worktrees.list("p1")
+  @ memory.setForProject("p2", [<memory m1>])
+- .. 400 ms
+- -> worktrees.list("p1")
+- <- worktrees.list("p1")
+
+### when it fails: github.runs("p2", {limit: 20})
+
+  @ -> github.runs("p2", {limit: 20})
+- <- github.runs("p2", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ <- github.runs("p2", {limit: 20}) FAILS 503
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
+
+### when it answers last: github.runs("p2", {limit: 20})
+
+  @ -> github.runs("p2", {limit: 20})
++ .. 400 ms
++ -> worktrees.list("p1")
++ <- worktrees.list("p1")
+  @ memory.setForProject("p2", [<memory m1>])
+- .. 400 ms
+- -> worktrees.list("p1")
+- <- worktrees.list("p1")
+
+### when it fails: memory.list("p2")
+
+  @ -> memory.list("p2")
+- <- memory.list("p2")
+- memory.setForProject("p2", [<memory m1>])
++ <- memory.list("p2") FAILS 503
+
+### when it answers last: memory.list("p2")
+
+  @ -> memory.list("p2")
+- <- memory.list("p2")
+- memory.setForProject("p2", [<memory m1>])
+  @ <- worktrees.list("p1")
++ <- memory.list("p2")
++ memory.setForProject("p2", [<memory m1>])
 
 ### when it fails: worktrees.list("p1")
 
@@ -382,9 +467,48 @@
   browserNotify.closeChatNotification("c1")
   attention.clearChat("c1")
   chats.removeChat("c1")
+  messages.evictExcept(["c2", "c1"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
   browserPreview.forget("c1")
   browserNotify.setAttentionBadge(1)
   eventTap.publishServerEvent({type: "chat-deleted", chatId: "c1", projectId: "p1"})
+  <- chats.messages("c2", {limit: 150})
+  pendingSends.reconcile("c2", [<first of c2>, <second of c2>])
+  messages.setForChat("c2", [<first of c2>, <second of c2>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c2")
+  <- attention.pendingPermissions()
+  <- chats.checkpoints("c2")
+  checkpoints.hydrate("c2", ["checkpoint-of-c2"])
+
+### when it fails: chats.messages("c2", {limit: 150})
+
+  @ eventTap.publishServerEvent({type: "chat-deleted", chatId: "c1", projectId: "p1"})
++ <- chats.messages("c2", {limit: 150}) FAILS 503
++ .. 300 ms
++ -> chats.messages("c2", {limit: 150})
+
+### when it fails: attention.pendingPermissions()
+
+  @ -> chats.checkpoints("c2")
+- <- attention.pendingPermissions()
++ <- attention.pendingPermissions() FAILS 503
+
+### when it answers last: attention.pendingPermissions()
+
+  @ -> chats.checkpoints("c2")
+- <- attention.pendingPermissions()
+  @ checkpoints.hydrate("c2", ["checkpoint-of-c2"])
++ <- attention.pendingPermissions()
+
+### when it fails: chats.checkpoints("c2")
+
+  @ <- attention.pendingPermissions()
+- <- chats.checkpoints("c2")
+- checkpoints.hydrate("c2", ["checkpoint-of-c2"])
++ <- chats.checkpoints("c2") FAILS 503
++ checkpoints.hydrate("c2", [])
 
 ## chat-deleted: one that was waiting for the human
 

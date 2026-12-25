@@ -120,10 +120,7 @@ it("following the open chat and project", () =>
   expectRecording("live-data", [
     {
       title: "another chat, no chat, the same chat, another project",
-      given: async (app) => {
-        app.index.startLiveData();
-        await app.connect();
-      },
+      given: (app) => app.connect(),
       when: async (app) => {
         const { setActiveChat } = app.stores.chats.getState();
         const { setActiveProject } = app.stores.projects.getState();
@@ -136,11 +133,10 @@ it("following the open chat and project", () =>
       once: true,
     },
     {
-      title: "started twice it follows once, and stopped not at all",
+      title: "started again it still follows once, and stopped not at all",
       given: (app) => app.connect(),
       when: async (app) => {
         const { setActiveChat } = app.stores.chats.getState();
-        app.index.startLiveData();
         app.index.startLiveData();
         await app.step("open chat c2", () => setActiveChat("c2"));
         app.index.stopLiveData();
@@ -151,10 +147,7 @@ it("following the open chat and project", () =>
     },
     {
       title: "another project while the first one's panels are still loading",
-      given: async (app) => {
-        app.index.startLiveData();
-        await app.connect();
-      },
+      given: (app) => app.connect(),
       when: async (app) => {
         const { setActiveProject } = app.stores.projects.getState();
         await app.start("open project p2", () => setActiveProject("p2"));

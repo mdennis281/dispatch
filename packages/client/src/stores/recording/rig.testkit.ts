@@ -17,7 +17,7 @@
  */
 import { expect, vi } from "vitest";
 import type { WsServerEvent } from "@dispatch/shared";
-import { answerTo, connectedAt, show } from "./fixtures.testkit.js";
+import { answerTo, connectedAt, show, storage } from "./fixtures.testkit.js";
 
 const STORES = {
   artifacts: () => import("../artifacts.js").then((m) => m.useArtifactView),
@@ -112,7 +112,7 @@ export class App {
       return { ...real, api: app.api() };
     });
     vi.doMock("../../lib/staleReload.js", () => ({
-      planStaleReload: (running: string, server: string) => app.note("staleReload.planStaleReload", [running, server]) ?? app.reloadPlan,
+      planStaleReload: (...args: unknown[]) => app.note("staleReload.planStaleReload", args) ?? app.reloadPlan,
       runStaleReload: async (plan: string) => app.note("staleReload.runStaleReload", [plan]),
     }));
     vi.doMock("../../lib/browserNotify.js", async (original) => ({
@@ -289,10 +289,12 @@ export class App {
 
   static async run(scenario: Scenario, faults: Faults = {}): Promise<App> {
     vi.useFakeTimers({ now: connectedAt, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-    // Node 25 has these and CI's Node does not. What one run remembers must not reach the next.
-    vi.stubGlobal("localStorage", undefined);
-    vi.stubGlobal("sessionStorage", undefined);
+    // Empty ones: Node 25 has its own and CI's Node does not, and what one run remembers must not reach the next.
+    vi.stubGlobal("localStorage", storage("localStorage"));
+    vi.stubGlobal("sessionStorage", storage("sessionStorage"));
     const app = await App.open(faults);
+    // As `lib/live.ts` does, before the socket opens. The first connect's own loads then meet the ones these start.
+    app.index.startLiveData();
     await scenario.given?.(app);
     app.recording = true;
     await scenario.when(app);
