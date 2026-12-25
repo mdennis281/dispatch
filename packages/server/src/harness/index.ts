@@ -88,11 +88,12 @@ export class HarnessRegistry {
 
   /**
    * Drop a registered provider and release its runtime — its plugin was
-   * switched off. `dispose()` is the harness's to define, and it may end
-   * sessions in flight: Codex's tears down its shared app-server, so a Codex
-   * turn running at the moment of the toggle errors. Its chats then show
-   * "provider unavailable" until the plugin is enabled again — they are never
-   * moved to another provider.
+   * switched off. `dispose()` is the harness's to define, and it may take the
+   * runtime from under sessions in flight without telling them: Codex's tears
+   * down its shared app-server. Ending those chats is the caller's
+   * (`SessionBroker.providerSwitchedOff`). They then show "provider
+   * unavailable" until the plugin is enabled again — they are never moved to
+   * another provider.
    */
   async unregister(kind: HarnessKind): Promise<void> {
     const harness = this.map.get(kind);

@@ -5,6 +5,7 @@ import type { Chat } from "@dispatch/shared";
 import { CODEX_PROVIDER } from "@dispatch/plugin-codex/descriptor";
 import { CodexHarness, acquireCodexConnection, type CodexProcess } from "@dispatch/plugin-codex/harness";
 import { HarnessRegistry } from "../../harness/index.js";
+import { providerHost } from "../wiring/provider-host.js";
 import { scriptedBroker, type ScriptedBroker } from "./scripted-harness.testkit.js";
 
 // The default is a second, which these waits outlast on a machine that is busy.
@@ -96,4 +97,17 @@ it("still counts as interrupted when a shutdown lets go of the provider first", 
   await new Promise((r) => setTimeout(r, 50));
   expect(t.broker.interruptionSnapshot()).toMatchObject([{ chatId: "c1", status: "running" }]);
   expect((await t.rows("c1")).filter((r) => r.kind === "notice")).toEqual([]);
+});
+
+// Codex's harness kills the shared server when its plugin goes, and tells no session.
+it("ends with the reason when the provider is switched off, and says so once", async () => {
+  const host = providerHost({
+    bus: t.bus, broker: t.broker, harnesses: providers, goingDown: () => false,
+    logins: { refresh: async () => undefined as never, forget: () => {} },
+  });
+  await host.unregister("codex");
+  expect(t.broker.getStatus("c1")).toBe("error");
+  await expect.poll(async () => (await t.rows("c1")).filter((r) => r.kind === "notice" || r.kind === "result")).toMatchObject([
+    { kind: "notice", level: "error", text: expect.stringContaining("codex is not available") },
+  ]);
 });
