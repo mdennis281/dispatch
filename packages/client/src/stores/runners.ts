@@ -1,15 +1,15 @@
 import { create } from "zustand";
-import type { RunnerInstance, RunnerLogLine } from "@dispatch/shared";
+import type { RunnerRow, RunnerLogLine } from "@dispatch/shared";
 
 export type { RunnerLogLine } from "@dispatch/shared";
 
 interface RunnersStore {
-  byId: Record<string, RunnerInstance>;
+  byId: Record<string, RunnerRow>;
   order: string[];
   logs: Record<string, RunnerLogLine[]>;
 
-  hydrate: (runners: RunnerInstance[], logs?: Record<string, RunnerLogLine[]>) => void;
-  upsert: (runner: RunnerInstance) => void;
+  hydrate: (runners: RunnerRow[], logs?: Record<string, RunnerLogLine[]>) => void;
+  upsert: (runner: RunnerRow) => void;
   appendLog: (runnerId: string, line: RunnerLogLine) => void;
 }
 
@@ -21,7 +21,7 @@ export const useRunners = create<RunnersStore>((set) => ({
   logs: {},
 
   hydrate: (runners, logs = {}) => {
-    const byId: Record<string, RunnerInstance> = {};
+    const byId: Record<string, RunnerRow> = {};
     for (const r of runners) byId[r.id] = r;
     set({ byId, order: runners.map((r) => r.id), logs });
   },
@@ -59,7 +59,7 @@ export const useRunners = create<RunnersStore>((set) => ({
  * runner owned by a DIFFERENT chat stays out — it has a panel of its own.
  */
 export function belongsToChat(
-  r: RunnerInstance,
+  r: RunnerRow,
   chatId: string,
   projectId: string | undefined,
 ): boolean {

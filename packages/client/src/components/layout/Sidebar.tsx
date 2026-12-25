@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { isGlobalProject, parsePrRecordKey, reviewTargetKey } from "@dispatch/shared";
-import type { Chat, PrRecord, SubApp, RunnerInstance, Project } from "@dispatch/shared";
+import type { Chat, PrRecord, SubApp, RunnerRow, Project } from "@dispatch/shared";
 import { Popover, MenuItem } from "../ui/Popover.js";
 import { Button } from "../ui/Button.js";
 import { IconButton } from "../ui/IconButton.js";
@@ -133,7 +133,7 @@ function SubAppRow({
   app: SubApp;
   project: Project;
   target: LaunchTarget | undefined;
-  runner?: RunnerInstance;
+  runner?: RunnerRow;
 }) {
   const Icon = SUBAPP_ICON[app.id] ?? Circle;
   const [busy, setBusy] = useState(false);
@@ -1621,7 +1621,7 @@ export function Sidebar() {
 
   // Match a live runner to the SELECTED branch/worktree target (so the row's
   // Run/Stop reflects the branch the picker is pointed at).
-  const runnerFor = (subAppId: string): RunnerInstance | undefined =>
+  const runnerFor = (subAppId: string): RunnerRow | undefined =>
     findRunner(runners, {
       subAppId,
       branch: selectedTarget?.branch,

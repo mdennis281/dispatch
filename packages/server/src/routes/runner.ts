@@ -1,6 +1,6 @@
 /**
  * REST for subApp runners (per-worktree process/docker manager).
- *   GET    /api/runners                      → RunnerInstance[]
+ *   GET    /api/runners                      → RunnerRow[]
  *   POST   /api/runners {worktreePath,subAppId,projectId?,chatId?} → start
  *   DELETE /api/runners/:id                  → stop (tree-kill)
  *   GET    /api/runners/:id/logs             → RunnerLogLine[]
@@ -11,7 +11,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { HttpError } from "@dispatch/shared";
+import { HttpError, runnerRow } from "@dispatch/shared";
 import { chatOr404, projectOr404 } from "../http/lookups.js";
 import { optionalText, parseBody, requiredText, ValidationError } from "../http/validate.js";
 import { mergeById } from "../services/project-config.js";
@@ -30,7 +30,7 @@ export function registerRunnerRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
   const { runner, processes, projectConfig, worktrees } = app.services;
 
-  app.get("/api/runners", async () => runner.list());
+  app.get("/api/runners", async () => (await runner.list()).map(runnerRow));
 
   // OS-level process view for a project: what's LISTENING on its ports, with
   // tracked (live runner) vs orphan flags.
