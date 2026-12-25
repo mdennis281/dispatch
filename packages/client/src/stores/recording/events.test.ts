@@ -139,7 +139,7 @@ const PROCESSES = {
 } satisfies Scenarios;
 
 const newBuild = { type: "hello", serverTime: 2, version: "2.0.0" } as const;
-const SERVER = {
+const APP = {
   // The connect itself has recordings of its own: ./connect.test.ts.
   hello: [
     on("hello: from a newer build, so the page reloads and reads nothing", newBuild, (app) => {
@@ -188,7 +188,7 @@ const SERVER = {
 } satisfies Scenarios;
 
 /** The type is the check: an event type missing from the five lists is a compile error. */
-const ALL: Record<Type, Scenario[]> = { ...CHATS, ...ATTENTION, ...PROJECTS, ...PROCESSES, ...SERVER };
+const ALL: Record<Type, Scenario[]> = { ...CHATS, ...ATTENTION, ...PROJECTS, ...PROCESSES, ...APP };
 
 it("has a scenario for every event the schema knows", () => {
   const known = WsServerEventSchema.options.map((o) => o.shape.type.value);
@@ -200,5 +200,5 @@ it.each([
   ["events-attention", ATTENTION],
   ["events-projects", PROJECTS],
   ["events-processes", PROCESSES],
-  ["events-server", SERVER],
+  ["events-app", APP],
 ] as [string, Scenarios][])("%s", (file, scenarios) => expectRecording(file, Object.values(scenarios).flat()));

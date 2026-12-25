@@ -76,7 +76,7 @@ it("a connect that does not land", () =>
       },
     },
     {
-      title: "no more retries once the socket is gone",
+      title: "at most the retry already armed, once the socket is gone",
       when: async (app) => {
         app.down.set(LISTS, 503);
         await app.start("hello", () => app.hello());
@@ -116,7 +116,7 @@ it("a connect that does not land", () =>
       },
     },
     {
-      title: "the PR list is not asked for again once the socket is gone",
+      title: "the PR list too: at most the retry already armed, once the socket is gone",
       when: async (app) => {
         app.down.set("prs.list", 503);
         await app.start("hello", () => app.hello());

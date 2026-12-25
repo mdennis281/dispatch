@@ -76,11 +76,10 @@ const said = (chatId: string, id: string, more: object = {}): ChatMessage =>
 export const live = said("c1", "a live reply");
 export const liveInBackground = said("c2", "a live reply");
 export const mine = said("c1", "my own message", { kind: "user", text: "hi", clientId: "client-1" });
-/** Newest page of a long chat: exactly as many rows as are asked for, so there may be more. */
+/** Three pages. Only the oldest has fewer rows than were asked for, which is how the client knows it is the last. */
 export const longChat = chat("long", "p1", 600);
-const longPage = (from: number) => Array.from({ length: 150 }, (_, i) => said("long", `row ${from + i}`));
-const NEWEST = longPage(150);
-const OLDER = longPage(0).slice(0, 40);
+const longPage = (from: number, length: number) => Array.from({ length }, (_, i) => said("long", `row ${from + i}`));
+const LONG = { newest: longPage(190, 150), "row 190": longPage(40, 150), "row 40": longPage(0, 40) };
 
 const request = (id: string, chatId: string, more: object) =>
   row(`card ${id}`, PermissionRequestSchema, { id, chatId, toolName: "Bash", input: { command: "ls" }, createdAt: 940, ...more });
@@ -150,7 +149,7 @@ const answers: Record<string, Answer> = {
   "github.runs": () => [run],
   "memory.list": () => [memory],
   "chats.messages": (chatId: string, opts: { beforeId?: string }) =>
-    chatId !== "long" ? [said(chatId, "first"), said(chatId, "second")] : opts.beforeId ? OLDER : NEWEST,
+    chatId === "long" ? LONG[(opts.beforeId ?? "newest") as keyof typeof LONG] : [said(chatId, "first"), said(chatId, "second")],
   "chats.checkpoints": (chatId: string) => [{ messageId: `checkpoint-of-${chatId}` }],
   "chats.exemptions": () => [],
   "chats.messagesFull": (chatId: string, ids: string[]) => ids.map((id) => said(chatId, id, { text: `${id} in full` })),

@@ -71,6 +71,7 @@ it("a chat's transcript", () =>
         });
         await app.settle();
         await older(app);
+        await older(app);
       },
       once: true,
     },
@@ -93,11 +94,24 @@ it("what a chat or project shows beside its transcript", () =>
   expectRecording("side-loads", [
     { title: "a chat's lifted guards", when: (app) => app.step("loadExemptions", () => app.index.loadExemptions("c1")) },
     { title: "open cards, for every chat", when: (app) => app.step("restorePendingPermissions", () => app.index.restorePendingPermissions()) },
+    {
+      // A card raised in that second is missing from the answer, and must not be taken for one that was resolved.
+      title: "open cards are as old as the question, not as the answer",
+      when: async (app) => {
+        await app.start("restorePendingPermissions", () => app.index.restorePendingPermissions());
+        await app.wait(1_000);
+      },
+      once: true,
+    },
     { title: "a project's memories", when: (app) => app.step("loadProjectMemory", () => app.index.loadProjectMemory("p1")) },
     { title: "a worktree's diff", when: (app) => app.step("loadWorktreeDiff", () => app.index.loadWorktreeDiff("/trees/p1/a")) },
     {
-      title: "the panels of the project on screen",
-      given: (app) => app.stores.projects.getState().setActiveProject("p1"),
+      title: "the panels of the project on screen, which keep the diffs already read",
+      given: async (app) => {
+        app.stores.projects.getState().setActiveProject("p1");
+        void app.index.loadWorktreeDiff("/trees/p1/a");
+        await app.settle();
+      },
       when: (app) => app.step('loadProjectPanels("p1")', () => app.index.loadProjectPanels("p1")),
     },
   ]));
@@ -131,6 +145,7 @@ it("following the open chat and project", () =>
         await app.step("open chat c2", () => setActiveChat("c2"));
         app.index.stopLiveData();
         await app.step("open chat c3, after stopLiveData", () => setActiveChat("c3"));
+        await app.step("open project p2, after stopLiveData", () => app.stores.projects.getState().setActiveProject("p2"));
       },
       once: true,
     },

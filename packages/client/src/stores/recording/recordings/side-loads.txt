@@ -30,6 +30,16 @@
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)
 + <- attention.pendingPermissions() FAILS 503
 
+## open cards are as old as the question, not as the answer
+
+* restorePendingPermissions
+  -> attention.pendingPermissions()
+  .. 1000 ms
+  <- attention.pendingPermissions()
+  messages.upsertPermissionRequest("c1", <card ask-1>)
+  browserPreview.syncControlRequests([<card ask-1>], 1000000)
+  returned
+
 ## a project's memories
 
 * loadProjectMemory
@@ -60,7 +70,7 @@
 - panels.setDiff("/trees/p1/a", {additions: 3, deletions: 1, files: [{path: "a.ts", add: 3, del: 1}]})
 + <- worktrees.diff("/trees/p1/a", "main") FAILS 503
 
-## the panels of the project on screen
+## the panels of the project on screen, which keep the diffs already read
 
 * loadProjectPanels("p1")
   -> worktrees.list("p1")
@@ -69,7 +79,7 @@
   <- github.prs("p1", {state: "all", limit: 40})
   -> github.runs("p1", {limit: 20})
   <- github.runs("p1", {limit: 20})
-  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {/trees/p1/a: {additions: 3, deletions: 1, files: [{path: "a.ts", add: 3, del: 1}]}}, prs: [<PR 7>], workflowRuns: [<run 5>]})
   -> memory.list("p1")
   returned
   <- memory.list("p1")
@@ -81,8 +91,8 @@
 - <- worktrees.list("p1")
 + <- worktrees.list("p1") FAILS 503
   @ <- github.runs("p1", {limit: 20})
-- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-+ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {/trees/p1/a: {additions: 3, deletions: 1, files: [{path: "a.ts", add: 3, del: 1}]}}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {/trees/p1/a: {additions: 3, deletions: 1, files: [{path: "a.ts", add: 3, del: 1}]}}, prs: [<PR 7>], workflowRuns: [<run 5>]})
 
 ### when it fails: github.prs("p1", {state: "all", limit: 40})
 
@@ -90,16 +100,16 @@
 - <- github.prs("p1", {state: "all", limit: 40})
 + <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
   @ <- github.runs("p1", {limit: 20})
-- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-+ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {/trees/p1/a: {additions: 3, deletions: 1, files: [{path: "a.ts", add: 3, del: 1}]}}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {/trees/p1/a: {additions: 3, deletions: 1, files: [{path: "a.ts", add: 3, del: 1}]}}, prs: [], workflowRuns: [<run 5>]})
 
 ### when it fails: github.runs("p1", {limit: 20})
 
   @ -> github.runs("p1", {limit: 20})
 - <- github.runs("p1", {limit: 20})
-- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {/trees/p1/a: {additions: 3, deletions: 1, files: [{path: "a.ts", add: 3, del: 1}]}}, prs: [<PR 7>], workflowRuns: [<run 5>]})
 + <- github.runs("p1", {limit: 20}) FAILS 503
-+ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {/trees/p1/a: {additions: 3, deletions: 1, files: [{path: "a.ts", add: 3, del: 1}]}}, prs: [<PR 7>], workflowRuns: []})
 
 ### when it fails: memory.list("p1")
 

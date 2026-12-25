@@ -143,7 +143,7 @@ Unlike "the first connect":
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)
 + browserPreview.syncControlRequests([<card ask-1>], 1035000)
 
-## no more retries once the socket is gone
+## at most the retry already armed, once the socket is gone
 
 Unlike "the first connect":
 
@@ -346,7 +346,7 @@ Unlike "the first connect":
 + <- prs.list()
 + prs.hydrate([<PR record 7>])
 
-## the PR list is not asked for again once the socket is gone
+## the PR list too: at most the retry already armed, once the socket is gone
 
 Unlike "the first connect":
 

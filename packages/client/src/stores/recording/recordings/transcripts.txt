@@ -192,26 +192,32 @@
 
 * loadOlderMessages("long")
   messages.setPage("long", {loadingOlder: true})
-  -> chats.messages("long", {limit: 150, beforeId: "row 150"})
-  <- chats.messages("long", {limit: 150, beforeId: "row 150"})
-  messages.prependForChat("long", [<row 0 of long>, 38 more, <row 39 of long>], {hasMore: false, loadingOlder: false})
+  -> chats.messages("long", {limit: 150, beforeId: "row 190"})
+  <- chats.messages("long", {limit: 150, beforeId: "row 190"})
+  messages.prependForChat("long", [<row 40 of long>, 148 more, <row 189 of long>], {hasMore: true, loadingOlder: false})
   returned
 
-### when it fails: chats.messages("long", {limit: 150, beforeId: "row 150"})
+### when it fails: chats.messages("long", {limit: 150, beforeId: "row 190"})
 
-  @ -> chats.messages("long", {limit: 150, beforeId: "row 150"})
-- <- chats.messages("long", {limit: 150, beforeId: "row 150"})
-- messages.prependForChat("long", [<row 0 of long>, 38 more, <row 39 of long>], {hasMore: false, loadingOlder: false})
-+ <- chats.messages("long", {limit: 150, beforeId: "row 150"}) FAILS 503
+  @ -> chats.messages("long", {limit: 150, beforeId: "row 190"})
+- <- chats.messages("long", {limit: 150, beforeId: "row 190"})
+- messages.prependForChat("long", [<row 40 of long>, 148 more, <row 189 of long>], {hasMore: true, loadingOlder: false})
++ <- chats.messages("long", {limit: 150, beforeId: "row 190"}) FAILS 503
 + messages.setPage("long", {loadingOlder: false})
 
 ## the page above is asked for once at a time, and not past the first row
 
 * loadOlderMessages, twice
   messages.setPage("long", {loadingOlder: true})
-  -> chats.messages("long", {limit: 150, beforeId: "row 150"})
-  <- chats.messages("long", {limit: 150, beforeId: "row 150"})
+  -> chats.messages("long", {limit: 150, beforeId: "row 190"})
+  <- chats.messages("long", {limit: 150, beforeId: "row 190"})
+  messages.prependForChat("long", [<row 40 of long>, 148 more, <row 189 of long>], {hasMore: true, loadingOlder: false})
+* loadOlderMessages("long")
+  messages.setPage("long", {loadingOlder: true})
+  -> chats.messages("long", {limit: 150, beforeId: "row 40"})
+  <- chats.messages("long", {limit: 150, beforeId: "row 40"})
   messages.prependForChat("long", [<row 0 of long>, 38 more, <row 39 of long>], {hasMore: false, loadingOlder: false})
+  returned
 * loadOlderMessages("long")
   returned
 

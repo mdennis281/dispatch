@@ -50,6 +50,8 @@
   checkpoints.hydrate("c2", ["checkpoint-of-c2"])
 * open chat c3, after stopLiveData
   chats.setActiveChat("c3")
+* open project p2, after stopLiveData
+  projects.setActiveProject("p2")
 
 ## another project while the first one's panels are still loading
 
