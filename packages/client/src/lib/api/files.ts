@@ -9,6 +9,7 @@ import type {
   FsMutation,
   FsMutationResult,
 } from "@dispatch/shared";
+import { FsDetailsSchema, FsListingSchema, FsMutationResultSchema } from "@dispatch/shared";
 import { get, post, qs } from "./http.js";
 
 /** One candidate from the file-path picker (mirrors the server IndexedFile). */
@@ -96,9 +97,9 @@ export const fs = {
   probe: (path: string) => get<PathProbe>(`/api/fs/probe${qs({ path })}`),
   /** One directory's contents, with the stats every row shows. */
   list: (path: string, limit?: number) =>
-    get<FsListing>(`/api/fs/list${qs({ path, limit })}`),
+    get<FsListing>(`/api/fs/list${qs({ path, limit })}`, FsListingSchema),
   /** The expensive facts for ONE path — ownership, mode, git authorship. */
-  details: (path: string) => get<FsDetails>(`/api/fs/details${qs({ path })}`),
+  details: (path: string) => get<FsDetails>(`/api/fs/details${qs({ path })}`, FsDetailsSchema),
   /**
    * Walk `root` for names matching `q`. Bounded (results, visits, depth and
    * wall-clock) and never follows symlinks — see the service for why each
@@ -132,5 +133,5 @@ export const fs = {
    * the result carries per-path errors, because "two of five files were
    * locked" is information a thrown error would destroy.
    */
-  mutate: (m: FsMutation) => post<FsMutationResult>("/api/fs/mutate", m),
+  mutate: (m: FsMutation) => post<FsMutationResult>("/api/fs/mutate", m, FsMutationResultSchema),
 };

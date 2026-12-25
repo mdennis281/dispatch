@@ -7,18 +7,44 @@
  */
 import { sessionFetch } from "../../stores/auth.js";
 import { failureOf } from "../apiError.js";
+import { checkResponse, type ResponseSchema } from "./check.js";
 
 /** Base for all requests. Same-origin in prod; Vite proxies /api in dev. */
 export const BASE = "";
 
+/** A path, and the route it was made from: `/api/chats/x1/messages?limit=5`, `/api/chats/:/messages`. */
+export interface Route {
+  path: string;
+  name: string;
+}
+
+/**
+ * Tag for a path with a parameter in it, on a call that passes a schema. A
+ * mismatch is reported once per endpoint, and from the finished path nothing can
+ * tell the id of a plugin or the name of a memory from a word of the route.
+ */
+export function route(words: TemplateStringsArray, ...values: Array<string | number>): Route {
+  let path = words[0] ?? "";
+  let name = path;
+  values.forEach((value, i) => {
+    const word = words[i + 1] ?? "";
+    path += `${value}${word}`;
+    // What `qs` made, not a parameter.
+    name += value === "" || String(value).startsWith("?") ? word : `:${word}`;
+  });
+  return { path, name };
+}
+
 export async function request<T>(
   method: string,
-  path: string,
+  to: string | Route,
   body?: unknown,
   /** `keepalive` lets a request outlive the page — see `artifactStoragePatch`.
-   *  `signal` cancels it — see `lib/latestLoad.ts`. */
-  init?: Pick<RequestInit, "keepalive" | "signal">,
+   *  `signal` cancels it — see `lib/latestLoad.ts`.
+   *  `schema` only reports a response that does not match — see `check.ts`. */
+  { schema, ...init }: Pick<RequestInit, "keepalive" | "signal"> & { schema?: ResponseSchema<T> } = {},
 ): Promise<T> {
+  const { path, name } = typeof to === "string" ? { path: to, name: to } : to;
   const res = await sessionFetch(`${BASE}${path}`, {
     method,
     headers: body !== undefined ? { "content-type": "application/json" } : undefined,
@@ -28,10 +54,13 @@ export async function request<T>(
   if (!res.ok) throw await failureOf(res, { method });
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
+  const value = (text ? JSON.parse(text) : undefined) as T;
+  if (schema) checkResponse(`${method} ${name.replace(/\?.*$/, "")}`, schema, value);
+  return value;
 }
 
-export const get = <T>(path: string) => request<T>("GET", path);
+export const get = <T>(path: string | Route, schema?: ResponseSchema<T>) =>
+  request<T>("GET", path, undefined, { schema });
 
 /**
  * A GET whose body is newline-delimited JSON, read frame by frame as it
@@ -67,14 +96,17 @@ export async function stream<T>(
   if (carry.trim()) onFrame(JSON.parse(carry) as T);
 }
 
-export const post = <T>(path: string, body?: unknown, signal?: AbortSignal) =>
-  request<T>("POST", path, body, signal ? { signal } : undefined);
+export const post = <T>(path: string | Route, body?: unknown, schema?: ResponseSchema<T>, signal?: AbortSignal) =>
+  request<T>("POST", path, body, signal ? { signal, schema } : { schema });
 
-export const put = <T>(path: string, body?: unknown) => request<T>("PUT", path, body);
+export const put = <T>(path: string | Route, body?: unknown, schema?: ResponseSchema<T>) =>
+  request<T>("PUT", path, body, { schema });
 
-export const patch = <T>(path: string, body?: unknown) => request<T>("PATCH", path, body);
+export const patch = <T>(path: string | Route, body?: unknown, schema?: ResponseSchema<T>) =>
+  request<T>("PATCH", path, body, { schema });
 
-export const del = <T>(path: string, body?: unknown) => request<T>("DELETE", path, body);
+export const del = <T>(path: string | Route, body?: unknown, schema?: ResponseSchema<T>) =>
+  request<T>("DELETE", path, body, { schema });
 
 // `boolean` is in the union for the registry's facet flags: `false` is a real
 // filter ("only the ones that aren't"), so it must serialize rather than be

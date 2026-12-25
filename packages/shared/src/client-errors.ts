@@ -24,8 +24,11 @@ const cut = (max: number) => z.string().transform((s) => s.slice(0, max));
 const label = (max: number) => z.string().max(max).regex(/^[\w.:+-]+$/).optional().catch(undefined);
 
 export const ClientErrorReportSchema = z.object({
-  /** `render`: a React boundary caught it. The other two are the browser's own events. */
-  kind: z.enum(["error", "unhandledrejection", "render"]),
+  /**
+   * `render`: a React boundary caught it. `response`: nothing broke yet, but a response
+   * did not match its schema. The other two are the browser's own events.
+   */
+  kind: z.enum(["error", "unhandledrejection", "render", "response"]),
   name: cut(60).default("Error"),
   message: cut(CLIENT_ERROR_LIMITS.message).default(""),
   stack: cut(CLIENT_ERROR_LIMITS.stack).optional(),

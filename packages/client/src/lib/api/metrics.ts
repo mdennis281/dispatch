@@ -30,6 +30,22 @@ import type {
   GrowthProgress,
   GrowthReport,
 } from "@dispatch/shared";
+import {
+  ChatRuntimeResponseSchema,
+  HomeOverviewSchema,
+  MetricEventSchema,
+  MetricFacetsResponseSchema,
+  MetricSeriesResponseSchema,
+  MetricSpanFacetsResponseSchema,
+  MetricSpanSchema,
+  MetricSpanSeriesResponseSchema,
+  MetricSpanSummarySchema,
+  MetricSpanTotalsResponseSchema,
+  MetricTotalsResponseSchema,
+  ResetSpendResultSchema,
+  UsageOverviewSchema,
+  UsageSnapshotSchema,
+} from "@dispatch/shared";
 import { get, stream, post, qs } from "./http.js";
 
 /** Whose usage: an account, and/or the provider whose default account to read. */
@@ -51,23 +67,27 @@ function usageQuery(target: UsageTarget): string {
 export const home = {
   /** `force` bypasses the server's cache and waits for a fresh rollup. */
   overview: (window: HomeWindow, force = false) =>
-    get<HomeOverview>(`/api/home?window=${window}${force ? "&force=1" : ""}`),
+    get<HomeOverview>(`/api/home?window=${window}${force ? "&force=1" : ""}`, HomeOverviewSchema),
 };
 
 /* subscription usage (5h + weekly) for the header meter */
 export const usage = {
   /** One ACCOUNT's windows; a bare provider means that provider's default account. */
   get: (target: UsageTarget) =>
-    get<UsageSnapshot>(`/api/usage?${usageQuery(target)}`),
+    get<UsageSnapshot>(`/api/usage?${usageQuery(target)}`, UsageSnapshotSchema),
   /** Force a fresh fetch now (the "refresh" button). */
   refresh: (target: UsageTarget) =>
-    post<UsageSnapshot>(`/api/usage/refresh?${usageQuery(target)}`),
+    post<UsageSnapshot>(`/api/usage/refresh?${usageQuery(target)}`, undefined, UsageSnapshotSchema),
   /** Every logged-in account's windows at once — the card's stacked list. */
   overview: (refresh = false) =>
-    get<UsageOverview>(`/api/usage/subscriptions${refresh ? "?refresh=1" : ""}`),
+    get<UsageOverview>(`/api/usage/subscriptions${refresh ? "?refresh=1" : ""}`, UsageOverviewSchema),
   /** Spend one early reset on an account (Codex). Not refundable. */
   spendReset: (subscriptionId: string) =>
-    post<ResetSpendResult>(`/api/usage/reset?subscription=${encodeURIComponent(subscriptionId)}`),
+    post<ResetSpendResult>(
+      `/api/usage/reset?subscription=${encodeURIComponent(subscriptionId)}`,
+      undefined,
+      ResetSpendResultSchema,
+    ),
 };
 
 /* the usage ledger behind the Metrics view.
@@ -78,25 +98,25 @@ export const usage = {
  */
 export const metrics = {
   series: (query: MetricQueryInput, signal?: AbortSignal) =>
-    post<MetricSeriesResponse>("/api/metrics/series", query, signal),
+    post<MetricSeriesResponse>("/api/metrics/series", query, MetricSeriesResponseSchema, signal),
   totals: (query: MetricQueryInput & { groupBy: MetricDimension }, signal?: AbortSignal) =>
-    post<MetricTotalsResponse>("/api/metrics/totals", query, signal),
+    post<MetricTotalsResponse>("/api/metrics/totals", query, MetricTotalsResponseSchema, signal),
   facets: (scope: { from?: number; to?: number; filter?: MetricFilter }, signal?: AbortSignal) =>
-    post<MetricFacetsResponse>("/api/metrics/facets", scope, signal),
+    post<MetricFacetsResponse>("/api/metrics/facets", scope, MetricFacetsResponseSchema, signal),
   recent: (
     scope: { from?: number; to?: number; filter?: MetricFilter; limit?: number },
     signal?: AbortSignal,
-  ) => post<MetricEvent[]>("/api/metrics/recent", scope, signal),
+  ) => post<MetricEvent[]>("/api/metrics/recent", scope, MetricEventSchema.array(), signal),
   stats: () => get<{ rows: number; buffered: number; dropped: number }>("/api/metrics/stats"),
   /** Total runtime per chat, all time — one small object for every chat. */
-  chatRuntime: () => get<ChatRuntimeResponse>("/api/metrics/chat-runtime"),
+  chatRuntime: () => get<ChatRuntimeResponse>("/api/metrics/chat-runtime", ChatRuntimeResponseSchema),
   prune: (before: number) => post<{ deleted: number }>("/api/metrics/prune", { before }),
   /** Tokens and cost by account × model — the Tokens tab, in one read. */
   tokens: (query: TokenQueryInput, signal?: AbortSignal) =>
-    post<TokenReport>("/api/metrics/tokens", query, signal),
+    post<TokenReport>("/api/metrics/tokens", query, undefined, signal),
   /** Every account's limit windows over time, plus resets and anomalies. */
   limits: (query: LimitQueryInput, signal?: AbortSignal) =>
-    post<LimitReport>("/api/metrics/limits", query, signal),
+    post<LimitReport>("/api/metrics/limits", query, undefined, signal),
 
   /* The RUNTIME half — the same window, answered in milliseconds.
    *
@@ -107,23 +127,23 @@ export const metrics = {
    * there is no honest single-number equivalent for a count ledger. */
   spans: {
     series: (query: MetricSpanQueryInput, signal?: AbortSignal) =>
-      post<MetricSpanSeriesResponse>("/api/metrics/spans/series", query, signal),
+      post<MetricSpanSeriesResponse>("/api/metrics/spans/series", query, MetricSpanSeriesResponseSchema, signal),
     totals: (
       query: MetricSpanQueryInput & { groupBy: MetricSpanDimension },
       signal?: AbortSignal,
-    ) => post<MetricSpanTotalsResponse>("/api/metrics/spans/totals", query, signal),
+    ) => post<MetricSpanTotalsResponse>("/api/metrics/spans/totals", query, MetricSpanTotalsResponseSchema, signal),
     summary: (
       scope: { from?: number; to?: number; filter?: MetricSpanFilter },
       signal?: AbortSignal,
-    ) => post<MetricSpanSummary>("/api/metrics/spans/summary", scope, signal),
+    ) => post<MetricSpanSummary>("/api/metrics/spans/summary", scope, MetricSpanSummarySchema, signal),
     facets: (
       scope: { from?: number; to?: number; filter?: MetricSpanFilter },
       signal?: AbortSignal,
-    ) => post<MetricSpanFacetsResponse>("/api/metrics/spans/facets", scope, signal),
+    ) => post<MetricSpanFacetsResponse>("/api/metrics/spans/facets", scope, MetricSpanFacetsResponseSchema, signal),
     recent: (
       scope: { from?: number; to?: number; filter?: MetricSpanFilter; limit?: number },
       signal?: AbortSignal,
-    ) => post<MetricSpan[]>("/api/metrics/spans/recent", scope, signal),
+    ) => post<MetricSpan[]>("/api/metrics/spans/recent", scope, MetricSpanSchema.array(), signal),
   },
 };
 

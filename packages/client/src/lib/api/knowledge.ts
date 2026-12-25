@@ -12,7 +12,15 @@ import type {
   ClaudeMemoryFile,
   ClaudeMemoryListing,
 } from "@dispatch/shared";
-import { get, post, put, del } from "./http.js";
+import {
+  AuthoredItemSchema,
+  ClaudeMemoryFileSchema,
+  ClaudeMemoryListingSchema,
+  HouseRulesFileSchema,
+  HouseRulesSchema,
+  ProjectMemorySchema,
+} from "@dispatch/shared";
+import { get, post, put, del, route } from "./http.js";
 
 /** One authored item's editable content. A skill's frontmatter is split out. */
 export interface AuthoredBody {
@@ -25,23 +33,25 @@ export interface AuthoredBody {
 /* per-project agent memory (durable, cross-chat facts) */
 export const memory = {
   list: (projectId: string) =>
-    get<ProjectMemory[]>(`/api/projects/${projectId}/memory`),
+    get<ProjectMemory[]>(route`/api/projects/${projectId}/memory`, ProjectMemorySchema.array()),
   get: (projectId: string, name: string) =>
     get<ProjectMemory>(
-      `/api/projects/${projectId}/memory/${encodeURIComponent(name)}`,
+      route`/api/projects/${projectId}/memory/${encodeURIComponent(name)}`,
+      ProjectMemorySchema,
     ),
   create: (
     projectId: string,
     body: { name: string; description: string; type: MemoryType; body: string },
-  ) => post<ProjectMemory>(`/api/projects/${projectId}/memory`, body),
+  ) => post<ProjectMemory>(route`/api/projects/${projectId}/memory`, body, ProjectMemorySchema),
   update: (
     projectId: string,
     name: string,
     body: { description: string; type: MemoryType; body: string },
   ) =>
     put<ProjectMemory>(
-      `/api/projects/${projectId}/memory/${encodeURIComponent(name)}`,
+      route`/api/projects/${projectId}/memory/${encodeURIComponent(name)}`,
       body,
+      ProjectMemorySchema,
     ),
   remove: (projectId: string, name: string) =>
     del<void>(`/api/projects/${projectId}/memory/${encodeURIComponent(name)}`),
@@ -52,17 +62,17 @@ export const memory = {
  * every scope above `project`; only `global` is writable.
  */
 export const authored = {
-  list: (kind: AuthoredKind) => get<AuthoredItem[]>(`/api/authored/${kind}`),
+  list: (kind: AuthoredKind) => get<AuthoredItem[]>(route`/api/authored/${kind}`, AuthoredItemSchema.array()),
   read: (kind: AuthoredKind, scope: AuthoredScope, name: string) =>
     get<AuthoredBody>(`/api/authored/${kind}/${scope}/${encodeURIComponent(name)}`),
   save: (kind: AuthoredKind, name: string, body: { body: string; description?: string }) =>
-    put<AuthoredItem>(`/api/authored/${kind}/${encodeURIComponent(name)}`, body),
+    put<AuthoredItem>(route`/api/authored/${kind}/${encodeURIComponent(name)}`, body, AuthoredItemSchema),
   /** Copy a shipped/plugin item (whole directory, for a skill) into global. 409 if one exists. */
   customize: (kind: AuthoredKind, name: string, from: { scope: AuthoredScope; plugin?: string }) =>
-    post<AuthoredItem>(`/api/authored/${kind}/${encodeURIComponent(name)}/customize`, {
+    post<AuthoredItem>(route`/api/authored/${kind}/${encodeURIComponent(name)}/customize`, {
       from: from.scope,
       plugin: from.plugin,
-    }),
+    }, AuthoredItemSchema),
   remove: (kind: AuthoredKind, name: string) =>
     del<void>(`/api/authored/${kind}/${encodeURIComponent(name)}`),
 };
@@ -72,9 +82,10 @@ export const houseRules = {
   get: (projectId?: string) =>
     get<HouseRules>(
       `/api/house-rules${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`,
+      HouseRulesSchema,
     ),
   save: (scope: HouseRulesScope, text: string, projectId?: string) =>
-    put<HouseRulesFile>(`/api/house-rules/${scope}`, { text, projectId }),
+    put<HouseRulesFile>(route`/api/house-rules/${scope}`, { text, projectId }, HouseRulesFileSchema),
   /**
    * This repo's `agentContext:` block, written whole. `null` removes it, so
    * the project goes back to inheriting every app-level value.
@@ -89,11 +100,12 @@ export const houseRules = {
 /* Claude Code's own auto-memory dir for a project's repo */
 export const claudeMemory = {
   list: (projectId: string) =>
-    get<ClaudeMemoryListing>(`/api/projects/${projectId}/claude-memory`),
+    get<ClaudeMemoryListing>(route`/api/projects/${projectId}/claude-memory`, ClaudeMemoryListingSchema),
   update: (projectId: string, file: string, content: string) =>
     put<ClaudeMemoryFile>(
-      `/api/projects/${projectId}/claude-memory/${encodeURIComponent(file)}`,
+      route`/api/projects/${projectId}/claude-memory/${encodeURIComponent(file)}`,
       { content },
+      ClaudeMemoryFileSchema,
     ),
   remove: (projectId: string, file: string) =>
     del<void>(`/api/projects/${projectId}/claude-memory/${encodeURIComponent(file)}`),

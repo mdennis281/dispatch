@@ -7,6 +7,9 @@
  * To add a call, put it in its domain's module. A new group also goes in `api`
  * below, and a new exported type in the re-exports, so the rest of the client
  * keeps importing from `lib/api` alone (tests mock that one path).
+ *
+ * Pass the response's schema when `@dispatch/shared` has one, and build a path
+ * with a parameter in it with `route`: a mismatch is then reported (api/check.ts).
  */
 import { chats, commands } from "./api/chats.js";
 import { projects, projectConfig, schedules, tasks } from "./api/projects.js";

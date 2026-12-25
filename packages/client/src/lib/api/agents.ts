@@ -13,8 +13,17 @@ import type {
   SubscriptionStatus,
   AccountLoginFlow,
 } from "@dispatch/shared";
-import { providerIds, registerProvider, unregisterProvider } from "@dispatch/shared";
-import { get, post, put, del } from "./http.js";
+import {
+  providerIds,
+  registerProvider,
+  unregisterProvider,
+  AgentConfigSchema,
+  ChatSchema,
+  ModeConfigSchema,
+  ModelOptionSchema,
+  PersonaSchema,
+} from "@dispatch/shared";
+import { get, post, put, del, route } from "./http.js";
 
 export interface HarnessInfo {
   kind: HarnessKind;
@@ -37,24 +46,31 @@ export interface HarnessInfo {
 }
 
 export const personas = {
-  list: (projectId: string) => get<Persona[]>(`/api/projects/${encodeURIComponent(projectId)}/personas`),
-  select: (chatId: string, personaId: string | null) => put<Chat>(`/api/chats/${encodeURIComponent(chatId)}/persona`, { personaId }),
+  list: (projectId: string) => get<Persona[]>(
+    route`/api/projects/${encodeURIComponent(projectId)}/personas`,
+    PersonaSchema.array(),
+  ),
+  select: (chatId: string, personaId: string | null) => put<Chat>(
+    route`/api/chats/${encodeURIComponent(chatId)}/persona`,
+    { personaId },
+    ChatSchema,
+  ),
 };
 
 /* agents + modes */
 export const agents = {
-  list: () => get<AgentConfig[]>("/api/agents"),
-  create: (body: Partial<AgentConfigInput>) => post<AgentConfig>("/api/agents", body),
+  list: () => get<AgentConfig[]>("/api/agents", AgentConfigSchema.array()),
+  create: (body: Partial<AgentConfigInput>) => post<AgentConfig>("/api/agents", body, AgentConfigSchema),
   update: (id: string, body: Partial<AgentConfigInput>) =>
-    put<AgentConfig>(`/api/agents/${id}`, body),
+    put<AgentConfig>(route`/api/agents/${id}`, body, AgentConfigSchema),
   remove: (id: string) => del<void>(`/api/agents/${id}`),
 };
 
 export const modes = {
-  list: () => get<ModeConfig[]>("/api/modes"),
-  create: (body: Partial<ModeConfig>) => post<ModeConfig>("/api/modes", body),
+  list: () => get<ModeConfig[]>("/api/modes", ModeConfigSchema.array()),
+  create: (body: Partial<ModeConfig>) => post<ModeConfig>("/api/modes", body, ModeConfigSchema),
   update: (id: string, body: Partial<ModeConfig>) =>
-    put<ModeConfig>(`/api/modes/${id}`, body),
+    put<ModeConfig>(route`/api/modes/${id}`, body, ModeConfigSchema),
   remove: (id: string) => del<void>(`/api/modes/${id}`),
 };
 
@@ -62,7 +78,7 @@ export const modes = {
 export const models = {
   /** Required: there is no default provider whose list an absent one means. */
   list: (harness: HarnessKind) =>
-    get<ModelOption[]>(`/api/models?harness=${encodeURIComponent(harness)}`),
+    get<ModelOption[]>(`/api/models?harness=${encodeURIComponent(harness)}`, ModelOptionSchema.array()),
   /** Each model's context window as the runtime reports it; absent = unknown. */
   contextWindows: (harness: HarnessKind) =>
     get<Record<string, number>>(

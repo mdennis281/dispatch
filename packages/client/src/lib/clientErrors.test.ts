@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./apiError.js";
-import { PER_MINUTE, PER_PAGE, REPEAT_WINDOW_MS, createReporter, type ReporterDeps } from "./clientErrors.js";
+import {
+  PER_MINUTE, PER_PAGE, REPEAT_WINDOW_MS, createReporter, installClientErrorReporting, reportRenderError,
+  reportUnexpectedResponse, type ReporterDeps,
+} from "./clientErrors.js";
+import { useAuth } from "../stores/auth.js";
 
 type Sent = Parameters<ReporterDeps["send"]>[0];
 
@@ -70,6 +74,13 @@ describe("createReporter", () => {
     expect(r.sent).toHaveLength(PER_PAGE);
   });
 
+  it("says when the budget was spent, and nothing about the failure was kept", () => {
+    const r = reporter();
+    const kept = Array.from({ length: PER_MINUTE + 1 }, (_, i) => r.capture("error", boom(`fault ${i}`)));
+    expect(kept).toEqual([...Array(PER_MINUTE).fill(true), false]);
+    expect(r.capture("error", boom("fault 0"))).toBe(true); // a repeat of one that was
+  });
+
   it("sends a failed request as its id and status, never the server's words", () => {
     const r = reporter();
     r.capture("unhandledrejection", new ApiError(500, "No chat called buy milk", { error: "buy milk" }, "3f9a2b1c0d"));
@@ -123,5 +134,30 @@ describe("createReporter", () => {
     const hostile = { get message(): string { throw new Error("no"); } };
     const r = reporter({ context: () => { throw new Error("no store yet"); } });
     expect(() => { r.capture("error", hostile); r.capture("error", boom()); r.settle(); }).not.toThrow();
+  });
+});
+
+describe("a response of another shape", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // They come several at a time, as a page loads. Out of the same budget, the crash that
+  // one of them causes a moment later would be the report that is dropped.
+  it("does not use up the reports of the crash it may cause", async () => {
+    const posted: Array<{ kind: string; message: string }> = [];
+    vi.stubGlobal("window", { addEventListener: () => {} });
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      posted.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }));
+    useAuth.getState().applyStatus({ enabled: false, configured: false, firstRunDismissed: true, user: null });
+    installClientErrorReporting(() => ({ view: "chat" }));
+
+    const kept = Array.from({ length: PER_MINUTE + 3 }, (_, i) => reportUnexpectedResponse(`GET /api/r${i} id: invalid_type`));
+    reportRenderError(boom(), { where: "app" });
+    await vi.waitFor(() => expect(posted).toHaveLength(PER_MINUTE + 1));
+
+    expect(kept.filter(Boolean)).toHaveLength(PER_MINUTE);
+    expect(posted[0]).toMatchObject({ kind: "response", name: "UnexpectedResponse", message: "GET /api/r0 id: invalid_type" });
+    expect(posted.at(-1)).toMatchObject({ kind: "render", message: "x is undefined" });
   });
 });

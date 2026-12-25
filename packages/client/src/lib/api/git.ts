@@ -13,6 +13,17 @@ import type {
   GitStash,
   GitResetSummary,
 } from "@dispatch/shared";
+import {
+  BranchInfoSchema,
+  GitBranchSchema,
+  GitCommitFileSchema,
+  GitCommitSchema,
+  GitStashSchema,
+  GitStatusSchema,
+  ReapPlanSchema,
+  ReapResultSchema,
+  WorktreeInfoSchema,
+} from "@dispatch/shared";
 import { sessionFetch } from "../../stores/auth.js";
 import { failureOf } from "../apiError.js";
 import { BASE, get, post, put, del, qs } from "./http.js";
@@ -70,12 +81,13 @@ export const worktrees = {
   list: (query: string | Partial<RegistryQuery>) =>
     get<WorktreeInfo[]>(
       `/api/worktrees${qs(typeof query === "string" ? { projectId: query } : { ...query })}`,
+      WorktreeInfoSchema.array(),
     ),
   /** Local branches (recency-sorted) for the launch picker. */
   branches: (projectId: string) =>
-    get<BranchInfo[]>(`/api/branches${qs({ projectId })}`),
+    get<BranchInfo[]>(`/api/branches${qs({ projectId })}`, BranchInfoSchema.array()),
   create: (body: { projectId: string; branch: string; chatId?: string; base?: string }) =>
-    post<WorktreeInfo>("/api/worktrees", body),
+    post<WorktreeInfo>("/api/worktrees", body, WorktreeInfoSchema),
   remove: (body: { worktreePath: string; chatId?: string; force?: boolean }) =>
     del<void>("/api/worktrees", body),
   diff: (worktreePath: string, base = "main") =>
@@ -133,10 +145,11 @@ export const worktrees = {
         projectId: opts.projectId,
         probe: opts.probe ? "1" : undefined,
       })}`,
+      ReapPlanSchema,
     ),
   /** Remove the approved trees. Each is re-judged server-side first. */
   cleanup: (paths: string[], deleteBranch: boolean) =>
-    post<ReapResult>("/api/worktrees/cleanup", { paths, deleteBranch }),
+    post<ReapResult>("/api/worktrees/cleanup", { paths, deleteBranch }, ReapResultSchema),
 };
 
 /**
@@ -146,33 +159,34 @@ export const worktrees = {
  * or commit did; a couple also return the list they changed (branches/stashes).
  */
 export const git = {
-  status: (repoPath: string) => get<GitStatus>(`/api/git/status${qs({ repoPath })}`),
+  status: (repoPath: string) => get<GitStatus>(`/api/git/status${qs({ repoPath })}`, GitStatusSchema),
   branches: (repoPath: string) =>
-    get<GitBranch[]>(`/api/git/branches${qs({ repoPath })}`),
+    get<GitBranch[]>(`/api/git/branches${qs({ repoPath })}`, GitBranchSchema.array()),
   log: (repoPath: string, opts?: { limit?: number; ref?: string }) =>
     get<GitCommit[]>(
       `/api/git/log${qs({ repoPath, limit: opts?.limit, ref: opts?.ref })}`,
+      GitCommitSchema.array(),
     ),
   commitFiles: (repoPath: string, rev: string) =>
-    get<GitCommitFile[]>(`/api/git/commit-files${qs({ repoPath, rev })}`),
-  stashes: (repoPath: string) => get<GitStash[]>(`/api/git/stashes${qs({ repoPath })}`),
+    get<GitCommitFile[]>(`/api/git/commit-files${qs({ repoPath, rev })}`, GitCommitFileSchema.array()),
+  stashes: (repoPath: string) => get<GitStash[]>(`/api/git/stashes${qs({ repoPath })}`, GitStashSchema.array()),
   /** One file at a snapshot: `WORKTREE`, `INDEX`, or any git rev. */
   file: (repoPath: string, relPath: string, rev?: string) =>
     get<WorktreeFileContent>(`/api/git/file${qs({ repoPath, relPath, rev })}`),
 
   stage: (repoPath: string, paths: string[]) =>
-    post<GitStatus>("/api/git/stage", { repoPath, paths }),
-  stageAll: (repoPath: string) => post<GitStatus>("/api/git/stage", { repoPath, all: true }),
+    post<GitStatus>("/api/git/stage", { repoPath, paths }, GitStatusSchema),
+  stageAll: (repoPath: string) => post<GitStatus>("/api/git/stage", { repoPath, all: true }, GitStatusSchema),
   unstage: (repoPath: string, paths: string[]) =>
-    post<GitStatus>("/api/git/unstage", { repoPath, paths }),
+    post<GitStatus>("/api/git/unstage", { repoPath, paths }, GitStatusSchema),
   unstageAll: (repoPath: string) =>
-    post<GitStatus>("/api/git/unstage", { repoPath, all: true }),
+    post<GitStatus>("/api/git/unstage", { repoPath, all: true }, GitStatusSchema),
   /** DESTRUCTIVE — deletes untracked files, reverts tracked ones. Confirm first. */
   discard: (repoPath: string, paths: string[]) =>
-    post<GitStatus>("/api/git/discard", { repoPath, paths }),
+    post<GitStatus>("/api/git/discard", { repoPath, paths }, GitStatusSchema),
   /** DESTRUCTIVE — every unstaged change and untracked file at once. */
   discardAll: (repoPath: string) =>
-    post<GitStatus>("/api/git/discard", { repoPath, all: true }),
+    post<GitStatus>("/api/git/discard", { repoPath, all: true }, GitStatusSchema),
 
   commit: (repoPath: string, message: string, opts?: { amend?: boolean }) =>
     post<{ commit: GitCommit; status: GitStatus }>("/api/git/commit", {
@@ -192,9 +206,9 @@ export const git = {
       branch,
       create: opts?.create,
       from: opts?.from,
-    }),
+    }, GitStatusSchema),
   deleteBranch: (repoPath: string, branch: string, force?: boolean) =>
-    del<GitBranch[]>("/api/git/branch", { repoPath, branch, force }),
+    del<GitBranch[]>("/api/git/branch", { repoPath, branch, force }, GitBranchSchema.array()),
 
   stash: (repoPath: string, opts?: { message?: string; includeUntracked?: boolean }) =>
     post<{ message: string; stashes: GitStash[]; status: GitStatus }>("/api/git/stash", {
