@@ -1,62 +1,82 @@
-/** A Codex chat whose shared app-server dies while it answers: the real adapter under the real broker. */
-import { afterEach, expect, it, vi } from "vitest";
+/** A Codex chat whose shared app-server goes away while it answers: the real adapter and connection, on a scripted process. */
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Chat } from "@dispatch/shared";
 import { CODEX_PROVIDER } from "@dispatch/plugin-codex/descriptor";
-import { CodexHarness, type CodexHarnessOpts } from "@dispatch/plugin-codex/harness";
+import { CodexHarness, acquireCodexConnection, type CodexProcess } from "@dispatch/plugin-codex/harness";
 import { HarnessRegistry } from "../../harness/index.js";
 import { scriptedBroker, type ScriptedBroker } from "./scripted-harness.testkit.js";
 
 // The default is a second, which these waits outlast on a machine that is busy.
 vi.setConfig({ expect: { poll: { timeout: 10_000 } } });
 
-let t: ScriptedBroker;
-afterEach(() => t.dispose());
-
-/** A connection to an app-server that starts what it is asked to, and finishes a turn when told. */
-function connection() {
+/** An app-server that starts what it is asked to, and finishes a turn when told. */
+function appServer() {
   const calls: { method: string; params: Record<string, unknown> }[] = [];
-  let closed: (why: Error) => void = () => {};
-  let listener: (frame: unknown) => void = () => {};
-  const conn = {
-    onClose: (fn: typeof closed) => ((closed = fn), () => {}),
-    call: async (method: string, params: Record<string, unknown>) => {
-      calls.push({ method, params });
-      if (method.startsWith("thread/")) return { thread: { id: "thread-1" } };
-      return method === "turn/start" ? { turn: { id: "turn-1" } } : {};
+  const stdout = new PassThrough();
+  const say = (frame: unknown): void => void stdout.write(JSON.stringify(frame) + "\n");
+  let exited: (code: number | null) => void = () => {};
+  const proc: CodexProcess = {
+    stdin: {
+      write: (line) => {
+        const { id, method, params } = JSON.parse(line) as { id?: number; method: string; params: Record<string, unknown> };
+        if (id === undefined) return;
+        calls.push({ method, params });
+        const result = method.startsWith("thread/") ? { thread: { id: "thread-1" } } : method === "turn/start" ? { turn: { id: "turn-1" } } : {};
+        say({ id, result });
+      },
+      end: () => {},
     },
-    onGlobal: () => () => {},
-    onRequest: () => () => {},
-    onThread: (_id: string, fn: typeof listener) => ((listener = fn), () => {}),
+    stdout,
+    kill: () => exited(null),
+    on: (event: string, cb: (arg: never) => void) => {
+      if (event === "exit") exited = cb as typeof exited;
+    },
   };
   return {
-    conn,
+    proc,
     turns: () => calls.filter((c) => c.method === "turn/start"),
     opened: () => calls.filter((c) => /^thread\/(start|resume)$/.test(c.method)).map((c) => [c.method, c.params.threadId]),
-    die: (why: string) => closed(new Error(why)),
-    finishTurn: () => listener({ method: "turn/completed", params: { threadId: "thread-1", turn: { id: "turn-1", status: "completed", items: [] } } }),
+    exit: (code: number) => exited(code),
+    finishTurn: () => say({ method: "turn/completed", params: { threadId: "thread-1", turn: { id: "turn-1", status: "completed", items: [] } } }),
   };
 }
 
-it("says why, stops showing the chat as running, and the next message continues the conversation on a new server", async () => {
-  const servers: ReturnType<typeof connection>[] = [];
+let t: ScriptedBroker;
+let servers: ReturnType<typeof appServer>[];
+let providers: HarnessRegistry;
+/** A chat that is being answered, with nothing on the wire that its server's end would reject. */
+beforeEach(async () => {
+  servers = [];
   const harness = new CodexHarness({
     runtime: { kind: "codex", source: "installed", available: true, path: "codex" },
-    acquire: (() => {
-      const server = connection();
-      servers.push(server);
-      return { conn: server.conn, release: () => {} };
-    }) as unknown as CodexHarnessOpts["acquire"],
+    acquire: (opts) =>
+      acquireCodexConnection({
+        ...opts,
+        spawnProcess: () => {
+          const server = appServer();
+          servers.push(server);
+          return server.proc;
+        },
+      }),
   });
-  t = await scriptedBroker({ harnesses: new HarnessRegistry({ providers: [{ harness, descriptor: CODEX_PROVIDER }] }) });
+  providers = new HarnessRegistry({ providers: [{ harness, descriptor: CODEX_PROVIDER }] });
+  t = await scriptedBroker({ harnesses: providers });
   t.broker.create(await t.store.saveChat({
     id: "c1", projectId: "p1", title: "T", modeId: "auto", effort: "medium", harness: "codex", worktrees: [], prs: [], createdAt: 1,
   } as unknown as Chat));
   await t.broker.sendMessage("c1", "one");
   await expect.poll(() => servers[0]?.turns().length).toBe(1);
-  await expect.poll(async () => (await t.store.getChat("c1"))!.sessionId).toBe("thread-1");
+  await expect.poll(async () => (await t.rows("c1")).some((r) => r.kind === "system")).toBe(true);
   expect(t.broker.getStatus("c1")).toBe("running");
+});
+afterEach(async () => {
+  await t.dispose();
+  await providers.dispose();
+});
 
-  servers[0]!.die("codex app-server exited (code 1)");
+it("says why, stops showing the chat as running, and the next message continues the conversation on a new server", async () => {
+  servers[0]!.exit(1);
   await expect.poll(() => t.broker.getStatus("c1")).toBe("error");
   await expect.poll(async () => (await t.rows("c1")).at(-1)).toMatchObject({
     kind: "notice", level: "error", text: "Session error: codex app-server exited (code 1)",
@@ -68,4 +88,12 @@ it("says why, stops showing the chat as running, and the next message continues 
   expect(servers[1]!.turns()[0]!.params.input).toMatchObject([{ type: "text", text: "two" }]);
   servers[1]!.finishTurn();
   await expect.poll(() => t.broker.getStatus("c1")).toBe("idle");
+});
+
+// `services.dispose()` switches the plugins off, and only then takes this snapshot for the next boot to resume from.
+it("still counts as interrupted when a shutdown lets go of the provider first", async () => {
+  await providers.unregister("codex");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(t.broker.interruptionSnapshot()).toMatchObject([{ chatId: "c1", status: "running" }]);
+  expect((await t.rows("c1")).filter((r) => r.kind === "notice")).toEqual([]);
 });

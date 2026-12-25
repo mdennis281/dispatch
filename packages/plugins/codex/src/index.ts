@@ -36,6 +36,9 @@ import type {
 } from "@dispatch/shared";
 import { codexHome, codexRuntime } from "./runtime.js";
 import { acquireCodexConnection, disposeSharedCodexConnection, type CodexConnection } from "./rpc.js";
+
+// What `CodexHarnessOpts.acquire` replaces, for a caller that only wants another process under it.
+export { acquireCodexConnection, type CodexProcess } from "./rpc.js";
 import { CodexSession } from "./session.js";
 import { startCodexLogin } from "./login-flow.js";
 import { CODEX_PROVIDER } from "./descriptor.js";

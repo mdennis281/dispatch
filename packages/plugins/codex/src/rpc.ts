@@ -100,7 +100,7 @@ export class CodexConnection {
   private closed = false;
   private exitError?: Error;
 
-  /** Emits "close" once, with the reason, when nothing more will come: a session with a turn running has no other sign. */
+  /** Emits "close" once, with the reason, when the process goes away by itself. See {@link onClose}. */
   readonly events = new EventEmitter();
 
   constructor(private readonly opts: CodexConnectionOpts) {
@@ -138,7 +138,9 @@ export class CodexConnection {
     output.on("close", () => {
       if (this.closed) return;
       setTimeout(() => {
-        if (!this.closed) this.dispose(new Error("codex app-server closed its output"));
+        if (this.closed) return;
+        this.lost(new Error("codex app-server closed its output"));
+        proc.kill();
       }, EXIT_GRACE_MS).unref();
     });
     if (proc.stderr) {
@@ -173,7 +175,7 @@ export class CodexConnection {
     this.notify("initialized", {});
   }
 
-  /** The process is gone, never came, or is being let go of. The first reason stands. */
+  /** The process is gone, or never came. The first reason stands, and after `dispose` there is nothing to tell. */
   private lost(why: Error): void {
     if (this.closed) return;
     this.closed = true;
@@ -322,7 +324,12 @@ export class CodexConnection {
     };
   }
 
-  /** Told why, once, when nothing more will come. Returns an unsubscribe fn. */
+  /**
+   * Told why, once, when the process goes away by itself. Returns an unsubscribe fn.
+   *
+   * Not told of a `dispose`. A shutdown lets go of the provider before it records which chats were interrupted, and a
+   * chat that had just been ended by this would count as finished, and not be resumed.
+   */
   onClose(listener: (why: Error) => void): () => void {
     this.events.once("close", listener);
     return () => this.events.off("close", listener);
@@ -346,8 +353,14 @@ export class CodexConnection {
   }
 
   /** Kill the process. */
-  dispose(why = new Error("codex app-server connection disposed")): void {
-    this.lost(why);
+  dispose(): void {
+    this.closed = true;
+    const error = new Error("codex app-server connection disposed");
+    for (const [, pending] of this.pending) {
+      pending.cancel?.();
+      pending.reject(error);
+    }
+    this.pending.clear();
     try {
       this.proc?.stdin.end();
     } catch {

@@ -96,7 +96,6 @@ describe("a chat whose app-server goes away", () => {
   it.each<[string, () => void, string]>([
     ["exits", () => servers[0]!.exit(1), "codex app-server exited (code 1)"],
     ["closes its output and lives on", () => servers[0]!.closeOutput(), "codex app-server closed its output"],
-    ["is let go of, with the provider switched off", () => void harness.dispose(), "codex app-server connection disposed"],
   ])("in the middle of an answer ends with the reason, when it %s", async (_how, goes, reason) => {
     const c = await answering();
     goes();
@@ -142,6 +141,17 @@ describe("a chat whose app-server goes away", () => {
     await expect.poll(() => asked(1, "turn/start").length).toBe(1);
     expect(asked(1, "thread/resume")[0]!.params).toMatchObject({ threadId: "thread-1" });
     expect(next.state.end).toBe("still open");
+  });
+
+  // A shutdown lets go of the provider before it records which chats to resume, and one that has ended is not.
+  it("says nothing when it was let go of on purpose, nor when its process then exits", async () => {
+    const c = await answering();
+    await harness.dispose();
+    servers[0]!.exit(null);
+    servers[0]!.closeOutput();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(c.state.end).toBe("still open");
+    expect(c.heard.map((e) => e.type)).toEqual(["init"]);
   });
 
   it("says nothing more to a chat that had already been stopped", async () => {
