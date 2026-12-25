@@ -277,7 +277,6 @@ export class PluginService implements PluginContributionSource {
       processHost,
       cleanups: this.cleanups,
       ctxDeps: this.ctxDeps,
-      fault: (kind, err) => this.fault(kind, err),
     });
   }
 

@@ -508,6 +508,11 @@ export const PluginUninstallPreviewSchema = z.object({
    * run THEIR uninstall hooks, so it is never done for you.
    */
   usedBy: z.array(z.string()).optional(),
+  /**
+   * An uninstall that was to delete the data did not finish, so this one deletes
+   * what is left of it whether it is asked to or not.
+   */
+  purge: z.boolean().optional(),
   /** What the "also delete its data" box would remove. */
   data: z.object({
     /** A `plugins.<id>` entry with settings or a toggle exists in config.json. */

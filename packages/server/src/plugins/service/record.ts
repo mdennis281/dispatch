@@ -49,8 +49,9 @@ export interface PluginRecord extends DiscoveredPlugin {
    * only something it left behind is not. `error` is what the row tells the
    * owner. `wasRunning` is for the answer of the run that finishes: that one
    * finds the plugin stopped, while open tabs still have its browser code.
+   * `purge`: it was asked to delete the data too, so the next run does as well.
    */
-  uninstallFailed?: { error: string; wasRunning: boolean; folderGone?: boolean };
+  uninstallFailed?: { error: string; wasRunning: boolean; folderGone?: boolean; purge?: boolean };
   /**
    * Its directory was replaced under it by an install while its old code is
    * still loaded. The client bundle is NOT served from then on: the files on
