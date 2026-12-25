@@ -419,12 +419,15 @@ scenario("keyboard", "Tab through the column", {}, async (rig) => {
   });
   await rig.step("and out again", () => page.keyboard.press("Escape"));
   await rig.step("Tab into a tray and out again before it has slid in", async () => {
+    // The slide takes 150 ms, too short to be sure of beating.
+    const slow = await page.addStyleTag({ content: ".translate-x-full { transition-duration: 60s !important; }" });
     await rig.row(DELTA).focus();
     await page.keyboard.press("Tab");
     await expect(rig.tray(DELTA, "Chat options")).toBeFocused();
-    // Held at the start of the slide, which takes 150 ms: too short to be sure of beating.
-    await page.evaluate(() => document.getAnimations().forEach((a) => a instanceof CSSTransition && a.pause()));
+    // Without this the step would also pass with the tray already in, and prove nothing.
+    expect(await rig.row(DELTA).evaluate((row) => row.parentElement!.scrollLeft)).toBeGreaterThan(0);
     await page.keyboard.press("Tab");
+    await slow.evaluate((tag) => (tag as HTMLStyleElement).remove());
   });
   rig.note("scrolled sideways by it", await page.evaluate(() =>
     [...document.querySelectorAll("*")].filter((el) => el.scrollLeft).map((el) => `${el.className} by ${el.scrollLeft}px`)));
