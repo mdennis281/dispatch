@@ -99,6 +99,7 @@ export * from "./plugin-lifecycle.js";
 export * from "./webhooks.js";
 export * from "./checks.js";
 export * from "./chat-pr-status.js";
+export * from "./pr-roster.js";
 export * from "./integration-events.js";
 export * from "./integration-stream.js";
 export * from "./local-time.js";

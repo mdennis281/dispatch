@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { isGlobalProject, parsePrRecordKey, reviewTargetKey } from "@dispatch/shared";
-import type { Chat, PrRecord, SubApp, RunnerInstance, Project } from "@dispatch/shared";
+import type { Chat, PrRosterRow, SubApp, RunnerInstance, Project } from "@dispatch/shared";
 import { Popover, MenuItem } from "../ui/Popover.js";
 import { Button } from "../ui/Button.js";
 import { IconButton } from "../ui/IconButton.js";
@@ -1255,7 +1255,7 @@ function ReviewRow({
  */
 function reviewRound(
   chat: Chat,
-  record: PrRecord | undefined,
+  record: PrRosterRow | undefined,
 ): { findings?: number; postedEvent?: "COMMENT" | "REQUEST_CHANGES" | "APPROVE" } | null {
   const agent = record?.reviewAgent;
   if (!agent) return null;

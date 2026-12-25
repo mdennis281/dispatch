@@ -60,7 +60,7 @@ import {
   MessagesSquare,
   MessageSquareDashed,
 } from "lucide-react";
-import type { Chat, PrRecord } from "@dispatch/shared";
+import type { Chat, PrRosterRow } from "@dispatch/shared";
 import { isGlobalProject, GLOBAL_PROJECT_NAME, reviewTargetKey } from "@dispatch/shared";
 import {
   chatSection,
@@ -289,7 +289,7 @@ export function HomeChats() {
  */
 interface RowContext {
   worktrees: Map<string, HomeWorktreeRow[]>;
-  prsOf: Map<string, PrRecord[]>;
+  prsOf: Map<string, PrRosterRow[]>;
 }
 
 /**
@@ -573,4 +573,4 @@ function ChatRow({
  * one `React.memo` away from mattering.
  */
 const EMPTY_TREES: readonly HomeWorktreeRow[] = [];
-const EMPTY_PRS: readonly PrRecord[] = [];
+const EMPTY_PRS: readonly PrRosterRow[] = [];
