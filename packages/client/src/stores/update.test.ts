@@ -153,14 +153,14 @@ describe("installing", () => {
 describe("the in-flight marker", () => {
   const HEALTH = { ok: true, pid: 4242, startedAt: 1_760_000_000_000, sha: "abc", version: INSTALLED.version };
 
-  function routeFetch(over: { health?: unknown; install?: unknown } = {}) {
+  function routeFetch(over: { health?: unknown; install?: unknown; installStatus?: number } = {}) {
     const mock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       const body = url.includes("/api/health")
         ? (over.health ?? HEALTH)
         : (over.install ?? { ok: true, tag: LATEST.tag });
       return new Response(JSON.stringify(body), {
-        status: 200,
+        status: url.includes("/api/health") ? 200 : (over.installStatus ?? 200),
         headers: { "content-type": "application/json" },
       });
     });
@@ -213,12 +213,29 @@ describe("the in-flight marker", () => {
   });
 
   it("writes no marker when the server refuses the install", async () => {
-    routeFetch({ install: { ok: false, error: "there is no newer release to install" } });
+    // A 409, as the route really answers. This used to fake a 200 with `ok: false`,
+    // which no server sends.
+    routeFetch({ installStatus: 409, install: { error: "there is no newer release to install" } });
     useUpdate.getState().set(status());
     const res = await useUpdate.getState().install();
 
-    expect(res.ok).toBe(false);
+    expect(res.failure).toEqual({
+      level: "error", text: "Couldn't update Dispatch", detail: "there is no newer release to install",
+    });
     expect(readFlight()).toBeNull();
+    expect(useUpdate.getState().installing).toBe(false);
+  });
+
+  it("says so when the install was asked for and no reply came", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/api/health")) return new Response(JSON.stringify(HEALTH));
+      throw new TypeError("Failed to fetch");
+    }));
+    useUpdate.getState().set(status());
+
+    expect((await useUpdate.getState().install()).failure).toEqual({
+      level: "warn", text: "Update requested, but the reply never arrived", detail: "Failed to fetch",
+    });
     expect(useUpdate.getState().installing).toBe(false);
   });
 
