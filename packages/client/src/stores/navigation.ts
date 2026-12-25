@@ -101,6 +101,9 @@ export function selectChat(chatId: string): void {
       if (loaded && loaded.projectId !== projects.activeProjectId) {
         projects.setActiveProject(loaded.projectId);
       }
+    }, () => {
+      // The fetch failed: the empty state it started on stays. Left unhandled,
+      // this would also be logged as a crash of the page.
     });
   }
   useChats.getState().setActiveChat(chatId);
