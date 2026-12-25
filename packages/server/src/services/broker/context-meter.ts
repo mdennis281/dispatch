@@ -1,7 +1,7 @@
 /**
  * How full a chat's context window is: the reading pushed to the composer meter
  * as it moves, and the answer behind the meter's detail view. When to compact is
- * the broker's business; this only reports.
+ * `context-control.ts`'s business; this only reports.
  */
 import type { ContextUsage } from "@dispatch/shared";
 import type { EventBus } from "../../bus.js";
