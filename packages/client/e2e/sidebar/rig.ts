@@ -361,9 +361,9 @@ export class SidebarRig extends RecordingRig {
         };
         /** Each glyph and dot under `root`: what it is, its colour, and whether it is alive. */
         const marks = (root: Element): string[] =>
-          [...root.querySelectorAll("svg, span.rounded-full.relative, span.animate-spin, div.animate-spin")].map((el) => {
+          [...root.querySelectorAll("svg, span.rounded-full.relative, .cm-anim-spin")].map((el) => {
             // ui/Spinner is a turning ring of its own, not an icon.
-            if (!(el instanceof SVGElement) && el.classList.contains("animate-spin")) return "spinner";
+            if (el.classList.contains("cm-anim-spin")) return "spinner";
             const icon = [...el.classList].find((c) => c.startsWith("lucide-"))?.slice("lucide-".length);
             const live = icon ? moving(el, root) : !!el.parentElement!.querySelector(".cm-anim-pulse");
             const hollow = !icon && el.classList.contains("border-current");

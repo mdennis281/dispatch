@@ -16,7 +16,7 @@
     "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
     "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
     "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
-    "Docs site" secondary | circle muted, square-terminal secondary
+    "Docs site" secondary | circle muted, square-terminal secondary, spinner
   rows:
     chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
     chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
@@ -100,7 +100,7 @@
 
 ## it is up
   apps:
-    - "Docs site" secondary | circle muted, square-terminal secondary
+    - "Docs site" secondary | circle muted, square-terminal secondary, spinner
     + "Docs site" secondary, ":" success, "5555" success | circle accent-hi, square-terminal secondary, square secondary
   screen:
     -   - text: Docs site
@@ -111,21 +111,21 @@
   ws {"type":"stop-runner","runnerId":"run_docs"}
   apps:
     - "Docs site" secondary, ":" success, "5555" success | circle accent-hi, square-terminal secondary, square secondary
-    + "Docs site" secondary, ":" success, "5555" success | circle accent-hi, square-terminal secondary
+    + "Docs site" secondary, ":" success, "5555" success | circle accent-hi, square-terminal secondary, spinner
   screen:
     -   - button "Stop"
 
 ## it is stopping
   apps:
-    - "Docs site" secondary, ":" success, "5555" success | circle accent-hi, square-terminal secondary
-    + "Docs site" secondary | circle muted, square-terminal secondary
+    - "Docs site" secondary, ":" success, "5555" success | circle accent-hi, square-terminal secondary, spinner
+    + "Docs site" secondary | circle muted, square-terminal secondary, spinner
   screen:
     -   - text: Docs site :5555
     +   - text: Docs site
 
 ## it has stopped
   apps:
-    - "Docs site" secondary | circle muted, square-terminal secondary
+    - "Docs site" secondary | circle muted, square-terminal secondary, spinner
     + "Docs site" secondary | circle muted, square-terminal secondary, play secondary
   screen:
     +   - button "Run"
@@ -188,7 +188,7 @@
   ws {"type":"start-runner","projectId":"proj","worktreePath":"C:/work/worktrees/alpha","branch":"feature/alpha","subAppId":"metrics-server"}
   apps:
     - "Metrics" secondary | database muted, square-terminal secondary, play secondary
-    + "Metrics" secondary | database muted, square-terminal secondary
+    + "Metrics" secondary | database muted, square-terminal secondary, spinner
   screen:
     -   - button "Run"
 
@@ -196,7 +196,7 @@
   ws {"type":"start-runner","projectId":"proj","branch":"fix/bare","subAppId":"studio-director"}
   apps:
     - "Studio" secondary | clapperboard muted, square-terminal secondary, play secondary
-    + "Studio" secondary | clapperboard muted, square-terminal secondary
+    + "Studio" secondary | clapperboard muted, square-terminal secondary, spinner
   screen:
     -   - button "feature/alpha"
     +   - button "fix/bare"
