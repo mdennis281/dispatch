@@ -4,7 +4,7 @@
  * the same actions answer when they are refused is in github-refusals.test.ts.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -13,6 +13,7 @@ import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { QuietRegistry } from "../harness/registry.testkit.js";
 import { Store } from "../store/index.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -71,7 +72,7 @@ afterEach(() => {
 
 afterAll(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(dir);
 });
 
 async function done(body: Record<string, unknown>): Promise<string> {

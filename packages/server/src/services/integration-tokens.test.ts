@@ -1,13 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { integrationTokensPath, mintIntegrationToken } from "@dispatch/cli/core";
 import { IntegrationTokenService } from "./integration-tokens.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function service(opts: { perMinute?: number } = {}) {

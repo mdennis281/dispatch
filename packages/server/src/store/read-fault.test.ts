@@ -4,12 +4,13 @@
  * under test is what a damaged file on disk turns into.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureLogs, resetLoggingForTest, type LogCapture } from "../log.js";
 import { Store } from "./index.js";
 import { READ_FAULT_EVERY_MS, readFault } from "./read-fault.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -27,7 +28,7 @@ afterEach(async () => {
   logs.restore();
   resetLoggingForTest();
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 const faults = () => logs.records.filter((r) => r.scope === "store" && r.msg.endsWith("read failed"));

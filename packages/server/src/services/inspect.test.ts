@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile, mkdir, utimes } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +17,7 @@ import {
 import { renderFind, renderRead, renderProject, renderProjectList } from "./inspect-render.js";
 import { GLOBAL_PROJECT_ID } from "@dispatch/shared";
 import { parseTimeBound } from "./mcp/manager-mcp.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /**
  * These tests write REAL files. The whole point of the service is streaming a
@@ -94,7 +95,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   store.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 function service(): InspectService {
@@ -814,7 +815,7 @@ describe("instance: stable", () => {
     // …and the caller's own store is untouched by that.
     expect((await svc.findChats({ query: "production only" })).chats).toEqual([]);
     otherStore.close();
-    await rm(other, { recursive: true, force: true });
+    await removeTemp(other);
   });
 });
 

@@ -4,13 +4,14 @@
  * what had already happened by the time the read failed.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, Project } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { deleteChat, type ChatDeletionDeps } from "./chat-deletion.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -28,7 +29,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 function deps(): ChatDeletionDeps {

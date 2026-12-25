@@ -5,7 +5,7 @@
  * window.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -17,6 +17,7 @@ import {
   startPerfMonitor,
   stopPerfMonitor,
 } from "./perf.js";
+import { removeTemp } from "./temp.testkit.js";
 
 afterEach(() => stopPerfMonitor());
 
@@ -46,7 +47,7 @@ describe("perf monitor", () => {
       await flushPerfLog();
       await expect(readFile(join(dir, PERF_LOG_NAME), "utf8")).rejects.toThrow();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 

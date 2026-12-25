@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LimitQuerySchema } from "@dispatch/shared";
@@ -8,6 +8,7 @@ import { MetricsService } from "./metrics.js";
 import { TokenLedger } from "./metrics-tokens.js";
 import { LimitLedger } from "./limit-ledger.js";
 import { MetricsReadAborted, MetricsReader } from "./metrics-reader.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let db: StateDb;
@@ -37,7 +38,7 @@ afterEach(async () => {
   await reader.dispose();
   metrics.dispose();
   db.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 /** Worst gap between 10 ms timer ticks on THIS thread while `work` runs. */

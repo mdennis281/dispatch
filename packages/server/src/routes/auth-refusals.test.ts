@@ -5,7 +5,7 @@
  * 500 that is in the log.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { FastifyInstance } from "fastify";
@@ -16,6 +16,7 @@ import { captureLogs, resetLoggingForTest } from "../log.js";
 import { Store } from "../store/index.js";
 import { REFRESH_COOKIE } from "../services/auth.js";
 import { AUTH_INCOMPLETE } from "../services/passkey-verify.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const session = { "x-dispatch-session": "refresh" } as const;
 const password = "correct horse battery staple";
@@ -45,7 +46,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await removeTemp(dir);
 });
 
 describe("expected refusals", () => {

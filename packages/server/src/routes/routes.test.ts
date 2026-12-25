@@ -7,7 +7,7 @@
  * answer), the global Attention Queue, and a gh-action.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,7 @@ import { GitHubService, type ExecaLike } from "../services/github.js";
 import { CiService } from "../services/ci.js";
 import { GLOBAL_PROJECT_ID, providerIds, type WsServerEvent } from "@dispatch/shared";
 import { claudeOnlyRegistry, QuietRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* --------------------------------------------------------------- scripted SDK */
 
@@ -244,9 +245,7 @@ async function boot(query: QueryFn, overrides: Partial<ServerConfig> = {}): Prom
 
 afterEach(async () => {
   await app?.close();
-  // Retried, because Windows refuses to delete what a scanner has just opened,
-  // and a clean-up that throws fails the test before it.
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(dir);
 });
 
 async function makeProject(): Promise<string> {
@@ -640,7 +639,7 @@ describe("routes — REST CRUD", () => {
       // Adding a repo to Dispatch leaves nothing behind for anyone to commit.
       expect(existsSync(join(repo, ".dispatch"))).toBe(false);
     } finally {
-      await rm(repo, { recursive: true, force: true });
+      await removeTemp(repo);
     }
   });
 
@@ -663,7 +662,7 @@ describe("routes — REST CRUD", () => {
       expect(existsSync(manifest)).toBe(true);
       expect(readFileSync(manifest, "utf8")).toContain("name: Committed");
     } finally {
-      await rm(repo, { recursive: true, force: true });
+      await removeTemp(repo);
     }
   });
 
@@ -796,7 +795,7 @@ describe("routes — REST CRUD", () => {
       expect(res.statusCode).toBe(201);
       expect(readFileSync(join(repo, ".git"), "utf8")).toBe("gitdir: /elsewhere");
     } finally {
-      await rm(repo, { recursive: true, force: true });
+      await removeTemp(repo);
     }
   });
 
@@ -815,7 +814,7 @@ describe("routes — REST CRUD", () => {
       expect(res.statusCode).toBe(201);
       expect(existsSync(join(inner, ".git"))).toBe(false);
     } finally {
-      await rm(outer, { recursive: true, force: true });
+      await removeTemp(outer);
     }
   });
 

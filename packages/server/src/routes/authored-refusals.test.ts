@@ -3,7 +3,7 @@
  * answer when they refuse. Recorded, not written: see http/answers.testkit.ts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -14,6 +14,7 @@ import { Store } from "../store/index.js";
 import { claudeOnlyRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
 import { answers, type Ask } from "../http/answers.testkit.js";
 import { claudeProjectSlug } from "../services/claude-memory.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -54,7 +55,7 @@ afterEach(() => {
 afterAll(async () => {
   await app?.close();
   vi.unstubAllEnvs();
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(dir);
 });
 
 const ask = (asks: Ask[]) => answers(app, asks, { [dir]: "<dir>" });

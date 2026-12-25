@@ -14,6 +14,7 @@ import { seedDefaultProvider } from "../harness/registry.testkit.js";
 import { bearer, bootstrap, invite } from "../http/accounts.testkit.js";
 import { answers, type Ask } from "../http/answers.testkit.js";
 import { resetLoggingForTest } from "../log.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -54,7 +55,7 @@ afterAll(async () => {
   resetLoggingForTest({});
   await app?.close();
   await gated?.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(dir);
 });
 
 const ask = (asks: Ask[]) => answers(app, asks, { [dir]: "<dir>" });

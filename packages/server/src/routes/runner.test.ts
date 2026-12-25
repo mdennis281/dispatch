@@ -6,7 +6,7 @@
  * capturing fake here, so nothing is actually spawned.
  */
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -16,6 +16,7 @@ import { loadConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import type { RunnerService } from "../services/runner.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dataDir: string;
 let repoDir: string;
@@ -23,8 +24,8 @@ let app: FastifyInstance;
 
 afterEach(async () => {
   await app?.close();
-  if (dataDir) await rm(dataDir, { recursive: true, force: true });
-  if (repoDir) await rm(repoDir, { recursive: true, force: true });
+  if (dataDir) await removeTemp(dataDir);
+  if (repoDir) await removeTemp(repoDir);
 });
 
 /** A RunnerService fake that records the `start()` inputs instead of spawning. */

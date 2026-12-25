@@ -5,17 +5,18 @@
  * and dropped from it when switched off.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { PluginService } from "./service.js";
 import { findShippedPluginsRoot } from "./shipped.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 /** A provider plugin whose module registers a fake harness named `id`. */

@@ -3,7 +3,7 @@
  * `gh` does. Recorded, not written: see http/answers.testkit.ts.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -16,6 +16,7 @@ import { answers, type Ask } from "../http/answers.testkit.js";
 import { CiService } from "../services/ci.js";
 import { GitHubService, type ExecaLike } from "../services/github.js";
 import { IssueService } from "../services/issues/service.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -85,7 +86,7 @@ afterEach(() => {
 
 afterAll(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(dir);
 });
 
 const ask = (asks: Ask[]) => answers(app, asks, { [dir]: "<dir>" });

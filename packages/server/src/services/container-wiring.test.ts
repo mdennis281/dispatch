@@ -22,13 +22,14 @@
  * `PROBES` fails the capture (not the ordinary run) with `no probe for <path>`.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerConfig } from "../config.js";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import type { ServiceOverrides, Services } from "./container.js";
+import { removeTemp } from "../temp.testkit.js";
 
 type Fn = (...args: unknown[]) => unknown;
 type Dict = Record<string, unknown>;
@@ -553,7 +554,7 @@ afterAll(async () => {
   restoreLogs?.();
   vi.useRealTimers();
   vi.restoreAllMocks();
-  await rm(tmp, { recursive: true, force: true });
+  await removeTemp(tmp);
 });
 
 /* ------------------------------------------------------------- the pinned */

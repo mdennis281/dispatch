@@ -6,13 +6,14 @@
  * because a policy that is correct and not wired in protects nothing.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { bearer, bootstrap, invite, password, sessionHeaders } from "../http/accounts.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 type App = Awaited<ReturnType<typeof buildApp>>;
 
@@ -21,7 +22,7 @@ const apps: App[] = [];
 
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close()));
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTemp(dir)));
 });
 
 async function app() {

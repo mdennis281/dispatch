@@ -9,7 +9,7 @@
  * `installShutdown` is given a fake `exit` so the test process survives.
  */
 import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import http from "node:http";
@@ -20,6 +20,7 @@ import { loadConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { installShutdown, RESTART_EXIT_CODE } from "../shutdown.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -36,7 +37,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close().catch(() => {});
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("POST /api/shutdown", () => {
@@ -80,7 +81,7 @@ describe("POST /api/shutdown", () => {
     const hang = await buildApp({ config: { ...loadConfig(), dataDir: own }, store, bus });
     onTestFinished(async () => {
       await hang.close().catch(() => {});
-      await rm(own, { recursive: true, force: true });
+      await removeTemp(own);
     });
     hang.get("/__hang", (_req, reply) => {
       reply.hijack();

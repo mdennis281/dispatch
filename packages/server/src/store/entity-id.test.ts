@@ -6,7 +6,7 @@
  * through and the ones that must keep working.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { Store, isEntityId, InvalidEntityIdError } from "./index.js";
 import type { KeyedMutex } from "./fsq.js";
 import type { Project, Chat } from "@dispatch/shared";
 import { realProjects } from "@dispatch/shared";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -25,7 +26,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 function chat(id: string): Chat {
@@ -97,7 +98,7 @@ describe("isEntityId", () => {
 
 describe("Store refuses an id that would leave its root", () => {
   it("deleteChat cannot remove a directory outside the store", async () => {
-    // The severe one. Unguarded, `rm(chatDir(id), { recursive: true, force: true })`
+    // The severe one. Unguarded, `removeTemp(chatDir(id))`
     // took this whole tree; verified by running exactly this against the old code.
     const victim = join(dir, "..", `precious-${process.pid}`);
     await mkdir(victim, { recursive: true });
@@ -108,7 +109,7 @@ describe("Store refuses an id that would leave its root", () => {
       );
       expect(existsSync(join(victim, "keep.txt"))).toBe(true);
     } finally {
-      await rm(victim, { recursive: true, force: true });
+      await removeTemp(victim);
     }
   });
 

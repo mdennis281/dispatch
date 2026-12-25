@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +13,7 @@ import {
 import { ArtifactError, ArtifactService } from "./artifacts.js";
 import { createArtifactTools, type ManagerMcpArtifacts } from "./mcp/artifact-tools.js";
 import { captureLogs, resetLoggingForTest } from "../log.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -30,7 +31,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 describe("ArtifactService", () => {
@@ -321,7 +322,7 @@ describe("artifact assets", () => {
     await svc.sweep(["c1"], 1);
     expect(await blobs()).toEqual([]);
     await svc.create("c1", { title: "H", type: "html", content: "p", assets: await files({ "b.bin": "fresh" }) });
-    await rm(join(root, "c1", "artifacts"), { recursive: true });
+    await removeTemp(join(root, "c1", "artifacts"));
     clock = Date.now();
     expect((await svc.gcBlobs("c1")).files).toBe(0);
     expect(await blobs()).toEqual([sha("fresh")]);

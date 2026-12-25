@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { METRIC_STATES, type MetricState } from "@dispatch/shared";
@@ -15,6 +15,7 @@ import {
   rollupFrontier,
   type RawSpan,
 } from "./metrics-rollup.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const NOW = Date.UTC(2026, 7, 18, 12, 20, 0) + 37; // deliberately off the hour
 const MIN = 60_000;
@@ -40,7 +41,7 @@ beforeEach(async () => {
 afterEach(async () => {
   metrics.dispose();
   db.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 /** Deterministic PRNG, so a failure reproduces. */

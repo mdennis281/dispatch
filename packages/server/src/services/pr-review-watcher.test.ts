@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -15,6 +15,7 @@ import { Store } from "../store/index.js";
 import { PrReviewWatcher, type PrReviewGitHub } from "./pr-review-watcher.js";
 import type { PrPollSnapshot } from "./github.js";
 import { PrRegistry, PR_POLL_HOT_MS } from "./pr-registry.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let bus: EventBus;
@@ -117,7 +118,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   store.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 describe("PrReviewWatcher — noticing", () => {

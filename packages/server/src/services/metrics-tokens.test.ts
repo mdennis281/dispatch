@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { appendFile, mkdtemp, rm } from "node:fs/promises";
+import { appendFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat } from "@dispatch/shared";
@@ -9,6 +9,7 @@ import { MetricsService } from "./metrics.js";
 import { TokenLedger, tokenLabeller, type TokenLine } from "./metrics-tokens.js";
 import { TokenBackfill } from "./metrics-tokens-backfill.js";
 import { CLAUDE_PROVIDER } from "@dispatch/plugin-claude/descriptor";
+import { removeTemp } from "../temp.testkit.js";
 
 // Claude is a plugin now (#428); outside a running host nothing registers it.
 // These cases are about Claude accounts, so they register its real descriptor.
@@ -36,7 +37,7 @@ beforeEach(async () => {
 afterEach(async () => {
   metrics.dispose();
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 function line(over: Partial<TokenLine>): TokenLine {

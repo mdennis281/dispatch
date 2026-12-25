@@ -9,11 +9,12 @@
  * no project and no way to make one except a menu it hasn't been shown.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store/index.js";
 import { completeSetup, ensureSetupState, readSetupState } from "./setup.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -30,7 +31,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   store?.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("ensureSetupState", () => {

@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { connect } from "node:net";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginContext, PluginModule } from "@dispatch/shared";
@@ -16,12 +16,13 @@ import { Store } from "../store/index.js";
 import { plainKeyProtector } from "../services/data-key.js";
 import { SshKeysService } from "../services/ssh-keys/service.js";
 import { PluginService } from "./service.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function writePlugin(configDir: string, id: string, caps: string[]): Promise<void> {

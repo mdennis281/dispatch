@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lazyInstance, reservedDispatchPorts } from "./plugins.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const installed = vi.hoisted(() => ({ dataDir: "" }));
 vi.mock("../inspect.js", () => ({ installedRootPaths: () => installed }));
@@ -14,7 +15,7 @@ beforeEach(async () => {
   installed.dataDir = join(tmp, "data");
   await mkdir(installed.dataDir);
 });
-afterEach(() => rm(tmp, { recursive: true, force: true }));
+afterEach(() => removeTemp(tmp));
 
 describe("reservedDispatchPorts", () => {
   const stablePort = async () =>

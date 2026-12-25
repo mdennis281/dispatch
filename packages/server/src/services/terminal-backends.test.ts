@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -30,6 +30,7 @@ import {
   type KnownTerminalBackend,
   type TerminalBackendMemory,
 } from "./terminal-backends.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /**
  * A scripted shell. `say X` prints X; every write carrying a sentinel marker
@@ -603,7 +604,7 @@ describe("stateDbBackendMemory", () => {
   });
   afterEach(async () => {
     db.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   it("round-trips a backend, updates it in place, and reads an unknown policy as refuse", () => {

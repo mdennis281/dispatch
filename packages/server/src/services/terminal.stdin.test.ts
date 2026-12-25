@@ -1,6 +1,6 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ import {
   type SpawnShell,
 } from "./terminal.js";
 import { unwrapCommandWrite } from "./terminal.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /**
  * A command that reads stdin, over the REAL shells.
@@ -101,9 +102,7 @@ if (process.platform === "win32") {
 }
 
 const root = mkdtempSync(join(tmpdir(), "cm-stdin-"));
-// Retried: on Windows a shell that `dispose` just killed still holds the
-// directory as its cwd for a moment, and the delete fails with EPERM.
-afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+afterAll(() => removeTemp(root));
 
 describe.each(shells)("a command that reads stdin, under $label", (shell) => {
   const service = () =>

@@ -1,12 +1,13 @@
 /** `ctx.shared` on the context: gated by the capability, and released on teardown. */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginManifestSchema } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { buildPluginContext, newOwnedResources, type PluginContextDeps } from "./context.js";
 import { PluginSharedStore, pluginSharedDbPath } from "./shared-state.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -16,7 +17,7 @@ afterEach(async () => {
 async function context(capabilities: string[]) {
   const dir = await mkdtemp(join(tmpdir(), "dispatch-ctx-shared-"));
   const store = new PluginSharedStore(pluginSharedDbPath(dir));
-  cleanup.push(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }), () => store.close());
+  cleanup.push(() => removeTemp(dir), () => store.close());
   const manifest = PluginManifestSchema.parse({ id: "remote-host", name: "Remote hosts", version: "0.1.0", dispatch: ">=1", capabilities });
   const deps: PluginContextDeps = {
     store: {} as never,

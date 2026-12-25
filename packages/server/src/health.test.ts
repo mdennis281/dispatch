@@ -7,11 +7,12 @@
  * freshly swapped-in build or roll it back.
  */
 import { describe, it, expect } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { healthReport, type HealthDeps } from "./health.js";
 import { Store } from "./store/index.js";
+import { removeTemp } from "./temp.testkit.js";
 
 /** A temp dir shaped like a built SPA: what `spa: true` actually requires. */
 async function spaDist(): Promise<string> {
@@ -53,8 +54,8 @@ describe("healthReport", () => {
       expect(r.version).toBeUndefined();
     } finally {
       store.close();
-      await rm(dir, { recursive: true, force: true });
-      await rm(clientDist, { recursive: true, force: true });
+      await removeTemp(dir);
+      await removeTemp(clientDist);
     }
   });
 
@@ -76,7 +77,7 @@ describe("healthReport", () => {
       expect(r.problems.join(" ")).toMatch(/SPA shell missing/);
     } finally {
       store.close();
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -100,7 +101,7 @@ describe("healthReport", () => {
       // One root, one complaint — not the same directory reported twice.
       expect(r.problems).toHaveLength(1);
     } finally {
-      await rm(clientDist, { recursive: true, force: true });
+      await removeTemp(clientDist);
     }
   });
 
@@ -123,8 +124,8 @@ describe("healthReport", () => {
       expect(r.problems.join(" ")).toMatch(/config dir unreadable/);
     } finally {
       store.close();
-      await rm(dir, { recursive: true, force: true });
-      await rm(clientDist, { recursive: true, force: true });
+      await removeTemp(dir);
+      await removeTemp(clientDist);
     }
   });
 
@@ -142,8 +143,8 @@ describe("healthReport", () => {
       expect(r.problems.join(" ")).toMatch(/store unreadable/);
     } finally {
       store.close();
-      await rm(dir, { recursive: true, force: true });
-      await rm(clientDist, { recursive: true, force: true });
+      await removeTemp(dir);
+      await removeTemp(clientDist);
     }
   });
 
@@ -161,7 +162,7 @@ describe("healthReport", () => {
       expect(r.problems).toEqual([]);
     } finally {
       store.close();
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -182,8 +183,8 @@ describe("healthReport", () => {
       expect(r.pid).toBe(process.pid);
     } finally {
       store.close();
-      await rm(dir, { recursive: true, force: true });
-      await rm(clientDist, { recursive: true, force: true });
+      await removeTemp(dir);
+      await removeTemp(clientDist);
     }
   });
 
@@ -202,8 +203,8 @@ describe("healthReport", () => {
       expect(b.startedAt).toBe(a.startedAt);
     } finally {
       store.close();
-      await rm(dir, { recursive: true, force: true });
-      await rm(clientDist, { recursive: true, force: true });
+      await removeTemp(dir);
+      await removeTemp(clientDist);
     }
   });
 });

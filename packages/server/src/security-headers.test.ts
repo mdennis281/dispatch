@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import Fastify from "fastify";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { EventBus } from "./bus.js";
 import { registerSecurityHeaders } from "./security-headers.js";
+import { removeTemp } from "./temp.testkit.js";
 
 const dirs: string[] = [];
-afterEach(async () => { await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true }))); });
+afterEach(async () => { await Promise.all(dirs.splice(0).map((d) => removeTemp(d))); });
 
 function expectBaseline(headers: Record<string, unknown>) {
   expect(headers["x-content-type-options"]).toBe("nosniff");

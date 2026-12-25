@@ -14,7 +14,7 @@
  * field really is omitted rather than defaulted client-side.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectConfigDefaults } from "@dispatch/shared";
@@ -26,6 +26,7 @@ import type { Services } from "./container.js";
 import { claudeOnlyRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
 import { ProviderUnavailableError, type Harness } from "../harness/index.js";
 import { CLAUDE_PROVIDER } from "@dispatch/plugin-claude/descriptor";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let bus: EventBus;
@@ -66,7 +67,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   store.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 describe("createChat defaults", () => {

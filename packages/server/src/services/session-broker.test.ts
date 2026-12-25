@@ -31,6 +31,7 @@ import { MetricsBackfill } from "./metrics-backfill.js";
 import { AuthoredConfigService } from "./authored-config.js";
 import { HouseRulesService } from "./house-rules.js";
 import { ProjectConfigService } from "./project-config.js";
+import { removeTemp } from "../temp.testkit.js";
 
 describe("buildManagerToolsDirective", () => {
   it("injects a bounded server map and delegates tool detail to tool search", () => {
@@ -104,9 +105,9 @@ afterEach(async () => {
   // awaits each run loop; the retrying rm absorbs any last straggler on Windows.
   await Promise.all(brokers.map((b) => b.dispose().catch(() => {})));
   store.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(dir);
   for (const d of tempDirs) {
-    await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await removeTemp(d);
   }
 });
 
@@ -1424,7 +1425,7 @@ describe("SessionBroker — permissions", () => {
 
       broker.answerQuestion(reqId, { answer: HUMAN_REVIEW_ANSWERS.approve });
       await expect(verdictP).resolves.toEqual({ status: "reviewed", verdict: "approve" });
-      await rm(shots, { recursive: true, force: true });
+      await removeTemp(shots);
     });
 
     it("pins attached artifacts to the version current when the card goes up", async () => {
@@ -1489,7 +1490,7 @@ describe("SessionBroker — permissions", () => {
 
       broker.answerQuestion(reqId, { answer: HUMAN_REVIEW_ANSWERS.approve });
       await expect(verdictP).resolves.toEqual({ status: "reviewed", verdict: "approve" });
-      await rm(shots, { recursive: true, force: true });
+      await removeTemp(shots);
     });
 
     it("refuses a screenshot that isn't an image, without raising a card", async () => {
@@ -1510,7 +1511,7 @@ describe("SessionBroker — permissions", () => {
       expect(notImage.status === "invalid" && notImage.message).toContain("not an image or video");
       expect(missing.status === "invalid" && missing.message).toContain("does not exist");
       expect(events.some((e) => e.type === "permission-request")).toBe(false);
-      await rm(shots, { recursive: true, force: true });
+      await removeTemp(shots);
     });
 
     it("reads the verdict even when the title is padded with whitespace", async () => {
@@ -6287,7 +6288,7 @@ describe("makePrCreateBinding — a bound cwd that has been reaped", () => {
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true }).catch(() => {});
+    await removeTemp(root).catch(() => {});
   });
 
   /**

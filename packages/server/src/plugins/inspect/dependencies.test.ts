@@ -10,7 +10,7 @@
  * re-read after each install, as `noteInstalled` does.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPluginCollection, type PluginCollectionInspection, type PluginInspectResult } from "@dispatch/shared";
@@ -19,6 +19,7 @@ import type { FetchDeps } from "./fetch.js";
 import type { NamedDependencyNode } from "./dependencies.js";
 import { PluginInspector } from "./index.js";
 import { chunked, gzip, makeTar, type TarEntry } from "./test-tar.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const SHA = "a".repeat(40);
 const SHA2 = "b".repeat(40);
@@ -26,7 +27,7 @@ const lsRemote = (sha: string) => [`ref: refs/heads/main\tHEAD`, `${sha}\tHEAD`,
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 const REMOTE_HOST = (version: string, provides = "machines: [1]") =>

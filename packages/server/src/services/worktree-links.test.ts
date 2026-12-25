@@ -21,7 +21,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execa } from "execa";
 import { mkdtemp, rm, writeFile, mkdir, symlink, lstat, readFile } from "node:fs/promises";
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Project } from "@dispatch/shared";
@@ -29,9 +29,10 @@ import { EventBus } from "../bus.js";
 import { WorktreeService, realExec, type ExecFn } from "./worktree.js";
 import { samePath } from "./path-key.js";
 import { severLinks, restoreLinks, type SeveredLink } from "./tree-links.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /** Can this process make a FILE symlink? Windows says no without Developer Mode or admin. */
-const canSymlinkFiles = (() => {
+const canSymlinkFiles = await (async () => {
   const dir = mkdtempSync(join(tmpdir(), "cm-symcap-"));
   try {
     writeFileSync(join(dir, "f"), "");
@@ -40,7 +41,7 @@ const canSymlinkFiles = (() => {
   } catch {
     return false;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   }
 })();
 
@@ -100,7 +101,7 @@ describe("worktree removal never deletes through a link", () => {
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await removeTemp(root);
   });
 
   function project(): Project {

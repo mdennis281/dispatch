@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
+import { removeTemp } from "../temp.testkit.js";
 
 type App = Awaited<ReturnType<typeof buildApp>>;
 
@@ -18,7 +19,7 @@ const password = "correct horse battery staple";
 afterEach(async () => {
   vi.useRealTimers();
   await Promise.all(apps.splice(0).map((a) => a.close()));
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTemp(dir)));
 });
 
 /** Two instances over one config dir — the stable/dev pair — so auth.json is shared. */

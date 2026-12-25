@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SPAN_LONG_MS, SPAN_LONG_SQL, StateDb } from "../store/db.js";
@@ -16,6 +16,7 @@ import {
   type MetricInput,
   type MetricSpanInput,
 } from "./metrics.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let db: StateDb;
@@ -36,7 +37,7 @@ beforeEach(async () => {
 afterEach(async () => {
   metrics.dispose();
   db.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 /** Shorthand for a tool row `n` ms before NOW. */

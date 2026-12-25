@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { ClaudeMemoryService, ClaudeMemoryError, claudeProjectSlug } from "./claude-memory.js";
+import { removeTemp } from "../temp.testkit.js";
 
 // Platform-rooted, so the slug is computed from a real absolute path on Linux CI too.
 const REPO = process.platform === "win32" ? "C:\\Users\\me\\repo" : "/home/me/repo";
@@ -18,7 +19,7 @@ beforeEach(async () => {
   memDir = service.dir(REPO);
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(root);
 });
 
 async function seed(): Promise<void> {

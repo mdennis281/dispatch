@@ -1,11 +1,12 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { plainKeyProtector } from "../data-key.js";
 import { statIfExists } from "../../store/fsq.js";
 import { SshKeyStore } from "./store.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 // The one seam: a `stat` that fails for a reason other than "not there", which no real file gives
 // on every platform.
@@ -31,7 +32,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "dispatch-sshkeys-"));
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("SshKeyStore", () => {

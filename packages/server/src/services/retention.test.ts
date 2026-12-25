@@ -13,6 +13,7 @@ import {
   TOOL_IMAGE_RETENTION_MS,
   classifyAssets,
 } from "./retention.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse("2026-09-11T12:00:00.000Z");
@@ -112,7 +113,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("reviewer chats", () => {
@@ -262,7 +263,7 @@ describe("checkpoint rule", () => {
 
     expect(await sweptRepoFor!("c1")).toBe(repo);
     expect(await sweptRepoFor!("unknown-chat")).toBeNull();
-    await rm(repo, { recursive: true, force: true });
+    await removeTemp(repo);
   });
 });
 

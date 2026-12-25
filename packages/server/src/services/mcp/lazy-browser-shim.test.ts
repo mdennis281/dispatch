@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { once } from "node:events";
+import { removeTemp } from "../../temp.testkit.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHIM = join(HERE, "lazy-browser-shim.mjs");
@@ -136,7 +137,7 @@ afterEach(async () => {
     child.stdin.end();
     await once(child, "exit");
   }
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("lazy-browser-shim", () => {

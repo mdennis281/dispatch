@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -16,6 +16,7 @@ import { loadConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { verifyWebhookSignature } from "../services/webhooks.js";
+import { removeTemp } from "../temp.testkit.js";
 
 interface Hit {
   headers: Record<string, string | string[] | undefined>;
@@ -70,7 +71,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await new Promise<void>((r) => receiver.close(() => r()));
   await app?.close();
-  await rm(dataDir, { recursive: true, force: true });
+  await removeTemp(dataDir);
 });
 
 async function waitFor(pred: () => boolean, ms = 5_000): Promise<void> {

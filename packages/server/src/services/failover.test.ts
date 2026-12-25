@@ -11,6 +11,7 @@ import { FailoverService, nextReset } from "./failover.js";
 import { usageExhausted, type AccountUsage } from "./usage-read.js";
 import { registerProvider } from "@dispatch/shared";
 import { CLAUDE_PROVIDER } from "@dispatch/plugin-claude/descriptor";
+import { removeTemp } from "../temp.testkit.js";
 
 // Claude is a plugin now (#428); outside a running host nothing registers it.
 // These cases are about Claude accounts, so they register its real descriptor.
@@ -209,7 +210,7 @@ describe("FailoverService", () => {
     await store.saveChat(chat("c1", { subscriptionId: "claude1" }));
   });
 
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => removeTemp(dir));
 
   it("moves the chat to the first fallback with budget", async () => {
     const f = makeService();

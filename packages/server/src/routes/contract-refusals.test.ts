@@ -7,7 +7,7 @@
  * body and the headers the contract names, where that one keeps the words.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance, InjectOptions } from "fastify";
@@ -21,6 +21,7 @@ import { bearer, bootstrap, invite } from "../http/accounts.testkit.js";
 import type { Ask } from "../http/answers.testkit.js";
 import { SummaryRateLimitError } from "../services/chat-summary.js";
 import { UNEXPECTED_ERROR_MESSAGE } from "../http/error-path.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -52,7 +53,7 @@ afterEach(() => {
 
 afterAll(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(dir);
 });
 
 /** A token of its own for each test, so none runs into the limit of 60 a minute. */

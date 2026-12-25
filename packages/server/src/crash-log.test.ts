@@ -5,7 +5,7 @@
  * Application log (a Node fatal error is an orderly exit, not an SEH fault).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,6 +18,7 @@ import {
 import { captureLogs } from "./log.js";
 import { EventBus } from "./bus.js";
 import type { WsServerEvent } from "@dispatch/shared";
+import { removeTemp } from "./temp.testkit.js";
 
 let dir: string;
 let uninstall: (() => void) | undefined;
@@ -31,7 +32,7 @@ beforeEach(async () => {
 afterEach(async () => {
   uninstall?.();
   uninstall = undefined;
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 const logFile = (): string => join(dir, CRASH_LOG_NAME);

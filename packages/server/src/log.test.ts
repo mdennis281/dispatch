@@ -26,6 +26,7 @@ import {
   setLogLevelOverride,
   traced,
 } from "./log.js";
+import { removeTemp } from "./temp.testkit.js";
 
 let dir: string;
 
@@ -36,7 +37,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   resetLoggingForTest({});
-  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await removeTemp(dir);
 });
 
 async function lines(): Promise<LogRecord[]> {

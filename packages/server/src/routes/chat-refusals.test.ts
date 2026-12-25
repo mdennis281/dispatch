@@ -13,6 +13,7 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { claudeOnlyRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
 import { answers, type Ask } from "../http/answers.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -45,7 +46,7 @@ afterEach(() => {
 
 afterAll(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(dir);
 });
 
 const ask = (asks: Ask[]) => answers(app, asks, { [dir]: "<dir>" });

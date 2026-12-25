@@ -7,13 +7,14 @@
  * shipped file while a project file of the same name is what's running.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectConfig } from "@dispatch/shared";
 import { AuthoredConfigService } from "../authored-config.js";
 import { pathsForConfigDir } from "@dispatch/cli/core";
 import { createAuthoringEditor } from "./authoring-editor.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 let repo: string;
 let globalRoot: string;
@@ -27,8 +28,8 @@ beforeEach(async () => {
   authored = new AuthoredConfigService({ globalRoot });
 });
 afterEach(async () => {
-  await rm(repo, { recursive: true, force: true });
-  await rm(globalRoot, { recursive: true, force: true });
+  await removeTemp(repo);
+  await removeTemp(globalRoot);
 });
 
 /** Enough of a ProjectConfig for the listing path. */

@@ -5,7 +5,7 @@
  * ports. Without the capability the member is absent.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../bus.js";
@@ -13,10 +13,11 @@ import { Store } from "../store/index.js";
 import { TerminalBackendRegistry } from "../services/terminal-backends.js";
 import type { PluginContext } from "@dispatch/shared";
 import { PluginService } from "./service.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 /**

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store/index.js";
@@ -9,6 +9,7 @@ import { AuthoredConfigService } from "../services/authored-config.js";
 import { SessionBroker } from "../services/session-broker.js";
 import { registerErrorPath } from "../http/error-path.js";
 import { registerPersonaRoutes } from "./personas.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let store: Store;
@@ -33,7 +34,7 @@ afterEach(async () => {
   await broker.dispose();
   await app.close();
   store.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 it("lists the shipped persona and round-trips selection without starting a provider", async () => {

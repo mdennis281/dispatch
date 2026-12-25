@@ -3,13 +3,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureLogs, resetLoggingForTest, type LogCapture } from "../log.js";
 import { statIfExists } from "./fsq.js";
 import { Store } from "./index.js";
 import { unreadable } from "./unreadable.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -25,7 +26,7 @@ afterEach(async () => {
   logs.restore();
   resetLoggingForTest();
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("statIfExists", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { registerProvider } from "@dispatch/shared";
@@ -19,13 +19,14 @@ import {
   defaultConfigDir,
   subscriptionStatuses,
 } from "./subscriptions.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let home: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "dispatch-subs-"));
 });
 afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
+  await removeTemp(home);
 });
 
 describe("accountOf", () => {

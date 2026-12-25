@@ -16,7 +16,7 @@
  */
 import { GLOBAL_PROJECT_ID, MANAGER_SERVER_NAMES } from "@dispatch/shared";
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +31,7 @@ import {
   paramsFromJsonSchema,
   type McpProbe,
 } from "../services/mcp/mcp-catalog.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -534,7 +535,7 @@ let app: FastifyInstance;
 
 afterEach(async () => {
   await app?.close();
-  if (dir) await rm(dir, { recursive: true, force: true });
+  if (dir) await removeTemp(dir);
 });
 
 describe("GET /api/projects/:projectId/mcp", () => {

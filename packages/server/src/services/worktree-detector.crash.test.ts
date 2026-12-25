@@ -20,7 +20,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, Project, WsServerEvent } from "@dispatch/shared";
@@ -28,6 +28,7 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { WorktreeService } from "./worktree.js";
 import { WorktreeDetector } from "./worktree-detector.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let dataDir: string;
@@ -120,7 +121,7 @@ afterEach(async () => {
   // Windows holds handles on freshly-created worktrees briefly; a failed cleanup
   // of a temp dir must not fail the test that just passed.
   store.close();
-  await rm(root, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  await removeTemp(root).catch(() => {});
 });
 
 describe("WorktreeDetector — two projects active at once", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, rm, readdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { renameWithRetry, writeJsonAtomic, readJson } from "./fsq.js";
 import type { Project, Chat, ChatMessage, RunnerInstance, Checkpoint, PrRecord, IssueClaim } from "@dispatch/shared";
 import { PrRecordSchema } from "@dispatch/shared";
 import { GLOBAL_PROJECT_ID, realProjects } from "@dispatch/shared";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -21,7 +22,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 function project(id: string): Project {
@@ -135,7 +136,7 @@ describe("Store projects/chats CRUD", () => {
       ).toBe("Acme Billing");
       expect(await readdir(join(cfg, "projects"))).toEqual([`${GLOBAL_PROJECT_ID}.json`]);
     } finally {
-      await rm(cfg, { recursive: true, force: true });
+      await removeTemp(cfg);
     }
   });
 
@@ -175,7 +176,7 @@ describe("Store projects/chats CRUD", () => {
       expect(msg).not.toContain("global-1");
       expect(msg).not.toMatch(/chat {2,}/);
     } finally {
-      await rm(d, { recursive: true, force: true });
+      await removeTemp(d);
     }
   });
 
@@ -213,7 +214,7 @@ describe("Store projects/chats CRUD", () => {
         ((await readJson(join(data, "chats", "orphan", "chat.json"))) as Chat).projectId,
       ).toBe(GLOBAL_PROJECT_ID);
     } finally {
-      await rm(data, { recursive: true, force: true });
+      await removeTemp(data);
     }
   });
 
@@ -237,7 +238,7 @@ describe("Store projects/chats CRUD", () => {
         reopened.close();
       }
     } finally {
-      await rm(dir2, { recursive: true, force: true });
+      await removeTemp(dir2);
     }
   });
 
@@ -255,7 +256,7 @@ describe("Store projects/chats CRUD", () => {
       await expect(store2.init()).rejects.toThrow(/could not scan for chats/);
       store2.close();
     } finally {
-      await rm(dir2, { recursive: true, force: true });
+      await removeTemp(dir2);
     }
   });
 
@@ -544,8 +545,8 @@ describe("Store config/state split", () => {
   });
   afterEach(async () => {
     split.close();
-    await rm(stateDir, { recursive: true, force: true });
-    await rm(configDir, { recursive: true, force: true });
+    await removeTemp(stateDir);
+    await removeTemp(configDir);
   });
 
   it("writes config entities under configDir and state under dataDir", async () => {
@@ -587,7 +588,7 @@ describe("Store config/state split", () => {
       expect(await other.listChats()).toHaveLength(0);
       other.close();
     } finally {
-      await rm(otherState, { recursive: true, force: true });
+      await removeTemp(otherState);
     }
   });
 
@@ -603,7 +604,7 @@ describe("Store config/state split", () => {
       expect(existsSync(join(only, STATE_DB_FILENAME))).toBe(true);
       s.close();
     } finally {
-      await rm(only, { recursive: true, force: true });
+      await removeTemp(only);
     }
   });
 });
@@ -959,7 +960,7 @@ describe("legacy provider backfill", () => {
       expect((await readJson(join(root, "chats", "old", "chat.json")) as Record<string, unknown>).futureField).toBe(1);
     } finally {
       s.close();
-      await rm(root, { recursive: true, force: true });
+      await removeTemp(root);
     }
   });
 
@@ -975,7 +976,7 @@ describe("legacy provider backfill", () => {
       expect((await second.getSettings()).harness?.defaultHarness).toBeUndefined();
     } finally {
       second.close();
-      await rm(root, { recursive: true, force: true });
+      await removeTemp(root);
     }
   });
 

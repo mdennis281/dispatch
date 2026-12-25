@@ -1,12 +1,13 @@
 /** The cards behind the secret and SSH key tools, and what they report back. Driven through the broker. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EMPTY_REFRESH_REPORT, SECRET_ANSWERS, type SecretRefreshReport } from "@dispatch/shared";
 import type { SecretRefresher } from "../secret-refresh.js";
 import { plainKeyProtector, SecretsService } from "../secrets.js";
 import { scriptedBroker, type ScriptedBroker } from "./scripted-harness.testkit.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 let t: ScriptedBroker;
 let secrets: SecretsService;
@@ -33,7 +34,7 @@ const dirs: string[] = [];
 beforeEach(() => setup());
 afterEach(async () => {
   await t.dispose();
-  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  for (const d of dirs.splice(0)) await removeTemp(d);
 });
 
 const request = (scope: "project" | "global" = "global") =>

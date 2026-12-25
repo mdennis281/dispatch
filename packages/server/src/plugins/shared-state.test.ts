@@ -5,18 +5,19 @@
  * would prove nothing.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PluginInstance } from "@dispatch/shared";
 import { PluginSharedStore, buildPluginShared, pluginSharedDbPath } from "./shared-state.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const stores: PluginSharedStore[] = [];
 afterEach(async () => {
   for (const s of stores.splice(0)) s.close();
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 /** A shared clock both "instances" read, so a test can let a lease run out. */

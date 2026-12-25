@@ -6,14 +6,15 @@
  * the filesystem's own file ids.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { INSTANCE_FILE, instanceRole, resolveInstance } from "./instance.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const roots: string[] = [];
-afterEach(() => {
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+afterEach(async () => {
+  for (const r of roots.splice(0)) await removeTemp(r);
 });
 
 function root(): string {
@@ -69,12 +70,12 @@ describe("resolveInstance", () => {
     expect(after.dataDirFingerprint).not.toBe(before.dataDirFingerprint);
   });
 
-  it("keeps the id through a restore in place: a new directory at the same path", () => {
+  it("keeps the id through a restore in place: a new directory at the same path", async () => {
     const r = root();
     const dataDir = join(r, "data");
     const before = resolve(dataDir);
     cpSync(dataDir, join(r, "backup"), { recursive: true });
-    rmSync(dataDir, { recursive: true });
+    await removeTemp(dataDir);
     cpSync(join(r, "backup"), dataDir, { recursive: true });
 
     const after = resolve(dataDir);
@@ -82,12 +83,12 @@ describe("resolveInstance", () => {
     expect(after.reminted).toBeUndefined();
   });
 
-  it("re-mints as `moved` when the directory it was minted for no longer holds the id", () => {
+  it("re-mints as `moved` when the directory it was minted for no longer holds the id", async () => {
     const r = root();
     const original = resolve(join(r, "old"));
     // A move across volumes is a copy plus a delete: a new file id at a new path.
     cpSync(join(r, "old"), join(r, "new"), { recursive: true });
-    rmSync(join(r, "old"), { recursive: true });
+    await removeTemp(join(r, "old"));
 
     const moved = resolve(join(r, "new"));
     expect(moved.id).not.toBe(original.id);

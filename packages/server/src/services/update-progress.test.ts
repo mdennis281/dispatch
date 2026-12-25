@@ -15,10 +15,11 @@
  * unpacked.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile, appendFile } from "node:fs/promises";
+import { mkdtemp, writeFile, appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readUpdateProgress } from "./update-progress.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 
@@ -26,7 +27,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "dispatch-progress-test-"));
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 async function stamp(over: Record<string, unknown> = {}): Promise<void> {

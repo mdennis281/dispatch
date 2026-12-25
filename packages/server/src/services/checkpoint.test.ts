@@ -8,6 +8,7 @@ import type { WsServerEvent } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { EventBus } from "../bus.js";
 import { CheckpointService, CHECKPOINT_REF_NS } from "./checkpoint.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let repo: string;
 let dataDir: string;
@@ -54,8 +55,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   store.close();
-  await rm(repo, { recursive: true, force: true });
-  await rm(dataDir, { recursive: true, force: true });
+  await removeTemp(repo);
+  await removeTemp(dataDir);
 });
 
 describe("CheckpointService.snapshot", () => {
@@ -217,7 +218,7 @@ describe("checkpoint ref lifecycle", () => {
 
     expect(deleted).toHaveLength(2);
     expect(await allRefs()).toEqual([]);
-    await rm(parked, { recursive: true, force: true });
+    await removeTemp(parked);
   });
 
   it("caps refs whose recorded worktree is gone, instead of stranding them", async () => {
@@ -240,7 +241,7 @@ describe("checkpoint ref lifecycle", () => {
     // m1's row is retired AND its ref is gone — not stranded in a dead worktree.
     expect((await store.getCheckpoints("mover")).map((c) => c.messageId)).toEqual(["m2"]);
     expect(await allRefs()).toEqual([`${CHECKPOINT_REF_NS}/mover/2`]);
-    await rm(parked, { recursive: true, force: true });
+    await removeTemp(parked);
   });
 
   it("forget() waits for an in-flight snapshot rather than racing it", async () => {
@@ -357,7 +358,7 @@ describe("checkpoints on removed worktrees", () => {
     expect((await store.getCheckpoints("mover")).map((c) => c.messageId)).toEqual(["m3"]);
     expect(await store.getCheckpoints("other")).toEqual([]);
     expect(await allRefs()).toEqual([`${CHECKPOINT_REF_NS}/mover/3`]);
-    await rm(parked, { recursive: true, force: true });
+    await removeTemp(parked);
   });
 
   it("forgetWorktree() matches the path the way the filesystem does", async () => {
@@ -372,7 +373,7 @@ describe("checkpoints on removed worktrees", () => {
 
     expect(res.rows).toBe(1);
     expect(await allRefs()).toEqual([]);
-    await rm(parked, { recursive: true, force: true });
+    await removeTemp(parked);
   });
 
   it("sweepMissingWorktrees() retires rows for directories that are gone", async () => {
@@ -390,7 +391,7 @@ describe("checkpoints on removed worktrees", () => {
     expect(await store.getCheckpoints("a")).toEqual([]);
     expect(await store.getCheckpoints("b")).toEqual([]);
     expect(await allRefs()).toEqual([`${CHECKPOINT_REF_NS}/live/1`]);
-    await rm(parked, { recursive: true, force: true });
+    await removeTemp(parked);
   });
 
   it("sweepMissingWorktrees() keeps rows it cannot place in a live repository", async () => {
@@ -408,7 +409,7 @@ describe("checkpoints on removed worktrees", () => {
     expect(res).toEqual({ rows: 0, refs: 0, skipped: 2 });
     expect(await store.getCheckpoints("unplaced")).toHaveLength(1);
     expect(await allRefs()).toHaveLength(2);
-    await rm(parked, { recursive: true, force: true });
+    await removeTemp(parked);
   });
 
   it("sweepMissingWorktrees() keeps the rows when git refuses the deletion", async () => {
@@ -434,6 +435,6 @@ describe("checkpoints on removed worktrees", () => {
       skipped: 0,
     });
     expect(await allRefs()).toEqual([]);
-    await rm(parked, { recursive: true, force: true });
+    await removeTemp(parked);
   });
 });

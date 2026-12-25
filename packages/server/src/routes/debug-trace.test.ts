@@ -7,7 +7,7 @@
  * succeeds while the desktop viewer lists nothing.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -15,6 +15,7 @@ import { buildApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -28,7 +29,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close().catch(() => {});
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("/api/debug/trace", () => {

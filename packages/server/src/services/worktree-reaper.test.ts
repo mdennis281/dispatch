@@ -15,7 +15,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +25,7 @@ import { Store } from "../store/index.js";
 import { WorktreeService, WorktreeLeftoverError } from "./worktree.js";
 import { pathKey } from "./path-key.js";
 import { WorktreeReaper, type WorktreeReaperDeps } from "./worktree-reaper.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let origin: string;
@@ -220,7 +221,7 @@ afterEach(async () => {
   // Windows holds handles on a directory git was just working in, so this
   // rmdir intermittently throws EBUSY. A temp dir the OS will clean up anyway
   // is not worth failing a green test over.
-  await rm(root, { recursive: true, force: true }).catch(() => {});
+  await removeTemp(root).catch(() => {});
 });
 
 /**

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Project } from "@dispatch/shared";
@@ -8,6 +8,7 @@ import { EventBus } from "../bus.js";
 import { ProjectConfigService } from "./project-config.js";
 import { configPathsFor } from "./config-location.js";
 import { deleteScheduleFile, renderScheduleFile, writeScheduleFile } from "./schedule-files.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dataDir: string;
 let repoDir: string;
@@ -31,8 +32,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  await rm(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(dataDir);
+  await removeTemp(repoDir);
 });
 
 const load = () => new ProjectConfigService({ store, bus: new EventBus() }).load(project);
