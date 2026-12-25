@@ -71,10 +71,6 @@
  * the marker. The shell stays registered, so its pid is a handle the panel can
  * list, attribute to a chat, and tree-kill.
  */
-import { spawn as nodeSpawn } from "node:child_process";
-import { statSync } from "node:fs";
-import { join } from "node:path";
-import treeKill from "tree-kill";
 import { nanoid } from "nanoid";
 import {
   applyRegistryQuery,
@@ -90,9 +86,7 @@ import {
   type TerminalRunFilter,
   type TerminalRunInFlight,
   type TerminalBackendFallback,
-  type TerminalLocation,
   type TerminalInfo,
-  type TerminalLineRecord,
   type TerminalOrigin,
   type TerminalRecord,
   type TerminalStallInfo,
@@ -102,475 +96,32 @@ import type { Store } from "../store/index.js";
 import { logger } from "../log.js";
 import { IDLE_PARTIAL_CHARS, RunOutput, takeLines } from "./run-output.js";
 import { outputLost, rowNotSaved } from "./terminal-write-fault.js";
+import { BackgroundEnds } from "./terminal/background.js";
+import { RunsInFlight } from "./terminal/runs.js";
+import {
+  commandWrite, defaultKillTree, defaultSpawnShell, probeLine, shellFlavour,
+  type KillTreeFn, type ShellFlavour, type ShellProcess, type SpawnShell,
+} from "./terminal/shell.js";
+import { ConnectingShell, terminalKey, type InFlightRun, type RunEnd, type Terminal } from "./terminal/state.js";
+import { capitalize, endedPhrase, labelOf, lostRunText, seconds, stallNotice, truncate, unstalled } from "./terminal/text.js";
+import {
+  BACKGROUND_TAIL_LINES, DEFAULT_BACKEND_SPAWN_TIMEOUT_MS, MAX_BACKEND_SPAWN_TIMEOUT_MS,
+  type BackgroundEnd, type RunTerminalArgs, type RunTerminalResult, type TerminalBackendResolution, type TerminalBackendSource,
+  type TerminalLine, type TerminalRanOn, type TerminalServiceOptions,
+} from "./terminal/types.js";
+
+export {
+  commandWrite, defaultSpawnShell, probeLine, shellFlavour,
+  type KillTreeFn, type ShellFlavour, type ShellProcess, type ShellReadable, type ShellStdin, type SpawnShell,
+} from "./terminal/shell.js";
+export {
+  BACKGROUND_TAIL_LINES, DEFAULT_BACKEND_SPAWN_TIMEOUT_MS,
+  type BackgroundEnd, type RunTerminalArgs, type RunTerminalResult, type TerminalBackendResolution, type TerminalBackendSource,
+  type TerminalLine, type TerminalRanOn, type TerminalServiceDeps, type TerminalServiceOptions,
+} from "./terminal/types.js";
 
 const flushLog = logger("terminals");
 const UNREADABLE_SELECTION = "Dispatch could not read which machine this chat's terminals run on";
-
-/* ------------------------------------------------------------------ spawn seam */
-
-/** The minimal writable-stdin stream surface we drive. */
-export interface ShellStdin {
-  write(chunk: string): void;
-  end?(): void;
-  /**
-   * Optional because the test fakes are plain objects, but a REAL stdin is an
-   * emitter that reports EPIPE / ERR_STREAM_DESTROYED asynchronously — and an
-   * unlistened 'error' event is an uncaught exception that kills the server.
-   */
-  on?(event: "error", listener: (err: Error) => void): void;
-}
-
-/** The minimal readable stream surface we consume (stdout/stderr). */
-export interface ShellReadable {
-  on(event: "data", listener: (chunk: Buffer | string) => void): void;
-}
-
-/** The minimal child-process surface TerminalService depends on (real or fake). */
-export interface ShellProcess {
-  stdin: ShellStdin;
-  stdout: ShellReadable;
-  stderr: ShellReadable;
-  kill(signal?: string): void;
-  /**
-   * `reason` is a {@link TerminalExitReason} from a backend handle — or, from a
-   * real ChildProcess, the signal NAME string Node passes there. Only an
-   * object with a `kind` counts (see `exitReasonOf`).
-   */
-  on(event: "exit", listener: (code: number | null, reason?: unknown) => void): void;
-  on(event: "error", listener: (err: Error) => void): void;
-  /** Backend handles only (see `TerminalBackendHandle`); a local shell never emits them. */
-  on(event: "stalled", listener: (info?: TerminalStallInfo) => void): void;
-  on(event: "resumed", listener: () => void): void;
-  /**
-   * Present on a real child process; absent on the test fakes. It is the handle
-   * everything downstream hangs off — `ProcessService` walks the process table
-   * DOWN from it to attribute a stray listener to this chat, and `kill()` tree-
-   * kills it. Without it we could only kill the shell itself and would leave the
-   * dev server it started running (the exact orphan this service exists to stop).
-   */
-  pid?: number;
-}
-
-/**
- * Factory for a shell process rooted at `cwd`. Defaults to piped PowerShell.
- * `env` overlays the server's environment (the chat's ssh-agent, today).
- */
-export type SpawnShell = (cwd: string, env?: Record<string, string>) => ShellProcess;
-
-/**
- * Which shell this platform drives, and how to ask it for the sentinel.
- *
- * Both shells execute a piped stdin INCREMENTALLY, line by line, which is what
- * the whole design rests on; both keep cwd and env across writes because they
- * are one live process. `bash` over `$SHELL` on purpose: zsh is the macOS
- * default and reads a pipe just as well, but the probe below is written once
- * and bash is the one shell present on every macOS and Linux box this can
- * land on (`sh` only as the last resort, where `$?` and `printf` still hold).
- */
-export type ShellFlavour = "powershell" | "posix";
-export const shellFlavour: ShellFlavour = process.platform === "win32" ? "powershell" : "posix";
-
-/** Default shell: a persistent, stdin-piped PowerShell or bash (see file header). */
-export const defaultSpawnShell: SpawnShell = (cwd, overlay) => {
-  const env = overlay ? { ...process.env, ...overlay } : process.env;
-  return (shellFlavour === "powershell"
-    ? nodeSpawn("powershell.exe", ["-NoLogo", "-NoProfile", "-Command", "-"], { cwd, windowsHide: true, env })
-    : nodeSpawn(posixShell(), [], { cwd, env })) as unknown as ShellProcess;
-};
-
-/** `bash` where it exists, else `sh`. Resolved per spawn: PATH can change. */
-function posixShell(): string {
-  const dirs = (process.env.PATH ?? "").split(":").filter(Boolean);
-  for (const name of ["bash", "sh"]) {
-    for (const dir of dirs) {
-      try {
-        if (statSync(join(dir, name)).isFile()) return join(dir, name);
-      } catch {
-        /* not here */
-      }
-    }
-  }
-  return "/bin/sh";
-}
-
-/**
- * The probe line for one flavour: prints `<marker>|<exit>|<ok>|<cwd>` on
- * stdout right after the command, so `onLine` can resolve the run. Exported
- * for the unit tests, which drive a fake shell and only need the text.
- */
-export function probeLine(marker: string, flavour: ShellFlavour = shellFlavour): string {
-  if (flavour === "powershell") {
-    // Capture $?/$LASTEXITCODE before anything else can change them — the
-    // stdin restore included (see `commandWrite`).
-    // `[Console]::Out.Flush` is implicit for Write-Output; the piped shell
-    // flushes per line.
-    return (
-      `$__cm_ok = $?; $__cm_ec = $LASTEXITCODE; ${PS_STDIN_RESTORE}; ` +
-      `Write-Output ("${marker}|" + $(if ($null -ne $__cm_ec) { $__cm_ec } ` +
-      `elseif ($__cm_ok) { 0 } else { 1 }) + "|" + $__cm_ok + "|" + $PWD.Path)`
-    );
-  }
-  // `$?` first, on the same line, before any other command can overwrite it.
-  // `True`/`False` to match PowerShell's `$?` spelling, so the parser is one.
-  return (
-    `__cm_ec=$?; printf '%s|%s|%s|%s\\n' '${marker}' "$__cm_ec" ` +
-    `"$([ "$__cm_ec" -eq 0 ] && echo True || echo False)" "$PWD"`
-  );
-}
-
-/**
- * The PowerShell half of {@link commandWrite}: a kernel32 helper that points
- * the process's standard-input handle somewhere else and back. One line of C#
- * inside a single-quoted PowerShell string, so it may contain no `'`. Every
- * call is caught, because a stdin that cannot be moved must never fail the
- * command.
- *
- * `Detach` → NUL: the command reads EOF. `Hold` → a pipe nobody ever writes
- * to, whose write end this process keeps: the command reads nothing and never
- * EOF (see `commandWrite` on background runs). `Restore` closes whichever it was.
- */
-const PS_STDIN_TYPE = "DispatchTerminal.Stdin";
-const PS_STDIN_CS = [
-  "using System; using System.Runtime.InteropServices;",
-  "namespace DispatchTerminal { public static class Stdin {",
-  '[DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);',
-  '[DllImport("kernel32.dll")] static extern bool SetStdHandle(int n, IntPtr h);',
-  '[DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);',
-  '[DllImport("kernel32.dll")] static extern bool CreatePipe(out IntPtr r, out IntPtr w, ref SA sa, int size);',
-  '[DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, int mask, int flags);',
-  "[StructLayout(LayoutKind.Sequential)] struct SA { public int n; public IntPtr d; public int inherit; }",
-  '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFileW(string f, uint a, uint s, ref SA sa, uint c, uint fl, IntPtr t);',
-  "static bool swapped; static IntPtr saved, mine, held;",
-  // INHERITABLE: a child inherits the process's std handles, not .NET's.
-  "static SA Inheritable() { var sa = new SA(); sa.n = Marshal.SizeOf(sa); sa.inherit = 1; return sa; }",
-  "static void Swap(IntPtr h) { mine = h; saved = GetStdHandle(-10); swapped = SetStdHandle(-10, h); }",
-  // NUL: GENERIC_READ, share read|write, OPEN_EXISTING.
-  "public static void Detach() { Restore(); try { var sa = Inheritable();",
-  ' var h = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero); if (h == IntPtr.Zero || h == new IntPtr(-1)) return;',
-  " Swap(h); } catch { } }",
-  // The write end stays here and out of the child (HANDLE_FLAG_INHERIT off):
-  // while this process holds it, a read on the other end waits, never EOF.
-  "public static void Hold() { Restore(); try { var sa = Inheritable(); IntPtr r, w;",
-  " if (!CreatePipe(out r, out w, ref sa, 0)) return; SetHandleInformation(w, 1, 0); held = w; Swap(r); } catch { } }",
-  "public static void Restore() { try { if (swapped) SetStdHandle(-10, saved);",
-  " if (mine != IntPtr.Zero) CloseHandle(mine); if (held != IntPtr.Zero) CloseHandle(held); } catch { }",
-  " swapped = false; saved = IntPtr.Zero; mine = IntPtr.Zero; held = IntPtr.Zero; }",
-  "} }",
-].join(" ");
-/** Compiles the helper — once per shell, and only on Windows. A failure (constrained language mode) is silent. */
-const PS_STDIN_SETUP =
-  `try { if (-not ('${PS_STDIN_TYPE}' -as [type]) -and [Environment]::OSVersion.Platform -eq 'Win32NT') ` +
-  `{ Add-Type -TypeDefinition '${PS_STDIN_CS}' -ErrorAction Stop } } catch { }`;
-// `try` because a locked-down shell may refuse even the type lookup, and that
-// must not print an error on every command.
-const psStdin = (call: "Detach" | "Hold"): string =>
-  `try { if ('${PS_STDIN_TYPE}' -as [type]) { [${PS_STDIN_TYPE}]::${call}() } } catch { }`;
-const PS_STDIN_RESTORE = `try { if ('${PS_STDIN_TYPE}' -as [type]) { [${PS_STDIN_TYPE}]::Restore() } } catch { }`;
-
-/**
- * The command as written to the shell, with its stdin cut off from the
- * shell's own.
- *
- * Everything core writes goes down ONE pipe: the command, its probe, then the
- * next command. A program the command started inherited that pipe as its
- * stdin, so anything that reads stdin — `cat` with no file, `ssh`, a `git`
- * credential prompt, `python` with no script, bash's `read` — ate the probe
- * and whatever came after it. The marker never printed, the run sat out its
- * whole timeout, and the agent's NEXT command arrived as that program's input
- * instead of the shell's. Nothing in Dispatch feeds a running command (a run
- * holds its shell until the marker lands, and a backgrounded shell refuses new
- * runs), so a command gets EOF instead.
- *
- * NOT a `background` one. EOF is the signal a watcher like `esbuild --watch`
- * takes to quit, so the dev loop `background: true` exists for died on the
- * spot. A background command gets a stdin that never ends and never carries
- * anything instead — and its probe still has to get past it:
- * - posix: no redirect. The write ends WITHOUT a newline, so the probe (the
- *   next write) finishes the same line. bash reads a whole line before it runs
- *   any of it, so the probe is out of the pipe before the command starts, and
- *   core writes nothing more while the run holds the shell.
- * - PowerShell: `Hold` instead of `Detach` (see {@link PS_STDIN_CS}).
- *
- * - posix: `eval '<command>' </dev/null`. `eval` is a builtin, so `cd` and
- *   `export` persist and `$?` is the command's, and the redirect holds for
- *   everything it runs. It is `eval` and not a `{ …; }` group because a group
- *   is PARSED whole before any of it runs: `shopt -s extglob` on one line and
- *   `ls !(x)` on the next was a syntax error, and a top-level syntax error ends
- *   a non-interactive bash — the shell died with the run. `eval` parses one
- *   command at a time, as the shell reading lines did, and a syntax error in
- *   it (an unclosed quote included) is exit 2 with the shell still alive. The
- *   newline before the closing quote lets a command end in a comment or a `\`.
- * - PowerShell has no redirection for that: a native child inherits the
- *   PROCESS's standard-input handle. So the line before the command points
- *   that handle at NUL, and the probe puts it back once it has read `$?`.
- *   PowerShell's own reading of the pipe is unaffected; it keeps the reader
- *   it opened at start-up. `firstOnShell` adds the helper's compile (~250 ms,
- *   once). Where it can't compile, commands run as they always did.
- *
- * The probe stays a SEPARATE write after this one: backend plugins have told
- * the two apart by the probe's prefix since before `beforeRun` existed.
- */
-export function commandWrite(
-  command: string,
-  flavour: ShellFlavour,
-  firstOnShell: boolean,
-  background = false,
-): string {
-  if (flavour === "powershell") {
-    const stdin = psStdin(background ? "Hold" : "Detach");
-    return `${firstOnShell ? `${PS_STDIN_SETUP}; ` : ""}${stdin}\n${command}\n`;
-  }
-  // Single-quoted, so nothing in it expands early; a `'` closes, escapes, reopens.
-  const quoted = `'${command.replace(/'/g, "'\\''")}\n'`;
-  return background ? `eval ${quoted} ; ` : `eval ${quoted} </dev/null\n`;
-}
-
-/* ---------------------------------------------------------------------- deps */
-
-/**
- * Tree-kills a process and every descendant (Windows-safe).
- *
- * Returns a promise where the caller needs to know the tree walk has FINISHED —
- * see the ordering note in `killProc`, where not knowing that was letting a dev
- * server outlive the shell that started it. Allowed to return `void` so a test
- * fake can stay a one-liner.
- */
-export type KillTreeFn = (pid: number) => void | Promise<void>;
-
-/** Default: `tree-kill`, same primitive RunnerService and ProcessService use. */
-const defaultKillTree: KillTreeFn = (pid) =>
-  new Promise<void>((resolve) => treeKill(pid, "SIGTERM", () => resolve()));
-
-/**
- * What the selection rule decided for one chat — supplied by the
- * `TerminalBackendRegistry`, narrowed here so tests can fake it.
- */
-export interface TerminalBackendResolution {
-  /** The id the chat → project → `local` rule produced. */
-  requested: string;
-  /** The registered backend `requested` names. Absent for `local` AND for a missing one. */
-  backend?: TerminalBackend;
-  /** `requested` names no registered backend (its plugin is uninstalled or off). */
-  missing?: boolean;
-  /**
-   * Set with `missing` when `requested` is not even an id THIS version can
-   * read — a newer one wrote it to shared config. Fails closed.
-   */
-  unreadable?: boolean;
-  /**
-   * What to do when `requested` cannot supply a shell — the backend's own
-   * policy, or for a missing one what it declared when last registered.
-   * Absent ⇒ `local`.
-   */
-  fallback?: TerminalBackendFallback;
-  /**
-   * The backend's label in force (an `updateBackend` may have changed it), or
-   * a missing backend's last-known one; absent when it was never seen.
-   */
-  label?: string;
-  /**
-   * Set when `requested` is registered but reports `offline`: the reason. No
-   * `backend` comes with it, so nothing is spawned — the shell fails now,
-   * under `fallback`, instead of after the spawn timeout.
-   */
-  offline?: string;
-  /** The project's primary checkout, handed to the backend's spawn. */
-  repoPath?: string;
-  /** The chat's worktree, when it has one, handed to the backend's spawn. */
-  worktreePath?: string;
-  /** The branch checked out at the chat's root, handed to the backend's spawn. */
-  branch?: string;
-  /** Core's agent-facing note for this backend (where the shell runs, what that means). */
-  note?: string;
-}
-
-/** The registry, as TerminalService sees it. */
-export interface TerminalBackendSource {
-  /** Registered backends. */
-  readonly size: number;
-  /**
-   * Whether this chat's shell needs resolving at all. False ⇒ the synchronous
-   * local path, exactly as before backends existed. Optional so a fake can
-   * leave it out, in which case `size > 0` decides.
-   */
-  wantsResolve?(ident: { chatId: string; projectId?: string }): boolean;
-  /** `location` is the agent's per-terminal pick; absent ⇒ the chat → project → local rule. */
-  resolve(ident: { chatId: string; projectId?: string }, location?: string): Promise<TerminalBackendResolution>;
-}
-
-/** How long a backend's spawn may take before the shell falls back to local. */
-export const DEFAULT_BACKEND_SPAWN_TIMEOUT_MS = 120_000;
-const MAX_BACKEND_SPAWN_TIMEOUT_MS = 600_000;
-
-export interface TerminalServiceDeps {
-  spawn?: SpawnShell;
-  /** Which probe dialect the injected `spawn` speaks; defaults to this platform's. */
-  flavour?: ShellFlavour;
-  genId?: () => string;
-  now?: () => number;
-  killTree?: KillTreeFn;
-}
-
-export interface TerminalServiceOptions {
-  bus: EventBus;
-  /** Max concurrent shells per chat (default 8). */
-  maxPerChat?: number;
-  /** Retained output lines per terminal for reconnect scrollback (default 500). */
-  scrollbackCap?: number;
-  /**
-   * Durable roster + transcripts. Without it the service behaves exactly as it
-   * did before — in-memory only — which is what every unit test wants.
-   */
-  store?: Store;
-  /** How long a transcript is kept before the sweep drops it (default 7 days). */
-  retentionMs?: number;
-  /** Write-behind flush cadence for output lines (default 1s). */
-  flushIntervalMs?: number;
-  /**
-   * The most one command's deadline may be paused by transport stalls, in
-   * total (default {@link DEFAULT_STALL_PAUSE_MAX_MS}). Past it the clock runs
-   * again even while stalled, so a backend that says `stalled` and then never
-   * `resumed` nor `exit` cannot hang a call forever.
-   */
-  stallPauseMaxMs?: number;
-  /** Plugin terminal backends. Absent (or empty) ⇒ every shell is local. */
-  backends?: TerminalBackendSource;
-  /**
-   * Per-chat env overlay for LOCAL shells (SSH_AUTH_SOCK for the chat's
-   * ssh-agent). Sync because opening a shell is: it reads what the chat's
-   * session already set up, and a chat with nothing set up yet gets none.
-   */
-  envFor?: (chatId: string, projectId: string | undefined) => Record<string, string> | undefined;
-  deps?: TerminalServiceDeps;
-}
-
-/** One buffered output line (for reconnect scrollback). */
-export interface TerminalLine {
-  stream: "command" | "stdout" | "stderr";
-  chunk: string;
-  ts: number;
-}
-
-/**
- * A `background` command that has ended — what {@link TerminalService.onBackgroundEnd}
- * listeners and {@link TerminalService.waitForBackground} callers hear.
- */
-export interface BackgroundEnd {
-  chatId: string;
-  terminalId: string;
-  name: string;
-  command: string;
-  /** Null when the shell died under it (or was closed) and no exit code came back. */
-  exitCode: number | null;
-  /**
-   * `finished`: the command returned. `shell-exited`: the shell itself died
-   * under it — a crash, a lost backend. `closed`: the terminal was closed on
-   * purpose (a human, the chat's teardown) — nobody needs telling about that.
-   */
-  outcome: "finished" | "shell-exited" | "closed";
-  durationMs: number;
-  /** Its last few output lines, at most {@link BACKGROUND_TAIL_LINES}. */
-  tail: string;
-  /** The agent asked to hear about it (`notifyOnExit`, default on). */
-  notify: boolean;
-  /**
-   * A {@link TerminalService.waitForBackground} caller was parked on this
-   * command and has already been handed it — an announcement as well would
-   * tell the agent the same thing twice, the second time after it moved on.
-   */
-  claimed: boolean;
-}
-
-/** How many trailing output lines a {@link BackgroundEnd} carries. */
-export const BACKGROUND_TAIL_LINES = 12;
-
-/** Arguments for a single `run`. */
-export interface RunTerminalArgs {
-  chatId: string;
-  /** Project the chat belongs to — recorded so the catalog can scope by it. */
-  projectId?: string;
-  /** Who is opening this shell. Default `"agent"` (the MCP tool's caller). */
-  origin?: TerminalOrigin;
-  name: string;
-  command: string;
-  /** Default cwd for a first-time spawn of this terminal (worktree / repo). */
-  cwd?: string;
-  timeoutMs?: number;
-  /** Cancels the wait (session abort) — the shell stays alive. */
-  signal?: AbortSignal;
-  /**
-   * Start the command and return immediately, without waiting for it to finish.
-   * For things that never finish on purpose — a dev server, a watcher, a tail.
-   * Output keeps streaming into this terminal's scrollback (readable with
-   * `tail()`), and the shell stays busy until the command actually exits.
-   */
-  background?: boolean;
-  /**
-   * For a `background` command: whether its END is announced
-   * ({@link TerminalService.onBackgroundEnd} listeners are told `notify`).
-   * Default true. A finite job started in the background — a bake, a build, a
-   * test grid — otherwise left the agent nothing to do but guess how long it
-   * would take and sleep on the guess; see `terminal-exit-notice.ts`.
-   */
-  notifyOnExit?: boolean;
-  /**
-   * Where a NEW shell for this name runs — `local` or a backend id — chosen by
-   * the agent per terminal. Validated against the allowed list by the caller.
-   * Fixed for the shell's life: a different one for a live shell is refused
-   * (see {@link TerminalService.run}). Absent ⇒ the chat → project → local rule.
-   */
-  location?: string;
-}
-
-/** Where a run actually happened, as a result reports it. */
-export interface TerminalRanOn {
-  /** `local`, or the backend id serving the shell. A fallback reports `local`. */
-  id: string;
-  label: string;
-  /** Set when the shell is local only because `label`'s backend could not serve it. */
-  fallbackFrom?: string;
-}
-
-/** Result surfaced to the agent (and logged). */
-export interface RunTerminalResult {
-  output: string;
-  exitCode: number | null;
-  cwd: string;
-  /** Set when the run could not complete (cap hit / timeout / cancelled). */
-  error?: string;
-  timedOut?: boolean;
-  /** True when this returned early because `background` was requested. */
-  backgrounded?: boolean;
-  /**
-   * Said ONCE per shell, on the first result after it opened: where it runs
-   * (a backend's note) or why it is not running where the chat asked (a
-   * fallback) — and, when it replaced a shell of the same name that ended,
-   * that its cwd and environment started over.
-   */
-  notice?: string;
-  /**
-   * The shell ended under this command, with the reason its backend gave. A
-   * `transport-lost` or `killed` reason also sets `error`: the command's
-   * outcome is unknown, or it did not finish.
-   */
-  shellExit?: TerminalExitReason;
-  /**
-   * Where this run happened. Set whenever a backend is in play for the chat
-   * (one is registered, or the shell asked for one), so on an install with no
-   * backend plugin a result is exactly what it always was.
-   */
-  ranOn?: TerminalRanOn;
-  /**
-   * The serving backend's `beforeRun` refused the command, so it was never
-   * written to the shell; `error` says why.
-   */
-  refused?: boolean;
-  /**
-   * Lines about this run for the agent: the serving backend's `beforeRun` /
-   * `afterRun` notices in that order, and core's own (a stall it waited out).
-   */
-  notices?: string[];
-}
 
 /* ------------------------------------------------------------------- markers */
 
@@ -591,17 +142,6 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 
 /** How long a terminal's transcript is kept before the sweep drops it. */
 export const DEFAULT_RETENTION_MS = 7 * 24 * 60 * 60_000;
-
-/**
- * How core stopped waiting on a command it meant to write. `backgrounded` is
- * the early return; `not-written` never reached the shell (a dead stdin, a
- * caller that had already cancelled).
- */
-interface RunEnd {
-  result: RunTerminalResult;
-  outcome: TerminalAfterRunInfo["outcome"] | "backgrounded" | "not-written";
-  durationMs: number;
-}
 
 /** How a run hook ended, as {@link TerminalService.callHook} reports it. */
 type HookOutcome<T> =
@@ -635,143 +175,6 @@ function afterNotices(o: HookOutcome<unknown>, label: string, ms: number): strin
   }
 }
 
-/** Shorten a command for a one-line error message. */
-function truncate(s: string, max: number): string {
-  const flat = s.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
-
-/* ------------------------------------------------------------- internal state */
-
-interface Terminal {
-  id: string;
-  /** Filename-safe id for this shell's persisted transcript. */
-  logId: string;
-  chatId: string;
-  projectId?: string;
-  origin: TerminalOrigin;
-  name: string;
-  cwd: string;
-  status: "live" | "exited";
-  busy: boolean;
-  lastCommand?: string;
-  lastExitCode: number | null;
-  createdAt: number;
-  updatedAt: number;
-  /** Last output/command touch — what `since` filters and the sweep read. */
-  lastActivityAt: number;
-  /** Retained transcript size, counting what's already on disk. */
-  lines: number;
-  bytes: number;
-  /** Output lines written but not yet flushed to the transcript. */
-  unflushed: TerminalLineRecord[];
-  proc: ShellProcess;
-  /** Partial line buffers per stream (chunks split mid-line). */
-  stdoutBuf: string;
-  stderrBuf: string;
-  scrollback: TerminalLine[];
-  /** Serializes runs on this terminal (each waits for the previous marker). */
-  queue: Promise<unknown>;
-  /** The in-flight run's marker resolver, if any. `exited`: the shell died under it. */
-  pending?: {
-    marker: string;
-    resolve: (r: { exitCode: number | null; cwd: string; exited?: boolean }) => void;
-    output: RunOutput;
-    /** Stop / restart the command's deadline while the transport is stalled. */
-    pause?: () => void;
-    resume?: () => void;
-  };
-  /** Set while the backend's transport is stalled (its handle's `stalled` event). */
-  stall?: { since: number; detail?: string };
-  /** Why the shell ended, when its backend said. */
-  exitReason?: TerminalExitReason;
-  /**
-   * Set on a shell opened in place of one of the same name that had ENDED —
-   * the agent's cwd and env did not survive, and nothing else tells it.
-   * Delivered (with `notice`) on the next result, then cleared.
-   */
-  respawnNotice?: string;
-  /** Stops waiting on an in-flight `beforeRun` when the shell goes away under it. */
-  hookStop?: () => void;
-  /** Set while a `background` command holds this shell (see `run`). */
-  background?: { command: string; since: number; notify: boolean };
-  /**
-   * The id of the run this shell took last, while it holds it. The record
-   * itself lives in `TerminalService.inFlight`, because a run can outlive its
-   * hold on the shell: a backgrounded or cancelled command's `afterRun` runs
-   * detached, after the shell is free and possibly busy with the next run.
-   */
-  runId?: string;
-  /** The probe dialect THIS shell speaks — a backend's bash under a Windows host. */
-  flavour: ShellFlavour;
-  /** A command has been written, so a PowerShell has compiled its stdin helper (see `commandWrite`). */
-  wroteCommand?: boolean;
-  /** Where it runs, when a backend was involved (see {@link TerminalLocation}). */
-  location?: TerminalLocation;
-  /** The registered backend actually serving this shell (not set on a fallback). */
-  backendId?: string;
-  /** That backend, for its per-run hooks. */
-  backend?: TerminalBackend;
-  /**
-   * The location this shell was opened FOR — the agent's `location`, else what
-   * the chat → project → local rule resolved to. Unset only while a shell with
-   * no explicit location is still resolving. What a later `location` is
-   * compared against; a fallback keeps the id it asked for, so asking for the
-   * same place again is not "a different location".
-   */
-  placement?: string;
-  /** Delivered with the next run result, then cleared. */
-  notice?: string;
-  /**
-   * Why this shell never started: its backend could not supply one and
-   * refuses a local fallback. Every run queued on it fails with this.
-   */
-  failure?: string;
-  /**
-   * While a backend spawn is in flight: gives up on it now, with this reason
-   * — its backend just reported `offline`, so waiting out the timeout could
-   * only end the same way two minutes later.
-   */
-  cutConnect?: (why: string) => void;
-}
-
-/**
- * A run that is not over yet. Held apart from its {@link Terminal}: a run can
- * outlive its hold on the shell, while a backgrounded or cancelled command's
- * detached `afterRun` brings its changes back.
- */
-interface InFlightRun {
-  runId: string;
-  term: Terminal;
-  startedAt: number;
-  command: string;
-  background: boolean;
-  /** Its backend's `afterRun` has yet to settle — the run is not over until it has. */
-  afterPending: boolean;
-}
-
-/**
- * Stands in for a shell whose backend is still provisioning. Nothing is ever
- * written to it — runs queue behind the connect — so all it has to do is
- * notice being killed, and tell the backend to give up via the signal.
- */
-class ConnectingShell implements ShellProcess {
-  readonly abort = new AbortController();
-  killed = false;
-  readonly stdin = {
-    write: (): void => {
-      throw new Error("Terminal is still connecting.");
-    },
-  };
-  readonly stdout = { on: (): void => {} };
-  readonly stderr = { on: (): void => {} };
-  kill(): void {
-    this.killed = true;
-    this.abort.abort();
-  }
-  on(): void {}
-}
-
 /* =============================================================== TerminalService */
 
 export class TerminalService {
@@ -792,6 +195,8 @@ export class TerminalService {
   private readonly stallPauseMaxMs: number;
 
   private readonly terminals = new Map<string, Terminal>();
+  private readonly inFlight: RunsInFlight;
+  private readonly background: BackgroundEnds;
   /**
    * Rows whose shell this process does not own — restored at boot, or left
    * behind by a shell that has since exited. Readable, not runnable.
@@ -826,10 +231,8 @@ export class TerminalService {
     this.retentionMs = Math.max(60_000, opts.retentionMs ?? DEFAULT_RETENTION_MS);
     this.flushIntervalMs = Math.max(100, opts.flushIntervalMs ?? 1_000);
     this.stallPauseMaxMs = Math.max(0, opts.stallPauseMaxMs ?? DEFAULT_STALL_PAUSE_MAX_MS);
-  }
-
-  private static key(chatId: string, name: string): string {
-    return `${chatId}::${name}`;
+    this.inFlight = new RunsInFlight(this.now);
+    this.background = new BackgroundEnds(this.terminals, this.now);
   }
 
   /* --------------------------------------------------------------- run */
@@ -841,7 +244,7 @@ export class TerminalService {
    */
   async run(args: RunTerminalArgs): Promise<RunTerminalResult> {
     const name = args.name.trim() || "main";
-    const key = TerminalService.key(args.chatId, name);
+    const key = terminalKey(args.chatId, name);
     let term = this.terminals.get(key);
 
     if (!term || term.status === "exited") {
@@ -983,7 +386,7 @@ export class TerminalService {
     opts: { projectId?: string; origin?: TerminalOrigin } = {},
   ): { terminal?: TerminalInfo; error?: string } {
     const trimmed = name.trim() || "main";
-    const key = TerminalService.key(chatId, trimmed);
+    const key = terminalKey(chatId, trimmed);
     const existing = this.terminals.get(key);
     if (existing?.status === "live") return { terminal: this.view(existing) };
     // Same rule as `run()`: reviving an EXITED name still spawns a live shell,
@@ -1412,11 +815,11 @@ export class TerminalService {
       afterPending: false,
     };
     term.runId = rec.runId;
-    this.inFlight.set(rec.runId, rec);
+    this.inFlight.add(rec);
     // The run this shell held before is no longer its current one — over now,
     // unless its own `afterRun` is still bringing changes back.
-    this.settleRuns(term);
-    this.emitRun("started", rec);
+    this.inFlight.settleRuns(term);
+    this.inFlight.emitRun("started", rec);
     this.publishUpdate(term);
     // Echo the command into the read-only stream (piped shells don't echo input).
     this.record(term, "command", command);
@@ -1499,8 +902,8 @@ export class TerminalService {
     // the shell at its marker, the run read as ended, and a lock built on it
     // let a local `pnpm install` start while `afterRun` was still syncing the
     // command's changes into the same checkout.
-    if (backend.afterRun) this.holdRun(base.runId);
-    const release = (): void => this.releaseRun(base.runId);
+    if (backend.afterRun) this.inFlight.holdRun(base.runId);
+    const release = (): void => this.inFlight.releaseRun(base.runId);
     const after = backend.afterRun
       ? (end: RunEnd, callerSignal: AbortSignal | undefined): Promise<string[]> =>
           this.callHook(term, callerSignal, hookMs, false, (signal) =>
@@ -1553,7 +956,7 @@ export class TerminalService {
     // A shell closed while its hook ran has already told the panel it is gone;
     // an update now would bring the row back.
     if (this.terminals.get(term.id) === term) this.publishUpdate(term);
-    else this.settleRuns(term);
+    else this.inFlight.settleRuns(term);
   }
 
   /** A backend's notices, into the transcript a human reads in the Terminals panel. */
@@ -1661,7 +1064,7 @@ export class TerminalService {
         if (returnedEarly) {
           if (outcome !== "not-written") {
             hooked?.onLateEnd(end);
-            if (bg) this.backgroundEnded(term, bg, end, output);
+            if (bg) this.background.backgroundEnded(term, bg, end, output);
           }
           return;
         }
@@ -2087,7 +1490,7 @@ export class TerminalService {
     term.status = "exited";
     term.busy = false;
     term.updatedAt = this.now();
-    this.settleRuns(term);
+    this.inFlight.settleRuns(term);
     if (reason) term.exitReason = reason;
     // An exited shell is not "stalled" any more, whatever it was a moment ago.
     if (term.stall) {
@@ -2134,7 +1537,7 @@ export class TerminalService {
     // Whatever it was running is over as far as anyone holding a lock is
     // concerned — the shell is going, and nothing more will be written to it
     // — except a run whose `afterRun` is still syncing, which ends when that does.
-    this.settleRuns(term, true);
+    this.inFlight.settleRuns(term, true);
     // A command still in `beforeRun` must not be written to a shell being
     // closed; its caller hears "Terminal has exited." now, not after the kill.
     term.hookStop?.();
@@ -2444,7 +1847,7 @@ export class TerminalService {
     lines = 50,
     opts: { q?: string; since?: number; stream?: TerminalLine["stream"] } = {},
   ): Promise<{ output: string; found: boolean }> {
-    const id = TerminalService.key(chatId, name.trim() || "main");
+    const id = terminalKey(chatId, name.trim() || "main");
     if (!this.terminals.has(id) && !this.archived.has(id)) {
       return { output: "", found: false };
     }
@@ -2522,189 +1925,35 @@ export class TerminalService {
   private publishUpdate(term: Terminal): void {
     // Every change to `busy` is published through here, so this is where a run
     // is noticed ending — whichever of the half-dozen ways freed the shell.
-    this.settleRuns(term);
+    this.inFlight.settleRuns(term);
     this.bus.publish({ type: "terminal-update", terminal: this.view(term) });
   }
 
-  /* ------------------------------------------------------- runs in flight */
+  /* ------------------------------------------- runs, and background endings */
 
-  private readonly runListeners = new Set<(e: TerminalRunEvent) => void>();
-  /** Every run not yet over, by id — see {@link InFlightRun}. */
-  private readonly inFlight = new Map<string, InFlightRun>();
-
-  /**
-   * Every run a managed shell has taken that is not over yet, on any location
-   * — what a backend's cross-shell lock reads (`ctx.terminals.runs`). The
-   * command is always here; the plugin context decides who may see it.
-   */
-  runs(filter: TerminalRunFilter = {}): TerminalRunInFlight[] {
-    const out: TerminalRunInFlight[] = [];
-    for (const rec of this.inFlight.values()) {
-      const run = this.runView(rec);
-      if (filter.chatId !== undefined && run.chatId !== filter.chatId) continue;
-      if (filter.projectId !== undefined && run.projectId !== filter.projectId) continue;
-      if (filter.backend !== undefined && run.backend !== filter.backend) continue;
-      out.push(run);
-    }
-    return out.sort((a, b) => a.startedAt - b.startedAt);
+  /** Every run a managed shell has taken that is not over yet, on any location. */
+  runs(filter?: TerminalRunFilter): TerminalRunInFlight[] {
+    return this.inFlight.runs(filter);
   }
-
-  /* ------------------------------------------------- background endings */
-
-  private readonly backgroundListeners = new Set<(e: BackgroundEnd) => void>();
-  /**
-   * Parked {@link waitForBackground} callers, by the Terminal OBJECT — not its
-   * id. The id is `chatId::name`, so a shell closed and reopened under the same
-   * name gets it back at once, while the old shell's exit is still on its way
-   * through the tree-kill. Keyed by id, that late exit handed the NEW command's
-   * waiters the old command's end, and `wait` reported a still-running job
-   * as finished (review on #577).
-   */
-  private readonly backgroundWaiters = new WeakMap<Terminal, Set<(e: BackgroundEnd) => void>>();
-
-  /**
-   * Hear every `background` command end. Returns the unsubscribe. A throwing
-   * listener is isolated. Waiters ({@link waitForBackground}) are resolved
-   * FIRST, so a listener can see `claimed` and stay quiet.
-   */
-  onBackgroundEnd(fn: (e: BackgroundEnd) => void): () => void {
-    this.backgroundListeners.add(fn);
-    return () => this.backgroundListeners.delete(fn);
-  }
-
-  /**
-   * Resolve when the `background` command holding `chatId`'s terminal `name`
-   * ends — or at once with `null` when that terminal holds none (never
-   * started, already over, or no such terminal), or when `signal` aborts.
-   * The caller tells those apart with {@link backgroundOf}.
-   */
-  waitForBackground(chatId: string, name: string, signal?: AbortSignal): Promise<BackgroundEnd | null> {
-    const term = this.terminals.get(TerminalService.key(chatId, name.trim()));
-    if (!term?.background || signal?.aborted) return Promise.resolve(null);
-    return new Promise((resolve) => {
-      let set = this.backgroundWaiters.get(term);
-      if (!set) this.backgroundWaiters.set(term, (set = new Set()));
-      const waiters = set;
-      const done = (e: BackgroundEnd | null): void => {
-        waiters.delete(waiter);
-        if (!waiters.size && this.backgroundWaiters.get(term) === waiters) {
-          this.backgroundWaiters.delete(term);
-        }
-        signal?.removeEventListener("abort", onAbort);
-        resolve(e);
-      };
-      const waiter = (e: BackgroundEnd): void => done(e);
-      const onAbort = (): void => done(null);
-      waiters.add(waiter);
-      signal?.addEventListener("abort", onAbort);
-    });
-  }
-
-  /** The `background` command a chat's terminal holds right now, if any. */
-  backgroundOf(chatId: string, name: string): { command: string; since: number } | undefined {
-    const bg = this.terminals.get(TerminalService.key(chatId, name.trim()))?.background;
-    return bg ? { command: bg.command, since: bg.since } : undefined;
-  }
-
-  private backgroundEnded(
-    term: Terminal,
-    bg: NonNullable<Terminal["background"]>,
-    end: RunEnd,
-    output: RunOutput,
-  ): void {
-    // Off the map means closed ON PURPOSE (`killAndWait` removes it before the
-    // kill lands) — the human's Close, or the chat's own teardown. A wake about
-    // that would announce something the person did themselves, to a chat that
-    // may be being deleted.
-    const closed = this.terminals.get(term.id) !== term;
-    const waiters = this.backgroundWaiters.get(term);
-    this.backgroundWaiters.delete(term);
-    const event: BackgroundEnd = {
-      chatId: term.chatId,
-      terminalId: term.id,
-      name: term.name,
-      command: bg.command,
-      exitCode: end.result.exitCode,
-      outcome: closed ? "closed" : end.outcome === "shell-exited" ? "shell-exited" : "finished",
-      durationMs: this.now() - bg.since,
-      tail: output.last(BACKGROUND_TAIL_LINES).join("\n"),
-      notify: bg.notify,
-      claimed: Boolean(waiters?.size),
-    };
-    for (const fn of [...(waiters ?? []), ...this.backgroundListeners]) {
-      try {
-        fn(event);
-      } catch {
-        // Same isolation as `emitRun`: a listener cannot break the shell.
-      }
-    }
-  }
-
   /** Hear every run start and end. Returns the unsubscribe. A throwing listener is isolated. */
   onRun(fn: (e: TerminalRunEvent) => void): () => void {
-    this.runListeners.add(fn);
-    return () => this.runListeners.delete(fn);
+    return this.inFlight.onRun(fn);
   }
 
-  /** The run's `afterRun` is still to come: it is not over, whatever its shell does. */
-  private holdRun(runId: string): void {
-    const rec = this.inFlight.get(runId);
-    if (rec) rec.afterPending = true;
+  /** Hear every `background` command end, after its {@link waitForBackground} callers. Returns the unsubscribe. */
+  onBackgroundEnd(fn: (e: BackgroundEnd) => void): () => void {
+    return this.background.onBackgroundEnd(fn);
   }
-
-  /** Its `afterRun` settled (or never will): end it if its shell let go of it too. */
-  private releaseRun(runId: string): void {
-    const rec = this.inFlight.get(runId);
-    if (!rec) return;
-    rec.afterPending = false;
-    this.settleRuns(rec.term);
-  }
-
   /**
-   * End this shell's runs that are over: no `afterRun` pending, AND the shell
-   * has let go — it is free, dead, `gone` (being closed), or onto a newer run.
-   * Idempotent; called wherever any of those can change.
+   * Resolve when the `background` command holding `chatId`'s terminal `name` ends, or at once with
+   * `null` when that terminal holds none, or when `signal` aborts.
    */
-  private settleRuns(term: Terminal, gone = false): void {
-    for (const rec of [...this.inFlight.values()]) {
-      if (rec.term !== term || rec.afterPending) continue;
-      const held = !gone && term.runId === rec.runId && term.busy && term.status === "live";
-      if (held) continue;
-      this.inFlight.delete(rec.runId);
-      if (term.runId === rec.runId) term.runId = undefined;
-      this.emitRun("ended", rec);
-    }
+  waitForBackground(chatId: string, name: string, signal?: AbortSignal): Promise<BackgroundEnd | null> {
+    return this.background.waitForBackground(chatId, name, signal);
   }
-
-  private emitRun(kind: TerminalRunEvent["kind"], rec: InFlightRun): void {
-    if (!this.runListeners.size) return;
-    const event: TerminalRunEvent = { kind, run: this.runView(rec), at: this.now() };
-    for (const fn of [...this.runListeners]) {
-      try {
-        fn(event);
-      } catch {
-        // A listener's failure is its own — a plugin's lock bookkeeping must
-        // never be able to break the run it is watching.
-      }
-    }
-  }
-
-  private runView(rec: InFlightRun): TerminalRunInFlight {
-    const term = rec.term;
-    return {
-      runId: rec.runId,
-      chatId: term.chatId,
-      ...(term.projectId ? { projectId: term.projectId } : {}),
-      terminal: term.name,
-      // `backendId` is only set while a backend SERVES the shell; a fallback
-      // runs here, and says so.
-      backend: term.backendId ?? LOCAL_TERMINAL_BACKEND,
-      cwd: term.cwd,
-      command: rec.command,
-      // Sent to the background after it started, or asked for up front.
-      background: rec.background || (term.runId === rec.runId && Boolean(term.background)),
-      startedAt: rec.startedAt,
-    };
+  /** The `background` command a chat's terminal holds right now, if any. */
+  backgroundOf(chatId: string, name: string): { command: string; since: number } | undefined {
+    return this.background.backgroundOf(chatId, name);
   }
 }
 
@@ -2723,15 +1972,6 @@ function filterLines(
   return opts.tail && opts.tail > 0 ? out.slice(-opts.tail) : out.slice();
 }
 
-/** First letter up — reasons are phrased to sit mid-sentence elsewhere. */
-/**
- * Start a reason as a sentence — unless it starts with a backend's label,
- * which is a name: a host called `cvx-mac` was being printed as "Cvx-mac".
- */
-function capitalize(s: string): string {
-  return s.startsWith("the ") ? `T${s.slice(1)}` : s;
-}
-
 /**
  * The handle's `exit` reason, if it gave one. Only an object with a known
  * `kind` counts: a real ChildProcess passes the SIGNAL NAME there ("SIGTERM"),
@@ -2743,61 +1983,6 @@ function exitReasonOf(raw: unknown): TerminalExitReason | undefined {
   const { kind, detail } = raw as { kind?: unknown; detail?: unknown };
   if (kind !== "exited" && kind !== "transport-lost" && kind !== "killed") return undefined;
   return typeof detail === "string" && detail.trim() ? { kind, detail: detail.trim() } : { kind };
-}
-
-/** What core's own lines call the place a shell runs. */
-function labelOf(term: Terminal): string {
-  return term.location?.label ?? "this machine";
-}
-
-/** How a shell ended, to sit after "This shell …" / "the one before it …". */
-function endedPhrase(term: Terminal, reason: TerminalExitReason): string {
-  const detail = reason.detail ? ` (${reason.detail})` : "";
-  if (reason.kind === "transport-lost") return `lost its connection to ${labelOf(term)}${detail}`;
-  if (reason.kind === "killed") return `was stopped on ${labelOf(term)}${detail}`;
-  return `exited${detail}`;
-}
-
-/**
- * The error for a command whose shell ended under it with a reason that
- * matters. "Outcome unknown" is the whole point for a lost transport: the
- * command may have finished, half-finished or still be running over there,
- * and an agent told nothing re-runs a migration twice.
- */
-function lostRunText(term: Terminal, reason: TerminalExitReason): string {
-  if (reason.kind === "transport-lost") {
-    return (
-      `This shell ${endedPhrase(term, reason)} while the command was running. Whether it finished — ` +
-      `and what it changed there — is unknown: check before repeating anything that is not safe to ` +
-      `run twice. The next command starts a new shell.`
-    );
-  }
-  return (
-    `This shell ${endedPhrase(term, reason)} while the command was running, so the command did not ` +
-    `finish. The next command starts a new shell.`
-  );
-}
-
-/** Core's line for a run that waited out a stalled transport. */
-function stallNotice(term: Terminal, ms: number, capped: boolean): string {
-  return (
-    `The connection to ${labelOf(term)} stalled for ${seconds(ms)} during this command; its timeout was paused meanwhile` +
-    (capped ? ` — up to the limit, after which the clock ran again.` : `.`)
-  );
-}
-
-function seconds(ms: number): string {
-  return `${Math.max(1, Math.round(ms / 1000))}s`;
-}
-
-/** A location with its stall cleared — back to `ready`. */
-function unstalled(loc: TerminalLocation): TerminalLocation {
-  return {
-    backend: loc.backend,
-    label: loc.label,
-    state: loc.state === "stalled" ? "ready" : loc.state,
-    ...(loc.fallback ? { fallback: loc.fallback } : {}),
-  };
 }
 
 /**
