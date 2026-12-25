@@ -11,22 +11,27 @@
     (none)
   toasts:
     (none)
+  apps:
+    "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
+    "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
+    "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
+    "Docs site" secondary | circle muted, square-terminal secondary, play secondary
   rows:
-    chat "India unstarted" | 10px | ring faint, messages-square faint, square-terminal faint
-    chat "Echo question" | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
-    chat "Foxtrot failed" | 10px | dot danger, messages-square faint, square-terminal faint
-    chat "Juliet asked below" | 10px | dot faint, messages-square warn, square-terminal faint
-    spawn "Juliet asker" | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
-    chat "Hotel writes a skill" | 10px | wand-sparkles accent, messages-square faint, square-terminal faint | titles: "Writing a skill"
-    chat "Charlie running" | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
-    chat "Bravo busy below" | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
-    spawn "Bravo worker" | 28px | messages-square accent live | fold: chevron-right muted half open | titles: "Bravo worker", "11m 1s of agent time"
-    review "Waiting" | 48px | git-pull-request-arrow info live | titles: "Pull request 103", "1m 1s reviewing"
-    chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
-    chat "Alpha parent" | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
-    chat "Delta landed" | 10px | dot success, messages-square faint, square-terminal faint
-    chat "docs: Golf nightly" | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
-    chat "Lima unknown purpose" | 10px | dot success, messages-square faint, square-terminal faint
+    chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
+    chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    chat "Foxtrot failed" secondary, "Failed" danger, "14h" muted | 10px | dot danger, messages-square faint, square-terminal faint
+    chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint
+    spawn "Juliet asker" secondary, "Awaiting input" warn | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
+    chat "Hotel writes a skill" secondary, "Queued" accent, "16h" muted | 10px | wand-sparkles accent, messages-square faint, square-terminal faint | titles: "Writing a skill"
+    chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    spawn "Bravo worker" secondary, "Running" accent, "11m 1s" accent-2, "7h" muted | 28px | messages-square accent live | fold: chevron-right muted half open | titles: "Bravo worker", "11m 1s of agent time"
+    review "#103" secondary, "Waiting" info, "1m 1s" accent-2, "8h" muted | 48px | git-pull-request-arrow info live | titles: "Pull request 103", "1m 1s reviewing"
+    chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Running" accent, "now" muted, "2h" accent-2 | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
+    chat "docs" accent, ": Golf nightly" secondary, "Idle" faint, "15h" muted | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
+    chat "Lima unknown purpose" secondary, "Done" success, "1w" muted | 10px | dot success, messages-square faint, square-terminal faint
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
@@ -92,16 +97,16 @@
 
 ## it waits on a tool
   rows:
-    - chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
-    + chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot info live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Running" accent, "now" muted, "2h" accent-2 | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Waiting" info, "now" muted, "2h" accent-2 | 10px | dot info live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
   screen:
     -   - button "Kilo with a title that is far too long to fit in a column this narrow Running · now · 2h"
     +   - button "Kilo with a title that is far too long to fit in a column this narrow Waiting · now · 2h"
 
 ## it asks something
   rows:
-    + chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live | titles: "2h of agent time — this chat and its subagents"
-    - chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot info live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Awaiting input" warn, "now" muted, "2h" accent-2 | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live | titles: "2h of agent time — this chat and its subagents"
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Waiting" info, "now" muted, "2h" accent-2 | 10px | dot info live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
   screen:
     +   - button "Kilo with a title that is far too long to fit in a column this narrow Awaiting input · now · 2h"
     +   - button "Chat options"
@@ -110,16 +115,16 @@
 
 ## answered, but the scheduler holds it until there is a slot
   rows:
-    - chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live | titles: "2h of agent time — this chat and its subagents"
-    + chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot accent, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Awaiting input" warn, "now" muted, "2h" accent-2 | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Queued" accent, "now" muted, "2h" accent-2 | 10px | dot accent, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
   screen:
     -   - button "Kilo with a title that is far too long to fit in a column this narrow Awaiting input · now · 2h"
     +   - button "Kilo with a title that is far too long to fit in a column this narrow Queued · now · 2h"
 
 ## it runs again
   rows:
-    - chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot accent, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
-    + chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Queued" accent, "now" muted, "2h" accent-2 | 10px | dot accent, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Running" accent, "now" muted, "2h" accent-2 | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
   screen:
     -   - button "Kilo with a title that is far too long to fit in a column this narrow Queued · now · 2h"
     -   - button "Chat options"
@@ -128,8 +133,8 @@
 
 ## it finishes with its PR landed
   rows:
-    - chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
-    + chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot success, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Running" accent, "now" muted, "2h" accent-2 | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "PR done" success, "now" muted, "2h" accent-2 | 10px | dot success, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
   screen:
     -   - button "Kilo with a title that is far too long to fit in a column this narrow Running · now · 2h"
     -   - button "Chat options"
@@ -138,8 +143,8 @@
 
 ## an error
   rows:
-    + chat "Charlie running" | 10px | dot danger, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
-    - chat "Charlie running" | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    + chat "Charlie running" secondary, "Error" danger, "now" muted, "42s" accent-2 | 10px | dot danger, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
   screen:
     +   - button "1 session process Charlie running Error · now · 42s"
     +   - button "End 1 processes"
@@ -149,8 +154,8 @@
 
 ## done
   rows:
-    - chat "Charlie running" | 10px | dot danger, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
-    + chat "Charlie running" | 10px | dot success, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    - chat "Charlie running" secondary, "Error" danger, "now" muted, "42s" accent-2 | 10px | dot danger, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    + chat "Charlie running" secondary, "Done" success, "now" muted, "42s" accent-2 | 10px | dot success, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
   screen:
     -   - button "1 session process Charlie running Error · now · 42s"
     -   - button "End 1 processes"
@@ -161,8 +166,8 @@
 
 ## an unstarted chat gets its first turn
   rows:
-    - chat "India unstarted" | 10px | ring faint, messages-square faint, square-terminal faint
-    + chat "India unstarted" | 10px | dot accent live, messages-square faint, square-terminal faint
+    - chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
+    + chat "India unstarted" secondary, "Running" accent, "now" muted | 10px | dot accent live, messages-square faint, square-terminal faint
   screen:
     -   - text: Chats 23 New
     -   - button "India unstarted New · 17h"
@@ -174,9 +179,9 @@
 
 ## the question below Juliet is answered
   rows:
-    - chat "Juliet asked below" | 10px | dot faint, messages-square warn, square-terminal faint
-    - spawn "Juliet asker" | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
-    + chat "Juliet asked below" | 10px | dot faint, messages-square secondary, square-terminal faint
+    - chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint
+    - spawn "Juliet asker" secondary, "Awaiting input" warn | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
+    + chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square secondary, square-terminal faint
   screen:
     -   - button "2 chats — needs an answer Juliet asked below Idle · 18h"
     -   - button "Show all — 2 chats"
@@ -188,15 +193,15 @@
 
 ## a title and a purpose arrive
   rows:
-    - chat "Charlie running" | 10px | dot success, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
-    + chat "feat: Charlie renamed" | 10px | circle-dot success, messages-square faint, square-terminal info | titles: "Handling issue #7", "42s of agent time — this chat and its subagents"
+    - chat "Charlie running" secondary, "Done" success, "now" muted, "42s" accent-2 | 10px | dot success, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    + chat "feat" accent, ": Charlie renamed" secondary, "Done" success, "now" muted, "42s" accent-2 | 10px | circle-dot success, messages-square faint, square-terminal info | titles: "Handling issue #7", "42s of agent time — this chat and its subagents"
   screen:
     -   - button "1 session process Charlie running Done · now · 42s"
     +   - 'button "1 session process feat: Charlie renamed Done · now · 42s"'
 
 ## somebody else deletes a chat
   rows:
-    - chat "Delta landed" | 10px | dot success, messages-square faint, square-terminal faint
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
   screen:
     -   - text: Chats 23 Needs input
     +   - text: Chats 22 Needs input
@@ -216,8 +221,8 @@
   focus:
     nothing
   rows:
-    + chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
-    - chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot success, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Running" accent, "now" muted, "2h" accent-2 | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "PR done" success, "now" muted, "2h" accent-2 | 10px | dot success, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
   screen:
     +   - button "Kilo with a title that is far too long to fit in a column this narrow Running · now · 2h"
     +   - button "Chat options"

@@ -11,22 +11,27 @@
     (none)
   toasts:
     (none)
+  apps:
+    "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
+    "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
+    "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
+    "Docs site" secondary | circle muted, square-terminal secondary, play secondary
   rows:
-    chat "India unstarted" | 10px | ring faint, messages-square faint, square-terminal faint
-    chat "Echo question" | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
-    chat "Foxtrot failed" | 10px | dot danger, messages-square faint, square-terminal faint
-    chat "Juliet asked below" | 10px | dot faint, messages-square warn, square-terminal faint
-    spawn "Juliet asker" | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
-    chat "Hotel writes a skill" | 10px | wand-sparkles accent, messages-square faint, square-terminal faint | titles: "Writing a skill"
-    chat "Charlie running" | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
-    chat "Bravo busy below" | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
-    spawn "Bravo worker" | 28px | messages-square accent live | fold: chevron-right muted half open | titles: "Bravo worker", "11m 1s of agent time"
-    review "Waiting" | 48px | git-pull-request-arrow info live | titles: "Pull request 103", "1m 1s reviewing"
-    chat "Alpha parent" | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
-    chat "Delta landed" | 10px | dot success, messages-square faint, square-terminal faint
-    chat "docs: Golf nightly" | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
-    chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
-    chat "Lima unknown purpose" | 10px | dot success, messages-square faint, square-terminal faint
+    chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
+    chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    chat "Foxtrot failed" secondary, "Failed" danger, "14h" muted | 10px | dot danger, messages-square faint, square-terminal faint
+    chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint
+    spawn "Juliet asker" secondary, "Awaiting input" warn | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
+    chat "Hotel writes a skill" secondary, "Queued" accent, "16h" muted | 10px | wand-sparkles accent, messages-square faint, square-terminal faint | titles: "Writing a skill"
+    chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    spawn "Bravo worker" secondary, "Running" accent, "11m 1s" accent-2, "7h" muted | 28px | messages-square accent live | fold: chevron-right muted half open | titles: "Bravo worker", "11m 1s of agent time"
+    review "#103" secondary, "Waiting" info, "1m 1s" accent-2, "8h" muted | 48px | git-pull-request-arrow info live | titles: "Pull request 103", "1m 1s reviewing"
+    chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
+    chat "docs" accent, ": Golf nightly" secondary, "Idle" faint, "15h" muted | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
+    chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    chat "Lima unknown purpose" secondary, "Done" success, "1w" muted | 10px | dot success, messages-square faint, square-terminal faint
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
@@ -94,8 +99,8 @@
   tooltip:
     4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle
   rows:
-    - chat "Alpha parent" | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
-    + chat "Alpha parent" | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    - chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    + chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
 
 ## hover its processes glyph
   tooltip:
@@ -105,39 +110,39 @@
   tooltip:
     1 review of #103 and 3 chats — 2 working
   rows:
-    - chat "Bravo busy below" | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
-    + chat "Bravo busy below" | 10px | dot faint, messages-square accent, square-terminal faint | tray out | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
-    - chat "Alpha parent" | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
-    + chat "Alpha parent" | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    - chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    + chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | tray out | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    - chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    + chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
 
 ## hover the child-chats glyph of a chat asked below
   tooltip:
     2 chats — needs an answer
   rows:
-    - chat "Juliet asked below" | 10px | dot faint, messages-square warn, square-terminal faint
-    + chat "Juliet asked below" | 10px | dot faint, messages-square warn, square-terminal faint | tray out
-    - chat "Bravo busy below" | 10px | dot faint, messages-square accent, square-terminal faint | tray out | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
-    + chat "Bravo busy below" | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    - chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint
+    + chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint | tray out
+    - chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | tray out | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    + chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
 
 ## hover a glyph with nothing to report
   tooltip:
     No child chats
   rows:
-    - chat "Juliet asked below" | 10px | dot faint, messages-square warn, square-terminal faint | tray out
-    + chat "Juliet asked below" | 10px | dot faint, messages-square warn, square-terminal faint
-    - chat "Delta landed" | 10px | dot success, messages-square faint, square-terminal faint
-    + chat "Delta landed" | 10px | dot success, messages-square faint, square-terminal faint | tray out
+    - chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint | tray out
+    + chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint | tray out
 
 ## hover a row that wants an answer: its dot makes way for the tray
   tooltip:
     (none)
   rows:
-    - chat "Echo question" | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
-    + chat "Echo question" | 10px | dot warn live, messages-square faint, square-terminal faint | tray out
-    - chat "Delta landed" | 10px | dot success, messages-square faint, square-terminal faint | tray out
-    + chat "Delta landed" | 10px | dot success, messages-square faint, square-terminal faint
+    - chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    + chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | tray out
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint | tray out
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
 
 ## move away
   rows:
-    - chat "Echo question" | 10px | dot warn live, messages-square faint, square-terminal faint | tray out
-    + chat "Echo question" | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    - chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | tray out
+    + chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live

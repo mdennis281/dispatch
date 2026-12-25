@@ -76,7 +76,7 @@ export class SidebarRig extends RecordingRig {
     /\/api\/git\/status/,
     /\/api\/branches/,
   ];
-  protected override readonly asDelta = new Set(["screen", "rows"]);
+  protected override readonly asDelta = new Set(["screen", "rows", "apps"]);
   chats = structuredClone(fx.CHATS);
   processes = structuredClone(fx.PROCESSES);
   runtime = structuredClone(fx.RUNTIME);
@@ -340,14 +340,35 @@ export class SidebarRig extends RecordingRig {
           }
           return "inherited";
         };
+        /** Pulsing or spinning, whether by a class of its own or one put on it from above. */
+        const moving = (el: Element, stop: Element): boolean => {
+          for (let e: Element | null = el; e; e = e.parentElement) {
+            if (/animate-(pulse|spin)/.test(e.getAttribute("class") ?? "")) return true;
+            if (e === stop) break;
+          }
+          return false;
+        };
+        /** Every word somebody can see under `root`, with its colour. */
+        const texts = (root: Element): string[] => {
+          const out: string[] = [];
+          const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (walk.nextNode()) {
+            const text = walk.currentNode.textContent!.trim();
+            const el = walk.currentNode.parentElement!;
+            if (text && text !== "·" && !el.closest(".sr-only")) out.push(`${JSON.stringify(text)} ${tone(el, root)}`);
+          }
+          return out;
+        };
         /** Each glyph and dot under `root`: what it is, its colour, and whether it is alive. */
         const marks = (root: Element): string[] =>
-          [...root.querySelectorAll("svg, span.rounded-full.relative")].map((el) => {
+          [...root.querySelectorAll("svg, span.rounded-full.relative, span.animate-spin, div.animate-spin")].map((el) => {
+            // ui/Spinner is a turning ring of its own, not an icon.
+            if (!(el instanceof SVGElement) && el.classList.contains("animate-spin")) return "spinner";
             const icon = [...el.classList].find((c) => c.startsWith("lucide-"))?.slice("lucide-".length);
-            const live = icon ? el.closest(".animate-pulse, .animate-spin") : el.parentElement!.querySelector(".cm-anim-pulse");
+            const live = icon ? moving(el, root) : !!el.parentElement!.querySelector(".cm-anim-pulse");
             const hollow = !icon && el.classList.contains("border-current");
             const turned = el.classList.contains("rotate-90") ? " open" : el.classList.contains("rotate-45") ? " half open" : "";
-            return `${icon ?? (hollow ? "ring" : "dot")} ${tone(el, root)}${live && root.contains(live) ? " live" : ""}${turned}`;
+            return `${icon ?? (hollow ? "ring" : "dot")} ${tone(el, root)}${live ? " live" : ""}${turned}`;
           });
 
         const rows = [...rail.querySelectorAll<HTMLElement>(ROWS)].map((row) => {
@@ -356,7 +377,6 @@ export class SidebarRig extends RecordingRig {
           const beside = cell ? (cell.querySelector(".group\\/rail") ?? cell) : row.previousElementSibling;
           const tray = cell?.querySelector(".translate-x-full");
           const right = row.getBoundingClientRect().right;
-          const title = words(row.querySelector(".truncate"));
           const tips = [row, ...row.querySelectorAll("[title]")].map((el) => el.getAttribute("title")).filter(Boolean);
           const facts = [
             // How far in the row's content starts, which is how the list shows nesting.
@@ -373,8 +393,9 @@ export class SidebarRig extends RecordingRig {
             ...(tray && tray.getBoundingClientRect().left < right - 1 ? ["tray out"] : []),
             ...(tips.length ? [`titles: ${tips.map((t) => JSON.stringify(t)).join(", ")}`] : []),
           ];
-          return `${kind} ${JSON.stringify(title)} | ${facts.join(" | ")}`;
+          return `${kind} ${texts(row).join(", ")} | ${facts.join(" | ")}`;
         });
+        const apps = [...rail.querySelectorAll("div.group.flex")].map((app) => `${texts(app).join(", ")} | ${marks(app).join(", ")}`);
 
         const el = document.activeElement as HTMLElement | null;
         const where = el?.closest("[role=menu]") ? "menu" : el?.closest("[role=dialog]:not([aria-label='Chats and projects'])") ? "dialog" : rail.contains(el) ? "sidebar" : "elsewhere";
@@ -387,6 +408,7 @@ export class SidebarRig extends RecordingRig {
           focus: !el || el === document.body ? "nothing" : where === "elsewhere" ? where : `${where}: ${el.ariaLabel || words(el).slice(0, 60) || el.tagName}`,
           tooltip: words(document.querySelector("[role=tooltip]")),
           toasts: [...document.querySelectorAll(TOAST_CLOSE)].map((b) => words(b.parentElement)).join("\n"),
+          apps: apps.join("\n") || "(none)",
           rows: rows.join("\n"),
         };
       },

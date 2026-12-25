@@ -18,9 +18,10 @@
  * between two worktrees. A run that finds no local baseline writes one, and the
  * screenshots report themselves as failed that first time.
  *
- * In a recording, `rows` is each row of the list with what its colours and glyphs say:
- * how far in it starts, each glyph with its palette colour, `live` for one that pulses
- * or spins, and the hover titles. `screen` is what assistive tech is told.
+ * In a recording, `rows` is each row of the list: its words with their palette colours,
+ * how far in it starts, its glyphs with theirs, `live` for one that pulses or spins, and
+ * the hover titles. `apps` is the same for the sub-apps. `screen` is what assistive tech
+ * is told.
  *
  * What it cannot see: any engine but Chromium, and movement, apart from the one scenario
  * that asks which rows were told to slide. Everything else runs with motion reduced.
