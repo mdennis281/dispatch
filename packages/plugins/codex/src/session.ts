@@ -160,7 +160,9 @@ export class CodexSession implements HarnessSession {
    */
   private outbox: HarnessInput[] = [];
   /** Messages in a `turn/steer` / `turn/start` call that hasn't answered yet. */
-  private inflight: HarnessInput[] = [];
+  private inflight?: HarnessInput[];
+  /** The host has the last turn's end and waits for the one that call opens. Read once {@link dropPending} emptied it. */
+  private turnOwed = false;
   /** That call. Until a `turn/start` answers, its turn has no id to stop it by. */
   private submitting?: Promise<boolean>;
   /**
@@ -267,16 +269,15 @@ export class CodexSession implements HarnessSession {
     // In-flight counts: a call racing a turn end may come back refused and be
     // held, and the broker reads this at that turn end to decide whether the
     // chat is still running.
-    return this.outbox.length + this.inflight.length;
+    return this.outbox.length + (this.inflight?.length ?? 0);
   }
 
   /** Its turn was stopped. A message still held would go out as a turn of its own, after "Interrupted.". */
-  async dropPending(): Promise<void> {
-    const dropped = [...this.outbox, ...this.inflight];
+  dropPending(): void {
     this.outbox = [];
-    // The call on the wire may yet be refused, and what it carried held.
-    await this.submitting?.catch(() => {});
-    this.outbox = this.outbox.filter((m) => !dropped.includes(m));
+    // Emptied in place: refused now, the call has nothing left to hold or to send again.
+    this.inflight?.splice(0);
+    this.turnOwed = !this.turnId && !this.turnEndDue();
   }
 
   /** Open (or resume/fork) the thread, then drain whatever is queued. */
@@ -336,7 +337,7 @@ export class CodexSession implements HarnessSession {
     // One call at a time. Two calls racing into a compaction are both refused,
     // and re-queued in the order they came back they could swap. Whatever is
     // sent meanwhile waits here and goes next.
-    if (!this.threadId || this.disposed || this.nonSteerable || this.inflight.length) return;
+    if (!this.threadId || this.disposed || this.nonSteerable || this.inflight) return;
     const batch = this.outbox;
     if (!batch.length) return;
     this.outbox = [];
@@ -346,17 +347,14 @@ export class CodexSession implements HarnessSession {
 
     const endsBefore = this.turnsCompleted;
     this.inflight = batch;
-    let sent: boolean;
+    let sent = true;
     try {
       sent = await (this.submitting = this.submit(input));
-    } catch (err) {
-      this.inflight = [];
-      this.releaseHeld();
-      throw err;
+    } finally {
+      this.inflight = undefined;
+      if (sent) this.releaseHeld();
+      else this.hold(batch, endsBefore);
     }
-    this.inflight = [];
-    if (sent) this.releaseHeld();
-    else this.hold(batch, endsBefore);
   }
 
   /**
@@ -375,9 +373,10 @@ export class CodexSession implements HarnessSession {
       } catch (err) {
         // Keep `turnId`: that turn is still running, and interrupt needs it.
         if (isNotSteerable(err)) return false;
-        // The turn ended between our check and the call — fall through and
-        // open a new one rather than dropping the user's message.
+        // The turn ended between our check and the call: open a new one rather than drop the user's message.
+        // Not if that turn was stopped, unless the next is owed: then it opens, for `interrupt` to end.
         this.turnId = undefined;
+        if (!this.inflight?.length && !this.turnOwed) return true;
       }
     }
 
@@ -415,13 +414,14 @@ export class CodexSession implements HarnessSession {
       this.nonSteerable = true;
       return;
     }
-    // It completed while we were asking. Its turn end hasn't reached the host
-    // yet, or is being handled: the host's next pull releases the batch. Else
-    // nothing else will, so go now.
-    if (this.handedTurnEnd || this.guardBarrier || this.out.some((e) => e.type === "turn-end")) {
-      return;
-    }
-    this.releaseHeld();
+    // It completed while we were asking. While its end is due, the host's next
+    // pull releases the batch. Else nothing else will, so go now.
+    if (!this.turnEndDue()) this.releaseHeld();
+  }
+
+  /** A turn's end has not reached the host yet, or the host is still handling it. */
+  private turnEndDue(): boolean {
+    return this.handedTurnEnd || !!this.guardBarrier || this.out.some((e) => e.type === "turn-end");
   }
 
   /**

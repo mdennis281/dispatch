@@ -27,7 +27,7 @@ describe("stopping a turn with a message still waiting in the runtime", () => {
     waitingAtStop = undefined;
     Object.assign(t.runtime(), {
       pending: () => waiting.length,
-      dropPending: async () => void (waiting = []),
+      dropPending: () => void (waiting = []),
       interrupt: async () => {
         waitingAtStop = [...waiting];
         t.runtime().emit(STOPPED);

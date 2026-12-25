@@ -663,7 +663,7 @@ describe("CodexSession during a compaction turn", () => {
     session.send({ text: "two" });
     expect(session.pending()).toBe(2);
 
-    await session.dropPending();
+    session.dropPending();
     expect(session.pending()).toBe(0);
     await session.interrupt();
     fake.push("turn/completed", completed("turn-1"));
@@ -682,10 +682,11 @@ describe("CodexSession during a compaction turn", () => {
     const { session, fake, events } = await running();
     fake.refuse("turn/steer", NOT_STEERABLE);
     session.send({ text: "one" });
-    // "one" is still on the wire, so there is nothing to drop yet.
-    const dropped = session.dropPending();
+    // "one" is still on the wire. At a turn end now, nothing may count it.
+    session.dropPending();
+    expect(session.pending()).toBe(0);
     session.send({ text: "sent after Stop" });
-    await dropped;
+    await fake.tick();
     expect(session.pending()).toBe(1);
 
     fake.push("turn/completed", completed("turn-1"));
@@ -700,9 +701,70 @@ describe("CodexSession during a compaction turn", () => {
     const { session, fake } = await running();
     session.send({ text: "one" });
     session.send({ text: "two" });
-    await session.dropPending();
+    session.dropPending();
     await fake.tick();
     expect(fake.calls.filter((c) => c.method === "turn/steer").map(texts)).toEqual([["one"]]);
+    expect(session.pending()).toBe(0);
+  });
+
+  describe("stopped while a message is on its way to a turn that has just ended", () => {
+    /** "late" is being steered into turn-1, which is over. `refuse` brings Codex's answer. */
+    async function steering() {
+      const s = await running();
+      let refuse!: () => void;
+      s.fake.reply("turn/steer", new Promise((_, reject) => {
+        refuse = () => reject(new Error("expected active turn id turn-1 but found none"));
+      }));
+      s.session.send({ text: "late" });
+      return { ...s, refuse };
+    }
+    const methods = (fake: { calls: { method: string }[] }) => fake.calls.slice(-2).map((c) => c.method);
+
+    it("does not open a turn for it when Codex has yet to report that end", async () => {
+      const { session, fake, refuse } = await steering();
+      session.dropPending();
+      refuse();
+      await fake.tick();
+      expect(methods(fake)).toEqual(["turn/start", "turn/steer"]);
+    });
+
+    it("does not open a turn for it when the host has yet to see that end", async () => {
+      const { session, fake, events, refuse } = await steering();
+      fake.push("turn/completed", completed("turn-1"));
+      session.dropPending();
+      const stopped = session.interrupt();
+      await untilTurnEnd(events);
+      // The host settles the chat on this, so nothing may start after it.
+      expect(session.pending()).toBe(0);
+      void events.next();
+      refuse();
+      await stopped;
+      await fake.tick();
+      expect(methods(fake)).toEqual(["turn/start", "turn/steer"]);
+    });
+
+    it("opens the turn and stops it when the host took that end and waits for the next", async () => {
+      const { session, fake, events, refuse } = await steering();
+      fake.push("turn/completed", completed("turn-1"));
+      await untilTurnEnd(events);
+      expect(session.pending()).toBe(1);
+      void events.next();
+      session.dropPending();
+      const stopped = session.interrupt();
+      refuse();
+      await stopped;
+      // Without a turn there is no turn end, and the chat would show as running for good.
+      expect(methods(fake)).toEqual(["turn/start", "turn/interrupt"]);
+    });
+  });
+
+  it("does not keep a message whose turn failed to start, or it would go out again", async () => {
+    const { session, fake, events } = await running();
+    fake.push("turn/completed", completed("turn-1"));
+    await untilTurnEnd(events);
+    fake.refuse("turn/start", new Error("model not found"));
+    session.send({ text: "one" });
+    expect(await untilTurnEnd(events)).toMatchObject({ ok: false, result: "model not found" });
     expect(session.pending()).toBe(0);
   });
 

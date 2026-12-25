@@ -783,7 +783,7 @@ export interface HarnessSession {
   /** Stop the current turn but keep the session alive. */
   interrupt(): Promise<void>;
   /** Called before {@link interrupt} when a person stops the turn: forget the {@link pending} messages. */
-  dropPending?(): Promise<void>;
+  dropPending?(): void;
   /**
    * Switch posture mid-session, where supported.
    *

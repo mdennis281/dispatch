@@ -879,7 +879,7 @@ export class SessionBroker {
     // provider so a queued guard event cannot turn Stop into an automatic resume.
     session.explicitInterruptPending = true;
     try {
-      if (!keepWaiting) await session.harnessSession.dropPending?.();
+      if (!keepWaiting) session.harnessSession.dropPending?.();
       await session.harnessSession.interrupt();
       // Interrupting abandons any tool blocked on a permission answer; clear the
       // pending prompts (+ their cards / attention items) so they don't strand.
