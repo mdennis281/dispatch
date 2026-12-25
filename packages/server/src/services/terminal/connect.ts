@@ -37,6 +37,13 @@ export interface ConnectDeps {
   onResume(term: Terminal): void;
 }
 
+/** The backend a local shell was to stand in for, and why it could not supply one. */
+interface UnavailableBackend {
+  backendId: string;
+  label: string;
+  reason: string;
+}
+
 export class ShellConnector {
   constructor(private readonly deps: ConnectDeps) {}
 
@@ -238,27 +245,26 @@ export class ShellConnector {
   }
 
   /**
-   * Spawn a local shell, or end the terminal and return undefined. A spawn can throw
-   * (no memory or file handles left on the host), and nobody awaits `connect` for a
-   * terminal opened from the UI: it stayed "live" for good with no shell behind it.
-   * A missing folder or program does not throw: the child emits `error`, and `attach`
-   * ends the terminal on that.
+   * Spawn a local shell, or end the terminal and return undefined. A spawn can throw,
+   * and nobody awaits `connect` for a terminal opened from the UI: it stayed "live" for
+   * good with no shell behind it.
    */
-  private startLocal(
-    term: Terminal,
-    cwd: string,
-    insteadOf?: { backendId: string; label: string; reason: string },
-  ): ShellProcess | undefined {
+  private startLocal(term: Terminal, cwd: string, insteadOf?: UnavailableBackend): ShellProcess | undefined {
     try {
       return this.deps.spawnLocal(cwd, term.chatId, term.projectId);
     } catch (err) {
-      const failed = `the Dispatch host could not start a shell: ${err instanceof Error ? err.message : String(err)}`;
-      const reason = insteadOf ? `${insteadOf.reason}, and ${failed}` : failed;
-      if (insteadOf) term.location = { backend: insteadOf.backendId, label: insteadOf.label, state: "failed", error: reason };
-      term.failure = `Terminal '${term.name}' did not start: ${reason}. Nothing ran. Run the command again to retry.`;
-      this.endUnstarted(term, `${capitalize(reason)}. Nothing was run.`);
+      this.localFailed(term, err, insteadOf);
       return undefined;
     }
+  }
+
+  /** End a terminal whose local shell could not be spawned, saying why. */
+  localFailed(term: Terminal, err: unknown, insteadOf?: UnavailableBackend): void {
+    const failed = `the Dispatch host could not start a shell: ${err instanceof Error ? err.message : String(err)}`;
+    const reason = insteadOf ? `${insteadOf.reason}, and ${failed}` : failed;
+    if (insteadOf) term.location = { backend: insteadOf.backendId, label: insteadOf.label, state: "failed", error: reason };
+    term.failure = `Terminal '${term.name}' did not start: ${reason}. Nothing ran. Run the command again to retry.`;
+    this.endUnstarted(term, `${capitalize(reason)}. Nothing was run.`);
   }
 
   /** Bring up a LOCAL shell in place of the backend the chat asked for, and say so everywhere. */

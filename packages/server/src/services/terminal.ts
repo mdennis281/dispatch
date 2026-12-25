@@ -394,7 +394,16 @@ export class TerminalService {
         ? location !== LOCAL_TERMINAL_BACKEND
         : (backends.wantsResolve?.({ chatId: ident.chatId, projectId: ident.projectId }) ?? backends.size > 0);
     const connecting = resolveFirst ? new ConnectingShell() : undefined;
-    const proc = connecting ?? this.spawnLocal(cwd, ident.chatId, ident.projectId);
+    let proc: ShellProcess;
+    let failed: { err: unknown } | undefined;
+    try {
+      proc = connecting ?? this.spawnLocal(cwd, ident.chatId, ident.projectId);
+    } catch (err) {
+      // Not thrown on: the panel ignores a create that fails, so a human saw nothing
+      // happen. The terminal opens and ends below, saying why.
+      failed = { err };
+      proc = new ConnectingShell();
+    }
     const now = this.now();
     // Re-opening a name whose transcript we still hold keeps writing to the SAME
     // log: a shell that died and was restarted under one name is one story, and
@@ -437,6 +446,9 @@ export class TerminalService {
       // `term.queue` — writes nothing until there is a real shell to write to.
       // `connect` never rejects.
       term.queue = this.connector.connect(term, connecting, ident, cwd, location);
+    } else if (failed) {
+      this.connector.localFailed(term, failed.err);
+      return term;
     } else {
       this.connector.attach(term, proc);
     }

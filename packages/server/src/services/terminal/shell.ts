@@ -4,11 +4,14 @@
  * spawn, and the two writes every command is made of. The header of `../terminal.ts`
  * says why this is a piped shell and not a pty.
  */
-import { spawn as nodeSpawn } from "node:child_process";
-import { statSync } from "node:fs";
+import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import treeKill from "tree-kill";
 import type { TerminalStallInfo } from "@dispatch/shared";
+import { logger } from "../../log.js";
+
+const spawnLog = logger("terminals");
 
 /** The minimal writable-stdin stream surface we drive. */
 export interface ShellStdin {
@@ -78,15 +81,23 @@ export const defaultSpawnShell: SpawnShell = (cwd, overlay) => {
   const child = shellFlavour === "powershell"
     ? nodeSpawn("powershell.exe", ["-NoLogo", "-NoProfile", "-Command", "-"], { cwd, windowsHide: true, env })
     : nodeSpawn(posixShell(), [], { cwd, env });
-  // With no file handle left (EMFILE, ENFILE) Node does not throw: it hands back a child
-  // without streams and emits the error a tick later. Taken for a shell, that left a
-  // terminal "live" with nothing behind it, and the error, unheard, was uncaught.
-  if (!(child.stdout as unknown)) {
-    child.on("error", () => {});
-    throw new Error("the host has too many open files");
+  // Most failures Node does not throw: it hands back a child without a pid and emits the
+  // error a tick later. Taken for a shell, a terminal in a deleted worktree ended without
+  // a word, and one standing in for a plugin's machine had just said it was running here.
+  if (child.pid === undefined) {
+    child.on("error", (err) => spawnLog.warn("local shell not started", { cwd, err }));
+    throw new Error(whyNoShell(child, cwd));
   }
   return child as unknown as ShellProcess;
 };
+
+/** Why `child` never started. Node's own reason comes too late, and is ENOENT for a missing folder and program alike. */
+function whyNoShell(child: ChildProcess, cwd: string): string {
+  // Only EMFILE and ENFILE leave it without streams.
+  if (!child.stdout) return "the host has too many open files";
+  if (!existsSync(cwd)) return `the folder ${cwd} does not exist`;
+  return `${child.spawnfile} could not be started (the server log has the error)`;
+}
 
 /** `bash` where it exists, else `sh`. Resolved per spawn: PATH can change. */
 function posixShell(): string {
