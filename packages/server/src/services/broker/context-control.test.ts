@@ -139,6 +139,12 @@ describe("the limit a new process is given", () => {
     await t.broker.sendMessage("c1", "next");
     await expect.poll(() => t.specs.length).toBe(3);
     expect(t.specs[2]!.contextTokenLimit).toBe(70);
+    // The runtime still calls it "m". The pick's row holds, so there is nothing to restart for.
+    await t.finish("c1", init);
+    expect(live()).toMatchObject({ modelOverride: "picked", model: "m" });
+    await trace.take();
+    await t.broker.sendMessage("c1", "next");
+    expect(await trace.take()).toEqual(["runtime send next", "status running"]);
   });
 });
 
