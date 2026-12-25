@@ -4,6 +4,7 @@ import * as z from "zod";
 import {
   optionalText,
   parseBody,
+  parseContract,
   parseParams,
   parseQuery,
   queryFlag,
@@ -80,6 +81,33 @@ describe("the sentence for a refused request", () => {
     const said = body(Many, { a: 1, b: 2, c: 3, d: 4, e: 5 });
     expect(said).toBe("a must be text; b must be text; c must be text; and 2 more");
     expect(said).not.toMatch(/[{[\n]/);
+  });
+});
+
+describe("the integration API's reading of a request", () => {
+  const Body = z.object({ a: z.string(), b: z.string(), c: z.number(), d: z.boolean(), e: z.string().optional() });
+  const read = (input: unknown) => parseContract(input, Body, "the request body");
+
+  it("names every problem, however many", () => {
+    expect(refusal(() => read({ a: 1, b: 1, c: "x", d: "x", e: 1 })))
+      .toBe("a must be text; b must be text; c must be a number; d must be true or false; e must be text");
+    expect(refusal(() => read(undefined))).toBe("a, b, c and d required");
+  });
+
+  // Named one by one, 60,000 of them took 14 seconds in which nothing else was served.
+  it("stops naming them in a request with thousands", () => {
+    const List = z.object({ ids: z.array(z.string()).optional(), rows: z.array(z.object({ a: z.string() })).optional() });
+    const said = (input: unknown) => refusal(() => parseContract(input, List, "the request body"));
+    const wrong = said({ ids: Array.from({ length: 60_000 }, () => 0) });
+    expect(wrong).toMatch(/^ids\[0\] must be text; ids\[1\] must be text; .*; ids\[49\] must be text; and 59950 more$/);
+    const missing = said({ rows: Array.from({ length: 60_000 }, () => ({})) });
+    expect(missing).toMatch(/^rows\[0\]\.a, rows\[1\]\.a, .*, rows\[49\]\.a and 59950 more required$/);
+  });
+
+  it("refuses a null where the app's own routes read one as left out", () => {
+    const sent = { a: "a", b: "b", c: 1, d: true, e: null };
+    expect(refusal(() => read(sent))).toBe("e must be text");
+    expect(parseBody({ body: sent }, Body).e).toBeUndefined();
   });
 });
 

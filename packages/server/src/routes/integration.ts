@@ -20,9 +20,10 @@
  * messenger holds a message while the target is `awaiting-input`. A bot's
  * message is not a human's dismissal.
  */
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import * as z from "zod";
 import {
+  HttpError,
   INTEGRATION_EVENT_PAGE_MAX,
   INTEGRATION_EVENT_TYPES,
   INTEGRATION_SCOPES,
@@ -34,32 +35,32 @@ import {
   INTEGRATION_TRUST_LEVELS,
   QuestionAnswerSchema,
   AttentionItemSchema,
+  type Chat,
   type IntegrationTokenCreateRequest,
 } from "@dispatch/shared";
 import { AuthFailure, type RequestIdentity } from "../services/auth.js";
-import { ChannelChatRefusal } from "../services/channel-chats.js";
 import { SummaryRateLimitError } from "../services/chat-summary.js";
-import { FindCursorError, FindFilterError } from "../services/inspect.js";
 import { personasFor } from "../services/personas.js";
-import { EventCursorError, eventReachFor } from "../services/event-feed.js";
-import { AttentionAnswerError, answerAttentionItem, buildAttentionEntries } from "../services/mcp/attention-tools.js";
+import { eventReachFor } from "../services/event-feed.js";
+import { answerAttentionItem, buildAttentionEntries } from "../services/mcp/attention-tools.js";
 import { ProviderUnavailableError } from "../harness/index.js";
 import { registerIntegrationStreamRoute } from "./integration-stream.js";
-import {
-  ScopeFailure,
-  projectAllowed,
-  requireScope,
-  sendScopeFailure,
-} from "../services/integration-tokens.js";
+import { projectAllowed, requireScope } from "../services/integration-tokens.js";
+import { parseContract, parsePatch } from "../http/validate.js";
 
 /* --------------------------------------------------------------- helpers */
 
-function withScope<T>(reply: FastifyReply, fn: () => Promise<T>): Promise<T | FastifyReply> {
-  return fn().catch((error: unknown) => {
-    if (error instanceof ScopeFailure) return sendScopeFailure(reply, error);
-    throw error;
-  });
-}
+const readQuery = <S extends z.ZodType>(req: FastifyRequest, schema: S): z.output<S> => parseContract(req.query, schema, "the query");
+const readBody = <S extends z.ZodType>(req: FastifyRequest, schema: S): z.output<S> => parseContract(req.body, schema, "the request body");
+
+/**
+ * A provider that cannot run, in words only. The class carries a code and a
+ * reason for the app's own card, which are not in this API's published shape.
+ */
+const providerRefusal = (err: unknown): never => {
+  if (err instanceof ProviderUnavailableError) throw new HttpError(err.status, err.message, { cause: err });
+  throw err;
+};
 
 /**
  * A query-string boolean. Not `z.coerce.boolean()`: that is `Boolean("false")`,
@@ -181,265 +182,207 @@ function person(req: FastifyRequest): RequestIdentity {
 export function registerIntegrationRoutes(app: FastifyInstance): void {
   const { inspect, chatMessenger, attention, broker, store } = app.services;
 
+  /** A chat outside the token's projects is answered as one that is not there. */
+  const visibleChat = async (req: FastifyRequest, id: string): Promise<Chat> => {
+    const chat = await store.chatOrNull(id);
+    if (!chat || !projectAllowed(req, chat.projectId)) throw new HttpError(404, "No such chat.");
+    return chat;
+  };
+
   /* -- chats ------------------------------------------------------------ */
 
-  app.get("/api/integration/chats", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "chats:read");
-      const parsed = ListChatsQuery.safeParse(req.query ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const q = parsed.data;
-      if (q.projectId && !projectAllowed(req, q.projectId)) {
-        return reply.code(403).send({ error: "This token cannot see that project." });
-      }
-      const result = await inspect.findChats({
-        query: q.q,
-        project: q.projectId,
-        status: q.status,
-        blockedOnHuman: q.blockedOnHuman,
-        unmerged: q.unmerged,
-        since: q.since,
-        before: q.before,
-        limit: q.limit,
-        archived: q.archived,
-        cursor: q.cursor,
-      }).catch((err: unknown) => {
-        // A foreign cursor or a filter nothing could match is the caller's
-        // mistake, not a 500 — and not an empty list that reads as an answer.
-        if (err instanceof FindCursorError || err instanceof FindFilterError) return err;
-        throw err;
-      });
-      if (result instanceof Error) return reply.code(400).send({ error: result.message });
-      // The allowlist is applied AFTER the search rather than by narrowing the
-      // query: a token with two projects and no `projectId` filter needs both.
-      const chats = result.chats.filter((c) => projectAllowed(req, c.projectId));
-      return {
-        chats,
-        truncated: result.truncated,
-        unscanned: result.unscanned,
-        ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
-      };
-    }),
-  );
+  app.get("/api/integration/chats", async (req) => {
+    requireScope(req, "chats:read");
+    const q = readQuery(req, ListChatsQuery);
+    if (q.projectId && !projectAllowed(req, q.projectId)) {
+      throw new HttpError(403, "This token cannot see that project.");
+    }
+    const result = await inspect.findChats({
+      query: q.q,
+      project: q.projectId,
+      status: q.status,
+      blockedOnHuman: q.blockedOnHuman,
+      unmerged: q.unmerged,
+      since: q.since,
+      before: q.before,
+      limit: q.limit,
+      archived: q.archived,
+      cursor: q.cursor,
+    });
+    // The allowlist is applied AFTER the search rather than by narrowing the
+    // query: a token with two projects and no `projectId` filter needs both.
+    const chats = result.chats.filter((c) => projectAllowed(req, c.projectId));
+    return {
+      chats,
+      truncated: result.truncated,
+      unscanned: result.unscanned,
+      ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+    };
+  });
 
-  app.get<{ Params: { id: string } }>("/api/integration/chats/:id", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "chats:read");
-      const chat = await store.chatOrNull(req.params.id);
-      if (!chat || !projectAllowed(req, chat.projectId)) {
-        return reply.code(404).send({ error: "No such chat." });
-      }
-      return inspect.readChat({ chatId: chat.id, view: "digest" });
-    }),
-  );
+  app.get<{ Params: { id: string } }>("/api/integration/chats/:id", async (req) => {
+    requireScope(req, "chats:read");
+    const chat = await visibleChat(req, req.params.id);
+    return inspect.readChat({ chatId: chat.id, view: "digest" });
+  });
 
-  app.get<{ Params: { id: string } }>("/api/integration/chats/:id/messages", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "chats:read");
-      const parsed = MessagesQuery.safeParse(req.query ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.chatOrNull(req.params.id);
-      if (!chat || !projectAllowed(req, chat.projectId)) {
-        return reply.code(404).send({ error: "No such chat." });
-      }
-      const q = parsed.data;
-      const result = await inspect.readChat({
-        chatId: chat.id,
-        view: "messages",
-        kinds: csv(q.kinds),
-        beforeId: q.before,
-        afterId: q.after,
-        limit: q.limit,
-        fullText: q.fullText,
-      });
-      return {
-        chat: result.chat,
-        rows: result.rows,
-        totalRows: result.totalRows,
-        kindCounts: result.kindCounts,
-        truncated: result.truncated,
-      };
-    }),
-  );
+  app.get<{ Params: { id: string } }>("/api/integration/chats/:id/messages", async (req) => {
+    requireScope(req, "chats:read");
+    const q = readQuery(req, MessagesQuery);
+    const chat = await visibleChat(req, req.params.id);
+    const result = await inspect.readChat({
+      chatId: chat.id,
+      view: "messages",
+      kinds: csv(q.kinds),
+      beforeId: q.before,
+      afterId: q.after,
+      limit: q.limit,
+      fullText: q.fullText,
+    });
+    return {
+      chat: result.chat,
+      rows: result.rows,
+      totalRows: result.totalRows,
+      kindCounts: result.kindCounts,
+      truncated: result.truncated,
+    };
+  });
 
-  app.post<{ Params: { id: string } }>("/api/integration/chats/:id/messages", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "chats:write");
-      const parsed = SendBody.safeParse(req.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.chatOrNull(req.params.id);
-      if (!chat || !projectAllowed(req, chat.projectId)) {
-        return reply.code(404).send({ error: "No such chat." });
-      }
-      // The name on the row: the token's, unless the caller relays for someone
-      // and says so. A browser session (no token) is named by its user.
-      const identity = req.authIdentity;
-      const fallback =
-        identity?.kind === "integration"
-          ? identity.name
-          : identity?.kind === "user"
-            ? identity.user.displayName
-            : "integration";
-      // Trust is the TOKEN's, whatever name the caller relays under: the
-      // token is the principal the owner vouched for, and `sender` is a label.
-      const trust = identity?.kind === "integration" ? identity.trust : undefined;
-      const result = await chatMessenger.send({
-        channel: { name: parsed.data.sender ?? fallback, ...(trust === "owner" ? { trust } : {}) },
-        to: chat.id,
-        message: parsed.data.text,
-        delivery: parsed.data.delivery ?? "queue",
+  app.post<{ Params: { id: string } }>("/api/integration/chats/:id/messages", async (req, reply) => {
+    requireScope(req, "chats:write");
+    const body = readBody(req, SendBody);
+    const chat = await visibleChat(req, req.params.id);
+    // The name on the row: the token's, unless the caller relays for someone
+    // and says so. A browser session (no token) is named by its user.
+    const identity = req.authIdentity;
+    const fallback =
+      identity?.kind === "integration"
+        ? identity.name
+        : identity?.kind === "user"
+          ? identity.user.displayName
+          : "integration";
+    // Trust is the TOKEN's, whatever name the caller relays under: the
+    // token is the principal the owner vouched for, and `sender` is a label.
+    const trust = identity?.kind === "integration" ? identity.trust : undefined;
+    const result = await chatMessenger.send({
+      channel: { name: body.sender ?? fallback, ...(trust === "owner" ? { trust } : {}) },
+      to: chat.id,
+      message: body.text,
+      delivery: body.delivery ?? "queue",
+    });
+    if (!result.ok) {
+      const status = result.refusal?.startsWith("rate-limited") ? 429 : 400;
+      throw new HttpError(status, result.message ?? "The message was refused.", {
+        detail: { refusal: result.refusal, retryAt: result.retryAt },
       });
-      if (!result.ok) {
-        const status = result.refusal?.startsWith("rate-limited") ? 429 : 400;
-        return reply.code(status).send({ error: result.message, refusal: result.refusal, retryAt: result.retryAt });
-      }
-      return reply.code(202).send({
-        ok: true,
-        chatId: chat.id,
-        held: Boolean(result.held),
-        interrupted: Boolean(result.interrupted),
-        woke: Boolean(result.woke),
-      });
-    }),
-  );
+    }
+    return reply.code(202).send({
+      ok: true,
+      chatId: chat.id,
+      held: Boolean(result.held),
+      interrupted: Boolean(result.interrupted),
+      woke: Boolean(result.woke),
+    });
+  });
 
   // Its own scope: starting an agent in a repository is not "sending a message".
-  app.post("/api/integration/chats", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "chats:create");
-      const parsed = CreateChatBody.safeParse(req.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const body = parsed.data;
-      // Same answer as an unknown project: a restricted token cannot probe for others.
-      if (!projectAllowed(req, body.projectId)) return reply.code(404).send({ error: `No project "${body.projectId}".` });
-      const identity = req.authIdentity;
-      const channel =
-        identity?.kind === "integration" ? identity.name : identity?.kind === "user" ? identity.user.displayName : "integration";
-      try {
-        const chat = await app.services.channelChats.create({
-          channel,
-          ...(identity?.kind === "integration" ? { tokenId: identity.tokenId, trust: identity.trust } : {}),
-          projectId: body.projectId,
-          prompt: body.text,
-          ...(body.title ? { title: body.title } : {}),
-          ...(body.modeId ? { modeId: body.modeId } : {}),
-          ...(body.provider ? { provider: body.provider } : {}),
-          ...(body.model ? { model: body.model } : {}),
-          ...(body.effort ? { effort: body.effort } : {}),
-        });
-        return reply.code(201).send(chat);
-      } catch (err) {
-        if (err instanceof ChannelChatRefusal) return reply.code(err.status).send({ error: err.message });
-        // Typed, not matched on wording: a regex over messages turned a store
-        // failure that happened to say "model" into a 409 nobody logged.
-        if (err instanceof ProviderUnavailableError) return reply.code(409).send({ error: err.message });
-        throw err;
-      }
-    }),
-  );
+  app.post("/api/integration/chats", async (req, reply) => {
+    requireScope(req, "chats:create");
+    const body = readBody(req, CreateChatBody);
+    // Same answer as an unknown project: a restricted token cannot probe for others.
+    if (!projectAllowed(req, body.projectId)) throw new HttpError(404, `No project "${body.projectId}".`);
+    const identity = req.authIdentity;
+    const channel =
+      identity?.kind === "integration" ? identity.name : identity?.kind === "user" ? identity.user.displayName : "integration";
+    try {
+      const chat = await app.services.channelChats.create({
+        channel,
+        ...(identity?.kind === "integration" ? { tokenId: identity.tokenId, trust: identity.trust } : {}),
+        projectId: body.projectId,
+        prompt: body.text,
+        ...(body.title ? { title: body.title } : {}),
+        ...(body.modeId ? { modeId: body.modeId } : {}),
+        ...(body.provider ? { provider: body.provider } : {}),
+        ...(body.model ? { model: body.model } : {}),
+        ...(body.effort ? { effort: body.effort } : {}),
+      });
+      return reply.code(201).send(chat);
+    } catch (err) {
+      return providerRefusal(err);
+    }
+  });
 
   // `chats:write`, not a scope of its own: interrupting a turn is already in
   // reach through `POST …/messages` with delivery "interrupt". Archiving is
   // limited to the chats this caller started — see ChannelChatService.stop.
-  app.post<{ Params: { id: string } }>("/api/integration/chats/:id/stop", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "chats:write");
-      const parsed = StopBody.safeParse(req.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.chatOrNull(req.params.id);
-      if (!chat || !projectAllowed(req, chat.projectId)) {
-        return reply.code(404).send({ error: "No such chat." });
-      }
-      const identity = req.authIdentity;
-      const channel =
-        identity?.kind === "integration" ? identity.name : identity?.kind === "user" ? identity.user.displayName : "integration";
-      try {
-        return await app.services.channelChats.stop({
-          channel,
-          // Ownership is by token id; a browser session (no token) is the owner.
-          ...(identity?.kind === "integration" ? { tokenId: identity.tokenId } : {}),
-          chatId: chat.id,
-          archive: parsed.data.archive === true,
-        });
-      } catch (err) {
-        if (err instanceof ChannelChatRefusal) return reply.code(err.status).send({ error: err.message });
-        throw err;
-      }
-    }),
-  );
+  app.post<{ Params: { id: string } }>("/api/integration/chats/:id/stop", async (req) => {
+    requireScope(req, "chats:write");
+    const body = readBody(req, StopBody);
+    const chat = await visibleChat(req, req.params.id);
+    const identity = req.authIdentity;
+    const channel =
+      identity?.kind === "integration" ? identity.name : identity?.kind === "user" ? identity.user.displayName : "integration";
+    return await app.services.channelChats.stop({
+      channel,
+      // Ownership is by token id; a browser session (no token) is the owner.
+      ...(identity?.kind === "integration" ? { tokenId: identity.tokenId } : {}),
+      chatId: chat.id,
+      archive: body.archive === true,
+    });
+  });
 
   // The REST twin of `chat_archive`: archive (own chats only) or restore, and
   // nothing else — `stop` is the route that interrupts.
-  app.post<{ Params: { id: string } }>("/api/integration/chats/:id/archive", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "chats:write");
-      const parsed = ArchiveBody.safeParse(req.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.chatOrNull(req.params.id);
-      if (!chat || !projectAllowed(req, chat.projectId)) return reply.code(404).send({ error: "No such chat." });
-      const identity = req.authIdentity;
-      const channel =
-        identity?.kind === "integration" ? identity.name : identity?.kind === "user" ? identity.user.displayName : "integration";
-      try {
-        return await app.services.channelChats.setArchived({
-          channel,
-          ...(identity?.kind === "integration" ? { tokenId: identity.tokenId } : {}),
-          chatId: chat.id,
-          archived: parsed.data.archived,
-        });
-      } catch (err) {
-        if (err instanceof ChannelChatRefusal) return reply.code(err.status).send({ error: err.message });
-        throw err;
-      }
-    }),
-  );
+  app.post<{ Params: { id: string } }>("/api/integration/chats/:id/archive", async (req) => {
+    requireScope(req, "chats:write");
+    const body = readBody(req, ArchiveBody);
+    const chat = await visibleChat(req, req.params.id);
+    const identity = req.authIdentity;
+    const channel =
+      identity?.kind === "integration" ? identity.name : identity?.kind === "user" ? identity.user.displayName : "integration";
+    return await app.services.channelChats.setArchived({
+      channel,
+      ...(identity?.kind === "integration" ? { tokenId: identity.tokenId } : {}),
+      chatId: chat.id,
+      archived: body.archived,
+    });
+  });
 
-  app.get<{ Params: { id: string } }>("/api/integration/chats/:id/summary", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "chats:read");
-      const parsed = SummaryQuery.safeParse(req.query ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const chat = await store.chatOrNull(req.params.id);
-      if (!chat || !projectAllowed(req, chat.projectId)) {
-        return reply.code(404).send({ error: "No such chat." });
-      }
-      const identity = req.authIdentity;
-      const caller =
-        identity?.kind === "integration" ? `channel:${identity.name}` : identity?.kind === "user" ? `user:${identity.user.username}` : "anonymous";
-      try {
-        return await app.services.chatSummaries.summarize(chat.id, {
-          caller,
-          ...(parsed.data.focus ? { focus: parsed.data.focus } : {}),
-        });
-      } catch (err) {
-        if (err instanceof SummaryRateLimitError) {
-          return reply.code(429).header("Retry-After", String(Math.ceil(err.retryAfterMs / 1000))).send({ error: err.message });
-        }
-        if (err instanceof ProviderUnavailableError) return reply.code(409).send({ error: err.message });
-        throw err;
-      }
-    }),
-  );
+  app.get<{ Params: { id: string } }>("/api/integration/chats/:id/summary", async (req, reply) => {
+    requireScope(req, "chats:read");
+    const q = readQuery(req, SummaryQuery);
+    const chat = await visibleChat(req, req.params.id);
+    const identity = req.authIdentity;
+    const caller =
+      identity?.kind === "integration" ? `channel:${identity.name}` : identity?.kind === "user" ? `user:${identity.user.username}` : "anonymous";
+    try {
+      return await app.services.chatSummaries.summarize(chat.id, {
+        caller,
+        ...(q.focus ? { focus: q.focus } : {}),
+      });
+    } catch (err) {
+      if (err instanceof SummaryRateLimitError) reply.header("Retry-After", String(Math.ceil(err.retryAfterMs / 1000)));
+      return providerRefusal(err);
+    }
+  });
 
   // Server-Sent Events for one chat — see integration-stream.ts.
   registerIntegrationStreamRoute(app);
 
   /* -- attention -------------------------------------------------------- */
 
-  app.get("/api/integration/attention", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "attention:read");
-      // Enriched exactly as `attention_list` is — question text and options,
-      // chat title, local time — so a bot can answer without a second call.
-      const items = attention.list().filter((i) => projectAllowed(req, i.projectId));
-      return {
-        items: await buildAttentionEntries(items, {
-          pending: broker.pendingPermissionSnapshot(),
-          chatTitle: async (id) => (await store.chatOrNull(id))?.title,
-        }),
-      };
-    }),
-  );
+  app.get("/api/integration/attention", async (req) => {
+    requireScope(req, "attention:read");
+    // Enriched exactly as `attention_list` is — question text and options,
+    // chat title, local time — so a bot can answer without a second call.
+    const items = attention.list().filter((i) => projectAllowed(req, i.projectId));
+    return {
+      items: await buildAttentionEntries(items, {
+        pending: broker.pendingPermissionSnapshot(),
+        chatTitle: async (id) => (await store.chatOrNull(id))?.title,
+      }),
+    };
+  });
 
   /**
    * Dismiss items — the REST twin of `attention_dismiss`. Named ids go
@@ -447,24 +390,20 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
    * kinds, exactly as the SPA's `DELETE /api/attention`. Never answers or
    * denies: a dismissed permission card's tool call is still waiting.
    */
-  app.post("/api/integration/attention/dismiss", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "attention:answer");
-      const parsed = DismissBody.safeParse(req.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      const body = parsed.data;
-      if (body.ids?.length && (body.kinds || body.chatId || body.projectId)) {
-        return reply.code(400).send({ error: "Pass either ids, or kinds/chatId/projectId to sweep — not both." });
-      }
-      if (body.projectId && !projectAllowed(req, body.projectId)) return reply.code(404).send({ error: `No project "${body.projectId}".` });
-      const { removed, missing } = attention.dismiss({
-        ...body,
-        visible: (i) => projectAllowed(req, i.projectId),
-      });
-      for (const i of removed) app.cm.bus.publish({ type: "attention-resolve", id: i.id, chatId: i.chatId });
-      return { dismissed: removed.map((i) => ({ id: i.id, kind: i.kind, chatId: i.chatId, summary: i.summary })), missing };
-    }),
-  );
+  app.post("/api/integration/attention/dismiss", async (req) => {
+    requireScope(req, "attention:answer");
+    const body = readBody(req, DismissBody);
+    if (body.ids?.length && (body.kinds || body.chatId || body.projectId)) {
+      throw new HttpError(400, "Pass either ids, or kinds/chatId/projectId to sweep — not both.");
+    }
+    if (body.projectId && !projectAllowed(req, body.projectId)) throw new HttpError(404, `No project "${body.projectId}".`);
+    const { removed, missing } = attention.dismiss({
+      ...body,
+      visible: (i) => projectAllowed(req, i.projectId),
+    });
+    for (const i of removed) app.cm.bus.publish({ type: "attention-resolve", id: i.id, chatId: i.chatId });
+    return { dismissed: removed.map((i) => ({ id: i.id, kind: i.kind, chatId: i.chatId, summary: i.summary })), missing };
+  });
 
   /**
    * Answer (or decline) a question card. The same path the SPA's
@@ -473,94 +412,70 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
    * items: a PERMISSION card is a tool call waiting on a human, and a bearer
    * token answering "allow" for them is not something v1 offers.
    */
-  app.post<{ Params: { id: string } }>("/api/integration/attention/:id/answer", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "attention:answer");
-      const parsed = AnswerBody.safeParse(req.body ?? {});
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-      // The same function `attention_answer` calls, so the two refuse alike.
-      try {
-        const r = answerAttentionItem({ attention, broker }, req.params.id, parsed.data, (i) => projectAllowed(req, i.projectId));
-        return { ok: true, ...r };
-      } catch (err) {
-        if (err instanceof AttentionAnswerError) {
-          // The error's own kind, never a fresh lookup: that would name an item outside the allowlist.
-          return reply.code(err.status).send({ error: err.message, ...(err.kind ? { kind: err.kind } : {}) });
-        }
-        throw err;
-      }
-    }),
-  );
+  app.post<{ Params: { id: string } }>("/api/integration/attention/:id/answer", async (req) => {
+    requireScope(req, "attention:answer");
+    const body = readBody(req, AnswerBody);
+    // The same function `attention_answer` calls, so the two refuse alike. Its
+    // error names the item's kind itself, never from a fresh lookup here: that
+    // would name an item outside the allowlist.
+    return { ok: true, ...answerAttentionItem({ attention, broker }, req.params.id, body, (i) => projectAllowed(req, i.projectId)) };
+  });
 
   /* -- events ----------------------------------------------------------- */
 
   // The REST twin of `events_poll`. No scope of its own: each event TYPE needs
   // the read scope its subject does (INTEGRATION_EVENT_SCOPES), so a token
   // reads the feed exactly as far as it could read the things it describes.
-  app.get("/api/integration/events", async (req, reply) => {
-    const parsed = EventsQuery.safeParse(req.query ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const q = parsed.data;
+  app.get("/api/integration/events", async (req) => {
+    const q = readQuery(req, EventsQuery);
     const identity = req.authIdentity;
     const reach = eventReachFor(identity?.kind === "integration" ? identity : null);
     if (reach.types.length === 0) {
-      return reply.code(403).send({ error: "This token has no read scope any event falls under (chats:read, projects:read or attention:read)." });
+      throw new HttpError(403, "This token has no read scope any event falls under (chats:read, projects:read or attention:read).");
     }
     const types = csv(q.types);
     const unknown = types?.filter((t) => !isIntegrationEventType(t));
     if (unknown?.length) {
-      return reply.code(400).send({ error: `Unknown event type(s): ${unknown.join(", ")}. Valid: ${INTEGRATION_EVENT_TYPES.join(", ")}.` });
+      throw new HttpError(400, `Unknown event type(s): ${unknown.join(", ")}. Valid: ${INTEGRATION_EVENT_TYPES.join(", ")}.`);
     }
     let since: number | undefined;
     if (q.since) {
       since = /^\d+$/.test(q.since) ? Number(q.since) : Date.parse(q.since);
-      if (!Number.isFinite(since)) return reply.code(400).send({ error: `"${q.since}" is not a time — pass epoch ms or ISO 8601.` });
+      if (!Number.isFinite(since)) throw new HttpError(400, `"${q.since}" is not a time — pass epoch ms or ISO 8601.`);
     }
-    if (q.projectId && !projectAllowed(req, q.projectId)) return reply.code(404).send({ error: `No project "${q.projectId}".` });
-    if (q.chatId) {
-      const chat = await store.chatOrNull(q.chatId);
-      if (!chat || !projectAllowed(req, chat.projectId)) return reply.code(404).send({ error: "No such chat." });
-    }
-    try {
-      return app.services.eventFeed.poll(
-        {
-          ...(q.cursor ? { cursor: q.cursor } : {}),
-          ...(since !== undefined ? { since } : {}),
-          ...(q.limit ? { limit: q.limit } : {}),
-          ...(types ? { types: types.filter(isIntegrationEventType) } : {}),
-          ...(q.projectId ? { projectIds: [q.projectId] } : {}),
-          ...(q.chatId ? { chatId: q.chatId } : {}),
-        },
-        reach,
-      );
-    } catch (err) {
-      if (err instanceof EventCursorError) return reply.code(400).send({ error: err.message });
-      throw err;
-    }
+    if (q.projectId && !projectAllowed(req, q.projectId)) throw new HttpError(404, `No project "${q.projectId}".`);
+    if (q.chatId) await visibleChat(req, q.chatId);
+    return app.services.eventFeed.poll(
+      {
+        ...(q.cursor ? { cursor: q.cursor } : {}),
+        ...(since !== undefined ? { since } : {}),
+        ...(q.limit ? { limit: q.limit } : {}),
+        ...(types ? { types: types.filter(isIntegrationEventType) } : {}),
+        ...(q.projectId ? { projectIds: [q.projectId] } : {}),
+        ...(q.chatId ? { chatId: q.chatId } : {}),
+      },
+      reach,
+    );
   });
 
   /* -- projects --------------------------------------------------------- */
 
-  app.get("/api/integration/projects", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "projects:read");
-      const all = await inspect.projectList();
-      return { projects: all.filter((p) => projectAllowed(req, p.id)) };
-    }),
-  );
+  app.get("/api/integration/projects", async (req) => {
+    requireScope(req, "projects:read");
+    const all = await inspect.projectList();
+    return { projects: all.filter((p) => projectAllowed(req, p.id)) };
+  });
 
   // The REST twin of `persona_list`: what a `personaId` may name when starting
   // a chat in this project — its own personas included, which nothing else on
   // this surface can show.
-  app.get<{ Params: { id: string } }>("/api/integration/projects/:id/personas", (req, reply) =>
-    withScope(reply, async () => {
-      requireScope(req, "projects:read");
-      const project = await store.projectOrNull(req.params.id);
-      if (!project || !projectAllowed(req, project.id)) return reply.code(404).send({ error: "No such project." });
-      const personas = await personasFor(store, app.services.authored, project.id);
-      return { personas: personas.map((p) => ({ id: p.id, name: p.name, scope: p.scope })) };
-    }),
-  );
+  app.get<{ Params: { id: string } }>("/api/integration/projects/:id/personas", async (req) => {
+    requireScope(req, "projects:read");
+    const project = await store.projectOrNull(req.params.id);
+    if (!project || !projectAllowed(req, project.id)) throw new HttpError(404, "No such project.");
+    const personas = await personasFor(store, app.services.authored, project.id);
+    return { personas: personas.map((p) => ({ id: p.id, name: p.name, scope: p.scope })) };
+  });
 
   /* -- openapi ---------------------------------------------------------- */
 
@@ -568,41 +483,24 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
 
   /* -- token management (a person, at Settings) ------------------------ */
 
-  const run = <T>(fn: () => Promise<T>, reply: FastifyReply): Promise<T | FastifyReply> =>
-    fn().catch((error: unknown) => {
-      if (error instanceof AuthFailure) return reply.code(error.status).send({ error: error.message });
-      throw error;
-    });
+  app.get("/api/auth/tokens", async (req) => ({ tokens: await app.auth.listIntegrationTokens(person(req)) }));
 
-  app.get("/api/auth/tokens", (req, reply) =>
-    run(async () => ({ tokens: await app.auth.listIntegrationTokens(person(req)) }), reply),
-  );
+  app.post("/api/auth/tokens", async (req) => {
+    const input: IntegrationTokenCreateRequest = parsePatch(req, CreateTokenBody);
+    // The ONE response that carries the value. Not logged by the request log
+    // (it records paths and statuses, never bodies) and never written again.
+    return app.auth.mintIntegrationToken(person(req), input);
+  });
 
-  app.post("/api/auth/tokens", (req, reply) =>
-    run(async () => {
-      const parsed = CreateTokenBody.safeParse(req.body ?? {});
-      if (!parsed.success) throw new AuthFailure(400, parsed.error.message);
-      const input: IntegrationTokenCreateRequest = parsed.data;
-      // The ONE response that carries the value. Not logged by the request log
-      // (it records paths and statuses, never bodies) and never written again.
-      return app.auth.mintIntegrationToken(person(req), input);
-    }, reply),
-  );
+  app.patch<{ Params: { id: string } }>("/api/auth/tokens/:id", async (req) => {
+    const patch = parsePatch(req, UpdateTokenBody);
+    return { token: await app.auth.updateIntegrationToken(person(req), req.params.id, patch) };
+  });
 
-  app.patch<{ Params: { id: string } }>("/api/auth/tokens/:id", (req, reply) =>
-    run(async () => {
-      const parsed = UpdateTokenBody.safeParse(req.body ?? {});
-      if (!parsed.success) throw new AuthFailure(400, parsed.error.message);
-      return { token: await app.auth.updateIntegrationToken(person(req), req.params.id, parsed.data) };
-    }, reply),
-  );
-
-  app.delete<{ Params: { id: string } }>("/api/auth/tokens/:id", (req, reply) =>
-    run(async () => {
-      await app.auth.revokeIntegrationToken(person(req), req.params.id);
-      return { ok: true };
-    }, reply),
-  );
+  app.delete<{ Params: { id: string } }>("/api/auth/tokens/:id", async (req) => {
+    await app.auth.revokeIntegrationToken(person(req), req.params.id);
+    return { ok: true };
+  });
 }
 
 /* --------------------------------------------------------------- openapi */
