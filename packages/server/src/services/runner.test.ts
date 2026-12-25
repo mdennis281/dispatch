@@ -44,6 +44,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   if (service) await service.stopAll().catch(() => {});
+  // Not every test starts one. Stopping the last test's again reopened its store, which put its folder back.
+  service = undefined!;
   store.close();
   await removeTemp(dir);
 });

@@ -6,11 +6,12 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { PluginManifestSchema } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { buildPluginContext, newOwnedResources, type PluginContextDeps } from "./context.js";
 import { inspectPluginDir } from "./inspect/inspect.js";
+import { removeTemp } from "../temp.testkit.js";
 
 function ctxFor(manifest: Record<string, unknown>) {
   const m = PluginManifestSchema.parse({ id: "remote-host", name: "R", version: "0.1.0", dispatch: ">=1", ...manifest });
@@ -47,6 +48,7 @@ describe("optionalCapabilities at the context gate", () => {
 describe("optionalCapabilities on the consent card", () => {
   it("marks the optional ones, and notes the ignored ones", async () => {
     const dir = await mkdtemp(join(tmpdir(), "dispatch-optcap-"));
+    onTestFinished(() => removeTemp(dir));
     await writeFile(
       join(dir, "plugin.yaml"),
       "id: r\nname: R\nversion: 1.0.0\ndispatch: '>=1'\ncapabilities: [routes]\noptionalCapabilities: [approvals, teleport]\n",

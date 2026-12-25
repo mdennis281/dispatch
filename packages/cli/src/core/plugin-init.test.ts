@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { parse as parseYaml } from "yaml";
 import { PluginManifestSchema } from "@dispatch/shared";
 import { defaultSdkPath, initPlugin, scaffoldFiles } from "./plugin-init.js";
 import { CmError } from "./manifest.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 let root: string;
 let sdk: string;
@@ -19,7 +20,7 @@ beforeEach(async () => {
   await writeFile(join(sdk, "package.json"), '{"name":"@dispatch/plugin-sdk"}');
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 describe("scaffoldFiles", () => {

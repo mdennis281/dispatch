@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -17,6 +17,7 @@ import {
   setPluginEnabled,
 } from "./plugins.js";
 import { CmError } from "./manifest.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 let root: string;
 let configDir: string;
@@ -27,7 +28,7 @@ beforeEach(async () => {
   await mkdir(configDir, { recursive: true });
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 const MANIFEST = (id: string, extra = "") =>
@@ -152,7 +153,7 @@ describe("addPlugin", () => {
     const wrapped = join(root, "wrapped");
     await mkdir(wrapped, { recursive: true });
     const inner = await source("inner");
-    await rm(wrapped, { recursive: true });
+    await removeTemp(wrapped);
     await mkdir(wrapped);
     const { rename } = await import("node:fs/promises");
     await rename(inner, join(wrapped, "inner-main"));
@@ -187,7 +188,7 @@ describe("replacing an installed plugin", () => {
     await mkdir(gone);
     // A dangling link: `cp` dereferences it and fails after starting.
     await symlink(gone, join(bad, "assets"), process.platform === "win32" ? "junction" : "dir");
-    await rm(gone, { recursive: true });
+    await removeTemp(gone);
 
     await expect(addPlugin(configDir, bad, { force: true })).rejects.toThrow();
     expect(await installedVersions()).toEqual([["hello", "1.2.3"]]);

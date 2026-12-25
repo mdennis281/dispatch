@@ -5,7 +5,7 @@
  * depend on.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginManifest } from "@dispatch/shared";
@@ -20,6 +20,7 @@ import {
   type NamedNode,
 } from "./plugin-deps.js";
 import type { CollectionMember } from "./plugins.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 const manifest = (id: string, extra: Partial<PluginManifest> = {}): PluginManifest => ({
   id,
@@ -155,7 +156,7 @@ describe("dependencyCheck / stillLacking (against what is on disk)", () => {
     configDir = await mkdtemp(join(tmpdir(), "cm-plugin-deps-"));
   });
   afterEach(async () => {
-    await rm(configDir, { recursive: true, force: true });
+    await removeTemp(configDir);
   });
   async function install(m: PluginManifest) {
     const dir = join(configDir, "plugins", m.id);

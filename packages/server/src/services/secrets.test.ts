@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { statIfExists } from "../store/fsq.js";
+import { removeTemp } from "../temp.testkit.js";
 import { SecretsService, expandSecretsInMcpServers, plainKeyProtector, type SecretKey } from "./secrets.js";
 
 // The one seam: a `stat` that fails for a reason other than "not there", which no real file gives
@@ -19,6 +20,7 @@ const svc = () => new SecretsService({ configDir: dir, protector: plainKeyProtec
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "dispatch-secrets-"));
 });
+afterEach(() => removeTemp(dir));
 
 describe("SecretsService", () => {
   it("round-trips a value through encryption and never writes it in the clear", async () => {
