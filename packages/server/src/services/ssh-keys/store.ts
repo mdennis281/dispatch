@@ -53,7 +53,7 @@ import {
   SshKeySummarySchema,
 } from "@dispatch/shared";
 import { KeyedMutex, readJson, statIfExists, writeJsonAtomic } from "../../store/fsq.js";
-import { DataKeyFile, defaultKeyProtector, type KeyProtector, seal, unseal } from "../data-key.js";
+import { DataKeyFile, defaultKeyProtector, type KeyProtector, readCredentialFile, seal, unseal } from "../data-key.js";
 import type { AgentIdentity } from "./agent.js";
 import {
   exportPrivate,
@@ -327,10 +327,6 @@ export class SshKeyStore {
       const ids = new Set(p.grants.filter((g) => g.pluginId === pluginId).map((g) => g.keyId));
       p.grants = p.grants.filter((g) => g.pluginId !== pluginId);
       return s.keys.filter((k) => ids.has(k.id)).map((k) => k.name);
-    }).catch((err: unknown) => {
-      // A JSON error quotes the file, and these files hold keys. Both callers show the message
-      // to the owner and log it, so the original goes no further, not even as the cause.
-      throw err instanceof SyntaxError ? new Error("an SSH key file is not valid JSON") : err;
     });
   }
 
@@ -473,7 +469,7 @@ export class SshKeyStore {
       if (pluginChanged && announce) this.emit();
       return;
     }
-    const raw = st ? await readJson(this.file) : undefined;
+    const raw = st ? await readCredentialFile(this.file) : undefined;
     const parsed: StoreFile | undefined =
       raw === undefined ? { version: 1, keys: [], grants: [] } : FileSchema.safeParse(raw).data;
     if (!parsed) throw new Error(`${this.file} is not a valid SSH key store`);

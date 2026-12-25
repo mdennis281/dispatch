@@ -31,8 +31,8 @@ import {
   type SecretScope,
   type SecretSummary,
 } from "@dispatch/shared";
-import { KeyedMutex, readJson, statIfExists, writeJsonAtomic } from "../store/fsq.js";
-import { DataKeyFile, defaultKeyProtector, type KeyProtector, seal, unseal } from "./data-key.js";
+import { KeyedMutex, statIfExists, writeJsonAtomic } from "../store/fsq.js";
+import { DataKeyFile, defaultKeyProtector, type KeyProtector, readCredentialFile, seal, unseal } from "./data-key.js";
 import { logger } from "../log.js";
 
 const log = logger("secrets");
@@ -210,7 +210,7 @@ export class SecretsService {
     const st = await statIfExists(this.file);
     const mtime = st?.mtimeMs ?? -1;
     if (this.loaded && mtime === this.mtimeMs) return;
-    const raw = st ? await readJson(this.file) : undefined;
+    const raw = st ? await readCredentialFile(this.file) : undefined;
     const parsed = raw === undefined ? { version: 1 as const, entries: [] } : FileSchema.safeParse(raw).data;
     if (!parsed) throw new Error(`${this.file} is not a valid secrets file`);
     const first = !this.loaded;
