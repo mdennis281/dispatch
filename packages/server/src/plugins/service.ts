@@ -32,9 +32,8 @@
  *   consults the plugin's own find-my-way table (`OwnedResources.routes`),
  *   which deactivate empties. See `routes/plugins.ts` for the wildcard.
  */
-import { existsSync, unwatchFile, watchFile } from "node:fs";
+import { unwatchFile, watchFile } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { basename, resolve, sep } from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
@@ -52,8 +51,6 @@ import {
   type PluginInfo,
   type PluginInstance,
   type PluginLiveChat,
-  type PluginLog,
-  type PluginModule,
   type PluginOrigin,
   type PluginShutdownReason,
   type PluginSource,
@@ -68,14 +65,11 @@ import {
   type PluginDependencyNode,
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
-import type { PluginContext } from "@dispatch/shared";
 import { createRunnerView, dispatchPorts } from "./runner-view.js";
 import { KeyedMutex } from "../store/fsq.js";
 import { recordFault } from "../crash-log.js";
 import type { InstructionFile, PluginContributionSource } from "../services/authored-config.js";
 import {
-  buildPluginContext,
-  newOwnedResources,
   type OwnedResources,
   type PluginContextDeps,
   type ServerPluginRouteHandler,
@@ -96,20 +90,18 @@ import {
 import { PluginProcessHost, type PluginProcessRunner } from "./processes.js";
 import type { PluginCleanupQueue } from "./cleanup.js";
 import { logger } from "../log.js";
-import { BudgetExceeded, withBudget } from "./service/budget.js";
+import { PluginActivator } from "./service/activation.js";
 import { PluginDependencies } from "./service/dependencies.js";
 import { describe, PluginLifecycleError, PluginNotFound, PluginSettingsInvalid } from "./service/errors.js";
 import { PluginLinks } from "./service/links.js";
 import { statusOf, type PluginRecord } from "./service/record.js";
+import { PluginStopper } from "./service/stopping.js";
 
 export { PluginLifecycleError, PluginNotFound, PluginSettingsInvalid } from "./service/errors.js";
 
 const pluginLog = logger("plugins");
 /** The wording `PluginService`'s own problem lines use — see the `this.log` default. */
 const PROBLEM_LINE = /\b(?:warning|failed|blocked|stopped|overran|ignored|error)\b/i;
-
-/** The host is running its TypeScript sources (tsx in `pnpm dev`), not `dist/`. */
-const RUNNING_FROM_SOURCE = fileURLToPath(import.meta.url).endsWith(".ts");
 
 /** Spec budget for one `activate` (docs/plugins.md → "Lifecycle"). */
 export const ACTIVATE_BUDGET_MS = 30_000;
@@ -163,38 +155,21 @@ export interface PluginServiceOptions {
 /** How often the shared config.json is polled for the other instance's writes — the secrets watcher's interval. */
 const SETTINGS_WATCH_MS = 2_000;
 
-/** `activate` from a module namespace, a default export, or a `plugin` export — whichever the author reached for. */
-function moduleOf(ns: unknown): PluginModule | undefined {
-  const candidates = [ns, (ns as { default?: unknown })?.default, (ns as { plugin?: unknown })?.plugin];
-  for (const c of candidates) {
-    if (c && typeof c === "object" && typeof (c as { activate?: unknown }).activate === "function") {
-      return c as PluginModule;
-    }
-  }
-  return undefined;
-}
-
 export class PluginService implements PluginContributionSource {
   private readonly records = new Map<string, PluginRecord>();
   private readonly dependencies = new PluginDependencies(this.records);
   private readonly links: PluginLinks;
+  private readonly activator: PluginActivator;
+  private readonly stopper: PluginStopper;
   private readonly configDir: string;
   private readonly shippedRoot: string | undefined;
   private readonly store: Store;
   private readonly ctxDeps: PluginServiceOptions["context"];
   /** Present when the container handed over a runner; see {@link PluginServiceOptions.runner}. */
   private readonly processHost: PluginProcessHost | undefined;
-  /** `ctx.runner`, one view shared by every plugin that declares `runner`. */
-  private readonly runnerView: PluginContext["runner"];
-  private readonly activateBudgetMs: number;
-  private readonly deactivateBudgetMs: number;
-  private readonly shutdownBudgetMs: number;
-  private readonly reconcileBudgetMs: number;
   private readonly cleanups: PluginCleanupQueue | undefined;
-  private readonly liveChats: () => Promise<PluginLiveChat[]>;
   /** The server-wide `onShutdown` pass, memoised: `installShutdown` starts it, `dispose()` joins it. */
   private shuttingDown: Promise<void> | undefined;
-  private readonly importModule: (url: string) => Promise<unknown>;
   private readonly fault: (kind: string, err: unknown) => void;
   private readonly log: (line: string) => void;
   private loaded = false;
@@ -225,20 +200,8 @@ export class PluginService implements PluginContributionSource {
     this.shippedRoot = opts.shippedRoot;
     this.store = opts.store;
     this.ctxDeps = opts.context;
-    this.activateBudgetMs = opts.activateBudgetMs ?? ACTIVATE_BUDGET_MS;
-    this.deactivateBudgetMs = opts.deactivateBudgetMs ?? DEACTIVATE_BUDGET_MS;
-    this.shutdownBudgetMs = opts.shutdownBudgetMs ?? PLUGIN_SHUTDOWN_BUDGET_MS;
-    this.reconcileBudgetMs = opts.reconcileBudgetMs ?? PLUGIN_RECONCILE_BUDGET_MS;
+    const deactivateBudgetMs = opts.deactivateBudgetMs ?? DEACTIVATE_BUDGET_MS;
     this.cleanups = opts.cleanups;
-    this.liveChats =
-      opts.liveChats ??
-      (async () =>
-        (await this.store.listChats()).map((c) => ({
-          id: c.id,
-          projectId: c.projectId,
-          ...(c.archived ? { archived: true } : {}),
-        })));
-    this.importModule = opts.importModule ?? ((url) => import(url));
     this.fault = opts.fault ?? recordFault;
     // A plain-line interface shared with plugin code's own `ctx.log`; the lines
     // that report a problem say so in words, and go out at warn.
@@ -249,14 +212,14 @@ export class PluginService implements PluginContributionSource {
     this.links = new PluginLinks({
       records: this.records,
       dependencyInfo: (rec) => this.dependencies.dependencyInfo(rec),
-      deactivateBudgetMs: this.deactivateBudgetMs,
+      deactivateBudgetMs,
       fault: (kind, err) => this.fault(kind, err),
     });
     this.processHost = opts.runner
       ? new PluginProcessHost({ runner: opts.runner, portFree: opts.portFree, log: this.log })
       : undefined;
     const processHost = this.processHost;
-    this.runnerView =
+    const runnerView =
       opts.runner && processHost
         ? createRunnerView({
             runner: opts.runner,
@@ -264,6 +227,39 @@ export class PluginService implements PluginContributionSource {
             dispatchPorts: async () => (await this.ctxDeps.dispatchPorts?.()) ?? dispatchPorts({}),
           })
         : undefined;
+    this.stopper = new PluginStopper({
+      links: this.links,
+      shutdownWaves: (recs) => this.dependencies.shutdownWaves(recs),
+      processHost,
+      deactivateBudgetMs,
+      shutdownBudgetMs: opts.shutdownBudgetMs ?? PLUGIN_SHUTDOWN_BUDGET_MS,
+      log: (line) => this.log(line),
+      fault: (kind, err) => this.fault(kind, err),
+    });
+    this.activator = new PluginActivator({
+      ctxDeps: this.ctxDeps,
+      store: this.store,
+      processHost,
+      runnerView,
+      writeSettings: (rec, compute) => this.writeSettings(rec, compute),
+      links: this.links,
+      stopper: this.stopper,
+      cleanups: this.cleanups,
+      liveChats:
+        opts.liveChats ??
+        (async () =>
+          (await this.store.listChats()).map((c) => ({
+            id: c.id,
+            projectId: c.projectId,
+            ...(c.archived ? { archived: true } : {}),
+          }))),
+      importModule: opts.importModule ?? ((url) => import(url)),
+      activateBudgetMs: opts.activateBudgetMs ?? ACTIVATE_BUDGET_MS,
+      reconcileBudgetMs: opts.reconcileBudgetMs ?? PLUGIN_RECONCILE_BUDGET_MS,
+      disposed: () => this.disposed,
+      log: (line) => this.log(line),
+      fault: (kind, err) => this.fault(kind, err),
+    });
   }
 
   /** `<configDir>/plugins` — what "open folder" and the CLI both point at. */
@@ -383,7 +379,7 @@ export class PluginService implements PluginContributionSource {
       // A built-in whose dependency is not up yet waits for `activateAll`,
       // which walks the same order; it is not blocked for being early.
       if (rec.builtin && rec.phase === "pending" && !rec.contributions.processes.length && !this.dependencies.unmetDependency(rec)) {
-        await this.activateOne(rec);
+        await this.activator.activateOne(rec);
       }
     }
     this.settleProvidersIfNoneWaiting();
@@ -419,7 +415,7 @@ export class PluginService implements PluginContributionSource {
             this.dependencies.block(rec, unmet);
             this.log(`[dispatch] plugin "${rec.id}" is blocked: ${rec.blockedReason}`);
           } else {
-            await this.activateOne(rec);
+            await this.activator.activateOne(rec);
           }
           // Chats waiting on a terminal backend or a provider need only the
           // plugins that can register one — not everything installed after them.
@@ -433,184 +429,6 @@ export class PluginService implements PluginContributionSource {
     return this.activating;
   }
 
-  private async activateOne(rec: PluginRecord): Promise<void> {
-    const manifest = rec.manifest!;
-    rec.phase = "activating";
-    rec.activationError = undefined;
-    rec.exports = undefined;
-    rec.exportsSealed = false;
-    rec.withdrawing = false;
-    rec.lostListeners = undefined;
-    const log = this.loggerFor(rec.id);
-    if (!manifest.server) {
-      // Contributions-only or client-only: nothing to run on this side —
-      // except the processes it declared, which start on activation whether
-      // or not there is a module to call. Nothing to serve with, either: a
-      // `provides` here reads `not-served` to whatever uses it.
-      rec.exportsSealed = true;
-      rec.phase = "active";
-      await this.autostartProcesses(rec, log);
-      return;
-    }
-    const owned = newOwnedResources();
-    rec.owned = owned;
-    rec.shutDown = false;
-    try {
-      const url = pathToFileURL(this.serverEntry(rec, manifest.server)).href;
-      const ns = await withBudget(this.importModule(url), this.activateBudgetMs, "import");
-      const mod = moduleOf(ns);
-      if (!mod) throw new Error(`${manifest.server} does not export activate()`);
-      rec.module = mod;
-      const ctx = buildPluginContext(
-        manifest,
-        rec.dir,
-        {
-          ...this.ctxDeps,
-          store: this.store,
-          log,
-          settings: () => rec.settings,
-          setSettings: (patch) => this.writeSettings(rec, (stored) => applySettingsPatch(stored, patch)),
-          processes: this.processHost?.for(rec.id),
-          runner: this.runnerView,
-          ...this.links.dependencyBindings(rec, owned),
-        },
-        owned,
-      );
-      // Autostart BEFORE `activate` runs, so a module that talks to its own
-      // process from `activate` (health-check it, read its port from
-      // `ctx.processes.list()`) finds it already up.
-      await this.autostartProcesses(rec, log);
-      await withBudget(Promise.resolve(mod.activate(ctx)), this.activateBudgetMs, "activate()");
-      if (this.disposed) {
-        // The host went away while this one was coming up. `dispose()` does not
-        // wait for an activate in flight (a hung one would hold the shutdown
-        // for its whole budget), so the late arrival tears itself down here.
-        this.teardown(rec);
-        this.links.closeLinks(rec);
-        await this.stopProcesses(rec);
-        rec.phase = "inactive";
-        return;
-      }
-      // What it serves is fixed from here: its dependents start after this,
-      // and "what remote-host offers" must be a fact by then, not a race.
-      rec.exportsSealed = true;
-      rec.phase = "active";
-      log.info(`active (v${manifest.version})`);
-      // Detached: a reconcile talks to whatever the plugin manages remotely and
-      // may take a minute. Neither boot nor the next plugin in `activateAll`
-      // should wait on it.
-      rec.reconciling = this.reconcileOne(rec, mod);
-    } catch (err) {
-      rec.phase = "error";
-      rec.activationError = describe(err);
-      // A half-activated provider serves nothing: an export it registered
-      // before throwing may close over state that never finished.
-      rec.exports = undefined;
-      this.fault(`plugin "${rec.id}" failed to activate`, err);
-      // Whatever it registered before throwing is as dead as the plugin —
-      // its processes included, and any link it opened to a dependency.
-      this.teardown(rec);
-      this.links.closeLinks(rec);
-      await this.stopProcesses(rec);
-    }
-  }
-
-  private async deactivateOne(rec: PluginRecord, reason?: PluginShutdownReason): Promise<void> {
-    rec.reconcileAbort?.abort(new Error("the plugin is going down"));
-    // Its optional dependents hear first, while everything still works: they
-    // stop calling it and switch to whatever they do without it.
-    if (rec.phase === "active") await this.links.notifyLost(rec);
-    if (reason) await this.runShutdownHooks([rec], reason);
-    if (rec.phase === "active" && rec.module?.deactivate) {
-      try {
-        await withBudget(Promise.resolve(rec.module.deactivate()), this.deactivateBudgetMs, "deactivate()");
-      } catch (err) {
-        // Reported, never fatal: the host tears down everything it owns next,
-        // which is the half of deactivation the plugin cannot opt out of.
-        this.fault(`plugin "${rec.id}" failed to deactivate`, err);
-      }
-    }
-    this.teardown(rec);
-    await this.settled(rec);
-    // Only now: a backend's `dispose()`, or the shells its teardown ended
-    // reporting their `exit`, may still have been talking over a link.
-    this.links.closeLinks(rec);
-    await this.stopProcesses(rec);
-    rec.phase = "inactive";
-  }
-
-  /**
-   * Wait (bounded) for what teardown started and could not finish at once —
-   * a terminal backend's unregister, which ends its shells and runs its
-   * `dispose()`. Without this the next step of a cascade (the plugin it
-   * depends on going down) ran while that `dispose()` was still talking to it.
-   */
-  private async settled(rec: PluginRecord): Promise<void> {
-    const pending = rec.owned?.settling.splice(0) ?? [];
-    if (!pending.length) return;
-    await withBudget(Promise.allSettled(pending), this.deactivateBudgetMs, "teardown").catch((err: unknown) => {
-      this.fault(`plugin "${rec.id}" teardown did not finish`, err);
-    });
-  }
-
-  /**
-   * Run `onShutdown` for each record that is active, has one, and has not had
-   * it this activation — on one shared budget, IN PARALLEL except where one
-   * uses another: a plugin's hook waits for the hooks of every plugin that
-   * depends on it (`shutdownWaves`). An overrun aborts the signal, is logged
-   * by plugin, and is otherwise ignored: the caller (a Restart, a toggle)
-   * carries on regardless. Never rejects.
-   */
-  private async runShutdownHooks(recs: PluginRecord[], reason: PluginShutdownReason): Promise<void> {
-    const targets = recs.filter((r) => r.phase === "active" && !r.shutDown && r.module?.onShutdown);
-    for (const r of recs) {
-      if (r.phase !== "active") continue;
-      r.shutDown = true;
-      // A reconcile racing its own plugin's shutdown would rebuild what the
-      // shutdown is tearing down.
-      r.reconcileAbort?.abort(new Error("the plugin is going down"));
-    }
-    if (!targets.length) return;
-    const budget = this.shutdownBudgetMs;
-    const ac = new AbortController();
-    const deadline = Date.now() + budget;
-    const timer = setTimeout(() => ac.abort(new Error(`onShutdown budget of ${budget}ms exceeded`)), budget);
-    timer.unref?.();
-    try {
-      for (const wave of this.dependencies.shutdownWaves(targets)) {
-        // This wave's plugins are going down; every plugin that uses them has
-        // had its hook. From here they hand out no new links.
-        for (const rec of wave) rec.withdrawing = true;
-        await Promise.all(
-          wave.map(async (rec) => {
-            const mod = rec.module!;
-            try {
-              await withBudget(
-                Promise.resolve().then(() => mod.onShutdown!({ reason, deadline, signal: ac.signal })),
-                // What is LEFT of the shared budget: a later wave is not given
-                // more time because an earlier one used some.
-                Math.max(0, deadline - Date.now()),
-                `onShutdown(${reason})`,
-              );
-            } catch (err) {
-              if (err instanceof BudgetExceeded) {
-                // Not a crash — a plugin that did not return in time. Named in
-                // the log so the owner can tell whose hook made a restart slow.
-                this.log(`[dispatch] plugin "${rec.id}" onShutdown(${reason}) overran its ${budget / 1000}s budget — moving on without it`);
-              } else {
-                this.fault(`plugin "${rec.id}" onShutdown(${reason}) failed`, err);
-              }
-            }
-          }),
-        );
-      }
-    } finally {
-      clearTimeout(timer);
-      // Anything still running past this point is told to stop.
-      if (!ac.signal.aborted) ac.abort(new Error("shutdown pass finished"));
-    }
-  }
-
   /**
    * The server is going down: every active plugin's `onShutdown`, with the
    * real reason. Called by `installShutdown` BEFORE `app.close()` — inside
@@ -620,46 +438,8 @@ export class PluginService implements PluginContributionSource {
    * wins. Never rejects.
    */
   shutdown(reason: Extract<PluginShutdownReason, "restart" | "stop">): Promise<void> {
-    this.shuttingDown ??= this.runShutdownHooks([...this.records.values()], reason);
+    this.shuttingDown ??= this.stopper.runShutdownHooks([...this.records.values()], reason);
     return this.shuttingDown;
-  }
-
-  /**
-   * After a successful activation: the plugin's `reconcile` against every chat
-   * that exists, then a retry of its failed cleanups. In that order, so a
-   * plugin that has just settled its state against reality answers the
-   * retries from the settled state. Never rejects.
-   */
-  private async reconcileOne(rec: PluginRecord, mod: PluginModule): Promise<void> {
-    if (mod.reconcile) {
-      const ac = new AbortController();
-      rec.reconcileAbort = ac;
-      const budget = this.reconcileBudgetMs;
-      const timer = setTimeout(() => ac.abort(new Error(`reconcile budget of ${budget}ms exceeded`)), budget);
-      timer.unref?.();
-      try {
-        const chats = await this.liveChats();
-        // Went down while the chat list was read: a reconcile now would run
-        // against a plugin that has already had its `onShutdown`.
-        if (ac.signal.aborted || rec.phase !== "active" || rec.shutDown) return;
-        const deadline = Date.now() + budget;
-        await withBudget(
-          Promise.resolve().then(() => mod.reconcile!({ chats, deadline, signal: ac.signal })),
-          budget,
-          "reconcile()",
-        );
-      } catch (err) {
-        // A reconcile cut short because the plugin went down is not a fault.
-        if (rec.phase === "active" && !this.disposed) this.fault(`plugin "${rec.id}" reconcile failed`, err);
-      } finally {
-        clearTimeout(timer);
-        if (rec.reconcileAbort === ac) rec.reconcileAbort = undefined;
-      }
-    }
-    if (this.disposed || rec.phase !== "active") return;
-    await this.cleanups?.retry({ plugin: rec.id }).catch((err: unknown) => {
-      this.fault(`plugin "${rec.id}" cleanup retry failed`, err);
-    });
   }
 
   /** Resolves once the plugin's post-activation reconcile (and cleanup retry) has run. */
@@ -696,56 +476,6 @@ export class PluginService implements PluginContributionSource {
   }
 
   /**
-   * The file to import for a plugin's server half.
-   *
-   * Always the manifest's path — except for a BUILT-IN whose compiled module is
-   * missing while the host itself runs from TypeScript (`pnpm dev`, under tsx).
-   * Then its `src/` twin is imported instead: tsx compiles it with the host's
-   * dev path mapping, so the plugin sees the SAME `@dispatch/shared` module the
-   * host does, and an edit to Codex hot-reloads like an edit to the server.
-   * Without this, dev ran whatever the last `pnpm build` left in `server/` —
-   * the stale-snapshot failure tsconfig.dev.json exists to prevent.
-   */
-  private serverEntry(rec: PluginRecord, server: string): string {
-    const built = resolve(rec.dir, server);
-    if (!rec.builtin || !RUNNING_FROM_SOURCE || existsSync(built)) return built;
-    const source = resolve(rec.dir, "src", basename(server).replace(/\.js$/, ".ts"));
-    return existsSync(source) ? source : built;
-  }
-
-  /** Start the plugin's `autostart` processes; a failure is a row warning, never an activation failure. */
-  private async autostartProcesses(rec: PluginRecord, log: PluginLog): Promise<void> {
-    if (!this.processHost || !rec.contributions.processes.length) return;
-    await this.processHost.autostart(rec.id, (id, err) => {
-      log.error(`process "${id}" failed to start: ${describe(err)}`, err);
-    });
-  }
-
-  /** Stop every process the plugin has running. Best-effort, like the rest of teardown. */
-  private async stopProcesses(rec: PluginRecord): Promise<void> {
-    if (!this.processHost || !rec.contributions.processes.length) return;
-    await this.processHost.stopAll(rec.id).catch((err: unknown) => {
-      this.fault(`plugin "${rec.id}" processes failed to stop`, err);
-    });
-  }
-
-  /** Drop everything the plugin registered. Idempotent. */
-  private teardown(rec: PluginRecord): void {
-    const owned = rec.owned;
-    if (!owned) return;
-    for (const off of owned.offs.splice(0)) {
-      try {
-        off();
-      } catch {
-        /* an unsubscribe that throws has nothing left to undo */
-      }
-    }
-    owned.routes.reset();
-    owned.settingsListeners.clear();
-    rec.module = undefined;
-  }
-
-  /**
    * Deactivate every active plugin, reverse dependency order.
    *
    * Does NOT wait for an activation still in flight: that is third-party code
@@ -765,7 +495,7 @@ export class PluginService implements PluginContributionSource {
     // Reverse dependency order: a plugin goes down before the one it uses.
     const recs = this.dependencies.ordered().reverse();
     for (const rec of recs) {
-      if (rec.phase === "active" || rec.phase === "error") await this.deactivateOne(rec);
+      if (rec.phase === "active" || rec.phase === "error") await this.stopper.deactivateOne(rec);
     }
   }
 
@@ -1005,7 +735,7 @@ export class PluginService implements PluginContributionSource {
       // uninstall hook destroys what it made (proxmox-terminal's containers)
       // must only be told to put things away.
       for (const dep of this.dependencies.requiredDependentsOf(id)) {
-        if (dep.phase === "active" || dep.phase === "error") await this.deactivateOne(dep, "disable");
+        if (dep.phase === "active" || dep.phase === "error") await this.stopper.deactivateOne(dep, "disable");
         if (dep.enabled && dep.manifest && !dep.incompatible && dep.phase !== "blocked") {
           dep.phase = "blocked";
           dep.blockedReason = dep.manifest.dependencies?.[id]
@@ -1015,7 +745,7 @@ export class PluginService implements PluginContributionSource {
         }
       }
       if (rec.phase === "active" || rec.phase === "error" || rec.phase === "pending") {
-        await this.deactivateOne(rec, "disable");
+        await this.stopper.deactivateOne(rec, "disable");
       }
       if (rec.phase === "blocked") rec.phase = "inactive";
       rec.needsRestart = false;
@@ -1307,7 +1037,7 @@ export class PluginService implements PluginContributionSource {
     // Down BEFORE the files go: a process it started may hold its directory
     // open (Windows refuses to delete a process's cwd), and a `pending` record
     // must not be picked up by an `activateAll` still walking its snapshot.
-    if (wasRunning || rec.phase === "pending") await this.deactivateOne(rec, "uninstall");
+    if (wasRunning || rec.phase === "pending") await this.stopper.deactivateOne(rec, "uninstall");
     rec.phase = "inactive";
     this.processHost?.unregister(id);
     try {
@@ -1411,15 +1141,6 @@ export class PluginService implements PluginContributionSource {
   }
 
   /* ------------------------------------------------------------ internals */
-
-  private loggerFor(id: string): PluginLog {
-    const prefix = `[plugin:${id}]`;
-    return {
-      info: (m) => this.log(`${prefix} ${m}`),
-      warn: (m) => this.log(`${prefix} warning: ${m}`),
-      error: (m, err) => this.fault(`${prefix} ${m}`, err ?? new Error(m)),
-    };
-  }
 
   /** Whether `load()` has run — the routes refuse to answer before it. */
   get isLoaded(): boolean {
