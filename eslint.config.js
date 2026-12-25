@@ -92,7 +92,6 @@ const LOST_STORE_FAULTS = [
  * http/validate.ts.
  *
  * Allowed on purpose, and why:
- *  - 416, which has no body to put a sentence in (a byte range that cannot be met).
  *  - `err.body()` in oauth.ts: RFC 6749 gives an OAuth error its own shape.
  *  - Whatever is written after `reply.hijack()` (NDJSON, the event stream) or to
  *    a WebSocket: the status is already sent, so there is nothing left to throw to.
@@ -103,7 +102,7 @@ const HAND_ROLLED_REFUSALS = [
     message: "Throw instead: an HttpError(status, sentence), or a class that extends it. The central handler answers it.",
   },
   {
-    selector: "CallExpression[callee.property.name=/^(code|status)$/][arguments.0.value>=400][arguments.0.value!=416]",
+    selector: "CallExpression[callee.property.name=/^(code|status)$/][arguments.0.value>=400]",
     message: "Throw instead: an HttpError(status, sentence), or a class that extends it. The central handler answers it.",
   },
   {

@@ -8,37 +8,15 @@
  *                                      410 once retention has expired it
  */
 import type { FastifyInstance } from "fastify";
-import { basename, extname } from "node:path";
 import { tmpdir } from "node:os";
-import { nanoid } from "nanoid";
 import * as z from "zod";
-import {
-  HttpError,
-  MEDIA_ROW_KINDS,
-  chatRoot,
-  collectChatMedia,
-  type ImageRef,
-  type MediaScanRow,
-} from "@dispatch/shared";
-import {
-  extFromMediaType,
-  mediaKind,
-  mediaTypeFromName,
-  mediaTypeFromPath,
-} from "../services/media-types.js";
-import { identifyMedia, sniffMediaType } from "../services/media-sniff.js";
-import {
-  FsAssetRefused,
-  isDenied,
-  openFsAsset,
-  resolveFsAsset,
-} from "../services/fs-assets.js";
-import { FileTooLargeError } from "../services/git-errors.js";
+import { HttpError, chatRoot } from "@dispatch/shared";
 import { chatOr404, projectOr404 } from "../http/lookups.js";
-import { parseBody, parseQuery, requiredText, trimmedText, ValidationError } from "../http/validate.js";
-
-/** Cap a single upload so a runaway paste can't fill the disk / RAM. */
-const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+import { sendRanged } from "../http/ranged.js";
+import { parseBody, parseQuery, requiredText, trimmedText } from "../http/validate.js";
+import { chatMedia, storeUpload } from "../services/chat-assets.js";
+import { FsAssetRefused, isDenied, openFsAsset, resolveFsAsset } from "../services/fs-assets.js";
+import { mediaTypeFromName } from "../services/media-types.js";
 
 const UploadBody = z.object({
   /** Base64, or a data: URL. */
@@ -53,91 +31,6 @@ const UploadBody = z.object({
 });
 const FsAssetQuery = z.object({ path: trimmedText });
 
-/**
- * Parse a single-range `Range: bytes=…` header against a known size.
- *
- * `<video>` will not let you SEEK unless the server answers 206 — without this
- * a chat recording plays from the start and nowhere else. Only the single-range
- * form is honored; a multi-range request falls back to the whole file, which is
- * a legal (if unhelpful) response and far simpler than multipart/byteranges.
- */
-export function parseByteRange(
-  header: string | undefined,
-  size: number,
-): { start: number; end: number } | null | "unsatisfiable" {
-  if (!header) return null;
-  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!m) return null;
-  const [, rawStart, rawEnd] = m;
-  if (rawStart === "" && rawEnd === "") return null;
-  let start: number;
-  let end: number;
-  if (rawStart === "") {
-    // `bytes=-N` — the LAST n bytes, not a range starting at zero.
-    const n = Number(rawEnd);
-    if (n <= 0) return "unsatisfiable";
-    start = Math.max(0, size - n);
-    end = size - 1;
-  } else {
-    start = Number(rawStart);
-    end = rawEnd === "" ? size - 1 : Math.min(Number(rawEnd), size - 1);
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-  if (start >= size || start > end) return "unsatisfiable";
-  return { start, end };
-}
-
-/**
- * Is this upload a picture? The bytes decide first; failing that a declared
- * `image/*` type; failing that the filename. A declared NON-image type is never
- * trusted on its own: browsers report a TypeScript `.ts` as `video/mp2t`.
- */
-function isImageUpload(buf: Buffer, declared: string | undefined, filename: string | undefined): boolean {
-  const sniffed = sniffMediaType(buf);
-  if (sniffed) return mediaKind(sniffed) === "image";
-  if (declared?.startsWith("image/")) return true;
-  if (filename) return mediaKind(mediaTypeFromPath(filename)) === "image";
-  // No name, no type, no recognisable bytes: the composer's paste path, where
-  // an image is the overwhelmingly likely truth (and the historic default).
-  return !declared;
-}
-
-/**
- * The on-disk name for an uploaded file: an id (so two `notes.txt` uploads
- * never collide) plus the original name made safe, so the path the agent is
- * handed still says what it is.
- */
-function storedFileName(
-  filename: string | undefined,
-  declared: string | undefined,
-): { name: string; display: string; mimeType: (buf: Buffer) => string } {
-  const display = basename((filename ?? "").replace(/\\/g, "/")).trim() || "file";
-  let safe = display
-    .replace(/[^A-Za-z0-9._-]+/g, "_")
-    .replace(/^[._]+/, "")
-    .slice(-80);
-  if (!safe) safe = "file";
-  if (!extname(safe)) {
-    const ext = extFromMediaType(declared, "");
-    if (/^\.[a-z0-9]+$/.test(ext)) safe += ext;
-  }
-  return {
-    name: `${nanoid(8)}-${safe}`,
-    display,
-    // Name before declared type, for the same `.ts` → `video/mp2t` reason.
-    mimeType: (buf) =>
-      sniffMediaType(buf) ??
-      mediaTypeFromPath(safe) ??
-      (declared && !declared.startsWith("video/") ? declared : undefined) ??
-      "application/octet-stream",
-  };
-}
-
-/** Only keep a positive integer dimension (`ImageRefSchema` is strict, and the transcript is read through it). */
-function posInt(v: unknown): number | undefined {
-  return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined;
-}
-
 export function registerAssetRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
 
@@ -147,68 +40,7 @@ export function registerAssetRoutes(app: FastifyInstance): void {
       const body = parseBody(req, UploadBody);
       await chatOr404(store, req.params.id);
 
-      let mime = body.mimeType;
-      let b64 = body.data;
-      const dataUrl = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(body.data);
-      if (dataUrl) {
-        mime = mime ?? dataUrl[1] ?? undefined;
-        b64 = dataUrl[3]!;
-      }
-
-      const buf = Buffer.from(b64, "base64");
-      if (buf.length === 0) throw new ValidationError("empty file");
-      if (buf.length > MAX_UPLOAD_BYTES) {
-        throw new FileTooLargeError(`file too large (max ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB)`);
-      }
-
-      // Anything that isn't a picture is a FILE the agent will read by path.
-      // Decided before the image path below, which would otherwise name a
-      // `notes.md` with no declared type `<id>.png`.
-      const { filename } = body;
-      if (!isImageUpload(buf, mime, filename)) {
-        const file = storedFileName(filename, mime);
-        const relPath = await store.writeChatAsset(req.params.id, file.name, buf);
-        const ref: ImageRef = {
-          id: nanoid(),
-          path: relPath,
-          mimeType: file.mimeType(buf),
-          // The original name, which is what the chip shows and what the
-          // model is told — the stored name carries an id prefix.
-          alt: body.alt ?? file.display,
-        };
-        return reply.code(201).send(ref);
-      }
-
-      // Prefer the declared type's canonical extension; fall back to the
-      // uploaded filename's, then to .png (this route is the composer's paste
-      // path, so an image is the overwhelmingly likely truth).
-      const ext = extFromMediaType(
-        mime,
-        filename ? extname(filename).toLowerCase() : ".png",
-      );
-      const safeExt = /^\.[a-z0-9]+$/.test(ext) ? ext : ".png";
-      mime = mime ?? mediaTypeFromName(safeExt);
-
-      // The bytes get the final say on type and size. A composer paste carries
-      // whatever the OS clipboard claimed, and a drop carries whatever the
-      // filename implied — both are routinely wrong, and a wrong content-type
-      // is a picture the browser refuses to paint.
-      const sniffed = identifyMedia(buf, mime);
-      const realExt = extFromMediaType(sniffed.mimeType, safeExt);
-      const name = `${nanoid()}${/^\.[a-z0-9]+$/.test(realExt) ? realExt : safeExt}`;
-      const relPath = await store.writeChatAsset(req.params.id, name, buf);
-
-      const ref: ImageRef = {
-        id: nanoid(),
-        path: relPath,
-        mimeType: sniffed.mimeType,
-        alt: body.alt,
-        // A caller-supplied dimension wins: the composer measures the decoded
-        // image, which is authoritative for formats this can't parse.
-        width: posInt(body.width) ?? sniffed.width,
-        height: posInt(body.height) ?? sniffed.height,
-      };
-      return reply.code(201).send(ref);
+      return reply.code(201).send(await storeUpload(store, req.params.id, body));
     },
   );
 
@@ -227,34 +59,16 @@ export function registerAssetRoutes(app: FastifyInstance): void {
         if (expiredAt !== null) throw new HttpError(410, "expired", { detail: { expiredAt } });
         throw new HttpError(404, "not found");
       }
-      // Advertised unconditionally: a browser decides whether to seek by looking
-      // for this on the FIRST (rangeless) response, so omitting it here means it
-      // never asks for a range at all.
-      reply.header("accept-ranges", "bytes");
-
-      const range = parseByteRange(req.headers.range, info.size);
-      if (range === "unsatisfiable") {
-        reply.header("content-range", `bytes */${info.size}`);
-        return reply.code(416).send();
-      }
-      const stream = store.openChatAsset(
-        req.params.id,
-        req.params.name,
-        range ?? undefined,
-      );
-      // Raced with a delete between the stat and the open. Before the headers
-      // below: they made this answer an image, which a JSON error cannot be, so
-      // it came out a 500 that the browser was told to keep for a year.
-      if (!stream) throw new HttpError(404, "not found");
-      reply.header("content-type", mediaTypeFromName(req.params.name));
-      reply.header("cache-control", "private, max-age=31536000, immutable");
-      if (range) {
-        reply.header("content-range", `bytes ${range.start}-${range.end}/${info.size}`);
-        reply.header("content-length", String(range.end - range.start + 1));
-        return reply.code(206).send(stream);
-      }
-      reply.header("content-length", String(info.size));
-      return reply.send(stream);
+      return sendRanged(reply, req.headers.range, info.size, (range) => {
+        const stream = store.openChatAsset(req.params.id, req.params.name, range);
+        // Raced with a delete between the stat and the open. Before the headers
+        // below: they made this answer an image, which a JSON error cannot be, so
+        // it came out a 500 that the browser was told to keep for a year.
+        if (!stream) throw new HttpError(404, "not found");
+        reply.header("content-type", mediaTypeFromName(req.params.name));
+        reply.header("cache-control", "private, max-age=31536000, immutable");
+        return stream;
+      });
     },
   );
 
@@ -275,22 +89,7 @@ export function registerAssetRoutes(app: FastifyInstance): void {
   app.get<{ Params: { id: string } }>("/api/chats/:id/media", async (req) => {
     await chatOr404(store, req.params.id);
 
-    // `scanMessages`, NOT `readMessages`: the gallery is the WHOLE transcript,
-    // and zod is 77% of the cost of reading one (343ms of validation on an
-    // 8,235-row chat, on the main thread). This reads six fields per row and
-    // `collectChatMedia` narrows every one of them itself, so validating the
-    // discriminated union first would buy nothing and stall the event loop —
-    // the same trade the WorktreeDetector already made.
-    //
-    // Filtering by kind first means the heavy rows a transcript is mostly made
-    // of (assistant prose, system payloads) are skipped without being touched.
-    const rows: MediaScanRow[] = [];
-    await store.scanMessages(req.params.id, (row) => {
-      if (MEDIA_ROW_KINDS.has(String(row.kind))) rows.push(row);
-    });
-    // The same function the client runs over its window, so the two cannot
-    // disagree about what counts as an image.
-    return { items: collectChatMedia(rows) };
+    return { items: await chatMedia(store, req.params.id) };
   });
 
   /**
@@ -338,20 +137,7 @@ export function registerAssetRoutes(app: FastifyInstance): void {
       // working-tree path whose bytes are rewritten every time the agent re-runs
       // its script. Caching it hard would pin the FIRST chart forever.
       reply.header("cache-control", "private, no-cache");
-      reply.header("accept-ranges", "bytes");
-
-      const range = parseByteRange(req.headers.range, found.size);
-      if (range === "unsatisfiable") {
-        reply.header("content-range", `bytes */${found.size}`);
-        return reply.code(416).send();
-      }
-      if (range) {
-        reply.header("content-range", `bytes ${range.start}-${range.end}/${found.size}`);
-        reply.header("content-length", String(range.end - range.start + 1));
-        return reply.code(206).send(openFsAsset(found.path, range));
-      }
-      reply.header("content-length", String(found.size));
-      return reply.send(openFsAsset(found.path));
+      return sendRanged(reply, req.headers.range, found.size, (range) => openFsAsset(found.path, range));
     },
   );
 }

@@ -3,7 +3,8 @@ import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Project } from "@dispatch/shared";
-import { probePath, inferProjectsRoot } from "./fs.js";
+import { inferProjectsRoot } from "./fs-roots.js";
+import { probePath } from "./path-probe.js";
 
 let dir: string;
 
