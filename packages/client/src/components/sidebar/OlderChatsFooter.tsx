@@ -24,10 +24,15 @@ export function OlderChatsFooter({ projectId }: { projectId: string | null }) {
       disabled={loading}
       onClick={() => {
         setLoading(true);
-        // No catch-and-report: the footer simply stays, which is the honest
+        // Caught, not reported: the footer simply stays, which is the honest
         // outcome of a failed load and re-offers the action. A notice for a
         // read that can be retried by clicking again is noise.
-        void loadOlderChats(projectId).finally(() => setLoading(false));
+        //
+        // Without the catch the rejection went to the server log as a crash of
+        // this page, on top of the failed request logged there already.
+        void loadOlderChats(projectId)
+          .catch(() => {})
+          .finally(() => setLoading(false));
       }}
       className="w-full justify-start px-2.5 text-xs !text-faint hover:!text-primary"
     >
