@@ -14,7 +14,7 @@ import {
   type ModeCatalogEntry, type ModeConfig, type PermissionMode,
 } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
-import { modesApi } from "../../../lib/modesApi.js";
+import { api } from "../../../lib/api.js";
 import { useNotices } from "../../../stores/notices.js";
 import { useReadOnly } from "../../../stores/auth.js";
 import { useConfig } from "../../../stores/config.js";
@@ -89,14 +89,14 @@ export function ModeEditor({
   const save = () =>
     run(
       () => {
-        if (entry) return modesApi.update(entry.mode.id, modeEdit(before, patch), entry.home === "project" ? entry.mode.projectId : undefined);
+        if (entry) return api.modes.update(entry.mode.id, modeEdit(before, patch), entry.home === "project" ? entry.mode.projectId : undefined);
         const { id: _id, scope: _scope, pluginId: _plugin, ...fresh } = mode;
-        return modesApi.create({ ...fresh, name: fresh.name.trim() });
+        return api.modes.create({ ...fresh, name: fresh.name.trim() });
       },
       entry ? `Saved ${mode.name}` : `Created ${mode.name.trim()}`,
     );
   const remove = () =>
-    entry && run(() => modesApi.remove(entry.mode.id, entry.home === "project" ? entry.mode.projectId : undefined), `Deleted ${title}`);
+    entry && run(() => api.modes.remove(entry.mode.id, entry.home === "project" ? entry.mode.projectId : undefined), `Deleted ${title}`);
 
   const gap = shellGap(mode);
   const moot = NEVER_ASK_MOOT[mode.permissionMode];

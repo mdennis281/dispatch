@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api.js";
-import { modesApi } from "../lib/modesApi.js";
 import { useLayout } from "./layout.js";
 import { openPermissions, usePermissions } from "./permissions.js";
 import { useView } from "./view.js";
@@ -14,7 +13,7 @@ beforeEach(() => {
   vi.spyOn(api.settings, "get").mockImplementation(() => slowly(() => ({ autoAllowTools: server }) as Settings));
   vi.spyOn(api.settings, "setAutoAllowTools").mockImplementation((tools) =>
     slowly(() => ({ autoAllowTools: (server = tools ?? []) }) as Settings));
-  vi.spyOn(modesApi, "catalog").mockImplementation(() => slowly(() => []));
+  vi.spyOn(api.modes, "catalog").mockImplementation(() => slowly(() => []));
   vi.spyOn(api.plugins, "list").mockResolvedValue([{ id: "remote-host", tools: ["fetch"] }, { id: "quiet" }] as Awaited<ReturnType<typeof api.plugins.list>>);
 });
 afterEach(async () => {
@@ -51,7 +50,7 @@ describe("opening the Permissions page", () => {
 it("reads once for the three sections that ask as they mount", async () => {
   const { load } = usePermissions.getState();
   await Promise.all([load(), load(), load()]);
-  expect(modesApi.catalog).toHaveBeenCalledTimes(1);
+  expect(api.modes.catalog).toHaveBeenCalledTimes(1);
   expect(usePermissions.getState().pluginTools).toEqual(["mcp__dispatch-plugin-remote-host__fetch"]);
 });
 

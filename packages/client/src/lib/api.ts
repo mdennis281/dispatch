@@ -25,6 +25,7 @@ import { plugins, pluginCatalogs, mcp } from "./api/plugins.js";
 import { sshKeys, secrets } from "./api/secrets.js";
 import { shutdown, restart, update, scheduler, restartResume, debugTrace } from "./api/server.js";
 import { home, usage, metrics, growth } from "./api/metrics.js";
+import { logs } from "./api/logs.js";
 
 export { ApiError } from "./apiError.js";
 export { request } from "./api/http.js";
@@ -44,6 +45,7 @@ export type {
 export { gitFileRawUrl } from "./api/git.js";
 export type { ProjectProcess, KillResult } from "./api/processes.js";
 export type { UsageTarget } from "./api/metrics.js";
+export type { LogQuery, LogPageResponse } from "./api/logs.js";
 
 /** The typed REST surface, grouped by resource. */
 export const api = {
@@ -96,6 +98,7 @@ export const api = {
   metrics,
   resources,
   growth,
+  logs,
 };
 
 export type Api = typeof api;

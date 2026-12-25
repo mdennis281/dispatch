@@ -4,7 +4,7 @@
  */
 import type { LogError, LogLevel, LogLevelState, LogRecord } from "@dispatch/shared";
 import type { Tone } from "../../ui/Chip.js";
-import type { LogQuery } from "../../../lib/logsApi.js";
+import type { LogQuery } from "../../../lib/api.js";
 
 /**
  * Owner only, as on the server (routes/logs.ts). With auth off the install is
