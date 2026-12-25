@@ -81,8 +81,6 @@
   screen:
     - - paragraph: Message agent — Ctrl+↵ to send
     + - paragraph
-    - - button "Send" [disabled]
-    + - button "Send"
 
 ## type and click Send in one breath
   ws {"type":"send-message","chatId":"chat_alpha","text":"by button","effort":"high","sendMode":"steer","clientId":"send-2"}
@@ -93,8 +91,6 @@
   screen:
     - - paragraph
     + - paragraph: Message agent — Ctrl+↵ to send
-    - - button "Send"
-    + - button "Send" [disabled]
 
 ## Ctrl+Shift+Enter just sends when idle
   ws {"type":"send-message","chatId":"chat_alpha","text":"idle interrupt chord","effort":"high","sendMode":"steer","clientId":"send-3"}
