@@ -6,7 +6,7 @@
  * survives rotation, and the override file the server polls.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOG_LEVEL_OVERRIDE_FILE, SERVER_LOG_FILE, type LogRecord } from "@dispatch/shared";
@@ -20,6 +20,7 @@ import {
   stableRoot,
   writeLevelOverride,
 } from "./logs.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 let dir: string;
 const T0 = Date.parse("2026-12-23T10:00:00.000Z");
@@ -33,7 +34,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "cm-logread-"));
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("readLogRecords", () => {

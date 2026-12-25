@@ -7,13 +7,14 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { addPlugin, readPluginEntries, setPluginEnabled, setPluginSource, removePlugin, withoutCredentials } from "./plugins.js";
 import { checkPluginUpdates, purgePluginData, updatePlugins } from "./plugin-lifecycle.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 let root: string;
 let configDir: string;
@@ -45,7 +46,7 @@ beforeEach(async () => {
   git(work, "checkout", "-q", "-b", "main");
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 describe("add records where a plugin came from", () => {

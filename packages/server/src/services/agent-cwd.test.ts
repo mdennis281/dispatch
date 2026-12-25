@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import {
   findWorktreeRoot,
   type AgentCwdTrackerDeps,
 } from "./agent-cwd.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* The two worktrees from the 2026-08-07 incident, as bare paths.
  *
@@ -52,15 +53,19 @@ const bash = (thread: string, cwd: string) => ({
 });
 
 describe("findWorktreeRoot", () => {
+  let base: string;
+  beforeEach(async () => {
+    base = await mkdtemp(join(tmpdir(), "dispatch-cwd-"));
+  });
+  afterEach(() => removeTemp(base));
+
   it("stops at a `.git` DIRECTORY — the primary checkout", async () => {
-    const base = await mkdtemp(join(tmpdir(), "dispatch-cwd-"));
     await mkdir(join(base, ".git"), { recursive: true });
     await mkdir(join(base, "packages", "server"), { recursive: true });
     expect(await findWorktreeRoot(join(base, "packages", "server"))).toBe(base);
   });
 
   it("stops at a `.git` FILE — a linked worktree, which is the case that matters", async () => {
-    const base = await mkdtemp(join(tmpdir(), "dispatch-cwd-"));
     await mkdir(join(base, ".git"), { recursive: true });
     const wt = join(base, "wt", "feat-x");
     await mkdir(join(wt, "src"), { recursive: true });
@@ -69,7 +74,6 @@ describe("findWorktreeRoot", () => {
   });
 
   it("returns null outside any repo rather than walking to the drive root", async () => {
-    const base = await mkdtemp(join(tmpdir(), "dispatch-cwd-"));
     expect(await findWorktreeRoot(base)).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 /**
  * `versionOf` shells out to `claude --version`. We stub child_process so the
@@ -47,7 +48,10 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "cm-home-"));
   versions.clear();
 });
-afterEach(() => versions.clear());
+afterEach(async () => {
+  versions.clear();
+  await Promise.all([removeTemp(dir), removeTemp(home)]);
+});
 
 describe("bundledVersion", () => {
   it("reads claudeCodeVersion off the installed SDK", () => {

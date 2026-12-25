@@ -1,16 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { transferClaudeSession } from "./account.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 let home: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "dispatch-claude-acct-"));
 });
 afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
+  await removeTemp(home);
 });
 
 describe("transferClaudeSession", () => {

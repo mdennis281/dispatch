@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { mkdtempSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AcpHarness, ollamaHost } from "./index.js";
 import type { HarnessEvent } from "@dispatch/shared";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 /**
  * END-TO-END against a REAL agent and a REAL model.
@@ -97,7 +98,7 @@ describe.skipIf(!LIVE)("ACP harness against a live agent", () => {
       const end = events.at(-1) as { type: string; ok: boolean };
       expect(end).toMatchObject({ type: "turn-end", ok: true });
 
-      rmSync(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     },
   );
 });

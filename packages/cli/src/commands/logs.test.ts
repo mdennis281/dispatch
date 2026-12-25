@@ -3,12 +3,13 @@
  * as a bare boolean (the flag was never registered as taking a value) and so
  * refused every filter it advertised — the reader's own tests could not see it.
  */
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOG_LEVEL_OVERRIDE_FILE, SERVER_LOG_FILE, type LogRecord } from "@dispatch/shared";
 import { runLogsCommand } from "./logs.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 let dir: string;
 let out: string;
@@ -34,7 +35,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("dispatch logs", () => {

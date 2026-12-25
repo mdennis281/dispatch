@@ -266,11 +266,11 @@ export default defineConfig(
   // Windows holds a folder for a moment after the test is done with it, and a
   // clean-up that throws fails a test that passed. 200 of them tried only once.
   {
-    files: ["packages/server/src/**/*.test.ts"],
+    files: ["packages/server/src/**/*.test.ts", "packages/cli/src/**/*.test.ts", "packages/plugins/*/src/**/*.test.ts"],
     rules: {
       "no-restricted-syntax": ["error", {
         selector: "CallExpression[callee.name=/^rm(Sync)?$/] > ObjectExpression > Property[key.name='recursive']",
-        message: "Use removeTemp from temp.testkit.ts: it waits for Windows to let go of the folder.",
+        message: "Use removeTemp from packages/server/src/temp.testkit.ts: it waits for Windows to let go of the folder.",
       }],
     },
   },

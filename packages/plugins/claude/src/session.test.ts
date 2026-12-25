@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isConversationGone, type HarnessEvent, type HarnessSessionSpec } from "@dispatch/shared";
 import { ClaudeSession } from "./session.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 const SPEC: HarnessSessionSpec = {
   permissionMode: "bypassPermissions",
@@ -293,7 +294,7 @@ describe("ClaudeSession parity with the broker's direct loop", () => {
       },
     });
     await s.dispose();
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   it("keeps a text-only message a plain string", async () => {

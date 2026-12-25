@@ -5,7 +5,7 @@
  * comments intact, and that we never write a manifest the server can't load.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseDocument } from "yaml";
@@ -19,6 +19,7 @@ import {
   setServerEnabled,
 } from "./mcp.js";
 import { CmError, resolveProjectPaths } from "./manifest.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 let dir: string;
 
@@ -26,7 +27,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "cm-mcp-"));
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 /** Write a `.dispatch/project.yaml` with the given body. */

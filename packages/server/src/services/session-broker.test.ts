@@ -1615,6 +1615,7 @@ describe("SessionBroker — permissions", () => {
   describe("requestSecret", () => {
     async function withSecrets() {
       const dir = await mkdtemp(join(tmpdir(), "cm-secrets-"));
+      tempDirs.push(dir);
       const secrets = new SecretsService({ configDir: dir, protector: plainKeyProtector });
       const refresher = { lastReport: vi.fn(() => undefined), refresh: vi.fn(async () => EMPTY_REFRESH_REPORT) };
       const broker = makeBroker(makeFakeQuery(() => [resultMsg()]).fn, 6, {

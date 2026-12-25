@@ -2,12 +2,14 @@ import { mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verify } from "@node-rs/argon2";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { resetOwner } from "./auth.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 describe("local owner recovery", () => {
   it("rehashes the owner password, clears TOTP, and revokes every session", async () => {
     const dir = await mkdtemp(join(tmpdir(), "dispatch-auth-reset-"));
+    onTestFinished(() => removeTemp(dir));
     await writeFile(join(dir, "auth.json"), JSON.stringify({ version: 1, users: [
       { username: "owner", owner: true, password: { hash: "old" }, totp: { secret: "secret" } },
       { username: "member", owner: false },
@@ -40,6 +42,7 @@ describe("local owner recovery", () => {
 
   it("refuses recovery while the owning Dispatch process is live", async () => {
     const dir = await mkdtemp(join(tmpdir(), "dispatch-auth-live-"));
+    onTestFinished(() => removeTemp(dir));
     await writeFile(join(dir, "auth-recovery.lock"), JSON.stringify({ pid: process.pid }));
     await expect(resetOwner(dir, dir, "a sufficiently long new password")).rejects.toThrow("still running");
   });

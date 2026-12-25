@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { withFileLock } from "./file-lock.js";
+import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 const busy = () => new Error("busy");
 let dir: string;
@@ -13,7 +14,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "file-lock-"));
   file = join(dir, "data.json");
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => removeTemp(dir));
 
 const exists = (p: string) => stat(p).then(() => true, () => false);
 
