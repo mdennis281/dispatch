@@ -21,6 +21,9 @@ class FakeAgent {
   killed = false;
   /** Requests answered with an error, by method. */
   readonly refusals: Record<string, { code?: number; message?: string; data?: unknown }> = {};
+  /** The request the process exits on instead of answering. */
+  exitsOn?: string;
+  private exit?: (code: number | null) => void;
   /** Called for each request the adapter makes; return a result or undefined. */
   onRequest?: (method: string, params: Record<string, unknown>, id: number | string) => unknown;
 
@@ -46,7 +49,9 @@ class FakeAgent {
       kill(): void {
         self.killed = true;
       },
-      on(): void {},
+      on(event: string, cb: (code: number | null) => void): void {
+        if (event === "exit") self.exit = cb;
+      },
     };
   }
 
@@ -54,6 +59,7 @@ class FakeAgent {
     const { id, method } = frame as { id?: number | string; method?: string };
     if (id === undefined || !method) return;
     const params = (frame.params ?? {}) as Record<string, unknown>;
+    if (method === this.exitsOn) return void setTimeout(() => this.exit?.(1));
     const error = this.refusals[method];
     if (error) return void this.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, error }) + "\n");
     let result = this.onRequest?.(method, params, id);
@@ -161,6 +167,15 @@ describe("AcpSession when its session cannot be opened", () => {
     expect(isConversationGone(died())).toBe(false);
     expect(events).toEqual([]);
     expect(agent.killed).toBe(true);
+  });
+
+  it.each(["initialize", "session/new", "session/set_mode"])("dies with the reason when the agent exits during %s", async (method) => {
+    const { agent, session, events, died, drain } = build();
+    agent.exitsOn = method;
+    session.send({ text: "one" });
+    await drain();
+    expect(died()?.message).toBe("acp agent exited (code 1)");
+    expect(events).toEqual([]);
   });
 
   // goose 1.51.0's own words, for a session it has no transcript of.

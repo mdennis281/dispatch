@@ -188,10 +188,6 @@ export class AcpSession implements HarnessSession {
 
     this.unsubscribes.push(this.conn.onNotify((f) => this.onNotify(f)));
     this.unsubscribes.push(this.conn.onRequest((r) => this.onAgentRequest(r)));
-    this.conn.events.once("close", (err: Error) => {
-      if (!this.disposed) this.fail(err);
-      this.end();
-    });
 
     const mcpServers = toAcpMcpServers(this.spec);
 
@@ -225,6 +221,13 @@ export class AcpSession implements HarnessSession {
       ...(this.model ? { model: this.model } : {}),
       permissionMode: this.mode,
       ...(this.window() !== undefined ? { contextWindow: this.window() } : {}),
+    });
+
+    // Only now: an exit while it opens also rejects the call above, and ending
+    // the stream here first threw away the reason `die` was about to give.
+    this.conn.events.once("close", (err: Error) => {
+      if (!this.disposed) this.fail(err);
+      this.end();
     });
 
     void this.flush().catch((err) => this.fail(err));
