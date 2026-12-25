@@ -1828,21 +1828,20 @@ export class PluginService implements PluginContributionSource {
   async handle(id: string, rest: string, req: FastifyRequest, reply: FastifyReply): Promise<unknown> {
     const rec = this.records.get(id);
     if (!rec || !rec.enabled || !rec.manifest || rec.incompatible) {
-      return reply.code(404).send({ error: `no plugin "${id}" is enabled` });
+      throw new HttpError(404, `no plugin "${id}" is enabled`);
     }
     if (rec.phase === "pending" || rec.phase === "activating") {
       // Still coming up: the client should retry, not conclude the route is gone.
-      return reply.code(503).header("retry-after", "2").send({ error: `plugin "${id}" is activating` });
+      reply.header("retry-after", "2");
+      throw new HttpError(503, `plugin "${id}" is activating`);
     }
     if (rec.phase === "blocked") {
-      return reply.code(404).send({ error: `plugin "${id}" is blocked: ${rec.blockedReason ?? "a dependency is missing"}` });
+      throw new HttpError(404, `plugin "${id}" is blocked: ${rec.blockedReason ?? "a dependency is missing"}`);
     }
-    if (rec.phase !== "active" || !rec.owned) {
-      return reply.code(404).send({ error: `plugin "${id}" is not active` });
-    }
+    if (rec.phase !== "active" || !rec.owned) throw new HttpError(404, `plugin "${id}" is not active`);
     const path = `/${rest.replace(/^\/+/, "")}`;
     const hit = rec.owned.routes.find(req.method as Parameters<OwnedResources["routes"]["find"]>[0], path);
-    if (!hit) return reply.code(404).send({ error: `no ${req.method} ${path} in plugin "${id}"` });
+    if (!hit) throw new HttpError(404, `no ${req.method} ${path} in plugin "${id}"`);
     // The table's params replace the wildcard's (`{ id, "*": … }`): a plugin
     // handler wrote `:chatId`, and that is what it should read back.
     (req as { params: unknown }).params = hit.params;
