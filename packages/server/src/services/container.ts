@@ -388,7 +388,7 @@ export function createServices(
     git: () => git,
     plugins: () => plugins,
   });
-  const { metrics, metricsBackfill, tokens, tokenBackfill, limits, limitSampler, metricsReader } = wireUsage({
+  const { metrics, metricsBackfill, tokens, tokenBackfill, limits, limitSampler, metricsReader, prFlow } = wireUsage({
     store, bus, harnesses, overrides,
   });
   const {
@@ -500,8 +500,8 @@ export function createServices(
     store, bus, harnesses, logins, broker, chatProcesses, overrides,
     ensureSession: openSession,
   });
-  const { prReviewWatcher } = wirePullRequests({
-    store, bus, github, prRegistry, broker, overrides, launchTask,
+  const { prReviewWatcher, prFlowCollector } = wirePullRequests({
+    store, bus, github, prRegistry, broker, overrides, launchTask, prFlow,
     ensureSession: openSession,
   });
   const { issueWatcher, scheduleRunner } = wireUnattended({
@@ -557,7 +557,7 @@ export function createServices(
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
     limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, prRegistry, mcpPlacement,
     refreshKnownChats, procTableReader, tokenBackfill, pluginCleanups, pluginShared,
-    terminalExitNotices,
+    terminalExitNotices, prFlowCollector,
   });
 
   const services: Services = {

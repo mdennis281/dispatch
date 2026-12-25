@@ -1241,6 +1241,11 @@ export class GitHubService {
     return (res.stdout ?? "").trim();
   }
 
+  /** A read-only GraphQL query, answered whole: `errors` are the caller's to judge. */
+  async graphql<T>(query: string): Promise<T | null> {
+    return this.ghJson<T>(["api", "graphql", "-f", `query=${query}`], { allowFail: true });
+  }
+
   /** Run gh and JSON.parse stdout (null when empty). */
   private async ghJson<T>(
     args: string[],

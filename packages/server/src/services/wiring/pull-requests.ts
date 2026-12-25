@@ -6,6 +6,8 @@
  */
 import type { ServiceOverrides, Services } from "../container.js";
 import { discoverOpenPrs, reviewPolicyFor } from "../pr-review-hooks.js";
+import { PrFlowCollector } from "../pr-flow.js";
+import type { PrFlowLedger } from "../pr-flow-ledger.js";
 import { PrReviewWatcher } from "../pr-review-watcher.js";
 import { spawnReviewer, type LaunchTask } from "../unattended-chats.js";
 
@@ -13,11 +15,12 @@ export type PullRequestWiringDeps = Pick<Services, "store" | "bus" | "github" | 
   overrides: Pick<ServiceOverrides, "prReviewWatcher">;
   ensureSession: (chatId: string) => Promise<unknown>;
   launchTask: LaunchTask;
+  prFlow: PrFlowLedger;
 };
 
 export function wirePullRequests(
-  { store, bus, github, prRegistry, broker, overrides, ensureSession, launchTask }: PullRequestWiringDeps,
-): Pick<Services, "prReviewWatcher"> {
+  { store, bus, github, prRegistry, broker, overrides, ensureSession, launchTask, prFlow }: PullRequestWiringDeps,
+): Pick<Services, "prReviewWatcher"> & { prFlowCollector: PrFlowCollector } {
   // Review activity → the Attention Queue, and a nudge for the chat that OWNS the
   // PR. `watch_pr` only notices while an agent keeps calling it; the run that
   // motivated this stopped calling after one "no CI checks configured" reply and
@@ -56,5 +59,11 @@ export function wirePullRequests(
         spawn: (input) => spawnReviewer({ store, launchTask }, input),
       },
     });
-  return { prReviewWatcher };
+  const prFlowCollector = new PrFlowCollector({
+    store,
+    bus,
+    ledger: prFlow,
+    graphql: (query) => github.graphql(query),
+  });
+  return { prReviewWatcher, prFlowCollector };
 }

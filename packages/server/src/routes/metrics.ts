@@ -32,6 +32,10 @@
  *
  *   POST /api/metrics/limits → LimitReport
  *
+ * And how long merged PRs took, stage by stage:
+ *
+ *   POST /api/metrics/pr-flow → PrFlowReport
+ *
  * That one STREAMS. It walks the project's git history on every call — no
  * cache, by design (see `shared/growth.ts`) — and a long history takes long
  * enough that a bare pending request reads as a hung page. So the response is
@@ -72,6 +76,7 @@ import {
   MetricSpanFilterSchema,
   MetricSpanQuerySchema,
   LimitQuerySchema,
+  PrFlowQuerySchema,
   TokenQuerySchema,
   type LimitReport,
 } from "@dispatch/shared";
@@ -229,6 +234,10 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
     // function, and a function can't cross to the worker.
     const settings = await store.settingsOrNull();
     return answer(req, reply, "tokens", { query, settings });
+  });
+
+  app.post("/api/metrics/pr-flow", async (req, reply) => {
+    return answer(req, reply, "prFlow", parseBody(req, PrFlowQuerySchema));
   });
 
   app.post("/api/metrics/series", async (req, reply) => {

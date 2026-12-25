@@ -7,6 +7,7 @@
  * says why where it stands, and container-wiring.test.ts pins those pairs.
  */
 import { logger } from "../../log.js";
+import type { PrFlowCollector } from "../pr-flow.js";
 import type { Store } from "../../store/index.js";
 import type { PluginCleanupQueue } from "../../plugins/cleanup.js";
 import type { PluginSharedStore } from "../../plugins/shared-state.js";
@@ -40,6 +41,7 @@ export type LifecycleDeps = Pick<
   /** Absent when the config has no directory to keep it in. */
   pluginShared: PluginSharedStore | undefined;
   terminalExitNotices: TerminalExitNotices;
+  prFlowCollector: PrFlowCollector;
 };
 
 /**
@@ -71,7 +73,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
     limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, prRegistry, mcpPlacement,
     refreshKnownChats, procTableReader, tokenBackfill, pluginCleanups, pluginShared,
-    terminalExitNotices,
+    terminalExitNotices, prFlowCollector,
   } = d;
   /** Retention sweep handle, armed in `start()` and cleared in `dispose()`. */
   let terminalSweep: ReturnType<typeof setInterval> | undefined;
@@ -313,6 +315,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // Every account's limit windows, on one schedule — which is also what
       // keeps the header meter's usage snapshots fresh (a missing token /
       // offline just yields an "unavailable" snapshot the meter hides on).
+      safeStart("prFlow", () => prFlowCollector.start());
       safeStart("limitSampler", () => limitSampler.start());
       // Release polling. A no-op unless this payload came from a release, and
       // its first check is deferred so an unreachable GitHub delays no boot.
@@ -517,6 +520,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       await finish("issueWatcher.drain", () => issueWatcher.drain());
       step("scheduleRunner.dispose", () => scheduleRunner.dispose());
       await finish("scheduleRunner.drain", () => scheduleRunner.drain());
+      step("prFlow.stop", () => prFlowCollector.stop());
       step("limitSampler.stop", () => limitSampler.stop());
       step("release.stop", () => release.stop());
       // An auto-update mid-copy finishes rather than leaving a half-renamed slot.

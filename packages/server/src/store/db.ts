@@ -30,6 +30,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { TRANSCRIPT_CLAIMS_DDL } from "./transcript-claims.js";
+import { PR_FLOW_DDL } from "./pr-flow.js";
 
 /** The database file, inside the STATE root. WAL adds `-wal` / `-shm` beside it. */
 export const STATE_DB_FILENAME = "state.db";
@@ -804,6 +805,7 @@ const MIGRATIONS: ReadonlyArray<string> = [
   END;
   `,
   TRANSCRIPT_CLAIMS_DDL, // 22 — see store/transcript-claims.ts
+  PR_FLOW_DDL, // 23 — see store/pr-flow.ts
 ];
 
 /** Schema version a database must be at for this build to use it. */
