@@ -1,0 +1,59 @@
+/** What `GET /api/prs` sends of a row: see shared/src/pr-roster.ts for why not all of it. */
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { FastifyInstance } from "fastify";
+import { PrRecordSchema } from "@dispatch/shared";
+import { buildApp } from "../app.js";
+import { EventBus } from "../bus.js";
+import { Store } from "../store/index.js";
+import { removeTemp } from "../temp.testkit.js";
+
+let dir: string;
+let app: FastifyInstance;
+let store: Store;
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "cm-prs-"));
+  store = new Store(join(dir, "data"), join(dir, "config"));
+  app = await buildApp({ store, bus: new EventBus(), config: {
+    port: 0, host: "127.0.0.1", dataDir: join(dir, "data"), configDir: join(dir, "config"),
+    maxActiveSessions: 1, idleSessionMinutes: 30,
+  } });
+});
+
+afterAll(async () => {
+  await app?.close();
+  await removeTemp(dir);
+});
+
+it("sends the threads still open and none of the poll's bookkeeping, and keeps all of it", async () => {
+  const { key, ...row } = PrRecordSchema.parse({
+    key: "o/r#5", repo: "o/r", number: 5, url: "u", title: "T", projectId: "p1", chatId: "c1",
+    firstSeenAt: 1, lastPolledAt: 2, lastChangedAt: 3, nextPollAt: 4, quietPolls: 5, watchedUntil: 6,
+    createdAt: "a", updatedAt: "b", mergedAt: "c", closedAt: "d", commentCount: 7, mergeStateStatus: "CLEAN",
+    threads: [
+      { id: "open", isResolved: false, body: "why?" },
+      { id: "resolved", isResolved: true, body: "long" },
+      { id: "outdated", isResolved: false, isOutdated: true, body: "long" },
+    ],
+    checks: [{ name: "ci", status: "completed", conclusion: "success" }],
+    reviewers: [{ login: "ann", state: "approved", submittedAt: "e" }],
+    reviewAgent: { chatId: "r1", requestedBy: "c1", rounds: 1 },
+  });
+  const stored = await store.upsertPrRecord(key, row);
+
+  const res = await app.inject({ method: "GET", url: "/api/prs" });
+
+  expect(res.json()).toEqual([{
+    key: "o/r#5", repo: "o/r", number: 5, url: "u", title: "T", projectId: "p1", chatId: "c1",
+    branch: "", baseBranch: "", state: "open", isDraft: false, hold: false, labels: [], mergeable: null, reviewDecision: null,
+    lastChangedAt: 3,
+    threads: [{ id: "open", isResolved: false, body: "why?" }],
+    checks: [{ name: "ci", status: "completed", conclusion: "success" }],
+    reviewers: [{ login: "ann", kind: "user", state: "approved" }],
+    reviewAgent: { chatId: "r1", rounds: 1 },
+  }]);
+  expect(await store.getPrRecord(key)).toEqual(stored);
+});

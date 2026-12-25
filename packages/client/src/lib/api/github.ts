@@ -3,6 +3,7 @@ import type {
   RegistryQuery,
   PRInfo,
   PrRecord,
+  PrRosterRow,
   WorkflowDef,
   WorkflowRun,
   WorkflowWithLastRun,
@@ -55,7 +56,7 @@ export const prs = {
    */
   list: (query: Partial<RegistryQuery> = {}) =>
     // Unchecked for its cost: see check.ts.
-    get<PrRecord[]>(`/api/prs${qs({ ...query })}`),
+    get<PrRosterRow[]>(`/api/prs${qs({ ...query })}`),
   /** Poll one PR now, rather than waiting out its adaptive cadence. */
   refresh: (key: string) => post<PrRecord>("/api/prs/refresh", { key }, PrRecordSchema),
 };

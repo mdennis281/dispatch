@@ -5,7 +5,7 @@ import type {
   Chat,
   ChatStatus,
   AgentActivity,
-  PrRecord,
+  PrRosterRow,
   WorkflowExemption,
 } from "@dispatch/shared";
 import {
@@ -439,7 +439,7 @@ function parentOf(chat: Chat, prOwners: ReadonlyMap<string, string>): string | n
  * The chat list is the gating fetch — if it failed there is no tree at all —
  * so the edge read off it cannot go missing that way.
  */
-function prOwnersOf(chats: Chat[], prsByKey: Record<string, PrRecord>): Map<string, string> {
+function prOwnersOf(chats: Chat[], prsByKey: Record<string, PrRosterRow>): Map<string, string> {
   const owners = new Map<string, string>();
   for (const chat of chats) {
     for (const ref of chat.prs ?? []) {
@@ -660,7 +660,7 @@ export interface ChatBranch {
 export function buildChatTree(
   chats: Chat[],
   sectionSince: Record<string, number>,
-  prsByKey: Record<string, PrRecord>,
+  prsByKey: Record<string, PrRosterRow>,
 ): ChatBranch[] {
   const at = (c: Chat) => sectionSince[c.id] ?? c.updatedAt ?? c.createdAt;
   const present = new Set(chats.map((c) => c.id));
