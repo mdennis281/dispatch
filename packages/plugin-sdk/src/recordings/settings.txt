@@ -1,0 +1,88 @@
+# without a schema
+t = createTestContext({ id: "me", capabilities: [], settings: { a: 1, nested: { x: 1 } } })
+- get
+    returns { a: 1, nested: { x: 1 } }
+- set one key
+    calls first({ a: 1, nested: { x: 1 }, b: 2 })
+    calls second({ a: 1, nested: { x: 1 }, b: 2 })
+    resolves { a: 1, nested: { x: 1 }, b: 2 } after 1 turns
+    t.settings.get() is now { a: 1, nested: { x: 1 }, b: 2 }
+- set a nested key
+    calls first({ a: 1, nested: { y: 2 }, b: 2 })
+    calls second({ a: 1, nested: { y: 2 }, b: 2 })
+    resolves { a: 1, nested: { y: 2 }, b: 2 } after 1 turns
+    t.settings.get() is now { a: 1, nested: { y: 2 }, b: 2 }
+- set what is already there: nobody is told
+    resolves { a: 1, nested: { y: 2 }, b: 2 } after 1 turns
+- set a key to null
+    calls first({ a: 1, nested: { y: 2 } })
+    calls second({ a: 1, nested: { y: 2 } })
+    resolves { a: 1, nested: { y: 2 } } after 1 turns
+    t.settings.get() is now { a: 1, nested: { y: 2 } }
+- set a key to undefined
+    calls first({ nested: { y: 2 } })
+    calls second({ nested: { y: 2 } })
+    resolves { nested: { y: 2 } } after 1 turns
+    t.settings.get() is now { nested: { y: 2 } }
+- set nothing
+    resolves { nested: { y: 2 } } after 1 turns
+- set not an object
+    resolves { nested: { y: 2 } } after 1 turns
+- the test sets: everybody is told, also of nothing new
+    calls first({ nested: { y: 2 } })
+    calls second({ nested: { y: 2 } })
+    returns undefined
+- both sides read one object
+    returns true
+- stop listening
+    returns true
+- stop listening again
+    returns false
+- the test sets once more
+    calls second({ z: 1 })
+    returns undefined
+    t.settings.get() is now { z: 1 }
+- set with a listener that adds another: it is told from the next time on
+    calls second({ z: 1, y: 1 })
+    resolves { z: 1, y: 1 } after 1 turns
+    t.settings.get() is now { z: 1, y: 1 }
+- the test sets with it
+    calls second({ y: 2 })
+    calls added while telling, 1({ y: 2 })
+    returns undefined
+    t.settings.get() is now { y: 2 }
+- a listener that throws
+    returns undefined
+- set with that one
+    calls second({ y: 2, q: 1 })
+    calls added while telling, 1({ y: 2, q: 1 })
+    calls added while telling, 2({ y: 2, q: 1 })
+    rejects Error: listener broke after 1 turns
+    t.settings.get() is now { y: 2, q: 1 }
+- the test sets with that one
+    calls second({ q: 2 })
+    calls added while telling, 1({ q: 2 })
+    calls added while telling, 2({ q: 2 })
+    throws Error: listener broke
+    t.settings.get() is now { q: 2 }
+
+# with a schema
+t2 = createTestContext({ id: "me", capabilities: [], settings: { url: 7, n: 1 }, settingsSchema: { type: "object", properties: { url: { type: "string" }, n: { type: "number", minimum: 0 } }, required: ["n"], additionalProperties: false } })
+- a value that fits
+    calls listener({ url: 7, n: 2 })
+    resolves { url: 7, n: 2 } after 1 turns
+    t2.settings.get() is now { url: 7, n: 2 }
+- a value that does not
+    rejects Error: settings for "me" do not match its schema — n: Invalid input: expected number, received string after 1 turns
+- several that do not
+    rejects Error: settings for "me" do not match its schema — n: Too small: expected number to be >=0; more: not a setting this plugin declares after 1 turns
+- removing a required key
+    rejects Error: settings for "me" do not match its schema — n: Invalid input: expected number, received undefined after 1 turns
+- repairing the one that was wrong before
+    calls listener({ url: "u", n: 2 })
+    resolves { url: "u", n: 2 } after 1 turns
+    t2.settings.get() is now { url: "u", n: 2 }
+- the test may set anything
+    calls listener({ n: "bad" })
+    returns undefined
+    t2.settings.get() is now { n: "bad" }

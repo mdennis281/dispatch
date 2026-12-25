@@ -1,0 +1,127 @@
+# requests the host refuses
+t = createTestContext({ id: "me", capabilities: ["approvals"] })
+- request("", { title: "t" })
+    rejects Error: approvals.request: chatId is required after 1 turns
+- request(5, { title: "t" })
+    rejects Error: approvals.request: chatId is required after 1 turns
+- request("c", undefined)
+    rejects Error: approvals.request: title is required after 1 turns
+- request("c", {})
+    rejects Error: approvals.request: title is required after 1 turns
+- request("c", { title: "  " })
+    rejects Error: approvals.request: title is required after 1 turns
+- request("c", { title: 5 })
+    rejects Error: approvals.request: title is required after 1 turns
+- request("c", { title: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (201 characters) })
+    rejects Error: approvals.request: title is over 200 characters after 1 turns
+- request("c", { title: "t", detail: 5 })
+    rejects Error: approvals.request: detail must be a string after 1 turns
+- request("c", { title: "t", detail: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (4001 characters) })
+    rejects Error: approvals.request: detail is over 4000 characters after 1 turns
+- request("c", { title: "t", command: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (8001 characters) })
+    rejects Error: approvals.request: command is over 8000 characters after 1 turns
+- request("c", { title: "t", cwd: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (1001 characters) })
+    rejects Error: approvals.request: cwd is over 1000 characters after 1 turns
+- request("c", { title: "t", machine: null })
+    rejects Error: approvals.request: machine must be a string after 1 turns
+- request("c", { title: "t", machine: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (201 characters) })
+    rejects Error: approvals.request: machine is over 200 characters after 1 turns
+- request("c", { title: "t", timeoutSeconds: 0 })
+    rejects Error: approvals.request: timeoutSeconds must be above 0 and at most 3600 after 1 turns
+- request("c", { title: "t", timeoutSeconds: -1 })
+    rejects Error: approvals.request: timeoutSeconds must be above 0 and at most 3600 after 1 turns
+- request("c", { title: "t", timeoutSeconds: NaN })
+    rejects Error: approvals.request: timeoutSeconds must be above 0 and at most 3600 after 1 turns
+- request("c", { title: "t", timeoutSeconds: Infinity })
+    rejects Error: approvals.request: timeoutSeconds must be above 0 and at most 3600 after 1 turns
+- request("c", { title: "t", timeoutSeconds: 1000000000 })
+    rejects Error: approvals.request: timeoutSeconds must be above 0 and at most 3600 after 1 turns
+- request("c", { title: "t", timeoutSeconds: "5" })
+    rejects Error: approvals.request: timeoutSeconds must be above 0 and at most 3600 after 1 turns
+
+# answers
+- everything exactly at its limit
+    reads approve
+    resolves "timeout" after 5 turns
+    t.approvals is now [{ chatId: "c", request: { title: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", detail: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (4000 characters), command: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (8000 characters), cwd: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (1000 characters), machine: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", timeoutSeconds: 3600 }, result: { decision: "timeout", at: 1700000000000 } }]
+- nobody answers
+    reads approve
+    resolves { decision: "timeout", at: 1700000000000 } after 4 turns
+    t.approvals is now [{ chatId: "c", request: { title: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", detail: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (4000 characters), command: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (8000 characters), cwd: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (1000 characters), machine: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", timeoutSeconds: 3600 }, result: { decision: "timeout", at: 1700000000000 } }, { chatId: "c", request: { title: " padded ", detail: "d", command: "ls", cwd: "/", machine: "m", timeoutSeconds: 5 }, result: { decision: "timeout", at: 1700000000000 } }]
+- already withdrawn
+    resolves { decision: "cancelled", at: 1700000000000 } after 1 turns
+- the test answers "approved"
+t2 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+    reads approve, approve
+    calls approve("c", { title: "t" })
+    resolves { decision: "approved", at: 1700000000000 } after 4 turns
+    t2.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
+- the test answers "denied"
+t3 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+    reads approve, approve
+    calls approve("c", { title: "t" })
+    resolves { decision: "denied", at: 1700000000000 } after 4 turns
+    t3.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "denied", at: 1700000000000 } }]
+- the test answers { decision: "approved", by: "Mo" }
+t4 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+    reads approve, approve
+    calls approve("c", { title: "t" })
+    resolves { decision: "approved", by: "Mo", at: 1700000000000 } after 4 turns
+    t4.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", by: "Mo", at: 1700000000000 } }]
+- the test answers { decision: "denied", by: "Mo" }
+t5 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+    reads approve, approve
+    calls approve("c", { title: "t" })
+    resolves { decision: "denied", by: "Mo", at: 1700000000000 } after 4 turns
+    t5.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "denied", by: "Mo", at: 1700000000000 } }]
+- the test answers { decision: "timeout", by: "Mo" }
+t6 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+    reads approve, approve
+    calls approve("c", { title: "t" })
+    resolves { decision: "timeout", at: 1700000000000 } after 4 turns
+    t6.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "timeout", at: 1700000000000 } }]
+- the test answers { decision: "approved", by: "" }
+t7 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+    reads approve, approve
+    calls approve("c", { title: "t" })
+    resolves { decision: "approved", at: 1700000000000 } after 4 turns
+    t7.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
+- the test answers { decision: "approved", extra: 1 }
+t8 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+    reads approve, approve
+    calls approve("c", { title: "t" })
+    resolves { decision: "approved", at: 1700000000000 } after 4 turns
+    t8.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
+- the test answers undefined
+t9 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+    reads approve, approve
+    calls approve("c", { title: "t" })
+    rejects TypeError: Cannot read properties of undefined (reading 'decision') after 4 turns
+    t9.approvals is now [{ chatId: "c", request: { title: "t" } }]
+- the test answers later
+t10 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
+    reads approve, approve
+    resolves { decision: "approved", at: 1700000000000 } after 5 turns
+    t10.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
+- the test's answer throws
+t11 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
+    reads approve, approve
+    rejects Error: no after 1 turns
+    t11.approvals is now [{ chatId: "c", request: { title: "t" } }]
+- the test's answer rejects
+t12 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
+    reads approve, approve
+    rejects Error: no after 4 turns
+    t12.approvals is now [{ chatId: "c", request: { title: "t" } }]
+
+# withdrawn while waiting
+t13 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
+- request
+    reads approve, approve
+    is still waiting
+    t13.approvals is now [{ chatId: "c", request: { title: "t", signal: signal } }]
+- abort
+    returns undefined
+    t13.approvals is now [{ chatId: "c", request: { title: "t", signal: signal(aborted: AbortError: This operation was aborted) } }]
+    resolves { decision: "cancelled", at: 1700000000000 } after 2 turns
+    t13.approvals is now [{ chatId: "c", request: { title: "t", signal: signal(aborted: AbortError: This operation was aborted) }, result: { decision: "cancelled", at: 1700000000000 } }]

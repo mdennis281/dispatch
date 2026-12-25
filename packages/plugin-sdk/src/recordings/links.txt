@@ -1,0 +1,52 @@
+# a plugin that uses others
+t = createTestContext({ id: "me", capabilities: ["kv"], name: "Me", version: "2.0.0", dependencies: { dep: { api: { 1: fn 1/1, 2: null } } }, optionalDependencies: ["dep"] })
+- get
+    made for { id: "me", name: "Me", version: "2.0.0", capabilities: ["kv"], signal: signal }
+    returns "function"
+- state
+    returns { id: "dep", uses: ["api@1", "api@2"], optional: true, state: "not-served", detail: "dep did not serve api@2" }
+- get one not declared
+    throws Error: "me" does not declare a dependency on "nope" in its plugin.yaml
+- lose
+    calls onLost()
+    resolves undefined after 5 turns
+- get afterwards
+    returns undefined
+t2 = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: { hi: fn hi/0 } } } } })
+- lose, the listener throws
+    rejects Error: listener broke after 5 turns
+- and is lost all the same
+    returns { id: "dep", uses: ["api@1"], optional: false, state: "disabled", detail: "dep is switched off" }
+- revoke
+t3 = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: {} } } } })
+    returns undefined
+t4 = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: {} } } } })
+- revoke does not tell a listener
+    returns undefined
+
+# a plugin others use
+t5 = createTestContext({ id: "me", capabilities: [], provides: { mine: [1] } })
+- serve
+    returns undefined
+    t5.served is now Map("mine@1" => fn (anonymous)/0)
+- callAs
+    reads name
+    calls factory({ id: "other", name: "other", version: "0.0.0", capabilities: [], signal: signal })
+    returns "hi"
+- callAs somebody in particular
+    reads name
+    calls factory({ id: "third", name: "Third", version: "3.0.0", capabilities: ["kv"], signal: signal })
+    returns "function"
+- callAs what is not served
+    reads name
+    throws Error: "me" does not serve mine@2
+- serve too late
+    throws Error: serve() is accepted only while activate() runs — mine@1 was not served
+- callAs once it is gone
+    reads name
+    throws Error: "me" does not serve mine@1 any more
+
+# under createTestHost
+- start
+    a got "from b", ctx has id, dir, version, instance, log, settings, projects, emit, dependencies
+    resolves undefined after 3 turns
