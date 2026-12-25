@@ -15,7 +15,8 @@
     "e2e": "playwright test",
     "e2e:smoke": "playwright test verify-smoke",
     "e2e:composer": "playwright test -c playwright.composer.config.ts --project=behaviour",
-    "e2e:composer-cost": "playwright test -c playwright.composer.config.ts --project=cost"
+    "e2e:composer-cost": "playwright test -c playwright.composer.config.ts --project=cost",
+    "e2e:sidebar": "playwright test -c playwright.sidebar.config.ts"
   },
   "dependencies": {
     "@dispatch/shared": "workspace:*",

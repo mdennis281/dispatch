@@ -407,24 +407,33 @@ describe("CodexStreamDecoder — usage, turns and errors", () => {
     expect(out).toEqual([{ type: "notice", level: "warn", text: "stream hiccup — retrying." }]);
   });
 
-  it("ends the turn on a non-retryable error", () => {
-    const d = decoder();
-    const out = d.decode(note("error", { willRetry: false, error: { message: "bad request" } }));
-    expect(out[0]).toMatchObject({ type: "turn-end", ok: false, subtype: "error", result: "bad request" });
+  /** What Codex sends for a turn that fails: the error, and milliseconds later the end of the turn. */
+  const failing = (d: ReturnType<typeof decoder>, error: Record<string, unknown>, repeated = true) => [
+    ...d.decode(note("error", { willRetry: false, error })),
+    ...d.decode(note("turn/completed", { turn: { id: "t1", status: "failed", durationMs: 40, items: [], ...(repeated ? { error } : {}) } })),
+  ];
+
+  it("ends a failed turn once, when Codex ends it, with the reason", () => {
+    const out = failing(decoder(), { message: "bad request" });
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ type: "turn-end", ok: false, subtype: "failed", result: "bad request", durationMs: 40 });
   });
 
-  it("flags a usage-limit error so the resume scheduler can arm", () => {
-    const d = decoder();
-    const out = d.decode(
-      note("error", {
-        willRetry: false,
-        error: { message: "You've used your weekly limit.", codexErrorInfo: "usageLimitExceeded" },
-      }),
-    );
+  it("flags a usage limit on that one end, so the resume scheduler can arm", () => {
+    const out = failing(decoder(), { message: "You've used your weekly limit.", codexErrorInfo: "usageLimitExceeded" });
+    expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({
       subtype: "usage_limit",
+      result: "You've used your weekly limit.",
       limit: { reason: "You've used your weekly limit." },
     });
+  });
+
+  it("takes the reason from the error when the end does not repeat it, and only for that turn", () => {
+    const d = decoder();
+    expect(failing(d, { message: "bad request" }, false)).toMatchObject([{ ok: false, result: "bad request" }]);
+    const [next] = d.decode(note("turn/completed", { turn: { id: "t2", status: "failed", items: [] } }));
+    expect(next).toMatchObject({ ok: false, result: undefined });
   });
 
   it("reports compaction from an app-server that only sends the old notification", () => {

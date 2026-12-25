@@ -1,0 +1,143 @@
+t = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- register nothing
+    throws Error: tools.register: a tool is an object
+- register null
+    throws Error: tools.register: a tool is an object
+- register a string
+    throws Error: tools.register: a tool is an object
+- register no name
+    throws Error: tools.register: name must match /^[a-z][a-z0-9_]*$/ (lower snake case)
+- register a bad name
+    throws Error: tools.register: name must match /^[a-z][a-z0-9_]*$/ (lower snake case)
+- register an empty name
+    throws Error: tools.register: name must match /^[a-z][a-z0-9_]*$/ (lower snake case)
+- register a name too long with the plugin's
+    throws Error: tools.register: "mcp__dispatch-plugin-me__abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" is 86 characters; the agent-facing name may be at most 64
+- register no description
+    throws Error: tools.register: ok needs a description
+- register a blank description
+    throws Error: tools.register: ok needs a description
+- register a description too long
+    throws Error: tools.register: ok's description is over 4000 characters
+- register no handler
+    throws Error: tools.register: ok needs a handler
+- register a schema that is no object
+    throws Error: tools.register: ok's inputSchema must be a JSON Schema with type "object"
+- register a null schema
+    throws Error: tools.register: ok's inputSchema must be a JSON Schema with type "object"
+- a name and a description exactly at their limits
+    returns 39
+- register
+    returns fn (anonymous)/0
+    t.tools.list() is now ["ok"]
+- register it again
+    throws Error: tools.register: "ok" is already registered; unregister it first
+- register one with a schema
+    returns fn (anonymous)/0
+    t.tools.list() is now ["another", "ok"]
+- get
+    returns { name: "ok", qualifiedName: "mcp__dispatch-plugin-me__ok", description: "Does it.", inputSchema: { type: "object", properties: {} } }
+- get one with a schema
+    returns { name: "another", qualifiedName: "mcp__dispatch-plugin-me__another", description: "Does it.", inputSchema: { type: "object", properties: { a: {} } } }
+- get one that is not there
+    returns undefined
+- call
+    calls handler({}, { chatId: "test-chat", signal: signal })
+    reads name
+    resolves { content: [{ type: "text", text: "done" }] } after 2 turns
+- call with arguments and a chat
+    calls handler({ a: 1 }, { chatId: "c1", signal: signal, extra: true })
+    reads name
+    resolves { content: [{ type: "text", text: "done" }] } after 2 turns
+- call one that is not there
+    resolves { content: [{ type: "text", text: "The tool nope is no longer available" }], isError: true } after 1 turns
+- unregister
+    returns undefined
+    t.tools.list() is now ["another"]
+- unregister again
+    returns undefined
+- register the name anew
+    returns undefined
+    t.tools.list() is now ["another", "ok"]
+- the first unregister leaves the new one
+    returns undefined
+
+# results, with a display name
+t2 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving nothing
+    reads name
+    resolves { content: [{ type: "text", text: "My Plugin: the tool returned neither a string nor { content: [...] }" }], isError: true } after 2 turns
+    t2.tools.list() is now ["x"]
+t3 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving a number
+    reads name
+    resolves { content: [{ type: "text", text: "My Plugin: the tool returned neither a string nor { content: [...] }" }], isError: true } after 2 turns
+    t3.tools.list() is now ["x"]
+t4 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving text content
+    reads name
+    resolves { content: [{ type: "text", text: "hi" }] } after 2 turns
+    t4.tools.list() is now ["x"]
+t5 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving an error result
+    reads name
+    resolves { content: [{ type: "text", text: "no" }], isError: true } after 2 turns
+    t5.tools.list() is now ["x"]
+t6 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving content it cannot show
+    reads name
+    resolves { content: [{ type: "text", text: "My Plugin: a result block is { type: \"text\", text } or { type: \"image\", data, mimeType }" }], isError: true } after 2 turns
+    t6.tools.list() is now ["x"]
+t7 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving very long text
+    reads name
+    resolves { content: [{ type: "text", text: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (200000 characters) }, { type: "text", text: "[… cut: the result's text was 200001 characters; the limit is 200000]" }] } after 2 turns
+    t7.tools.list() is now ["x"]
+t8 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving a promise
+    reads name
+    resolves { content: [{ type: "text", text: "later" }] } after 2 turns
+    t8.tools.list() is now ["x"]
+t9 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving a throw
+    reads name
+    resolves { content: [{ type: "text", text: "My Plugin: broke" }], isError: true } after 1 turns
+    t9.tools.list() is now ["x"]
+t10 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving a thrown string
+    reads name
+    resolves { content: [{ type: "text", text: "My Plugin: broke" }], isError: true } after 1 turns
+    t10.tools.list() is now ["x"]
+t11 = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
+- a handler giving a rejection
+    reads name
+    resolves { content: [{ type: "text", text: "My Plugin: broke" }], isError: true } after 2 turns
+    t11.tools.list() is now ["x"]
+
+# failures, with the id for a name
+t12 = createTestContext({ id: "me", capabilities: ["tools"] })
+- a handler giving content it cannot show
+    reads name
+    resolves { content: [{ type: "text", text: "me: a result block is { type: \"text\", text } or { type: \"image\", data, mimeType }" }], isError: true } after 2 turns
+    t12.tools.list() is now ["x"]
+t13 = createTestContext({ id: "me", capabilities: ["tools"] })
+- a handler giving very long text
+    reads name
+    resolves { content: [{ type: "text", text: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"… (200000 characters) }, { type: "text", text: "[… cut: the result's text was 200001 characters; the limit is 200000]" }] } after 2 turns
+    t13.tools.list() is now ["x"]
+t14 = createTestContext({ id: "me", capabilities: ["tools"] })
+- a handler giving a promise
+    reads name
+    resolves { content: [{ type: "text", text: "later" }] } after 2 turns
+    t14.tools.list() is now ["x"]
+t15 = createTestContext({ id: "me", capabilities: ["tools"] })
+- a handler giving a throw
+    reads name
+    resolves { content: [{ type: "text", text: "me: broke" }], isError: true } after 1 turns
+    t15.tools.list() is now ["x"]
+
+# one tool too many
+t16 = createTestContext({ id: "me", capabilities: ["tools"] })
+- the 33rd
+    throws Error: tools.register: at most 32 tools per plugin
+    t16.tools.list() is now ["t0", "t1", "t10", "t11", "t12", "t13", "t14", "t15", "t16", "t17", "t18", "t19", "t2", "t20", "t21", "t22", "t23", "t24", "t25", "t26", "t27", "t28", "t29", "t3", "t30", "t31", "t4", "t5", "t6", "t7", "t8", "t9"]

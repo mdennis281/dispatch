@@ -896,6 +896,31 @@ describe("TerminalService — durable roster and transcripts", () => {
     expect(await store.listTerminalRecords()).toEqual([]);
   });
 
+  // The kill archives a shell only once its processes are gone, which is after the
+  // purge has deleted the record: the row and its last output came back.
+  it.each([
+    ["an open shell", false],
+    ["a shell whose processes are still being killed", true],
+  ])("purging %s forgets it for good", async (_which, closedFirst) => {
+    let processesGone!: () => void;
+    const dying = new Promise<void>((r) => (processesGone = r));
+    const { svc, shells } = makeService({ store, killTree: vi.fn().mockReturnValue(dying) });
+    await svc.run({ chatId: "c1", name: "build", command: "printout hi", cwd: "C:\\repo" });
+    await svc.flush();
+    const { logId } = (await store.listTerminalRecords())[0]!;
+    shells[0]!.pid = 42;
+
+    if (closedFirst) svc.kill("c1::build");
+    await svc.purge("c1::build");
+    shells[0]!.stdout.emit("data", Buffer.from("last words\n"));
+    processesGone();
+    await svc.flush();
+
+    expect(svc.catalog({ scope: "chat", chatId: "c1" })).toEqual([]);
+    expect(await store.listTerminalRecords()).toEqual([]);
+    expect(await store.readTerminalLines(logId)).toEqual([]);
+  });
+
   it("records output it could not write, once however long the disk stays full, and keeps the row", async () => {
     resetLoggingForTest();
     const logs = captureLogs({ level: "warn" });
@@ -955,6 +980,33 @@ describe("TerminalService — durable roster and transcripts", () => {
     const chunks = (await store.readTerminalLines(rec!.logId)).map((l) => l.chunk);
     expect(chunks).toContain("before");
     expect(chunks).toContain("after");
+  });
+
+  // The try that failed took the place of the dead shell, and being no shell itself it had nothing to say.
+  it("still says the shell is new when the first tries at replacing the old one failed", async () => {
+    let refused: Error | undefined;
+    const shells: FakeShell[] = [];
+    const { svc } = makeService({
+      spawn: (cwd) => {
+        if (refused) throw refused;
+        shells.push(new FakeShell(cwd));
+        return shells.at(-1)!;
+      },
+    });
+    const run = (command: string) => svc.run({ chatId: "c1", name: "main", command, cwd: "C:\\repo" });
+    await run("cd sub");
+    shells[0]!.emit("exit", 0);
+
+    refused = new Error("the host has too many open files");
+    expect((await run("printout hi")).error).toContain("too many open files");
+    svc.create("c1", "main", "C:\\repo");
+
+    refused = undefined;
+    expect(await run("printout hi")).toMatchObject({
+      output: "hi",
+      cwd: "C:\\repo",
+      notice: expect.stringMatching(/NEW shell: the one before it under this name exited/),
+    });
   });
 
   it("re-opening an archived name — after a restart — tells the agent it is a NEW shell", async () => {

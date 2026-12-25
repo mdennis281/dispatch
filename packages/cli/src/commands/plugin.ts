@@ -10,7 +10,7 @@
  * pre-rename `CM_CONFIG_DIR`), then `DISPATCH_DATA_DIR` for the single-root
  * layout a source checkout runs with.
  */
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { PLUGIN_API_VERSION, resolvePluginDependencies } from "@dispatch/shared";
 import type { PluginChange } from "@dispatch/shared";
 import {
@@ -19,13 +19,17 @@ import {
   discoverPlugins,
   linkPlugin,
   listCollectionMembers,
+  pluginInstalled,
   pluginsRoot,
   readPluginToggles,
   removePlugin,
   setPluginEnabled,
   setPluginSource,
   type CollectionMember,
+  type InstallResult,
+  type PrepareInstall,
 } from "../core/plugins.js";
+import { revokePluginSshGrants } from "../core/plugin-ssh-grants.js";
 import { checkPluginUpdates, purgePluginData, updatePlugins, type CliUpdateCheck } from "../core/plugin-lifecycle.js";
 import {
   dependencyCheck,
@@ -58,6 +62,37 @@ function configDirOf(args: ParsedArgs): string {
 }
 
 const RESTART_NOTE = "  Restart Dispatch to apply (plugins are read at boot; nothing is hot-reloaded).\n";
+
+/** Revoke a plugin's SSH key grants, or refuse the command. `what` begins the refusal, up to what could not be revoked. */
+async function revokeOrRefuse(configDir: string, id: string, what: string): Promise<number> {
+  try {
+    return await revokePluginSshGrants(configDir, id);
+  } catch (err) {
+    if (!(err instanceof CmError)) throw err;
+    throw new CmError(`${what} could not be revoked: ${err.message}`);
+  }
+}
+
+/**
+ * For `add` and `link`: only a plugin that replaces an installed one keeps the SSH keys granted
+ * under its id. The same rule as the app's (`PluginService.prepareInstall`).
+ */
+function revokingLeftovers(configDir: string): { prepare: PrepareInstall; revoked: (r: InstallResult) => { revokedSshGrants?: number } } {
+  const counts = new Map<string, number>();
+  return {
+    prepare: async (id, replacing) => {
+      if (replacing) return;
+      counts.set(id, await revokeOrRefuse(configDir, id, `${id} was not installed: SSH key grants left by an earlier plugin with this id`));
+    },
+    revoked: (r) => {
+      const n = counts.get(r.plugin.manifest!.id);
+      return n ? { revokedSshGrants: n } : {};
+    },
+  };
+}
+
+const leftoversNote = (n: number) =>
+  `  Revoked ${n} SSH key grant(s) an earlier plugin with this id had left. Grant keys to this one under Settings → SSH keys.\n`;
 
 async function cmdAdd(args: ParsedArgs): Promise<void> {
   const [source] = args.positionals;
@@ -97,7 +132,8 @@ async function cmdAdd(args: ParsedArgs): Promise<void> {
   if (total === 1 && failed.length) throw new CmError(failed[0]!.error);
   const check = dependencyCheck(configDir, { allowBreaking: has(args, "allow-breaking"), alsoAdding: adding });
   const notInstalled = new Set(failed.map((f) => f.plugin));
-  const results = [];
+  const { prepare, revoked } = revokingLeftovers(configDir);
+  const results: Array<InstallResult & { revokedSshGrants?: number }> = [];
   for (const { plugin, member } of picks) {
     // A provider that failed above takes what needs it down with it, unless
     // what is installed still serves it — never a dependent left blocked
@@ -109,10 +145,10 @@ async function cmdAdd(args: ParsedArgs): Promise<void> {
       continue;
     }
     try {
-      const result = await addPlugin(configDir, source, { force: has(args, "force"), check, ...(plugin !== undefined ? { plugin } : {}) });
+      const result = await addPlugin(configDir, source, { force: has(args, "force"), check, prepare, ...(plugin !== undefined ? { plugin } : {}) });
       // Where it came from, in host-owned config — what `update` follows later.
       if (result.source) await setPluginSource(configDir, result.plugin.manifest!.id, result.source);
-      results.push(result);
+      results.push({ ...result, ...revoked(result) });
     } catch (err) {
       // One pick, one refusal: a single add keeps its exact error, but in a
       // batch the ones already on disk must still be reported, or `--plugin a
@@ -134,6 +170,7 @@ async function cmdAdd(args: ParsedArgs): Promise<void> {
     process.stdout.write(`${result.outcome === "replaced" ? "Replaced" : "Installed"} ${m.id} → ${result.dir}\n`);
     for (const line of consentLines(m)) process.stdout.write(`${line}\n`);
     for (const w of result.warnings ?? []) process.stdout.write(`  warning: ${w}\n`);
+    if (result.revokedSshGrants) process.stdout.write(leftoversNote(result.revokedSshGrants));
   }
   for (const n of notes) process.stdout.write(`Note: ${n}\n`);
   if (results.length) process.stdout.write(RESTART_NOTE);
@@ -144,13 +181,16 @@ async function cmdLink(args: ParsedArgs): Promise<void> {
   const [source] = args.positionals;
   if (!source) throw new CmError("Usage: dispatch plugin link <path> [--force]");
   const configDir = configDirOf(args);
-  const result = await linkPlugin(configDir, source, { force: has(args, "force") });
+  const { prepare, revoked } = revokingLeftovers(configDir);
+  const linked = await linkPlugin(configDir, source, { force: has(args, "force"), prepare });
+  const result = { ...linked, ...revoked(linked) };
   // A link is its own origin; a source recorded for a copy it replaced would lie.
   await setPluginSource(configDir, result.plugin.manifest!.id, undefined);
   if (emitJson(args, result)) return;
   const m = result.plugin.manifest!;
   process.stdout.write(`Linked ${m.id} → ${result.dir}\n`);
   for (const line of consentLines(m)) process.stdout.write(`${line}\n`);
+  if (result.revokedSshGrants) process.stdout.write(leftoversNote(result.revokedSshGrants));
   process.stdout.write(RESTART_NOTE);
 }
 
@@ -228,10 +268,22 @@ async function cmdRemove(args: ParsedArgs): Promise<void> {
           .join("; ")})`,
     );
   }
-  const { removed, dir } = await removePlugin(configDir, id);
-  if (!removed) {
+  const dir = join(pluginsRoot(configDir), id);
+  if (!(await pluginInstalled(configDir, id))) {
     if (emitJson(args, { ok: false, id, dir })) return;
     throw new CmError(`No plugin "${id}" to remove.`);
+  }
+  // Before the folder: without one there is nothing to remove, so a grant that could not be
+  // revoked after it had no second try, and waited there for the next plugin of this id.
+  const sshGrants = await revokeOrRefuse(configDir, id, `${id} was not removed: its SSH key grants`);
+  try {
+    await removePlugin(configDir, id);
+  } catch (err) {
+    if (!sshGrants) throw err;
+    throw new CmError(
+      `${id} is not removed: its folder could not be deleted (${err instanceof Error ? err.message : String(err)}). ` +
+        `Its ${sshGrants} SSH key grant(s) are revoked already. Run this again to finish, or to keep it, grant the keys again under Settings → SSH keys.`,
+    );
   }
   await setPluginSource(configDir, id, undefined);
   const purge = has(args, "purge")
@@ -240,8 +292,9 @@ async function cmdRemove(args: ParsedArgs): Promise<void> {
         dataDir: flag(args, "data-dir") ?? process.env.DISPATCH_DATA_DIR ?? process.env.CM_DATA_DIR,
       })
     : undefined;
-  if (emitJson(args, { ok: true, id, dir, linked: !!found?.linked, ...(purge ? { purged: purge } : {}), ...(usedBy.length ? { stops: affected.required, degrades: affected.optional } : {}) })) return;
+  if (emitJson(args, { ok: true, id, dir, linked: !!found?.linked, ...(sshGrants ? { revokedSshGrants: sshGrants } : {}), ...(purge ? { purged: purge } : {}), ...(usedBy.length ? { stops: affected.required, degrades: affected.optional } : {}) })) return;
   process.stdout.write(`${found?.linked ? "Unlinked" : "Removed"} ${id} (${dir})${found?.linked ? " — the linked directory is untouched" : ""}\n`);
+  if (sshGrants) process.stdout.write(`  Revoked its ${sshGrants} SSH key grant(s).\n`);
   if (affected.required.length) process.stdout.write(`  Now blocked (they need it): ${affected.required.join(", ")}\n`);
   if (affected.optional.length) process.stdout.write(`  Running with less (they could use it): ${affected.optional.join(", ")}\n`);
   if (purge) {
@@ -348,7 +401,8 @@ Usage:
   dispatch plugin enable <id>                      Turn a plugin on (takes effect after a restart)
   dispatch plugin disable <id>                     Turn a plugin off
   dispatch plugin update [<id>] [--check] [--yes]  Check git-installed plugins for a newer commit / tag, and install it
-  dispatch plugin remove <id> [--purge]            Delete (or unlink) a plugin; --purge also deletes its data
+  dispatch plugin remove <id> [--purge]            Delete (or unlink) a plugin and revoke its SSH key grants;
+                                                   --purge also deletes its data
                                                    (refused while another plugin uses it, unless --force)
 
 Options:

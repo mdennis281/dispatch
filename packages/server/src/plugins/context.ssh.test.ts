@@ -32,7 +32,7 @@ function context(manifestFields: Record<string, unknown>) {
         },
       };
     },
-    pluginRemoved: async () => {},
+    pluginRemoved: async () => [],
   };
   const deps: PluginContextDeps = {
     store: {} as never,

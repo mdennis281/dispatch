@@ -8,7 +8,6 @@ import type {
   PluginCleanupSummary,
   PluginInfo,
   PluginOAuthStatus,
-  PluginStatus,
   PluginUninstallResult,
   PluginUpdateStatus,
 } from "@dispatch/shared";
@@ -19,7 +18,7 @@ import { Chip } from "../../ui/Chip.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { Select } from "../../ui/Select.js";
 import { Spinner } from "../../ui/Spinner.js";
-import { StatusDot, type DotTone } from "../../ui/StatusDot.js";
+import { StatusDot } from "../../ui/StatusDot.js";
 import { Switch } from "../../ui/Switch.js";
 import { api } from "../../../lib/api.js";
 import { onServerEvent } from "../../../lib/eventTap.js";
@@ -32,6 +31,7 @@ import { PluginSourceLine, PluginUninstallDialog, PluginUpdatePanel, type CheckS
 import { CatalogManager, CatalogPluginReport, catalogMemberFor, catalogStateLine } from "./PluginCatalogs.js";
 import { CardDependencies, DisableDependentsDialog } from "./PluginDependencies.js";
 import { dependentsReach } from "./pluginDependencyPlan.js";
+import { statusOf } from "./pluginStatus.js";
 
 /**
  * Settings → Plugins: a LIST — what is installed, then what the catalogs
@@ -121,6 +121,12 @@ export function PluginsSection() {
     });
   }, [background, plugins]);
 
+  // One whose files are gone has nothing to update, whatever a check said before.
+  useEffect(() => {
+    const gone = new Set(plugins?.filter((p) => p.status === "uninstalled" && checks[p.id]).map((p) => p.id));
+    if (gone.size) setChecks((c) => Object.fromEntries(Object.entries(c).filter(([id]) => !gone.has(id))));
+  }, [plugins, checks]);
+
   // A detail page opens at its top, not at the scroll offset the list was at.
   const open = (next: View) => {
     setView(next);
@@ -203,6 +209,8 @@ export function PluginsSection() {
   }
 
   const catalogList = catalogs?.catalogs ?? [];
+  // A catalog offers one whose uninstall is unfinished: its files are gone.
+  const present = plugins?.filter((p) => p.status !== "uninstalled") ?? [];
   // On the card as well as the list: that is where the greyed-out controls are.
   const ownerNote = canManage ? null : (
     <p className="text-xs text-muted">Only the owner can install, switch on or configure plugins.</p>
@@ -223,9 +231,10 @@ export function PluginsSection() {
             all={plugins ?? []}
             canManage={canManage}
             onChange={replace}
-            // Switching a provider off stops its required users at once, so
-            // their rows are re-read rather than left saying "Active".
-            onToggled={load}
+            // Switching a provider off stops its required users at once, and an
+            // uninstall that fails has stopped the plugin all the same, so the
+            // rows are re-read rather than left saying "Active".
+            onStale={load}
             check={checks[p.id]}
             onCheck={() => void check(p.id)}
             onRemoved={(res) => removed(p, res)}
@@ -252,7 +261,7 @@ export function PluginsSection() {
     const catalog = catalogList.find((c) => c.id === view.catalogId);
     const member = catalog?.plugins.find((m) => m.subdir === view.subdir);
     if (catalog && member) {
-      const nowInstalled = member.id ? plugins?.find((x) => x.id === member.id) : undefined;
+      const nowInstalled = member.id ? present.find((x) => x.id === member.id) : undefined;
       return (
         <div ref={top} className="space-y-3">
           <BackBar onBack={back}>
@@ -278,7 +287,7 @@ export function PluginsSection() {
 
   /* ------------------------------------------------------------------ list */
 
-  const installedIds = new Set(plugins?.map((p) => p.id) ?? []);
+  const installedIds = new Set(present.map((p) => p.id));
   const enabledCatalogs = catalogList.filter((c) => c.enabled);
 
   return (
@@ -445,7 +454,7 @@ function InstalledRow({
           {update && <Chip tone="accent">{update}</Chip>}
           {p.pendingCleanups && <Chip tone="warn">cleanups stuck</Chip>}
         </div>
-        {p.status === "blocked" && p.error ? (
+        {(p.status === "blocked" || p.status === "uninstalled") && p.error ? (
           <p className="mt-0.5 truncate text-xs text-warn">{p.error}</p>
         ) : (
           p.description && <p className="mt-0.5 truncate text-xs text-muted">{p.description}</p>
@@ -557,33 +566,12 @@ const AUTO_UPDATE_OPTIONS: Array<{ value: PluginAutoUpdate; label: string; hint:
 
 /* ------------------------------------------------------------------ card */
 
-const STATUS: Record<PluginStatus, { tone: DotTone; label: string }> = {
-  active: { tone: "success", label: "Active" },
-  disabled: { tone: "muted", label: "Off" },
-  error: { tone: "danger", label: "Failed to start" },
-  invalid: { tone: "danger", label: "Invalid manifest" },
-  incompatible: { tone: "warn", label: "Incompatible" },
-  // A dependency it needs is missing, off or broken; the row's error says which.
-  blocked: { tone: "warn", label: "Blocked" },
-};
-
-/**
- * An enabled plugin the host has not loaded yet (installed or switched on
- * since boot) reports `disabled`; "Off" beside a switch that is ON read as a
- * contradiction, so the row names what is actually pending.
- */
-function statusOf(plugin: PluginInfo): { tone: DotTone; label: string } {
-  return plugin.needsRestart && plugin.enabled && plugin.status === "disabled"
-    ? { tone: "warn", label: "Restart to load" }
-    : STATUS[plugin.status];
-}
-
 export function PluginCard({
   plugin,
   all,
   canManage,
   onChange,
-  onToggled,
+  onStale,
   check,
   onCheck,
   onRemoved,
@@ -594,8 +582,8 @@ export function PluginCard({
   /** False for anyone but the owner: show the state, offer no way to change it. */
   canManage: boolean;
   onChange: (next: PluginInfo) => void;
-  /** After a toggle reached other plugins too. */
-  onToggled?: () => void;
+  /** The server changed rows it did not send back: a toggle reached other plugins, or an uninstall failed. */
+  onStale?: () => void;
   check?: CheckState;
   onCheck: () => void;
   onRemoved: (result: PluginUninstallResult) => void;
@@ -610,7 +598,9 @@ export function PluginCard({
   const reach = dependentsReach(plugin.id, all);
   // Invalid and incompatible plugins cannot be turned on; the toggle would
   // promise an activation that can never happen.
-  const toggleable = plugin.status !== "invalid" && plugin.status !== "incompatible";
+  // Nor can one whose files are gone: all there is to do with it is finish the uninstall.
+  const gone = plugin.status === "uninstalled";
+  const toggleable = !gone && plugin.status !== "invalid" && plugin.status !== "incompatible";
 
   const toggle = async (enabled: boolean, confirmed = false) => {
     // Switching off a plugin others use is allowed, never silent: the confirm
@@ -624,7 +614,7 @@ export function PluginCard({
     try {
       onChange(await api.plugins.setEnabled(plugin.id, enabled));
       setConfirmOff(false);
-      if (!enabled && (reach.stops.length || reach.degrades.length)) onToggled?.();
+      if (!enabled && (reach.stops.length || reach.degrades.length)) onStale?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setConfirmOff(false);
@@ -712,14 +702,14 @@ export function PluginCard({
             secret:{s}
           </Chip>
         ))}
-        {plugin.capabilities.length === 0 && !plugin.secrets?.length && (
+        {!gone && plugin.capabilities.length === 0 && !plugin.secrets?.length && (
           <span className="text-2xs text-faint">declares no capabilities</span>
         )}
       </div>
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <div className="min-w-0 flex-1">
-          <PluginSourceLine plugin={plugin} />
+          {!gone && <PluginSourceLine plugin={plugin} />}
         </div>
         {canManage && plugin.origin === "url" && plugin.autoUpdate && (
           <span
@@ -755,19 +745,23 @@ export function PluginCard({
       {/* One row: the path shrinks first, and at phone width the actions wrap
           under it rather than squeezing it to nothing. */}
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-        <div className="flex min-w-0 flex-1 basis-48 items-center gap-1.5">
-          <code className="min-w-0 flex-1 truncate cm-mono text-2xs text-faint" title={plugin.dir}>
-            {plugin.dir}
-          </code>
-          <IconButton tip="Copy path" onClick={() => copy(plugin.dir, "Plugin path")}>
-            <Copy />
-          </IconButton>
-        </div>
+        {!gone && (
+          <div className="flex min-w-0 flex-1 basis-48 items-center gap-1.5">
+            <code className="min-w-0 flex-1 truncate cm-mono text-2xs text-faint" title={plugin.dir}>
+              {plugin.dir}
+            </code>
+            <IconButton tip="Copy path" onClick={() => copy(plugin.dir, "Plugin path")}>
+              <Copy />
+            </IconButton>
+          </div>
+        )}
         {canManage && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-            <Button variant="ghost" size="sm" leftIcon={<FolderOpen />} onClick={() => void reveal()}>
-              Open folder
-            </Button>
+            {!gone && (
+              <Button variant="ghost" size="sm" leftIcon={<FolderOpen />} onClick={() => void reveal()}>
+                Open folder
+              </Button>
+            )}
             {plugin.origin === "url" && (
               <Button
                 variant="ghost"
@@ -808,6 +802,7 @@ export function PluginCard({
         plugin={plugin}
         open={uninstalling}
         onClose={() => setUninstalling(false)}
+        onFailed={() => onStale?.()}
         onRemoved={(res) => {
           setUninstalling(false);
           onRemoved(res);

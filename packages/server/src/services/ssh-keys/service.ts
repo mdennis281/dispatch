@@ -102,8 +102,11 @@ export interface PluginSshBinding {
 /** The slice the plugin host needs — narrow so its tests can fake it. */
 export interface PluginSshHost {
   forPlugin(pluginId: string): PluginSshBinding;
-  /** The plugin was uninstalled: its grants go. */
-  pluginRemoved(pluginId: string): Promise<void>;
+  /**
+   * The plugin that had this id is gone: its grants go. Answers the names of the keys it had.
+   * Rejects when they could not be revoked, and then it may still have them.
+   */
+  pluginRemoved(pluginId: string): Promise<string[]>;
 }
 
 /** Git for Windows' own client — the one that speaks Cygwin sockets. */
@@ -253,8 +256,8 @@ export class SshKeysService implements PluginSshHost {
     };
   }
 
-  async pluginRemoved(pluginId: string): Promise<void> {
-    await this.store.revokePlugin(pluginId);
+  pluginRemoved(pluginId: string): Promise<string[]> {
+    return this.store.revokePlugin(pluginId);
   }
 
   /**

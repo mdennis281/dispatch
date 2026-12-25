@@ -18,6 +18,7 @@ import { logger } from "../../log.js";
 import type { ServiceOverrides, Services } from "../container.js";
 import { installedRootPaths } from "../inspect.js";
 import { resolveInstance } from "../instance.js";
+import { providerHost } from "./provider-host.js";
 
 const log = logger("services");
 
@@ -129,26 +130,7 @@ export function wirePlugins(
         tools: pluginTools,
         sharedState: pluginShared,
         pluginOAuth,
-        // Announced on the bus either way: a chat's provider-unavailable state
-        // is derived from the registered list, so an open tab re-reads it here
-        // and a chat on a plugin that was just re-enabled recovers without a
-        // reload (#426).
-        providers: {
-          register: (harness, descriptor) => {
-            harnesses.register(harness, descriptor);
-            bus.publish({ type: "providers-changed" });
-            // Learn its login in the background, before anyone sends: a probe
-            // only for a provider that is registered, so a disabled plugin's
-            // CLI is never spawned (#422).
-            void logins.refresh(harness.kind)
-              .catch(log.swallow("provider login probe failed", { harness: harness.kind }));
-          },
-          unregister: async (kind) => {
-            await harnesses.unregister(kind);
-            logins.forget(kind);
-            bus.publish({ type: "providers-changed" });
-          },
-        },
+        providers: providerHost({ bus, broker, harnesses, logins, goingDown: () => plugins.goingDown }),
         terminals: terminalBackends,
         terminalRuns: terminals,
         ssh: sshKeys,
@@ -180,6 +162,7 @@ export function wirePlugins(
     new PluginInspector({
       configDir: config.configDir ?? config.dataDir,
       hostInfo: (id) => plugins.get(id),
+      prepareInstall: (id, over) => plugins.prepareInstall(id, over),
       noteInstalled: (id) => plugins.noteInstalled(id),
       recordSource: (id, source) => plugins.recordSource(id, source),
       dependencyNodes: () => plugins.dependencyNodes(),

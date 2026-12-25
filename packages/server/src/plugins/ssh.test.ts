@@ -7,14 +7,16 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { connect } from "node:net";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginContext, PluginModule } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
+import { installCrashNet, recordFault } from "../crash-log.js";
 import { Store } from "../store/index.js";
 import { plainKeyProtector } from "../services/data-key.js";
 import { SshKeysService } from "../services/ssh-keys/service.js";
+import { SshKeyStore } from "../services/ssh-keys/store.js";
 import { PluginService } from "./service.js";
 import { removeTemp } from "../temp.testkit.js";
 
@@ -45,7 +47,15 @@ const answers = (endpoint: string) =>
     s.once("error", () => resolve(false));
   });
 
-async function host() {
+interface HostOpts {
+  /** What `uses-ssh` does when it starts. */
+  activate?: (ctx: PluginContext) => Promise<void>;
+  /** Done to the config folder before anything reads it. */
+  before?: (configDir: string) => Promise<void>;
+  fault?: (kind: string, err: unknown) => void;
+}
+
+async function host(opts: HostOpts = {}) {
   const base = await mkdtemp(join(tmpdir(), "dispatch-plugin-ssh-"));
   dirs.push(base);
   const configDir = join(base, "config");
@@ -54,6 +64,8 @@ async function host() {
   await mkdir(dataDir, { recursive: true });
   await writePlugin(configDir, "uses-ssh", ["ssh"]);
   await writePlugin(configDir, "no-ssh", ["kv"]);
+
+  await opts.before?.(configDir);
 
   const store = new Store(dataDir, configDir);
   await store.init();
@@ -64,8 +76,9 @@ async function host() {
 
   const ctxs: Record<string, PluginContext> = {};
   const mod = (id: string): PluginModule => ({
-    activate: (ctx) => {
+    activate: async (ctx) => {
       ctxs[id] = ctx as PluginContext;
+      if (id === "uses-ssh") await opts.activate?.(ctx as PluginContext);
     },
   });
   const never = () => {
@@ -86,12 +99,12 @@ async function host() {
     },
     importModule: async (url) => mod(url.includes("/plugins/uses-ssh/") ? "uses-ssh" : "no-ssh"),
     log: () => {},
-    fault: () => {},
+    fault: opts.fault ?? (() => {}),
   });
   cleanup.push(() => svc.dispose());
   await svc.load();
   await svc.activateAll();
-  return { svc, ssh, ctxs };
+  return { svc, ssh, ctxs, dataDir };
 }
 
 describe("ctx.ssh through the plugin host", () => {
@@ -120,5 +133,27 @@ describe("ctx.ssh through the plugin host", () => {
     await ssh.store.grantPlugin(key.id, "no-ssh");
     await svc.uninstall("uses-ssh");
     expect((await ssh.store.list()).pluginGrants!.map((g) => g.pluginId)).toEqual(["no-ssh"]);
+  });
+
+  it("never puts a damaged key file's content in crash.log or on the row", async () => {
+    // The data key of a fake store, its opening quote lost: the fault JSON.parse reports by quoting it.
+    const fake = "c2VjcmV0LWZha2Uta2V5";
+    const dir = await mkdtemp(join(tmpdir(), "dispatch-crash-log-"));
+    dirs.push(dir);
+    cleanup.push(installCrashNet({ dataDir: dir, log: () => {} }));
+    const { svc } = await host({
+      before: async (configDir) => {
+        const made = new SshKeyStore({ configDir, protector: plainKeyProtector });
+        await made.create({ mode: "generate", name: "mac" });
+        await writeFile(join(configDir, "ssh-keys.key"), `{"version":1,"protection":"none","key":${fake}"}`);
+      },
+      // As docs/plugins.md shows it.
+      activate: async (ctx) => void (await ctx.ssh!.keys()),
+      fault: recordFault,
+    });
+    const said = `${await readFile(join(dir, "crash.log"), "utf8")}\n${svc.get("uses-ssh")!.error}`;
+    expect(said).toContain('plugin "uses-ssh" failed to activate');
+    expect(said).toMatch(/ssh-keys\.key is not valid JSON/);
+    expect(said).not.toContain(fake.slice(0, 4));
   });
 });

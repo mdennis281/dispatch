@@ -999,6 +999,18 @@ live in `state.db`); the CLI reaches them only with `--data-dir`. A browser bund
 open tab already imported has no unload hook, so the result says those tabs keep it
 until they reload.
 
+When the directory cannot be deleted (Windows, while something has it open), the
+request fails with the reason, but the plugin has been stopped by then. Its row says
+so ("Restart to load") and gives the reason, and Uninstall can be run again.
+
+When something else cannot be removed (an SSH key grant, the entry in `config.json`, the
+stored values, the shared state, a secret), the rest still is, but the request fails, and
+the plugin keeps a row with the status `uninstalled` ("Uninstall unfinished"). The row
+names each thing that is left and why, a secret by its name only. All it offers is
+Uninstall, which removes what is left, the data too if the first try was to delete it.
+The row does not survive a restart. After one, revoke a grant under Settings → SSH keys;
+installing the plugin again and uninstalling it with "Also delete its data" removes the rest.
+
 **Built-in plugins** get none of this: no Update ("Built-in, updates with
 Dispatch"), no Uninstall, and Install refuses their ids. The enable toggle stays.
 All six routes (check, update, uninstall preview and uninstall, auto-update,
@@ -1333,7 +1345,13 @@ ssh.onChange((keys) => reconnectIfNeeded(keys));    // a grant, a revoke, a gran
   next `activate`. **Uninstalling the plugin removes its grants** — purge or
   not, unlike its settings and secrets: a credential stays with the code it
   was handed to, and whatever is installed under that id next must be granted
-  it again.
+  it again. Installing makes sure of it (`PluginService.prepareInstall`): only
+  an update of a plugin that is still installed keeps its grants. Any other
+  install first revokes what is left under the id, after an uninstall that
+  failed for instance, and is refused if that fails. A damaged grants file
+  counts as a failure: mended later, it would grant the key again.
+  `dispatch plugin remove`, `add` and `link` go by the same rule, and `remove`
+  is refused too when the grants cannot be revoked.
 - **What it does not protect against.** Like a chat's agent, this is
   least-privilege for a cooperating plugin, not containment: a plugin runs in
   the server process as the same OS user, and code that set out to could read

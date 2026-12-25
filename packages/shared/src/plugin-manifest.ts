@@ -584,8 +584,11 @@ export type PluginOrigin = z.infer<typeof PluginOriginSchema>;
  *   incompatible  — its `dispatch` range excludes this host's API major
  *   blocked       — valid and enabled, but a REQUIRED dependency is not there
  *                   to use (missing, off, failed, wrong version); see `error`
+ *   uninstalled   — its files are deleted, but something it left behind could not
+ *                   be; see `error`. Uninstalling it again finishes that, and is
+ *                   all that can be done with it
  */
-export const PluginStatusSchema = z.enum(["active", "disabled", "error", "invalid", "incompatible", "blocked"]);
+export const PluginStatusSchema = z.enum(["active", "disabled", "error", "invalid", "incompatible", "blocked", "uninstalled"]);
 export type PluginStatus = z.infer<typeof PluginStatusSchema>;
 
 /**
@@ -637,7 +640,10 @@ export const PluginInfoSchema = z.object({
    */
   builtin: z.boolean().optional(),
   status: PluginStatusSchema,
-  /** The message behind an `error` / `invalid` / `incompatible` status. */
+  /**
+   * The message behind an `error` / `invalid` / `incompatible` / `blocked` status,
+   * or, whatever the status, why an uninstall did not finish.
+   */
   error: z.string().optional(),
   /** The stored toggle (default true). Distinct from `status`: an enabled plugin may be `error`. */
   enabled: z.boolean(),

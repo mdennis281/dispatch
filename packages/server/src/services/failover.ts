@@ -63,7 +63,8 @@ const log = logger("failover");
  *
  * ONE limit can end a turn TWICE. A real Codex transcript ends with a
  * `usage_limit` result and a `failed` result 24ms apart, carrying the identical
- * sentence — the inner turn's error, then the outer turn settling on it. Acting
+ * sentence — the turn's error, then the turn settling on it. Our Codex adapter
+ * reports that once since 2026-12-25; another provider's may not. Acting
  * on the second is actively harmful: by then the chat is already on the
  * fallback, so `from` resolves to the ACCOUNT WE JUST MOVED TO, which would be
  * marked dead and moved off again — burning a healthy account and a tier per

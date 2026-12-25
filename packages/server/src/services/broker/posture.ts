@@ -1,8 +1,8 @@
 /**
  * Which mode, agent and settings a chat runs under, given everywhere one can be
  * defined, and the tool policy a mode puts on its session. The setters that
- * change a chat's own pins stay on the broker; this is what they look things up
- * with.
+ * change a chat's own pins are in `posture-setters.ts`; this is what they look
+ * things up with.
  */
 import {
   BUILTIN_MODE_CONFIGS,

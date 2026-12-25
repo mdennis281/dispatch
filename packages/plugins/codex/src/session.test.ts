@@ -24,6 +24,7 @@ function fakeConn() {
   const refusals = new Map<string, unknown[]>();
 
   const conn = {
+    onClose: () => () => {},
     call: async (method: string, params: unknown) => {
       calls.push({ method, params: (params ?? {}) as Record<string, unknown> });
       const refusal = refusals.get(method)?.shift();
@@ -619,6 +620,27 @@ describe("CodexSession during a compaction turn", () => {
     expect(session.pending()).toBe(0);
   });
 
+  it("ends as a failed turn with the reason when Codex took it and could not finish, and what was held goes out", async () => {
+    const { session, fake, events } = await running();
+    fake.push("turn/completed", completed("turn-1"));
+    await untilTurnEnd(events);
+    const ended = untilTurnEnd(events);
+    await session.compact();
+    fake.push("turn/started", { threadId: "thread-1", turn: { id: "compact-1" } });
+    fake.push("item/started", { threadId: "thread-1", item: { type: "contextCompaction", id: "c-1" } });
+    session.send({ text: "hello" });
+    // Codex says it twice, as it does for any turn that fails. The second is the end.
+    const error = { message: "stream disconnected before completion" };
+    fake.push("error", { threadId: "thread-1", willRetry: false, error });
+    fake.push("turn/completed", { threadId: "thread-1", turn: { id: "compact-1", status: "failed", error, items: [] } });
+    expect(await ended).toMatchObject({ ok: false, result: error.message });
+    expect(session.pending()).toBe(1);
+    void events.next();
+    await fake.tick();
+    expect(fake.calls.at(-1)?.method).toBe("turn/start");
+    expect(texts(fake.calls.at(-1))).toEqual(["hello"]);
+  });
+
   it("keeps a refused batch ahead of anything sent while it was out", async () => {
     const { session, fake, events } = await running();
     fake.refuse("turn/steer", NOT_STEERABLE);
@@ -1202,19 +1224,16 @@ describe("CodexSession usage limits", () => {
     session.send({ text: "go" });
     await fake.tick();
 
-    fake.push("error", {
-      threadId: "thread-1",
-      willRetry: false,
-      error: { message: "Weekly limit reached.", codexErrorInfo: "usageLimitExceeded" },
-    });
+    const error = { message: "Weekly limit reached.", codexErrorInfo: "usageLimitExceeded" };
+    fake.push("error", { threadId: "thread-1", willRetry: false, error });
+    fake.push("turn/completed", { threadId: "thread-1", turn: { id: "turn-1", status: "failed", error, items: [] } });
     await fake.tick();
 
-    expect(events.at(-1)).toMatchObject({
-      type: "turn-end",
+    expect(events.filter((e) => e.type === "turn-end")).toMatchObject([{
       ok: false,
       subtype: "usage_limit",
       limit: { reason: "Weekly limit reached.", resetsAt: 1_786_731_963_000 },
-    });
+    }]);
   });
 });
 

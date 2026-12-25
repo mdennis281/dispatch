@@ -1,0 +1,289 @@
+t = createTestContext({ id: "me", capabilities: ["terminals"] })
+
+# registering
+- register ""
+    throws Error: terminal backend id "" is invalid or reserved
+- register "Bad"
+    throws Error: terminal backend id "Bad" is invalid or reserved
+- register "a_b"
+    throws Error: terminal backend id "a_b" is invalid or reserved
+- register "-a"
+    throws Error: terminal backend id "-a" is invalid or reserved
+- register "local"
+    throws Error: terminal backend id "local" is invalid or reserved
+- register "other/x"
+    throws Error: terminal backend id "other/x": a qualified id must start with the registering plugin's id ("me/…")
+- register "me/x/y"
+    throws Error: terminal backend id "me/x/y" is invalid or reserved
+- register "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    throws Error: terminal backend id "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" is invalid or reserved
+- register with a wrong fallback
+    throws Error: terminal backend "f": fallback must be "local" or "refuse"
+- spawn, none registered
+    throws Error: no terminal backend "box" registered — have: (none)
+- register box
+    returns undefined
+    t.terminalBackends is now Map("box" => { id: "box", spawn: fn (anonymous)/0, fallback: "local", dispose: fn (anonymous)/0 })
+- register box again
+    throws Error: terminal backend "box" is already registered
+- register me/x
+    returns undefined
+    t.terminalBackends is now Map("box" => { id: "box", spawn: fn (anonymous)/0, fallback: "local", dispose: fn (anonymous)/0 }, "me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" })
+
+# ports
+- publishPort, not its backend
+    throws Error: terminal backend "nope" was not registered by plugin "me"
+- publishPort, a remoteUrl that is none
+    throws Error: publishPort: remoteUrl must be an http(s) URL
+- publishPort
+    returns fn (anonymous)/0
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }]
+- publishPort, the same one anew
+    returns undefined
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }]
+- unpublish the replaced one
+    returns undefined
+- publishPort for "https://[::1]:4/p"
+    returns fn (anonymous)/0
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }]
+- publishPort for "HTTP://h"
+    returns fn (anonymous)/0
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }, { chatId: "c1", remotePort: 8, localPort: 9, url: "HTTP://h", backend: "box", remoteUrl: "http://localhost:8" }]
+- publishPort for "ws://h:1/x"
+    returns fn (anonymous)/0
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }, { chatId: "c1", remotePort: 8, localPort: 9, url: "HTTP://h", backend: "box", remoteUrl: "http://localhost:8" }, { chatId: "c1", remotePort: 10, localPort: 9, url: "ws://h:1/x", backend: "box", remoteUrl: "http://localhost:10" }]
+- publishPort for ""
+    returns fn (anonymous)/0
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }, { chatId: "c1", remotePort: 8, localPort: 9, url: "HTTP://h", backend: "box", remoteUrl: "http://localhost:8" }, { chatId: "c1", remotePort: 10, localPort: 9, url: "ws://h:1/x", backend: "box", remoteUrl: "http://localhost:10" }, { chatId: "c1", remotePort: 0, localPort: 9, url: "", backend: "box", remoteUrl: "http://localhost:0" }]
+- publishPort for "http://h?q=1"
+    returns fn (anonymous)/0
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }, { chatId: "c1", remotePort: 8, localPort: 9, url: "HTTP://h", backend: "box", remoteUrl: "http://localhost:8" }, { chatId: "c1", remotePort: 10, localPort: 9, url: "ws://h:1/x", backend: "box", remoteUrl: "http://localhost:10" }, { chatId: "c1", remotePort: 0, localPort: 9, url: "", backend: "box", remoteUrl: "http://localhost:0" }, { chatId: "c1", remotePort: 12, localPort: 9, url: "http://h?q=1", backend: "box", remoteUrl: "http://localhost:12?q=1" }]
+- unpublish
+    returns undefined
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }, { chatId: "c1", remotePort: 8, localPort: 9, url: "HTTP://h", backend: "box", remoteUrl: "http://localhost:8" }, { chatId: "c1", remotePort: 10, localPort: 9, url: "ws://h:1/x", backend: "box", remoteUrl: "http://localhost:10" }, { chatId: "c1", remotePort: 0, localPort: 9, url: "", backend: "box", remoteUrl: "http://localhost:0" }]
+- ports
+    returns [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }, { chatId: "c1", remotePort: 8, localPort: 9, url: "HTTP://h", backend: "box", remoteUrl: "http://localhost:8" }, { chatId: "c1", remotePort: 10, localPort: 9, url: "ws://h:1/x", backend: "box", remoteUrl: "http://localhost:10" }, { chatId: "c1", remotePort: 0, localPort: 9, url: "", backend: "box", remoteUrl: "http://localhost:0" }]
+- ports of another chat
+    returns []
+
+# status and updates
+- setStatus nope { state: "online" }
+    throws Error: terminal backend "nope" was not registered by plugin "me"
+- setStatus box undefined
+    throws Error: terminal backend "box": status.state must be "online", "offline" or "degraded"
+- setStatus box {}
+    throws Error: terminal backend "box": status.state must be "online", "offline" or "degraded"
+- setStatus box { state: "odd" }
+    throws Error: terminal backend "box": status.state must be "online", "offline" or "degraded"
+- setStatus box { state: "offline", detail: "d" }
+    returns undefined
+    t.terminalStatus is now Map("box" => { state: "offline", detail: "d" })
+- setStatus box { state: "online" }
+    returns undefined
+    t.terminalStatus is now Map("box" => { state: "online" })
+- updateBackend nope {}
+    throws Error: terminal backend "nope" was not registered by plugin "me"
+- updateBackend box { label: "" }
+    throws Error: terminal backend "box": label must be a non-empty string
+- updateBackend box { label: " " }
+    throws Error: terminal backend "box": label must be a non-empty string
+- updateBackend box { label: 5 }
+    throws Error: terminal backend "box": label must be a non-empty string
+- updateBackend box { label: "Box" }
+    returns undefined
+    t.terminalUpdates is now Map("box" => { label: "Box" })
+- updateBackend box { shell: "zsh" }
+    returns undefined
+    t.terminalUpdates is now Map("box" => { label: "Box", shell: "zsh" })
+- updateBackend box undefined
+    throws TypeError: Cannot use 'in' operator to search for 'label' in undefined
+
+# runs in flight
+- startRun
+    calls onRun({ kind: "started", run: { runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, at: 1700000000000 })
+    calls onRun after the throw({ kind: "started", run: { runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, at: 1700000000000 })
+    returns { runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", command: "true", background: false, startedAt: 1700000000000, chatId: "c1" }
+- startRun on its backend
+    calls onRun({ kind: "started", run: { runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }, at: 1700000000000 })
+    calls onRun after the throw({ kind: "started", run: { runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }, at: 1700000000000 })
+    returns { runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }
+- startRun, an id in use
+    throws Error: run "test-run-1" is already in flight
+- startRun, an id of its own
+    calls onRun({ kind: "started", run: { runId: "own", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, at: 1700000000000 })
+    calls onRun after the throw({ kind: "started", run: { runId: "own", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, at: 1700000000000 })
+    returns { runId: "own", terminal: "main", backend: "local", cwd: "/repo", command: "true", background: false, startedAt: 1700000000000, chatId: "c1" }
+- runs(undefined)
+    returns [{ runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }, { runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, { runId: "own", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }]
+- runs({})
+    returns [{ runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }, { runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, { runId: "own", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }]
+- runs({ chatId: "c1" })
+    returns [{ runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, { runId: "own", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }]
+- runs({ projectId: "p1" })
+    returns [{ runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }]
+- runs({ backend: "box" })
+    returns [{ runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }]
+- runs({ chatId: "c1", backend: "box" })
+    returns []
+- endRun
+    calls onRun({ kind: "ended", run: { runId: "own", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, at: 1700000000000 })
+    calls onRun after the throw({ kind: "ended", run: { runId: "own", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c1" }, at: 1700000000000 })
+    returns true
+- endRun, not there
+    returns false
+- a listener that adds another: it is told from the next time on
+    calls onRun({ kind: "started", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    calls onRun after the throw({ kind: "started", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    returns "adds"
+- the next time
+    calls onRun({ kind: "ended", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    calls onRun after the throw({ kind: "ended", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    calls added while telling({ kind: "ended", run: { runId: "adds", terminal: "main", backend: "local", cwd: "/repo", background: false, startedAt: 1700000000000, chatId: "c3" }, at: 1700000000000 })
+    returns true
+- stop listening
+    returns true
+- stop listening again
+    returns false
+- endRun unheard
+    calls onRun after the throw({ kind: "ended", run: { runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }, at: 1700000000000 })
+    calls added while telling({ kind: "ended", run: { runId: "test-run-2", terminal: "main", backend: "box", cwd: "/repo", command: "ls", background: false, startedAt: 5, chatId: "c2", projectId: "p1" }, at: 1700000000000 })
+    returns true
+
+# core's calls
+- spawn
+    calls box.spawn({ name: "main", cwd: "/repo", signal: signal, chatId: "c1" })
+    resolves "handle" after 1 turns
+- spawn with more
+    calls box.spawn({ name: "other", cwd: "/x", signal: signal, chatId: "c1" })
+    resolves "handle" after 1 turns
+- spawn, not registered
+    throws Error: no terminal backend "nope" registered — have: box, me/x
+t2 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- beforeRun, no hook
+    resolves { ran: true, notices: [] } after 1 turns
+    t2.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0 })
+- afterRun, no hook
+    resolves { notices: [] } after 2 turns
+t3 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- beforeRun, a hook that says nothing
+    calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
+    resolves { ran: true, notices: [] } after 2 turns
+    t3.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+- afterRun, a hook that says nothing
+    calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
+    resolves { notices: [] } after 2 turns
+t4 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- beforeRun, a refusal
+    calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
+    resolves { ran: false, refusal: "no", notices: ["n"] } after 2 turns
+    t4.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+- afterRun, a refusal
+    calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
+    resolves { notices: ["n"] } after 2 turns
+t5 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- beforeRun, an empty refusal
+    calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
+    resolves { ran: false, refusal: "", notices: [] } after 2 turns
+    t5.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+- afterRun, an empty refusal
+    calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
+    resolves { notices: [] } after 2 turns
+t6 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- beforeRun, notices
+    calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
+    resolves { ran: true, notices: ["n"] } after 2 turns
+    t6.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+- afterRun, notices
+    calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
+    resolves { notices: ["n"] } after 2 turns
+t7 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- beforeRun, a throw
+    calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
+    resolves { ran: false, refusal: "broke", notices: [] } after 1 turns
+    t7.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+- afterRun, a throw
+    calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
+    rejects Error: broke after 1 turns
+t8 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- beforeRun, a thrown string
+    calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
+    resolves { ran: false, refusal: "broke", notices: [] } after 1 turns
+    t8.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+- afterRun, a thrown string
+    calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
+    rejects "broke" after 1 turns
+t9 = createTestContext({ id: "me", capabilities: ["terminals"] })
+- one counter for all runs: startRun
+    returns "test-run-1"
+    t9.terminalBackends is now Map("c" => { id: "c", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+- beforeRun, with core's defaults
+    calls beforeRun({ runId: "test-run-2", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
+    resolves { ran: true, notices: [] } after 2 turns
+- afterRun, with core's defaults
+    calls afterRun({ runId: "test-run-3", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 0, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
+    resolves { notices: [] } after 2 turns
+- startRun again
+    returns "test-run-4"
+- beforeRun, not registered
+    rejects Error: no terminal backend "nope" registered — have: box, me/x after 1 turns
+- afterRun, not registered
+    rejects Error: no terminal backend "nope" registered — have: box, me/x after 1 turns
+- spawnProcess, no such hook
+    rejects Error: terminal backend "box" has no spawnProcess, so core never places a process on it after 1 turns
+- spawnProcess, not registered
+    rejects Error: no terminal backend "nope" registered — have: box, me/x after 1 turns
+- spawnProcess, with core's defaults
+    calls proc.spawnProcess({ purpose: "mcp", name: "test", cwd: "/repo", signal: signal, chatId: "c1" })
+    calls stdout.on("data", fn (anonymous)/1)
+    calls handle.on("stalled", fn (anonymous)/0)
+    calls handle.on("resumed", fn (anonymous)/0)
+    calls handle.on("exit", fn (anonymous)/0)
+    calls handle.on("error", fn (anonymous)/0)
+    resolves { handle: { stdout: { on: fn (anonymous)/0 }, stdin: { write: fn (anonymous)/0 }, on: fn (anonymous)/0 }, fromProcess: [], garbage: [], events: [], request: fn request/2, notify: fn notify/2, next: fn next/1 } after 2 turns
+    t.terminalBackends is now Map("box" => { id: "box", spawn: fn (anonymous)/0, fallback: "local", dispose: fn (anonymous)/0 }, "me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
+- spawnProcess with more
+    calls proc.spawnProcess({ purpose: "mcp", name: "srv", cwd: "/x", signal: signal, chatId: "c1" })
+    calls stdout.on("data", fn (anonymous)/1)
+    calls handle.on("stalled", fn (anonymous)/0)
+    calls handle.on("resumed", fn (anonymous)/0)
+    calls handle.on("exit", fn (anonymous)/0)
+    calls handle.on("error", fn (anonymous)/0)
+    resolves { handle: { stdout: { on: fn (anonymous)/0 }, stdin: { write: fn (anonymous)/0 }, on: fn (anonymous)/0 }, fromProcess: [], garbage: [], events: [], request: fn request/2, notify: fn notify/2, next: fn next/1 } after 2 turns
+- chatIdle
+    calls proc.onChatIdle({ chatId: "c1", projectId: "p1" })
+    calls last.onChatIdle({ chatId: "c1", projectId: "p1" })
+    resolves undefined after 5 turns
+    t.terminalBackends is now Map("box" => { id: "box", spawn: fn (anonymous)/0, fallback: "local", dispose: fn (anonymous)/0 }, "me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }, { chatId: "c1", remotePort: 8, localPort: 9, url: "HTTP://h", backend: "box", remoteUrl: "http://localhost:8" }, { chatId: "c1", remotePort: 10, localPort: 9, url: "ws://h:1/x", backend: "box", remoteUrl: "http://localhost:10" }, { chatId: "c1", remotePort: 0, localPort: 9, url: "", backend: "box", remoteUrl: "http://localhost:0" }, { chatId: "c2", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }]
+- chatDeleted, one hook fails
+    calls proc.onChatDeleted({ chatId: "c1", projectId: "p1" })
+    rejects Error: still busy after 4 turns
+    t.terminalPorts is now [{ chatId: "c2", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }]
+
+# unregistering
+- unregister, not there
+    throws Error: terminal backend "nope" was not registered by plugin "me"
+    t.terminalPorts is now [{ chatId: "c2", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }, { chatId: "c7", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }, { chatId: "c8", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "last", remoteUrl: "http://localhost:5173/a?b#c" }]
+    t.terminalStatus is now Map("box" => { state: "online" }, "last" => { state: "online" })
+    t.terminalUpdates is now Map("box" => { label: "Box", shell: "zsh" }, "last" => { label: "Last" })
+- unregister box
+    calls box.dispose()
+    resolves undefined after 2 turns
+    t.terminalBackends is now Map("me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
+    t.terminalPorts is now [{ chatId: "c8", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "last", remoteUrl: "http://localhost:5173/a?b#c" }]
+    t.terminalStatus is now Map("last" => { state: "online" })
+    t.terminalUpdates is now Map("last" => { label: "Last" })
+- unregister one with nothing to dispose
+    resolves undefined after 2 turns
+    t.terminalBackends is now Map("proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
+- unregister one that fails to dispose
+    rejects Error: dispose broke after 2 turns
+
+# without the capability
+t10 = createTestContext({ id: "me", capabilities: [] })
+- startRun
+    returns { runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", command: "ls", background: false, startedAt: 1700000000000, chatId: "c1" }
+- beforeRun
+    rejects Error: no terminal backend "x" registered — have: (none) after 1 turns
+- chatDeleted
+    resolves undefined after 1 turns

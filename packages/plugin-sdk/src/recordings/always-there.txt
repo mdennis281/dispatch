@@ -1,0 +1,29 @@
+t = createTestContext({ id: "me", capabilities: [], projects: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] })
+- log.info
+    returns 1
+    t.log is now [{ level: "info", message: "hello" }]
+- log.warn
+    returns 2
+    t.log is now [{ level: "info", message: "hello" }, { level: "warn", message: "careful" }]
+- log.error with an error
+    returns 3
+    t.log is now [{ level: "info", message: "hello" }, { level: "warn", message: "careful" }, { level: "error", message: "broke", err: Error: why }]
+- log.error without one
+    returns 4
+    t.log is now [{ level: "info", message: "hello" }, { level: "warn", message: "careful" }, { level: "error", message: "broke", err: Error: why }, { level: "error", message: "broke", err: undefined }]
+- emit
+    returns undefined
+    t.emitted is now [{ payload: { n: 1 } }]
+- emit to a chat
+    returns undefined
+    t.emitted is now [{ payload: { n: 1 } }, { payload: { n: 2 }, chatId: "c1" }]
+- projects.list
+    resolves [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] after 1 turns
+- changing the returned list changes nothing
+    resolves 2 after 3 turns
+- projects.get
+    resolves { id: "p2", name: "Two" } after 1 turns
+- projects.get, unknown
+    resolves undefined after 1 turns
+- a project the test adds later is seen
+    resolves { id: "p3" } after 1 turns

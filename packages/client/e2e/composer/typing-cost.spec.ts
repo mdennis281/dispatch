@@ -17,7 +17,7 @@ import { test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as fx from "./fixture.js";
-import { localBaseline } from "./paths.js";
+import { localBaseline } from "../recording/paths.js";
 import { Rig } from "./rig.js";
 
 const ROUNDS = 7;
@@ -139,8 +139,8 @@ test("what a keystroke costs", async () => {
       Object.entries(typing.renders).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, perKey(v)]),
     ),
   };
-  mkdirSync(localBaseline, { recursive: true });
-  const file = join(localBaseline, `typing-cost-${Date.now()}.json`);
+  mkdirSync(localBaseline("composer"), { recursive: true });
+  const file = join(localBaseline("composer"), `typing-cost-${Date.now()}.json`);
   writeFileSync(file, JSON.stringify(report, null, 2));
   console.log(`${JSON.stringify(report, null, 2)}\nsaved to ${file}`);
   await rig.context.browser()!.close();

@@ -399,15 +399,18 @@ export function PluginUninstallDialog({
   plugin,
   open,
   onClose,
+  onFailed,
   onRemoved,
 }: {
   plugin: PluginInfo;
   open: boolean;
   onClose: () => void;
+  /** The plugin may be stopped by now, so its row is worth reading again. */
+  onFailed: () => void;
   onRemoved: (result: PluginUninstallResult) => void;
 }) {
   const [preview, setPreview] = useState<PluginUninstallPreview | null>(null);
-  const [purge, setPurge] = useState(false);
+  const [wantsPurge, setPurge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -426,6 +429,9 @@ export function PluginUninstallDialog({
     };
   }, [open, plugin.id]);
 
+  // Begun is begun: the server deletes the rest of the data whatever the box says.
+  const purge = wantsPurge || !!preview?.purge;
+
   const close = () => {
     if (!busy) onClose();
   };
@@ -437,6 +443,9 @@ export function PluginUninstallDialog({
       onRemoved(await api.plugins.uninstall(plugin.id, purge));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      onFailed();
+      // Part of it is done, so what this dialog lists is no longer what is left.
+      api.plugins.uninstallPreview(plugin.id).then(setPreview).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -495,7 +504,9 @@ export function PluginUninstallDialog({
           <div>
             <p className="mb-1 text-xs font-medium text-secondary">This removes</p>
             <ul className="list-disc space-y-0.5 pl-4 text-xs">
-              {link ? (
+              {plugin.status === "uninstalled" ? (
+                <Bullet>what the last try could not; its files are gone already</Bullet>
+              ) : link ? (
                 <Bullet>
                   the link <code className="cm-mono !text-2xs break-all">{preview.dir}</code> — the directory it points at
                   {preview.linkTarget ? (
@@ -526,7 +537,7 @@ export function PluginUninstallDialog({
               type="checkbox"
               className="mt-0.5"
               checked={purge}
-              disabled={busy}
+              disabled={busy || !!preview.purge}
               onChange={(e) => setPurge(e.target.checked)}
               data-testid="plugin-uninstall-purge"
             />

@@ -493,7 +493,10 @@ export const PluginUninstallPreviewSchema = z.object({
   origin: PluginOriginSchema,
   /** The entry under `<configDir>/plugins/`. */
   dir: z.string(),
-  /** `link` — only the junction goes; `linkTarget` is never touched. */
+  /**
+   * `link` — only the junction goes; `linkTarget` is never touched. For a plugin whose
+   * status is `uninstalled` it has gone already, and only `data` is left to remove.
+   */
   removes: z.enum(["directory", "link"]),
   linkTarget: z.string().optional(),
   /** Its server half is running now — Uninstall deactivates it first. */
@@ -505,6 +508,11 @@ export const PluginUninstallPreviewSchema = z.object({
    * run THEIR uninstall hooks, so it is never done for you.
    */
   usedBy: z.array(z.string()).optional(),
+  /**
+   * An uninstall that was to delete the data did not finish, so this one deletes
+   * what is left of it whether it is asked to or not.
+   */
+  purge: z.boolean().optional(),
   /** What the "also delete its data" box would remove. */
   data: z.object({
     /** A `plugins.<id>` entry with settings or a toggle exists in config.json. */

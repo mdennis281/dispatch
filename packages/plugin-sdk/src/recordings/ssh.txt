@@ -1,0 +1,109 @@
+t = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }] })
+- keys
+    resolves [{ id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }] after 1 turns
+- agent
+    reads sshAgent
+    resolves "test-ssh-agent" after 1 turns
+    t.ssh.agentCalls is now [{}]
+- agent for "k1"
+    reads sshAgent
+    resolves "test-ssh-agent:k1" after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }]
+- agent for " k1 "
+    reads sshAgent
+    resolves "test-ssh-agent:k1" after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }]
+- agent for "SHA256:zzz"
+    reads sshAgent
+    resolves "test-ssh-agent:k2" after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }]
+- agent for "zzz"
+    reads sshAgent
+    resolves "test-ssh-agent:k2" after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }]
+- agent for "ZED"
+    reads sshAgent
+    resolves "test-ssh-agent:k2" after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }]
+- agent for "nope"
+    rejects Error: No SSH key "nope" is granted to this plugin. The owner grants keys in Settings → SSH keys. after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }]
+- agent for ""
+    rejects Error: No SSH key "" is granted to this plugin. The owner grants keys in Settings → SSH keys. after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }, { key: "" }]
+- agent for 5
+    rejects Error: No SSH key "5" is granted to this plugin. The owner grants keys in Settings → SSH keys. after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }, { key: "" }, { key: 5 }]
+- agent for null
+    rejects Error: No SSH key "null" is granted to this plugin. The owner grants keys in Settings → SSH keys. after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }, { key: "" }, { key: 5 }, { key: null }]
+- agent for undefined
+    reads sshAgent
+    resolves "test-ssh-agent" after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }, { key: "" }, { key: 5 }, { key: null }, {}]
+- grant
+    calls onChange([{ id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    returns undefined
+    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }]
+- grant one it has
+    returns undefined
+t2 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:k2" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }] })
+- an id wins over a fingerprint and a name granted before it
+    reads sshAgent
+    resolves "test-ssh-agent:k2" after 1 turns
+    t2.ssh.agentCalls is now [{ key: "k2" }]
+- a fingerprint wins over a name granted before it
+    reads sshAgent
+    resolves "test-ssh-agent:k1" after 1 turns
+    t2.ssh.agentCalls is now [{ key: "k2" }, { key: "aaa" }]
+- revoke
+    calls onChange([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    returns undefined
+    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }]
+- revoke one it does not have
+    returns undefined
+- a listener that adds another: here it is told at once
+    calls onChange([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    calls added while telling([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    returns undefined
+    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }]
+- stop listening
+    returns true
+- stop listening again
+    returns false
+- revoke unheard
+    calls added while telling([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }])
+    returns undefined
+    t.ssh.keys is now [{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }]
+- the test's own list is left alone
+    returns 2
+
+# an agent the test chose
+- a string
+t3 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: "sock" })
+    reads sshAgent
+    resolves "sock" after 1 turns
+    t3.ssh.agentCalls is now [{ key: "k1" }]
+- a function, no key
+t4 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: fn (anonymous)/0 })
+    reads sshAgent
+    calls sshAgent(undefined)
+    resolves "made" after 1 turns
+    t4.ssh.agentCalls is now [{}]
+- a function, a key
+t5 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: fn (anonymous)/0 })
+    reads sshAgent
+    calls sshAgent({ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" })
+    resolves "made" after 1 turns
+    t5.ssh.agentCalls is now [{ key: "zed" }]
+- a function that throws
+t6 = createTestContext({ id: "me", capabilities: ["ssh"], sshAgent: fn sshAgent/0 })
+    reads sshAgent
+    rejects Error: no agent after 1 turns
+    t6.ssh.agentCalls is now [{}]
+
+# without the capability
+- grant
+t7 = createTestContext({ id: "me", capabilities: [] })
+    returns undefined
+    t7.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }]

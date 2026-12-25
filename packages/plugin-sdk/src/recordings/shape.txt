@@ -1,0 +1,324 @@
+# every option left out
+    reads id, capabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, sharedStore, instance, instance, dependencies, provides
+t = createTestContext({})
+  t.ctx
+  t.ctx.id: "test-plugin"
+  t.ctx.dir: "/plugins/test-plugin"
+  t.ctx.version: "0.0.0"
+  t.ctx.instance
+  t.ctx.instance.id: "test-instance"
+  t.ctx.instance.role: "other"
+  t.ctx.instance.dataDirFingerprint: "test-data-dir"
+  t.ctx.log
+  t.ctx.log.info: fn info/1
+  t.ctx.log.warn: fn warn/1
+  t.ctx.log.error: fn error/2
+  t.ctx.settings
+  t.ctx.settings.get: fn get/0
+  t.ctx.settings.onChange: fn onChange/1
+  t.ctx.settings.set: fn set/1
+  t.ctx.projects
+  t.ctx.projects.list: fn list/0
+  t.ctx.projects.get: fn get/1
+  t.ctx.emit: fn emit/2
+  t.ctx.bus
+  t.ctx.bus.on: fn on/2
+  t.ctx.bus.subscribe: fn subscribe/1
+  t.ctx.ssh
+  t.ctx.ssh.keys: fn keys/0
+  t.ctx.ssh.agent: fn agent/0
+  t.ctx.ssh.onChange: fn onChange/1
+  t.ctx.approvals
+  t.ctx.approvals.request: fn request/2
+  t.ctx.tools
+  t.ctx.tools.register: fn register/1
+  t.ctx.shared
+  t.ctx.shared.get: fn get/1
+  t.ctx.shared.entry: fn entry/1
+  t.ctx.shared.set: fn set/2
+  t.ctx.shared.compareAndSet: fn compareAndSet/3
+  t.ctx.shared.delete: fn delete/1
+  t.ctx.shared.list: fn list/0
+  t.ctx.shared.lock: fn lock/1
+  t.ctx.shared.holder: fn holder/1
+  t.ctx.routes: fn (anonymous)/1
+  t.ctx.secrets
+  t.ctx.secrets.get: fn get/1
+  t.ctx.secrets.list: fn list/0
+  t.ctx.secrets.set: fn (anonymous)/2
+  t.ctx.secrets.delete: fn (anonymous)/1
+  t.ctx.kv
+  t.ctx.kv.get: fn get/1
+  t.ctx.kv.set: fn set/2
+  t.ctx.kv.delete: fn delete/1
+  t.ctx.kv.list: fn list/0
+  t.ctx.chats
+  t.ctx.chats.list: fn (anonymous)/0
+  t.ctx.chats.find: fn (anonymous)/1
+  t.ctx.chats.read: fn (anonymous)/1
+  t.ctx.chats.state: fn (anonymous)/1
+  t.ctx.chats.send: fn (anonymous)/2
+  t.ctx.chats.ask: fn (anonymous)/2
+  t.ctx.chats.reply: fn (anonymous)/2
+  t.ctx.attention
+  t.ctx.attention.list: fn (anonymous)/0
+  t.ctx.attention.answer: fn (anonymous)/2
+  t.ctx.memory
+  t.ctx.memory.recall: fn recall/2
+  t.ctx.memory.remember: fn remember/2
+  t.ctx.memory.forget: fn forget/2
+  t.ctx.processes
+  t.ctx.processes.start: fn start/1
+  t.ctx.processes.stop: fn stop/1
+  t.ctx.processes.list: fn list/0
+  t.ctx.runner
+  t.ctx.runner.list: fn list/0
+  t.ctx.runner.reservedPorts: fn reservedPorts/0
+  t.ctx.oauth
+  t.ctx.oauth.connectUrl: fn connectUrl/1
+  t.ctx.oauth.token: fn token/1
+  t.ctx.oauth.disconnect: fn disconnect/1
+  t.ctx.providers
+  t.ctx.providers.register: fn register/2
+  t.ctx.terminals
+  t.ctx.terminals.registerBackend: fn registerBackend/1
+  t.ctx.terminals.publishPort: fn publishPort/2
+  t.ctx.terminals.ports: fn ports/1
+  t.ctx.terminals.setStatus: fn setStatus/2
+  t.ctx.terminals.updateBackend: fn updateBackend/2
+  t.ctx.terminals.unregisterBackend: fn unregisterBackend/1
+  t.ctx.terminals.runs: fn (anonymous)/0
+  t.ctx.terminals.onRun: fn (anonymous)/1
+  t.publish: fn publish/1
+  t.emitted: []
+  t.kv: Map()
+  t.secrets: Map()
+  t.settings
+  t.settings.set: fn set/1
+  t.settings.get: fn get/0
+  t.routes
+  t.routes.call: fn call/2
+  t.routes.list: fn list/0
+  t.log: []
+  t.sent: []
+  t.asked: []
+  t.replied: []
+  t.answered: []
+  t.approvals: []
+  t.ssh
+  t.ssh.keys: []
+  t.ssh.grant: fn grant/1
+  t.ssh.revoke: fn revoke/1
+  t.ssh.agentCalls: []
+  t.tools
+  t.tools.list: fn list/0
+  t.tools.get: fn get/1
+  t.tools.call: fn call/1
+  t.attention: []
+  t.memory: Map()
+  t.processes: Map()
+  t.runnerProcesses: []
+  t.reservedPorts: [{ port: 4318, owner: "dispatch", reason: "the installed Dispatch instance's default port" }, { port: 4319, owner: "dispatch", reason: "the development Dispatch instance's default port" }, { port: 24678, owner: "dispatch", reason: "a development Dispatch instance's live-reload socket" }]
+  t.oauthTokens: Map()
+  t.providers: []
+  t.terminalBackends: Map()
+  t.terminalPorts: []
+  t.terminalStatus: Map()
+  t.terminalUpdates: Map()
+  t.terminals
+  t.terminals.startRun: fn startRun/1
+  t.terminals.endRun: fn endRun/1
+  t.terminals.spawn: fn spawn/2
+  t.terminals.chatIdle: fn chatIdle/2
+  t.terminals.chatDeleted: fn chatDeleted/2
+  t.terminals.spawnProcess: fn spawnProcess/2
+  t.terminals.beforeRun: fn beforeRun/2
+  t.terminals.afterRun: fn afterRun/2
+  t.lifecycle
+  t.lifecycle.shutdown: fn shutdown/2
+  t.lifecycle.reconcile: fn reconcile/2
+  t.listenerCount: fn listenerCount/0
+  t.served: Map()
+  t.callAs: fn callAs/3
+  t.revoke: fn revoke/1
+  t.lose: fn lose/1
+
+# only events
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t2 = createTestContext({ id: "me", capabilities: ["events"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, bus
+  ctx.bus has on, subscribe
+
+# only routes
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t3 = createTestContext({ id: "me", capabilities: ["routes"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, routes
+  ctx.routes has fn (anonymous)/1
+
+# only chats:read
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t4 = createTestContext({ id: "me", capabilities: ["chats:read"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, chats, attention
+  ctx.chats has list, find, read, state
+  ctx.attention has list
+
+# only chats:write
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t5 = createTestContext({ id: "me", capabilities: ["chats:write"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, chats, attention
+  ctx.chats has send, ask, reply
+  ctx.attention has answer
+
+# only memory
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t6 = createTestContext({ id: "me", capabilities: ["memory"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, memory
+  ctx.memory has recall, remember, forget
+
+# only secrets
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t7 = createTestContext({ id: "me", capabilities: ["secrets"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, secrets
+  ctx.secrets has get, list
+
+# only secrets:write
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t8 = createTestContext({ id: "me", capabilities: ["secrets:write"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit
+
+# only kv
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t9 = createTestContext({ id: "me", capabilities: ["kv"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, kv
+  ctx.kv has get, set, delete, list
+
+# only mcp
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t10 = createTestContext({ id: "me", capabilities: ["mcp"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit
+
+# only process
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t11 = createTestContext({ id: "me", capabilities: ["process"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, processes
+  ctx.processes has start, stop, list
+
+# only oauth
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t12 = createTestContext({ id: "me", capabilities: ["oauth"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, oauth
+  ctx.oauth has connectUrl, token, disconnect
+
+# only ui
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t13 = createTestContext({ id: "me", capabilities: ["ui"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit
+
+# only providers
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t14 = createTestContext({ id: "me", capabilities: ["providers"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, providers
+  ctx.providers has register
+
+# only terminals
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t15 = createTestContext({ id: "me", capabilities: ["terminals"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, terminals
+  ctx.terminals has registerBackend, publishPort, ports, setStatus, updateBackend, unregisterBackend, runs, onRun
+
+# only approvals
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t16 = createTestContext({ id: "me", capabilities: ["approvals"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, approvals
+  ctx.approvals has request
+
+# only runner
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t17 = createTestContext({ id: "me", capabilities: ["runner"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, runner
+  ctx.runner has list, reservedPorts
+
+# only shared
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, sharedStore, instance, instance, dependencies, provides
+t18 = createTestContext({ id: "me", capabilities: ["shared"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, shared
+  ctx.shared has get, entry, set, compareAndSet, delete, list, lock, holder
+
+# only tools
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t19 = createTestContext({ id: "me", capabilities: ["tools"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, tools
+  ctx.tools has register
+
+# only ssh
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t20 = createTestContext({ id: "me", capabilities: ["ssh"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, ssh
+  ctx.ssh has keys, agent, onChange
+
+# no capability at all, and some optional ones
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t21 = createTestContext({ id: "me", capabilities: [] })
+  ctx has id, dir, version, instance, log, settings, projects, emit
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t22 = createTestContext({ id: "me", capabilities: ["kv"], optionalCapabilities: ["ssh", "not-a-capability", "events"] })
+  ctx has id, dir, version, instance, log, settings, projects, emit, bus, ssh, kv
+
+# every option given
+    reads id, capabilities, kv, secrets, settings, settingsSchema, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, sharedStore, instance, instance, dependencies, name, version, optionalDependencies, dependencies, provides, provides
+t23 = createTestContext({ id: "full", name: "Full", version: "1.2.3", dir: "/there", settings: { a: 1 }, settingsSchema: { type: "object" }, secrets: { B: "2", A: "1" }, manifestSecrets: ["A"], instance: { id: "i1", role: "stable" }, sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 }, projects: [], chats: [], kv: { k: [1] }, answerAsk: fn answerAsk/0, approve: fn approve/0, readChat: fn readChat/0, stateOf: fn stateOf/0, dependencies: { dep: { api: { 1: { hi: fn hi/0 } } } }, optionalDependencies: ["dep"], provides: { mine: [1] }, dependents: [], sshKeys: [], sshAgent: "sock" })
+  ctx.id: "full"
+  ctx.dir: "/there"
+  ctx.version: "1.2.3"
+  ctx.instance: { id: "i1", role: "stable", dataDirFingerprint: "test-data-dir" }
+  ctx.log: { info: fn info/1, warn: fn warn/1, error: fn error/2 }
+  ctx.settings: { get: fn get/0, onChange: fn onChange/1, set: fn set/1 }
+  ctx.projects: { list: fn list/0, get: fn get/1 }
+  ctx.emit: fn emit/2
+  ctx.bus: { on: fn on/2, subscribe: fn subscribe/1 }
+  ctx.ssh: { keys: fn keys/0, agent: fn agent/0, onChange: fn onChange/1 }
+  ctx.approvals: { request: fn request/2 }
+  ctx.tools: { register: fn register/1 }
+  ctx.shared: { get: fn get/1, entry: fn entry/1, set: fn set/2, compareAndSet: fn compareAndSet/3, delete: fn delete/1, list: fn list/0, lock: fn lock/1, holder: fn holder/1 }
+  ctx.routes: fn (anonymous)/1
+  ctx.secrets: { get: fn get/1, list: fn list/0, set: fn (anonymous)/2, delete: fn (anonymous)/1 }
+  ctx.kv: { get: fn get/1, set: fn set/2, delete: fn delete/1, list: fn list/0 }
+  ctx.chats: { list: fn (anonymous)/0, find: fn (anonymous)/1, read: fn (anonymous)/1, state: fn (anonymous)/1, send: fn (anonymous)/2, ask: fn (anonymous)/2, reply: fn (anonymous)/2 }
+  ctx.attention: { list: fn (anonymous)/0, answer: fn (anonymous)/2 }
+  ctx.memory: { recall: fn recall/2, remember: fn remember/2, forget: fn forget/2 }
+  ctx.processes: { start: fn start/1, stop: fn stop/1, list: fn list/0 }
+  ctx.runner: { list: fn list/0, reservedPorts: fn reservedPorts/0 }
+  ctx.oauth: { connectUrl: fn connectUrl/1, token: fn token/1, disconnect: fn disconnect/1 }
+  ctx.providers: { register: fn register/2 }
+  ctx.terminals: { registerBackend: fn registerBackend/1, publishPort: fn publishPort/2, ports: fn ports/1, setStatus: fn setStatus/2, updateBackend: fn updateBackend/2, unregisterBackend: fn unregisterBackend/1, runs: fn (anonymous)/0, onRun: fn (anonymous)/1 }
+  ctx.dependencies: { get: fn get/3, state: fn state/1, onLost: fn onLost/2 }
+  ctx.provides: { serve: fn serve/3, dependents: fn dependents/0 }
+
+# called with nothing
+- createTestContext()
+    returns "test-plugin"
+
+# the instance
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, sshKeys, dependencies, provides
+t24 = createTestContext({ id: "me", capabilities: [], instance: null })
+  null gives undefined
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t25 = createTestContext({ id: "me", capabilities: [], instance: undefined })
+  undefined gives { id: "test-instance", role: "other", dataDirFingerprint: "test-data-dir" }
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t26 = createTestContext({ id: "me", capabilities: [], instance: {} })
+  {} gives { id: "test-instance", role: "other", dataDirFingerprint: "test-data-dir" }
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t27 = createTestContext({ id: "me", capabilities: [], instance: { id: "x" } })
+  { id: "x" } gives { id: "x", role: "other", dataDirFingerprint: "test-data-dir" }
+    reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
+t28 = createTestContext({ id: "me", capabilities: [], instance: { extra: true } })
+  { extra: true } gives { id: "test-instance", role: "other", dataDirFingerprint: "test-data-dir", extra: true }
+
+# a settings schema that does not compile
+- settingsSchema { type: "nonsense" }
+    returns ["id", "dir", "version", "instance", "log", "settings", "projects", "emit", "bus", "ssh", "approvals", "tools", "shared", "routes", "secrets", "kv", "chats", "attention", "memory", "processes", "runner", "oauth", "providers", "terminals"]
+- settingsSchema 5
+    returns ["id", "dir", "version", "instance", "log", "settings", "projects", "emit", "bus", "ssh", "approvals", "tools", "shared", "routes", "secrets", "kv", "chats", "attention", "memory", "processes", "runner", "oauth", "providers", "terminals"]
+- settingsSchema null
+    returns ["id", "dir", "version", "instance", "log", "settings", "projects", "emit", "bus", "ssh", "approvals", "tools", "shared", "routes", "secrets", "kv", "chats", "attention", "memory", "processes", "runner", "oauth", "providers", "terminals"]

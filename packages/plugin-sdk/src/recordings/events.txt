@@ -1,0 +1,52 @@
+t = createTestContext({ id: "me", capabilities: ["events"] })
+- publish one it wants
+    calls every({ type: "chat-update", n: 1 })
+    calls chat-update({ type: "chat-update", n: 1 })
+    returns undefined
+    t.listenerCount() is now 2
+- publish one it does not
+    calls every({ type: "other", n: 2 })
+    returns undefined
+- the same function twice counts once
+    returns 2
+    t.listenerCount() is now 3
+- on() with the same function twice counts twice
+    returns 2
+    t.listenerCount() is now 5
+- publish to all of them
+    calls every({ type: "other", n: 3 })
+    returns undefined
+    t.log is now [{ level: "info", message: { type: "other", n: 3 } }, { level: "warn", message: { type: "other", n: 3 } }, { level: "warn", message: { type: "other", n: 3 } }]
+- unsubscribe
+    returns true
+    t.listenerCount() is now 4
+- unsubscribe again
+    returns false
+- off
+    returns true
+    t.listenerCount() is now 3
+- off again
+    returns false
+- a listener that adds another
+    returns undefined
+    t.listenerCount() is now 4
+- publish
+    returns undefined
+    t.log is now [{ level: "info", message: { type: "other", n: 3 } }, { level: "warn", message: { type: "other", n: 3 } }, { level: "warn", message: { type: "other", n: 3 } }, { level: "info", message: { type: "x", n: 4 } }]
+    t.listenerCount() is now 5
+- a listener that throws
+    returns undefined
+    t.listenerCount() is now 6
+- one after it
+    returns undefined
+    t.listenerCount() is now 7
+- publish
+    calls added({ type: "x", n: 5 })
+    throws Error: listener broke
+    t.log is now [{ level: "info", message: { type: "other", n: 3 } }, { level: "warn", message: { type: "other", n: 3 } }, { level: "warn", message: { type: "other", n: 3 } }, { level: "info", message: { type: "x", n: 4 } }, { level: "info", message: { type: "x", n: 5 } }]
+    t.listenerCount() is now 8
+
+# without the capability
+t2 = createTestContext({ id: "me", capabilities: [] })
+- publish
+    returns undefined

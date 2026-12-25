@@ -55,6 +55,17 @@ describe("PluginCard", () => {
     }
   });
 
+  it("offers only Uninstall for one whose files are gone", () => {
+    const error = "Uninstalled, but not everything it left behind was removed";
+    const html = card(true, {
+      status: "uninstalled", error, enabled: false, origin: "unknown",
+      capabilities: [], settings: {}, settingsSchema: undefined, oauth: undefined, pendingCleanups: undefined,
+    });
+    for (const s of ["Uninstall unfinished", error, "Uninstall</"]) expect(html).toContain(s);
+    for (const s of ["Open folder", plugin.dir, "Source unknown", "declares no capabilities"]) expect(html).not.toContain(s);
+    expect(html).toMatch(/role="switch"[^>]* disabled=""/);
+  });
+
   it("says how to edit a setting the form cannot, and that saving works, only to somebody who may", () => {
     const listOnly = { settingsSchema: { type: "object", properties: { hosts: { type: "array" } } } } as Partial<PluginInfo>;
     expect(card(true, listOnly)).toContain("Not editable here (hosts)");

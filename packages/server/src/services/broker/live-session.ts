@@ -535,6 +535,8 @@ export interface LiveSession {
   stopping: boolean;
   /** Teardown is a provider migration; settle quietly instead of as session done. */
   switching?: boolean;
+  /** Teardown is not the chat's doing: settle as an error with this reason, and hear nothing more from the runtime. */
+  endingWith?: Error;
   /**
    * A mode switch changed the tool policy while a turn was in flight, so the
    * runtime's tool catalogue is stale and owes a restart. Drained when the turn

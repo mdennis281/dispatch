@@ -29,17 +29,12 @@
 import { McpPortLeaseService } from "./mcp-session.js";
 import { placedMcpNote } from "./mcp/placement-session.js";
 import { McpPrewarmService } from "./mcp-prewarm.js";
-import { createHash } from "node:crypto";
 import {
   type PluginApprovalDecision,
 } from "@dispatch/shared";
-import { DISPATCH_INPUT_SUBTYPE, guardRecoveryInput, withRuntimeMcpReport, type SentContext } from "@dispatch/shared";
+import { DISPATCH_INPUT_SUBTYPE, guardRecoveryInput } from "@dispatch/shared";
 import {
-  compactCommand,
   compactedText,
-  normalizeCompactFocus,
-  oneLineFocus,
-  perModelThreshold,
 } from "@dispatch/shared";
 import { nanoid } from "nanoid";
 import type {
@@ -53,8 +48,6 @@ import type {
   AgentActivity,
   PermissionRequest,
   ChatMessage,
-  MessagePart,
-  SendMode,
   McpServerConfig,
   ContextUsage,
   WorkflowExemption,
@@ -74,7 +67,7 @@ import {
   resolveWorkflow,
   type ResolvedAgentContext,
 } from "@dispatch/shared";
-import type { AppSettings, Store } from "../store/index.js";
+import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import type { TerminalService } from "./terminal.js";
 import type { MemoryService } from "./memory.js";
@@ -101,7 +94,7 @@ import { type SshKeysService } from "./ssh-keys/service.js";
 import type { IssueService } from "./issues/service.js";
 import type { ArtifactService } from "./artifacts.js";
 import type { SpawnNestingVerdict } from "./chat-nesting.js";
-import { PersonaRefused, resolvePersona } from "./personas.js";
+import { resolvePersona } from "./personas.js";
 import { configPathsFor } from "./config-location.js";
 import type { AuthoredConfigService } from "./authored-config.js";
 import type { HouseRulesService } from "./house-rules.js";
@@ -125,13 +118,8 @@ import type { ManagerMcpContext } from "./mcp/manager-mcp.js";
 import {
   DEFAULT_EFFORT,
   DEFAULT_MODE_ID,
-  findSubscription,
-  pinnedIdOf,
-  subscriptionFor,
   providerFor,
-  providerAvailability,
   PROVIDER_UNAVAILABLE,
-  type ProviderUnavailable,
   isReservedServerName,
 } from "@dispatch/shared";
 import { logger } from "../log.js";
@@ -147,7 +135,6 @@ import type {
   SendOptions,
   InterruptionSnapshot,
   SessionView,
-  SurfacedMemory,
   SessionSetup,
   QueueEntry,
   LiveSession,
@@ -158,7 +145,10 @@ import {
 } from "./broker/cards.js";
 import { CardRequests } from "./broker/card-requests.js";
 import { beginOpening, dropOutbox, noteEvent, noteSent, runtimeEnded, stopStart, type StopStartDeps } from "./broker/cold-start.js";
+import { providerSwitchedOff, refuseTurn } from "./broker/provider-off.js";
+import { ContextControl } from "./broker/context-control.js";
 import { ContextMeter } from "./broker/context-meter.js";
+import { IncomingMessages } from "./broker/incoming-messages.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
 import { assembleMcpServers, sentMcpServers } from "./broker/mcp-servers.js";
@@ -166,20 +156,21 @@ import { addCompactFocus, addStandingBlocks, leadWithToolMap, PromptBlocks } fro
 import { OpenCards, type CardHost } from "./broker/open-cards.js";
 import { PluginApprovals } from "./broker/plugin-approvals.js";
 import { PostureLookup } from "./broker/posture.js";
+import { PostureSetters } from "./broker/posture-setters.js";
 import { sessionDirs } from "./broker/repo-resolver.js";
 import { SecretCards } from "./broker/secret-cards.js";
+import { SentContexts } from "./broker/sent-context.js";
 import { cleanupSkills, exposeSkills } from "./broker/session-skills.js";
 import { SlotRules } from "./broker/slot-rules.js";
 import { ToolGuards } from "./broker/tool-guards.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
-import { channelReminder, outboxText, peerReminder, splitAttachments } from "./broker/message-text.js";
+import { outboxText } from "./broker/message-text.js";
 import {
-  toolPolicyKey,
-  BUILTIN_MODE_PERMISSION,
   statusForTool,
   deriveTarget,
+  RETIRABLE_STATUS,
 } from "./broker/session-policy.js";
 
 // Old import path for what moved to ./broker/.
@@ -197,14 +188,6 @@ export { BUILTIN_MODE_PERMISSION, statusForTool } from "./broker/session-policy.
 
 const log = logger("broker");
 
-/** Statuses in which a turn is in flight — see `setMode`'s deferred restart. */
-const ACTIVE_STATUSES: ReadonlySet<string> = new Set([
-  "running",
-  "queued",
-  "waiting",
-  "awaiting-input",
-]);
-
 /**
  * How often the idle sweep looks for sessions past their window.
  *
@@ -213,12 +196,6 @@ const ACTIVE_STATUSES: ReadonlySet<string> = new Set([
  * can linger. Polling faster would buy nothing a 30-minute window cares about.
  */
 const IDLE_SWEEP_MS = 60_000;
-/**
- * Statuses a session may be RETIRED from — a turn has settled and the runtime is
- * just sitting there. Also the statuses `idleSince` is stamped on, since a state
- * the sweep can't act on has no deadline worth keeping.
- */
-const RETIRABLE_STATUS: ReadonlySet<ChatStatus> = new Set(["idle", "failed"]);
 
 /** Max time `stop()`/`dispose()` waits for a subprocess consume loop to unwind. */
 const STOP_TIMEOUT_MS = 5_000;
@@ -300,22 +277,20 @@ export class SessionBroker {
   private readonly media: TranscriptMedia;
   private readonly usage: UsageLedger;
   private readonly meter: ContextMeter;
+  private readonly context: ContextControl;
   private readonly guards: ToolGuards;
   private readonly secretCards: SecretCards;
   private readonly mcpRefresh: McpRefresh;
   private readonly posture: PostureLookup;
+  private readonly setters: PostureSetters;
   private readonly slots: SlotRules;
   private readonly cards: OpenCards;
+  private readonly messages: IncomingMessages;
+  private readonly sentContexts = new SentContexts();
   private readonly requests: CardRequests;
   private readonly approvals: PluginApprovals;
 
   private readonly sessions = new Map<string, LiveSession>();
-  /**
-   * Per chat, a digest of the sent context last written in full and the init
-   * row holding it — outlives the LiveSession on purpose, since a resume is a
-   * new one; dropped with the chat (`drop`). See `takeSentContext`.
-   */
-  private readonly lastSentContext = new Map<string, { key: string; rowId: string }>();
   /**
    * Chats parked for a slot — cold starts AND resumes (see {@link QueueEntry}).
    * Not a FIFO: {@link drainQueue} picks by {@link SlotRules.tierOf}, oldest first within
@@ -433,6 +408,23 @@ export class SessionBroker {
       projectConfig: this.projectConfig,
       plugins: () => this.plugins,
     });
+    this.setters = new PostureSetters({
+      store: this.store,
+      bus: this.bus,
+      sessions: this.sessions,
+      posture: this.posture,
+      harnesses: () => this.harnesses,
+      authored: () => this.authored,
+      plugins: () => this.plugins,
+      now: this.now,
+      mustGet: (chatId) => this.mustGet(chatId),
+      create: (chat, project, cwd) => this.create(chat, project, cwd),
+      resume: (chat, project, cwd) => this.resume(chat, project, cwd),
+      stop: (chatId) => this.stop(chatId),
+      retireNativeSession: (session, why) => this.context.retireNativeSession(session, why),
+      projectForChat: (chatId) => this.projectForChat(chatId),
+      patchChat: (chatId, patch) => this.patchChat(chatId, patch),
+    });
     this.slots = new SlotRules({
       sessions: this.sessions,
       queue: () => this.queue,
@@ -441,6 +433,23 @@ export class SessionBroker {
       pauseState: () => this.pauseState,
       projectPauses: () => this.projectPauses,
       chatPauses: () => this.chatPauses,
+    });
+    this.context = new ContextControl({
+      bus: this.bus,
+      store: this.store,
+      slots: this.slots,
+      usage: this.usage,
+      harnesses: () => this.harnesses,
+      genId: this.genId,
+      now: this.now,
+      mustGet: (chatId) => this.mustGet(chatId),
+      emit: (session, message) => this.emit(session, message),
+      controlTurns: (session) => this.controlTurns(session),
+      schedule: (session) => this.schedule(session),
+      flushOutbox: (session) => this.flushOutbox(session),
+      stop: (chatId) => this.stop(chatId),
+      onTurnEnd: (session) => this.onTurnEnd(session),
+      patchChat: (chatId, patch) => this.patchChat(chatId, patch),
     });
     const cardHost: CardHost = {
       bus: this.bus,
@@ -452,6 +461,27 @@ export class SessionBroker {
       now: this.now,
     };
     this.cards = new OpenCards({ ...cardHost, media: this.media, posture: this.posture });
+    this.messages = new IncomingMessages({
+      store: this.store,
+      slots: this.slots,
+      posture: this.posture,
+      setters: this.setters,
+      context: this.context,
+      cards: this.cards,
+      media: this.media,
+      usage: this.usage,
+      memory: () => this.memory,
+      agentContext: () => this.agentContext,
+      genId: this.genId,
+      now: this.now,
+      mustGet: (chatId) => this.mustGet(chatId),
+      emit: (session, message) => this.emit(session, message),
+      setStatus: (session, status) => this.setStatus(session, status),
+      interrupt: (chatId, keepWaiting) => this.interrupt(chatId, keepWaiting),
+      assertProviderAvailable: (session) => this.assertProviderAvailable(session),
+      resolveIdleAttention: (session) => this.resolveIdleAttention(session),
+      schedule: (session) => this.schedule(session),
+    });
     this.approvals = new PluginApprovals({ ...cardHost, store: this.store, slots: this.slots });
     this.requests = new CardRequests({
       bus: this.bus,
@@ -574,296 +604,9 @@ export class SessionBroker {
     return this.view(session);
   }
 
-  /**
-   * Send a user message. Starts a turn if the session is idle (subject to the
-   * active-session cap → `queued`); injects as steering if a turn is running.
-   */
-  async sendMessage(
-    chatId: string,
-    text: string,
-    opts: SendOptions | MessagePriority = {},
-  ): Promise<void> {
-    const session = this.mustGet(chatId);
-    // What a mid-turn send DOES, decided before anything is prepared. A parked
-    // message must not decline this turn's question cards, must not reset the PR
-    // dot and must not be composed against a posture the turn it eventually joins
-    // has moved on from — so the request is stashed and every line below is
-    // re-run at flush. See `LiveSession.pendingSends`.
-    const sendMode: SendMode = (typeof opts === "string" ? undefined : opts.sendMode) ?? "steer";
-    if (sendMode !== "steer" && this.slots.isTurnLive(session)) {
-      session.pendingSends.push({
-        text,
-        // The mode is dropped: the flush re-enters this method once the turn has
-        // settled, and carrying it through would park the message a second time,
-        // forever.
-        opts: { ...(typeof opts === "string" ? { priority: opts } : opts), sendMode: undefined },
-      });
-      // Cutting in is queueing plus a stop — the flush hangs off settlement
-      // either way. So an interrupt the provider can't honour (no streaming input,
-      // a turn that ended in the same tick) degrades to a queue, and so does one of
-      // a turn still starting: a stop there drops messages nobody asked to drop.
-      if (sendMode === "interrupt" && session.harnessSession && !session.opening) await this.interrupt(chatId, true);
-      // Re-publish so the composer's "N waiting" chip appears now rather than at
-      // this session's next status change of its own — same reason `schedule`
-      // re-publishes for the steering chip.
-      this.setStatus(session, session.status);
-      return;
-    }
-    // Refused BEFORE the user row is written. A send that starts a turn on a
-    // provider that cannot run it would otherwise land in the transcript as a
-    // message nobody answered, sit in the outbox, and fail at turn start — and
-    // the composer would already have cleared the draft. A send that steers a
-    // LIVE turn is let through: the provider is evidently running it.
-    if (!this.slots.isTurnLive(session)) await this.assertProviderAvailable(session);
-    // A fast Send after selecting a persona must wait for the idle runtime to retire.
-    if (session.personaChange) await session.personaChange.catch(() => {});
-    // A model switch or Settings edit moved this chat's compact threshold.
-    await this.refreshContextLimit(session);
-    // Before the user row is written, not only in `buildOptions`: the row below
-    // is stamped `effort: session.effort`, and on an unpinned chat's FIRST turn
-    // of a session that was still `create()`'s placeholder — so the transcript
-    // said `medium` while the session started at the app's `high`. Cheap: it
-    // returns at once when every field is pinned.
-    await this.posture.refreshInheritedPosture(session);
-    const o: SendOptions = typeof opts === "string" ? { priority: opts } : opts;
-    if (o.effort) this.applyEffort(session, o.effort);
-
-    // A fresh user message supersedes any completed PR watch: the green "PR done"
-    // dot resets so the chat reads as active again (the imminent turn flips it to
-    // the pulsing running state). Persisted alongside the live flag so the reset
-    // survives a reload too — otherwise a chat you'd already resumed past its
-    // merge would go back to reading "PR done" the next time it rehydrated.
-    session.prWatchSettled = false;
-    const userMessageAt = this.now();
-    session.writeChain = session.writeChain.catch(() => {}).then(async () => {
-      try {
-        await this.store.patchChat(chatId, { lastUserMessageAt: userMessageAt });
-      } catch {
-        /* best-effort: worst case the dot reads stale until the next write */
-      }
-    });
-
-    // A message sent while a question is pending is an implicit decline: unblock
-    // the AskUserQuestion(s) so this message can be consumed as the real reply.
-    if (!o.keepPendingQuestions) {
-      this.cards.declinePendingQuestions(
-        session,
-        "The user dismissed this question and replied with a message instead.",
-      );
-    }
-
-    const steering = this.slots.isTurnLive(session);
-    const id = this.genId();
-
-    // Auto-surface the durable memories most relevant to THIS turn: a
-    // <system-reminder> prepended to the SDK message, and a collapsed `context`
-    // part on the transcript row so what was injected is auditable rather than
-    // invisible. Once-per-session per memory, best-effort — a lookup failure
-    // must never block the turn.
-    //
-    // Resolved BEFORE the row is emitted, because a row can't be patched after
-    // the fact (transcripts are append-only). That costs the row a local memory
-    // search's worth of latency; the alternative is a transcript that silently
-    // omits context the model was given, which is the exact opacity this whole
-    // parts mechanism exists to remove.
-    const memory = await this.surfaceMemory(session, text);
-    // Resolved BEFORE the row too, for the same reason: both ride to the model
-    // invisibly, and the row is the only place the human can ever see them.
-    const { images: pictures, files } = splitAttachments(o.images);
-    const fileContext = files.length
-      ? await this.media.describeAttachedFiles(chatId, files)
-      : undefined;
-    const peerContext = o.peer
-      ? peerReminder(o.peer)
-      : o.channel
-        ? channelReminder(o.channel)
-        : undefined;
-    // A peer/channel turn keeps its text part even when empty (an image-only
-    // send): the sender card is drawn per text part, and with none the row lost
-    // its "from another chat" header the moment it gained a context part.
-    const given = o.parts ?? (peerContext ? [{ kind: "text" as const, text }] : undefined);
-    const parts = this.messageParts(text, given, memory, [
-      ...(peerContext
-        ? [{ label: o.peer ? "Sender attribution — another chat" : "Sender attribution — integration", text: peerContext }]
-        : []),
-      ...(fileContext ? [{ label: "Attachment paths", text: fileContext }] : []),
-    ]);
-
-    await this.emit(session, {
-      kind: "user",
-      id,
-      chatId,
-      ts: this.now(),
-      turn: session.turn,
-      sessionId: session.sessionId,
-      text,
-      images: o.images,
-      effort: session.effort,
-      steering: steering || undefined,
-      // Only ever stamped for a turn the human did NOT type. Ordinary sends stay
-      // unstamped: absence already means human on every row ever written, and
-      // backfilling `"human"` would be a wide diff for no behaviour.
-      ...(o.peer ? { origin: "peer" as const, peer: o.peer } : {}),
-      ...(o.channel ? { origin: "channel" as const, channel: o.channel } : {}),
-      ...(parts ? { parts } : {}),
-      ...(o.clientId ? { clientId: o.clientId } : {}),
-    });
-
-    // A persona change can begin during memory, transcript, or image preparation.
-    // Wait again at the last async boundary: queueing into a retiring input loses
-    // the message even though its user row has already been persisted.
-    while (session.personaChange) await session.personaChange.catch(() => {});
-    this.resolveIdleAttention(session);
-    session.outbox.push({
-      id,
-      text,
-      images: pictures.length ? pictures : undefined,
-      fileContext,
-      memoryContext: memory?.block,
-      peerContext,
-      peer: o.peer,
-      channel: o.channel,
-      priority: o.priority ?? "next",
-    });
-    this.schedule(session);
-    // AFTER schedule: the message is in the runtime's input by now, so a wait
-    // that ends on this notification returns to a turn that already has the
-    // message queued behind the tool result — never to one still waiting on it.
-    if (steering) this.notifySteer(session);
-  }
-
-  /**
-   * Wake every blocking wait this session has open. Listeners are snapshotted
-   * first because a woken wait disposes its own registration synchronously.
-   */
-  private notifySteer(session: LiveSession): void {
-    for (const listener of [...session.steerListeners]) {
-      try {
-        listener();
-      } catch {
-        /* a wait's listener must not break the send that woke it */
-      }
-    }
-  }
-
-  /**
-   * Rank this project's durable memories against a turn's text and return an
-   * invisible `<system-reminder>` block for the SDK message when relevant,
-   * not-yet-surfaced ones clear the bar. Records only the memories given IN FULL
-   * (`names`) so each body pushes at most once per session; the pointer-tier ones
-   * (`pointed`) stay eligible, so a memory first seen as a one-liner can still
-   * arrive whole on a later turn that matches it strongly. Best-effort: any
-   * failure (or no memory service / no project) yields undefined and the turn
-   * proceeds normally.
-   */
-  private async surfaceMemory(
-    session: LiveSession,
-    text: string,
-  ): Promise<SurfacedMemory | undefined> {
-    if (!this.memory || !session.projectId || !text.trim()) return undefined;
-    try {
-      // Resolved per turn, not per session: a budget raised mid-conversation
-      // should apply to the next message, not to the next chat you open.
-      const ctx = await this.agentContext?.(session.projectId);
-      const surfaced = await this.memory.surfaceFor(session.projectId, text, {
-        exclude: session.surfacedMemories,
-        limit: ctx?.memory.surfaceLimit.effective,
-        fullLimit: ctx?.memory.fullLimit.effective,
-        charBudget: ctx?.memory.charBudget.effective,
-      });
-      if (!surfaced) return undefined;
-      // Two tiers, recorded distinctly: `surfaced` got its full body into the
-      // turn, `pointed` got only its name. Collapsing them would make a memory
-      // that is merely ADJACENT to the work look as used as one that was read.
-      for (const name of surfaced.names) {
-        this.usage.recordUse(session, { category: "memory", identifier: name, detail: "surfaced" });
-      }
-      for (const name of surfaced.pointed) {
-        this.usage.recordUse(session, { category: "memory", identifier: name, detail: "pointed" });
-      }
-      for (const name of surfaced.names) session.surfacedMemories.add(name);
-      return surfaced;
-    } catch {
-      return undefined;
-    }
-  }
-
-  /**
-   * The authorship breakdown to persist on a user row, or undefined when there's
-   * nothing to break down — a plain typed message with no injected context keeps
-   * rendering exactly as it always has, and writes no extra bytes.
-   *
-   * Caller-supplied parts (a launched task's briefing) already satisfy
-   * `composeMessageText(parts) === text`; the memory block is appended as a
-   * `context` part, which composeMessageText would append to the text too. That
-   * is deliberate: the block is NOT in `text` (it's prepended to the SDK message
-   * separately, and only for the model), so it is marked `context` and the
-   * renderer keeps it collapsed and out of the message body.
-   */
-  private messageParts(
-    text: string,
-    given: MessagePart[] | undefined,
-    memory: SurfacedMemory | undefined,
-    extra: { label: string; text: string }[] = [],
-  ): MessagePart[] | undefined {
-    if (!memory && !extra.length) return given;
-    const parts: MessagePart[] = [
-      ...(given ?? (text ? [{ kind: "text" as const, text }] : [])),
-    ];
-    // After the message, whatever order they reach the model in (attribution
-    // and memory prefix it, the attachment note trails it — see `outboxText`):
-    // the human's words lead the row, and the disclosures follow as one block.
-    for (const e of extra) parts.push({ kind: "context", label: e.label, text: e.text });
-    if (memory) {
-      const count = memory.names.length + memory.pointed.length;
-      const detail = memory.names.length ? `${memory.names.length} in full` : "names only";
-      parts.push({
-        kind: "context",
-        label: `${count} project ${count === 1 ? "memory" : "memories"} surfaced — ${detail}`,
-        text: memory.block,
-      });
-    }
-    return parts;
-  }
-
-  /**
-   * Hand the session's sent context to the init row that is about to be
-   * written, at most once per `buildOptions` — see `pendingSentContext`.
-   * The runtime's own init report fills in which tools each server exposed.
-   */
-  private takeSentContext(
-    session: LiveSession,
-    rowId: string,
-    tools: unknown,
-    mcpStatus: unknown,
-  ): { sentContext?: SentContext } {
-    const pending = session.pendingSentContext;
-    if (!pending) return {};
-    session.pendingSentContext = undefined;
-    const mcpServers = withRuntimeMcpReport(pending.mcpServers, tools, mcpStatus);
-    // Identical prompt to the last one this process wrote for the chat → point
-    // at that row instead of writing 50KB again. The idle sweep stops and
-    // resumes sessions all day, and every resume rebuilds the same prompt. Per
-    // process, so a server restart writes it once more — the price of not
-    // putting a hash on the chat record.
-    // A digest, not the JSON itself: held per chat for the life of the process,
-    // the raw key would keep ~50KB of prompt resident per chat ever resumed.
-    const key = createHash("sha256")
-      .update(JSON.stringify(pending.sections.map((s) => [s.id, s.label, s.text])))
-      .digest("base64");
-    const prior = this.lastSentContext.get(session.chatId);
-    if (prior?.key === key) {
-      return {
-        sentContext: {
-          ...pending,
-          sameAs: prior.rowId,
-          sections: pending.sections.map((s) => ({ ...s, text: "" })),
-          mcpServers,
-        },
-      };
-    }
-    this.lastSentContext.set(session.chatId, { key, rowId });
-    return { sentContext: { ...pending, mcpServers } };
+  /** Send a user message: start a turn, steer the running one, or wait for it. See {@link IncomingMessages.sendMessage}. */
+  sendMessage(chatId: string, text: string, opts: SendOptions | MessagePriority = {}): Promise<void> {
+    return this.messages.sendMessage(chatId, text, opts);
   }
 
   /**
@@ -896,364 +639,39 @@ export class SessionBroker {
     }
   }
 
-  /**
-   * Switch the chat's mode; applies live via `setPermissionMode` if running.
-   * `null` clears the chat's pin: the session drops to whatever the project /
-   * app chain says right now and keeps tracking it from then on.
-   */
-  async setMode(chatId: string, modeId: string | null): Promise<PermissionMode> {
-    const session = this.mustGet(chatId);
-    // Both reads come before any change, so a mode that cannot be read throws with the chat as it was.
-    const unpinned = { ...session, pins: { ...session.pins, modeId: undefined } };
-    const target = modeId ?? (await this.posture.resolvePosture(unpinned)).modeId.effective;
-    const resolved = await this.posture.resolveMode(target, session.projectId);
-    if (modeId === null) delete session.pins.modeId;
-    else session.pins.modeId = modeId;
-    session.modeId = target;
-    // Re-stamp the tool gate, not just the permission mode. Without this a
-    // chat switched INTO a restricted mode kept running under the previous
-    // mode's (absent) denylist until its next session build, and a chat
-    // switched OUT of one stayed restricted — in both directions the guard
-    // was enforcing a mode the chat was no longer in.
-    const policyBefore = toolPolicyKey(session);
-    this.posture.stampModeGate(session, resolved);
-    // The guard is now right, but the RUNTIME's tool catalogue is not: those
-    // lists are fixed when the session is created, and `setPermissionMode`
-    // does not revisit them. So a chat switched out of a restrictive mode
-    // would keep its tools hidden, and one switched in would keep seeing tools
-    // the guard will now refuse — the catalogue disagreeing with the rule.
-    // Retire the runtime and resume its transcript, the same move
-    // `setPersona` makes for the same reason (instructions are fixed at
-    // startup too). Only when the policy actually MOVED: most mode switches
-    // change nothing here and must not cost a restart.
-    //
-    // NEVER MID-TURN, though — and not merely as a courtesy. `chat_set_mode`
-    // is a tool the agent can call on its OWN chat, from inside its own turn:
-    // `stop()` waits for that run loop, the run loop is waiting for this tool
-    // handler to return, and the call hangs until the stop timeout fires and
-    // aborts the turn it was serving. A human switching mode on a running
-    // chat would lose the turn the same way, just without the deadlock.
-    //
-    // Deferring is safe because the two halves have different jobs. The GUARD
-    // is the enforcement and it is already updated above, synchronously, so
-    // the very next call is judged by the new policy. The CATALOGUE is only
-    // what the model can see, and a stale one costs a refusal it could have
-    // been spared — never a tool it should not have had. But it must actually
-    // HAPPEN: left to "the next session build" the runtime can outlive many
-    // more turns, and a chat switched OUT of a restrictive mode would keep its
-    // newly allowed tools unregistered until some unrelated reap. So the debt
-    // is recorded and settled by `drainPendingPolicyRestart` at turn end.
-    if (session.started && toolPolicyKey(session) !== policyBefore) {
-      if (!session.turnOpen && !ACTIVE_STATUSES.has(session.status)) {
-        session.switching = true;
-        await this.stop(chatId);
-      } else {
-        session.pendingPolicyRestart = true;
-      }
-    }
-    const mode = resolved?.permissionMode ?? BUILTIN_MODE_PERMISSION[target] ?? "default";
-    if (session.harnessSession) {
-      // The freshly stamped gate travels with the mode. An adapter whose only
-      // interception point is its own permission prompt (ACP) has to know the
-      // policy moved, because the deferred restart above may be a whole turn
-      // away and the spec's copy was frozen at construction.
-      const policy = { allowedTools: session.allowedTools, disallowedTools: session.deniedTools };
-      await session.harnessSession.setPermissionMode(mode, policy).catch((err) => {
-        this.bus.publish({
-          type: "error",
-          chatId,
-          message: "setMode failed",
-          detail: err instanceof Error ? err.message : String(err),
-        });
-      });
-    }
-    // `undefined` is how the store drops a key — `patchChat` spreads the patch
-    // over the row and JSON serialisation omits it — so this really unpins.
-    void this.patchChat(chatId, { modeId: modeId ?? undefined });
-    return mode;
+  /** Switch the chat's mode; `null` clears its pin. See {@link PostureSetters.setMode}. */
+  setMode(chatId: string, modeId: string | null): Promise<PermissionMode> {
+    return this.setters.setMode(chatId, modeId);
   }
 
-  /**
-   * Set reasoning effort; applies live via the flag-settings layer if running.
-   * `null` clears the pin, as in {@link setMode}.
-   */
-  async setEffort(chatId: string, effort: Effort | null): Promise<void> {
-    const session = this.mustGet(chatId);
-    let next: Effort;
-    if (effort === null) {
-      delete session.pins.effort;
-      next = (await this.posture.resolvePosture(session)).effort.effective;
-    } else {
-      session.pins.effort = effort;
-      next = effort;
-    }
-    this.applyEffort(session, next);
-    void this.patchChat(chatId, { effort: effort ?? undefined });
+  /** Set the reasoning effort; `null` clears the pin. See {@link PostureSetters.setEffort}. */
+  setEffort(chatId: string, effort: Effort | null): Promise<void> {
+    return this.setters.setEffort(chatId, effort);
   }
 
-  async setPersona(chatId: string, personaId: string | null): Promise<void> {
-    const session = this.mustGet(chatId);
-    if (session.personaChange) throw new PersonaRefused("A persona change is already in progress.");
-    const assertIdle = () => {
-      if (session.turnOpen || ["running", "queued", "waiting", "awaiting-input"].includes(session.status)) {
-        throw new PersonaRefused("Wait for the current turn to finish before changing persona.");
-      }
-    };
-    assertIdle();
-    const change = (async () => {
-      if (personaId) {
-        if (!this.authored) throw new Error("Persona configuration is unavailable.");
-        const project = await this.projectForChat(chatId);
-        const paths = project ? configPathsFor(project, this.store.projectConfigDir(project.id)) : null;
-        await resolvePersona(this.authored, personaId, paths?.configDir);
-      }
-      // A message may have started while the definition was being read.
-      assertIdle();
-      // Instructions are fixed at provider startup. Retire the idle runtime and
-      // resume its transcript so selection changes reach both providers.
-      if (session.started) {
-        session.switching = true;
-        await this.stop(chatId);
-      }
-      const saved = await this.store.patchChat(chatId, { personaId: personaId ?? undefined });
-      if (!saved) throw new PersonaRefused("Chat no longer exists.");
-      session.personaId = saved.personaId;
-      this.bus.publish({ type: "chat-update", chat: saved });
-    })();
-    session.personaChange = change;
-    try { await change; }
-    finally { session.personaChange = undefined; }
+  /** Put a persona on an idle chat, or take it off. See {@link PostureSetters.setPersona}. */
+  setPersona(chatId: string, personaId: string | null): Promise<void> {
+    return this.setters.setPersona(chatId, personaId);
   }
 
-  /** Switch the active agent (applies to the next turn / restart). */
-  async setAgent(chatId: string, agentId: string | null): Promise<void> {
-    const session = this.mustGet(chatId);
-    session.agentId = agentId ?? undefined;
-    void this.patchChat(chatId, { agentId: agentId ?? undefined });
+  /** Switch the active agent. See {@link PostureSetters.setAgent}. */
+  setAgent(chatId: string, agentId: string | null): Promise<void> {
+    return this.setters.setAgent(chatId, agentId);
   }
 
-  /**
-   * Switch the model backing the chat. Applies live via the session's
-   * `setModel` when one is running, pins new/resumed sessions, and persists
-   * `chat.model` (emitting `chat-update`). `null` or an empty string clears the
-   * PIN — the session then runs whatever model the project / app chain names,
-   * or the runtime's own default when neither does.
-   */
-  async setModel(chatId: string, model: string | null): Promise<void> {
-    const session = this.mustGet(chatId);
-    const pin = model?.trim() || undefined;
-    let next: string | undefined;
-    if (pin === undefined) {
-      delete session.pins.model;
-      next = (await this.posture.resolvePosture(session)).model.effective;
-    } else {
-      session.pins.model = pin;
-      next = pin;
-    }
-    session.modelOverride = next;
-    session.model = next; // reflect the choice on subsequent transcript rows
-    if (session.harnessSession && next) {
-      await session.harnessSession.setModel(next).catch((err) => {
-        this.bus.publish({
-          type: "error",
-          chatId,
-          message: "setModel failed",
-          detail: err instanceof Error ? err.message : String(err),
-        });
-      });
-      // A PROVIDER THAT CANNOT SWITCH LIVE HAS ONLY RECORDED THE CHOICE.
-      //
-      // goose resolves its model from `GOOSE_MODEL` when the process spawns and
-      // has no way to change it afterwards, so `AcpSession.setModel` just stores
-      // it — while `chat.model` was already persisted and the picker already
-      // shows the new name. Measured on the wire: pick a different model
-      // mid-chat and EVERY subsequent request still goes out as the old one,
-      // with the UI naming the new one. A model picker that silently does not
-      // change the model is worse than one that refuses.
-      //
-      // So retire the native session the way `/clear` does and let the next
-      // message spawn a fresh one — that one reads the new model. Dispatch's
-      // transcript is the durable record either way, and the handoff is the
-      // path the provider already supports.
-      if (!this.harnesses?.find(session.harnessKind)?.capabilities.liveModelSwitch) {
-        this.retireNativeSession(session, `switching to ${next}`);
-      }
-    }
-    void this.patchChat(chatId, { model: pin });
+  /** Switch the model; `null` or an empty string clears the pin. See {@link PostureSetters.setModel}. */
+  setModel(chatId: string, model: string | null): Promise<void> {
+    return this.setters.setModel(chatId, model);
   }
 
-  /**
-   * Move a Dispatch chat to another runtime. Native session ids cannot cross
-   * providers, so the new provider starts a fresh native session and receives a
-   * bounded, provider-neutral transcript handoff on its first turn.
-   */
-  async setHarness(chatId: string, harness: HarnessKind, subscriptionId?: string): Promise<void> {
-    const chat = await this.store.getChat(chatId);
-    if (!chat) throw new Error(`chat "${chatId}" not found`);
-    // Refused for a provider nothing registered. The switch stops the live
-    // session and drops the native session id, so moving a chat onto a
-    // provider that cannot run it would strand it on that provider with its
-    // old session already gone. A registered-but-not-installed provider is
-    // allowed: the chat then shows that state, and installing the CLI fixes it.
-    if (this.harnesses && !this.harnesses.find(harness)) {
-      // Same post-listen activation window as `resolveHarness`.
-      await this.plugins?.activationSettled?.();
-      if (!this.harnesses.find(harness)) {
-        throw new ProviderUnavailableError(providerAvailability(harness, [])!);
-      }
-    }
-    const previous = chat.harness;
-    if (previous === harness) {
-      if (subscriptionId) await this.setSubscription(chatId, subscriptionId);
-      return;
-    }
-
-    const existing = this.sessions.get(chatId);
-    if (existing) {
-      existing.switching = true;
-      await this.stop(chatId);
-      this.sessions.delete(chatId);
-    }
-
-    const settings = await this.store.settingsOrNull();
-    const efforts =
-      this.harnesses?.find(harness)?.capabilities.efforts ?? providerFor(harness).efforts;
-    const updated: Chat = {
-      ...chat,
-      harness,
-      // No handoff from a chat that named no provider: there is no runtime to
-      // hand off FROM, and `from` is a provider id.
-      harnessHandoff: previous ? { from: previous, to: harness, at: this.now() } : undefined,
-      // Pinned on the new provider exactly as a new chat is: the named account
-      // when it belongs to that provider, else that provider's default. The old
-      // pin cannot carry over — it names the previous provider's login.
-      subscriptionId: pinnedIdOf(subscriptionFor(settings, harness, subscriptionId)),
-      sessionId: undefined,
-      agentId: (this.harnesses?.find(harness)?.capabilities.subagents ??
-        providerFor(harness).subagents)
-        ? chat.agentId
-        : undefined,
-      // A model pin names the OLD provider's catalogue, so it is dropped — the
-      // chat then inherits the new provider's project/app default live. An
-      // effort pin is provider-neutral and survives, unless the new provider
-      // has no such level, in which case it is dropped for the same reason
-      // rather than clamped into a pin the human never chose.
-      model: undefined,
-      effort: chat.effort && efforts.includes(chat.effort) ? chat.effort : undefined,
-      status: "idle",
-      updatedAt: this.now(),
-    };
-    const saved = await this.store.saveChat(updated);
-    const project = await this.store.projectOrNull(saved.projectId);
-    this.create(saved, project, saved.worktrees[0]);
-    this.bus.publish({ type: "chat-update", chat: saved });
-    this.bus.publish({
-      type: "notice",
-      chatId,
-      level: "info",
-      text: previous
-        ? `Switched from ${previous} to ${harness}. The next turn will receive a transcript handoff.`
-        : `Switched to ${harness}.`,
-    });
+  /** Move the chat to another provider. See {@link PostureSetters.setHarness}. */
+  setHarness(chatId: string, harness: HarnessKind, subscriptionId?: string): Promise<void> {
+    return this.setters.setHarness(chatId, harness, subscriptionId);
   }
 
-  /**
-   * Move a chat to another login account.
-   *
-   * Another provider's account is a provider move, so it goes through
-   * `setHarness` and its transcript handoff. Another account of the SAME
-   * provider keeps the conversation native when it can: the session is stopped,
-   * the provider copies its session file into the target account's config dir,
-   * and the next turn resumes it there — full context, no summary. When the
-   * copy can't be made (no session yet on disk, a provider that can't transfer,
-   * an I/O failure) it degrades to the same handoff a provider move uses, so a
-   * switch never leaves a chat unable to continue.
-   */
-  async setSubscription(chatId: string, subscriptionId: string): Promise<void> {
-    const chat = await this.store.getChat(chatId);
-    if (!chat) throw new Error(`chat "${chatId}" not found`);
-    const settings = await this.store.settingsOrNull();
-    const target = findSubscription(settings, subscriptionId);
-    if (!target) throw new Error(`subscription "${subscriptionId}" not found`);
-    const provider = chat.harness;
-    if (!provider || target.provider !== provider) {
-      await this.setHarness(chatId, target.provider, target.id);
-      return;
-    }
-    const current = chatSubscription(settings, {
-      harness: provider,
-      subscriptionId: chat.subscriptionId,
-    });
-    if (current.id === target.id) {
-      // Nothing to move, but make an implicit resolution explicit so a later
-      // change of default can't re-home this chat underneath its session.
-      if (!target.implicit && chat.subscriptionId !== target.id) {
-        const saved = await this.store.saveChat({ ...chat, subscriptionId: target.id });
-        const live = this.sessions.get(chatId);
-        if (live) live.subscriptionId = target.id;
-        this.bus.publish({ type: "chat-update", chat: saved });
-      }
-      return;
-    }
-
-    const existing = this.sessions.get(chatId);
-    if (existing) {
-      existing.switching = true;
-      await this.stop(chatId);
-      this.sessions.delete(chatId);
-      if (!existing.sessionId) chat.sessionId = undefined; // The stop carried out a "Clear context" still waiting.
-    }
-
-    const from = accountOf(current);
-    const to = accountOf(target);
-    const harness = this.harnesses?.find(provider);
-    const carried =
-      Boolean(chat.sessionId) &&
-      (await (harness?.transferSession?.(chat.sessionId!, from, to) ?? Promise.resolve(false)).catch(
-        log.fallback(false, "session not carried to the other account", { chatId }),
-      ));
-
-    const updated: Chat = carried
-      ? { ...chat, subscriptionId: pinnedIdOf(target), status: "idle", updatedAt: this.now() }
-      : {
-          ...chat,
-          subscriptionId: pinnedIdOf(target),
-          // A session that exists only in the old account's dir is unresumable
-          // from the new one — resuming it would fail on the first turn.
-          sessionId: undefined,
-          ...(chat.sessionId
-            ? {
-                harnessHandoff: {
-                  from: provider,
-                  to: provider,
-                  at: this.now(),
-                  fromSubscription: current.id,
-                  toSubscription: target.id,
-                },
-              }
-            : {}),
-          status: "idle",
-          updatedAt: this.now(),
-        };
-    const saved = await this.store.saveChat(updated);
-    const project = await this.store.projectOrNull(saved.projectId);
-    // `resume`, not `create`, when the session came across: `create` arms no
-    // resume id, so the next turn would open a FRESH session on the new account
-    // and the copied transcript would sit there unread — caught on a live run,
-    // where the chat answered "this appears to be the start of our conversation".
-    if (carried) this.resume(saved, project, saved.worktrees[0]);
-    else this.create(saved, project, saved.worktrees[0]);
-    this.bus.publish({ type: "chat-update", chat: saved });
-    this.bus.publish({
-      type: "notice",
-      chatId,
-      level: "info",
-      text: carried
-        ? `Switched to ${target.name}. The conversation continues on that account with its full context.`
-        : chat.sessionId
-          ? `Switched to ${target.name}. The session couldn't be carried across, so the next turn receives a transcript handoff.`
-          : `Switched to ${target.name}.`,
-    });
+  /** Move the chat to another login account. See {@link PostureSetters.setSubscription}. */
+  setSubscription(chatId: string, subscriptionId: string): Promise<void> {
+    return this.setters.setSubscription(chatId, subscriptionId);
   }
 
   /** The chat's live context-window breakdown, or null when nothing is live. See {@link ContextMeter.usage}. */
@@ -1261,159 +679,9 @@ export class SessionBroker {
     return this.meter.usage(this.sessions.get(chatId));
   }
 
-  /**
-   * Compact the session's context in place via the SDK's native `/compact`
-   * command (summarize-and-continue, keeping the session id). Runs as a turn on
-   * the existing subprocess; a notice marks it in the transcript. No-op guard is
-   * unnecessary — an empty context compacts to nothing harmlessly.
-   */
-  async compact(chatId: string, focus?: string): Promise<void> {
-    const session = this.mustGet(chatId);
-    // An explicit focus wins; otherwise the app-wide standing one, so the meter
-    // button and an agent's bare `compact_context` both honour it.
-    const resolved = normalizeCompactFocus(focus) ?? (await this.defaultCompactFocus());
-    await this.emit(session, {
-      kind: "notice",
-      id: this.genId(),
-      chatId,
-      ts: this.now(),
-      sessionId: session.sessionId,
-      level: "info",
-      // One transcript line; the focus itself keeps its shape on the way to the
-      // adapter.
-      text: resolved ? `Compacting context — keep: ${oneLineFocus(resolved)}` : "Compacting context…",
-    });
-    // A runtime whose compaction is a turn gets it queued like one: behind the
-    // running turn, opening its own, and STARTING the session if it is not
-    // live — handed to the adapter on the side, it was dropped by a session
-    // that had not started and never showed the chat as busy.
-    if (session.harnessSession && !this.controlTurns(session)) {
-      void session.harnessSession.compact(resolved);
-      return;
-    }
-    session.outbox.push({
-      id: this.genId(),
-      text: compactCommand(resolved),
-      control: true,
-      command: { kind: "compact", focus: resolved },
-      priority: "next",
-    });
-    this.schedule(session);
-  }
-
-  /** The standing compaction focus from settings, or undefined when none is set. */
-  private async defaultCompactFocus(): Promise<string | undefined> {
-    const settings = await this.store.settingsOrNull();
-    return normalizeCompactFocus(settings?.autoCompact?.instructions);
-  }
-
-  /**
-   * The token count past which THIS session's context should be compacted at
-   * turn end, or undefined for "the model's own maximum". Per-model entries
-   * beat the global per-chat limit; the per-model key is matched the way the
-   * picker matches ids, so "opus[1m]" set in Settings still fires for a chat
-   * whose runtime reported "claude-opus-4-8[1m]".
-   */
-  private compactThreshold(
-    session: LiveSession,
-    settings: AppSettings | null,
-  ): number | undefined {
-    if ((settings?.autoCompact?.enabled ?? true) === false) return undefined;
-    const perModel = settings?.autoCompact?.perModel ?? {};
-    for (const id of [session.modelOverride, session.model]) {
-      if (!id) continue;
-      const hit = perModelThreshold(perModel, id);
-      if (hit) return hit;
-    }
-    return settings?.harness?.contextLimits?.perChatTokens;
-  }
-
-  /**
-   * Make the session about to take a message enforce the chat's CURRENT
-   * threshold. Every runtime Dispatch ships fixes it at spawn — Claude accepts
-   * `applyFlagSettings({ autoCompactWindow })` and changes nothing (measured:
-   * a chat switched from a 100k-limit model to a 150k one kept compacting at
-   * 100k), and Codex's `thread/settings/update` has no such field — so after a
-   * model switch or a Settings edit the old limit kept firing. A provider that
-   * implements `setContextTokenLimit` takes it live; otherwise the idle runtime
-   * is retired and the message resumes it with the new one (context intact —
-   * the same retire-and-resume the persona switch and idle sweep do).
-   */
-  private async refreshContextLimit(session: LiveSession): Promise<void> {
-    if (!session.started || session.turnOpen) return;
-    if (!session.harnessSession) return;
-    if (!RETIRABLE_STATUS.has(session.status) || session.outbox.length > 0) return;
-    const settings = await this.store.settingsOrNull();
-    const limit = this.compactThreshold(session, settings);
-    // The window hint moves the trigger as surely as the limit does — but only
-    // on a runtime that reads it, and the one sign of that is a session that
-    // takes both live. Codex declares `nativeContextLimit` and ignores the
-    // hint, so counting it there retired an idle Codex chat over a Claude-only
-    // setting it never reads.
-    const windowHint = settings?.autoCompact?.window;
-    const live = session.harnessSession;
-    const hintMoved = Boolean(live?.setContextTokenLimit) && windowHint !== session.compactWindowHint;
-    if (limit === session.compactLimit && !hintMoved) {
-      session.compactWindowHint = windowHint;
-      return;
-    }
-    // A runtime that never reads the limit is held to it by the turn-end
-    // check alone, which reads Settings live: just move the host's number.
-    const caps = this.harnesses?.find(session.harnessKind)?.capabilities;
-    if (!caps?.nativeContextLimit) {
-      session.compactLimit = limit;
-      session.compactWindowHint = windowHint;
-      return;
-    }
-    if (live?.setContextTokenLimit) {
-      try {
-        // The adapter accepts a move its runtime would not notice (Claude:
-        // two limits that clamp to one window) and refuses one it would.
-        await live.setContextTokenLimit(limit, windowHint);
-        session.compactLimit = limit;
-        session.compactWindowHint = windowHint;
-        return;
-      } catch {
-        /* fall through to the respawn */
-      }
-    }
-    // Re-checked after the awaits: a message may have started the turn meanwhile.
-    if (session.turnOpen || !RETIRABLE_STATUS.has(session.status)) return;
-    // Quiet, like the idle sweep: a retired runtime is not a finished task.
-    session.switching = true;
-    await this.stop(session.chatId);
-  }
-
-  /**
-   * Auto-compact when the last turn left the context past its threshold. The
-   * broker's own trigger, applied identically to every provider — Claude also
-   * has the SDK's native window-based trigger and Codex its
-   * `model_auto_compact_token_limit`; this is the one that reads Settings.
-   */
-  private async compactIfPastThreshold(session: LiveSession, ok: boolean): Promise<void> {
-    // A compaction is a turn like any other; a pause holds it too.
-    if (!ok || this.slots.pauseFor(session)) return;
-    const settings = await this.store.settingsOrNull();
-    const limit = this.compactThreshold(session, settings);
-    if (!limit || (session.lastContextTokens ?? 0) < limit) return;
-    // Already tried at this exact reading — see `autoCompactedAt`.
-    if (session.autoCompactedAt === session.lastContextTokens) return;
-    session.autoCompactedAt = session.lastContextTokens;
-    const focus = normalizeCompactFocus(settings?.autoCompact?.instructions);
-    if (session.harnessSession && !this.controlTurns(session)) {
-      void session.harnessSession.compact(focus);
-      return;
-    }
-    // Flushed now rather than scheduled: the caller is the turn end, which next
-    // sees the runtime holding input and keeps the chat running for it.
-    session.outbox.push({
-      id: this.genId(),
-      text: compactCommand(focus),
-      control: true,
-      command: { kind: "compact", focus },
-      priority: "next",
-    });
-    this.flushOutbox(session);
+  /** Compact the context in place. See {@link ContextControl.compact}. */
+  compact(chatId: string, focus?: string): Promise<void> {
+    return this.context.compact(chatId, focus);
   }
 
   /**
@@ -1475,93 +743,9 @@ export class SessionBroker {
     this.setStatus(session, "idle", { state: "idle" });
   }
 
-  /**
-   * Clear the model's context via the SDK's native `/clear` command — starts the
-   * next turn fresh. The persisted transcript (messages.jsonl) is intentionally
-   * left intact; only the model's working context is reset. A notice records it.
-   */
+  /** Clear the model's context, keeping the transcript. See {@link ContextControl.clearContext}. */
   clearContext(chatId: string): void {
-    const session = this.mustGet(chatId);
-    void this.emit(session, {
-      kind: "notice",
-      id: this.genId(),
-      chatId,
-      ts: this.now(),
-      sessionId: session.sessionId,
-      level: "info",
-      text: "Cleared the model's context (transcript kept).",
-    });
-    if (session.harnessSession && !this.controlTurns(session)) {
-      // Codex has native compaction but no in-thread `/clear`: retire the native
-      // thread and let the next user message create a fresh one. Dispatch's
-      // transcript remains the durable conversation record.
-      this.retireNativeSession(session);
-      return;
-    }
-    // In-band where the runtime has it: the CLI keeps its process and every
-    // MCP server it holds, where a retire-and-respawn would rebuild them all.
-    session.outbox.push({
-      id: this.genId(),
-      text: "/clear",
-      control: true,
-      command: { kind: "clear" },
-      priority: "next",
-    });
-    this.schedule(session);
-  }
-
-  /**
-   * Retire the NATIVE session, keeping the Dispatch chat.
-   *
-   * The next user message spawns a fresh one, which is the only way a change
-   * the provider cannot apply in place (a model on ACP) actually takes effect.
-   * Dispatch's transcript is the durable conversation record, so nothing the
-   * user can see is lost; what goes is the provider-side thread and the cost
-   * baseline that belonged to it — measuring a fresh thread's `total_cost_usd`
-   * against a dead one's total would understate its first turn.
-   *
-   * `clearContext` calls this too, so there is ONE implementation of "retire
-   * the thread" rather than two copies that can drift.
-   */
-  private retireNativeSession(session: LiveSession, why?: string): void {
-    const live = session.harnessSession;
-    if (!live) return;
-    // DELIBERATELY NOT `switching = true`. That flag exists for `onDone` to
-    // consume — it is what makes a stop during a harness/account switch settle
-    // quietly instead of publishing a `done` attention item and a push. This
-    // path never reaches `onDone`: the consumer only calls it while
-    // `session.harnessSession === live` (see the stream loop), and the line
-    // below clears that first. So the flag would never be read, would sit
-    // `true` on a session object that outlives the turn, and would silently
-    // swallow the NEXT genuine session-end notification for that chat.
-    session.harnessSession = undefined;
-    session.started = false;
-    session.sessionId = undefined;
-    this.usage.resetBaseline(session);
-    session.managerGrant?.revoke();
-    session.managerGrant = undefined;
-    void live.dispose();
-    // The retired runtime's in-flight manager waits go with it, as on `stop`.
-    session.abortController?.abort();
-    void this.patchChat(session.chatId, {
-      sessionId: undefined,
-      costBaselineUsd: undefined,
-      tokenBaseline: undefined,
-    });
-    // Said out loud, because a silently restarted session looks like a chat
-    // that forgot what it was doing. `clearContext` emits its own notice before
-    // calling here, so it passes no reason and gets no second one.
-    if (why) {
-      void this.emit(session, {
-        kind: "notice",
-        id: this.genId(),
-        chatId: session.chatId,
-        ts: this.now(),
-        level: "info",
-        text: `Restarted the agent (${why}) — this provider cannot change it on a live session.`,
-      });
-    }
-    this.onTurnEnd(session);
+    this.context.clearContext(chatId);
   }
 
   /** Stop the live subprocess (tree-kill via abort) but keep the chat record. */
@@ -1681,7 +865,7 @@ export class SessionBroker {
     // Tear down the chat's persistent shells alongside its session — a deleted
     // chat must not leak live powershell processes.
     void this.terminals?.killChat(chatId).catch(log.swallow("shell kill for a deleted chat failed", { chatId }));
-    this.lastSentContext.delete(chatId);
+    this.sentContexts.forget(chatId);
     return this.sessions.delete(chatId);
   }
 
@@ -2366,7 +1550,7 @@ export class SessionBroker {
     // sat in the admission queue.
     const resolved = await this.resolveHarness(session);
     if (this.calledOff(session, start)) return;
-    if (!resolved.ok) return this.onProviderUnavailable(session, resolved.unavailable);
+    if (!resolved.ok) return refuseTurn(session, resolved.unavailable, this.coldStart(session), (err) => this.onError(session, err));
     await this.startHarnessSession(session, resolved.harness, start);
   }
 
@@ -2385,14 +1569,7 @@ export class SessionBroker {
               : live.clear
                 ? live.clear()
                 : Promise.resolve(live.send({ text: item.text, priority: item.priority }));
-          void run.catch((err: unknown) =>
-            this.bus.publish({
-              type: "error",
-              chatId: session.chatId,
-              message: `${item.command!.kind} failed`,
-              detail: err instanceof Error ? err.message : String(err),
-            }),
-          );
+          this.context.reportRefusal(session, item.command.kind, run);
           continue;
         }
         session.harnessSession.send({
@@ -2479,23 +1656,12 @@ export class SessionBroker {
     if (!resolved.ok) throw new ProviderUnavailableError(resolved.unavailable);
   }
 
-  /**
-   * A turn reached its start and the provider cannot run it.
-   *
-   * Settles like `onError` — status `error`, an error notice on the transcript,
-   * the `error` event tagged `provider-unavailable` — because that is what is
-   * PERSISTED and therefore what a reload shows. What it must never do is
-   * touch `chat.harness`: the chat stays on its provider, and the next send
-   * after the provider is back simply works.
-   */
-  private onProviderUnavailable(session: LiveSession, unavailable: ProviderUnavailable): void {
-    session.abortController = undefined;
-    // The message that asked for this turn is dropped, not kept for later.
-    // Delivering it whenever the provider happens to return — maybe tomorrow,
-    // into a conversation that has moved on — would be a turn nobody asked for
-    // at that moment. Its row stays in the transcript beside the notice.
-    dropOutbox(session, this.coldStart(session));
-    this.onError(session, new ProviderUnavailableError(unavailable));
+  /** A provider's plugin was switched off: end its chats' runtimes. See {@link providerSwitchedOff}. */
+  providerSwitchedOff(kind: HarnessKind): Promise<void> {
+    return providerSwitchedOff(kind, {
+      sessions: this.sessions, slots: this.slots, harnesses: this.harnesses,
+      stop: (chatId) => this.stop(chatId), stopKeepingQueued: (chatId) => this.stopKeepingQueued(chatId),
+    });
   }
 
   /** Start a chat's runtime through its provider's harness adapter. */
@@ -2573,7 +1739,7 @@ export class SessionBroker {
         }
       }
       const appSettings = await this.store.settingsOrNull();
-      const contextTokenLimit = this.compactThreshold(session, appSettings);
+      const contextTokenLimit = this.context.compactThreshold(session, appSettings);
       // What this spawn enforces — see `refreshContextLimit` and `meterWindow`.
       session.compactLimit = contextTokenLimit;
       session.compactWindowHint = appSettings?.autoCompact?.window;
@@ -2935,7 +2101,7 @@ export class SessionBroker {
     if (!live) return;
     try {
       for await (const event of live.events) {
-        if (session.harnessSession !== live) break;
+        if (session.harnessSession !== live || session.endingWith) break;
         await this.handleHarnessEvent(session, event);
       }
       if (session.harnessSession === live) this.onDone(session);
@@ -2974,7 +2140,7 @@ export class SessionBroker {
         session.contextWindow = event.contextWindow ?? session.contextWindow;
         // Taken BEFORE the await: a retire-and-rebuild landing during the patch
         // would otherwise let this (old) init carry the NEW session's context.
-        const sent = this.takeSentContext(session, base.id, event.tools, event.mcpServers);
+        const sent = this.sentContexts.takeSentContext(session, base.id, event.tools, event.mcpServers);
         await this.patchChat(session.chatId, {
           sessionId: event.sessionId,
           ...(retired ? { costBaselineUsd: undefined, tokenBaseline: undefined } : {}),
@@ -3297,7 +2463,7 @@ export class SessionBroker {
         if (!ok) this.onTurnError?.(session.chatId, event.result ?? event.limit?.reason, event.limit);
         // `event.ok`, not `ok`: a stopped turn counts as settled for status, but
         // Stop must not be what kicks off an auto-compact turn.
-        await this.compactIfPastThreshold(session, event.ok);
+        await this.context.compactIfPastThreshold(session, event.ok);
         // Paused: settle and park rather than chaining a fresh turn. See
         // `holdsForPause`.
         const holdForPause = this.slots.holdsForPause(session, session.harnessSession?.pending() ?? 0);
@@ -3627,7 +2793,7 @@ export class SessionBroker {
     // and doing it the other way round leaves "Turn complete — awaiting your
     // input" sitting in the list above a chat that is already running again.
     this.flushPendingSends(session);
-    this.drainPendingPolicyRestart(session);
+    this.setters.drainPendingPolicyRestart(session);
   }
 
   /** A turn failed but its reusable runtime session is still available. */
@@ -3641,35 +2807,7 @@ export class SessionBroker {
     // can still be sent — and a usage limit or a transport blip is exactly when
     // the human's "do this next" is worth the most, not something to discard.
     this.flushPendingSends(session);
-    this.drainPendingPolicyRestart(session);
-  }
-
-  /**
-   * Retire a runtime whose tool catalogue a mode switch left stale.
-   *
-   * `setMode` cannot do this itself: `chat_set_mode` is a tool the agent can
-   * call on its own chat, so `stop()` would wait on the run loop that is
-   * waiting on the tool handler. It records the debt instead and this pays it
-   * once the turn has settled.
-   *
-   * Re-checks everything rather than trusting the flag. `flushPendingSends`
-   * runs first and may already have started the next turn, in which case the
-   * debt stands and the turn after this one pays it — a stale catalogue costs
-   * a refusal the model could have been spared, never a tool it should not
-   * have had, so waiting is cheap and interrupting is not.
-   */
-  private drainPendingPolicyRestart(session: LiveSession): void {
-    if (!session.pendingPolicyRestart) return;
-    if (!session.started || session.stopping) return;
-    if (session.turnOpen || ACTIVE_STATUSES.has(session.status)) return;
-    session.pendingPolicyRestart = false;
-    session.switching = true;
-    void this.stop(session.chatId).catch((err: unknown) => {
-      // The transcript is resumed on the next send either way, so a failed
-      // teardown costs the catalogue refresh and nothing else.
-      log.warn("policy restart stop failed", { chatId: session.chatId, err });
-      session.switching = false;
-    });
+    this.setters.drainPendingPolicyRestart(session);
   }
 
   /** What `broker/cold-start.ts` needs of the broker. */
@@ -3684,6 +2822,12 @@ export class SessionBroker {
   private onDone(session: LiveSession): void {
     // Idempotent: a session that already settled must not emit a second "done".
     if (!session.started && !session.harnessSession && !session.stopping) return;
+    if (session.endingWith) {
+      const why = session.endingWith;
+      session.endingWith = undefined;
+      session.stopping = false; // Or `onError` would settle it as a stop.
+      return this.onError(session, why);
+    }
     log.info("session ended", { chatId: session.chatId, ...(session.stopping ? { stopped: true } : {}) });
     session.started = false;
     runtimeEnded(session, this.coldStart(session));
@@ -3788,21 +2932,6 @@ export class SessionBroker {
     } finally {
       if (timer) clearTimeout(timer);
     }
-  }
-
-  private applyEffort(session: LiveSession, effort: Effort): void {
-    session.effort = effort;
-    // Pushed from this one place: a per-message effort used to stop at
-    // `session.effort` here, so it only reached the runtime when the session
-    // was next rebuilt.
-    void session.harnessSession?.setEffort(effort).catch((err: unknown) => {
-      this.bus.publish({
-        type: "error",
-        chatId: session.chatId,
-        message: "setEffort failed",
-        detail: err instanceof Error ? err.message : String(err),
-      });
-    });
   }
 
   /**
