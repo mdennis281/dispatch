@@ -6,7 +6,7 @@ import {
   WATCH_PR_DEFAULT_TIMEOUT_SECONDS,
 } from "@dispatch/shared";
 import type { CodexConnection, RpcFrame, ServerRequest } from "./rpc.js";
-import type { HarnessEvent, HarnessSessionSpec } from "@dispatch/shared";
+import { isConversationGone, type HarnessEvent, type HarnessSessionSpec } from "@dispatch/shared";
 
 /**
  * A scripted stand-in for {@link CodexConnection}: records every call and lets
@@ -78,13 +78,14 @@ function makeSession(overrides: Partial<HarnessSessionSpec> = {}) {
     cwd: "/repo",
     ...overrides,
   };
+  let releases = 0;
   const session = new CodexSession({
     spec,
     conn: fake.conn,
-    release: () => {},
+    release: () => void releases++,
     genId: () => `id-${++n}`,
   });
-  return { session, fake };
+  return { session, fake, released: () => releases };
 }
 
 /** Drain up to `count` events, or stop when the stream ends. */
@@ -1102,6 +1103,60 @@ describe("CodexSession usage limits", () => {
   });
 });
 
+// The turn was reported as failed and the session stayed, with no thread: whatever was sent next waited for ever.
+describe("CodexSession when its thread cannot be opened", () => {
+  async function refused(spec: Partial<HarnessSessionSpec>, method: string, words: string) {
+    const { session, fake, released } = makeSession(spec);
+    fake.refuse(method, new Error(words));
+    session.send({ text: "one" });
+    const heard: HarnessEvent[] = [];
+    const died = await (async () => {
+      for await (const e of session.events) heard.push(e);
+    })().then(() => undefined, (err: Error) => err);
+    return { session, fake, released, heard, died };
+  }
+
+  it("dies with the reason, and gives the shared connection back", async () => {
+    const { session, fake, released, heard, died } = await refused({}, "thread/start", "cwd does not exist");
+    expect(died?.message).toBe("cwd does not exist");
+    expect(isConversationGone(died)).toBe(false);
+    expect(heard).toEqual([]);
+    await fake.tick();
+    expect(released()).toBe(1);
+    session.send({ text: "two" });
+    await fake.tick();
+    expect(fake.calls.map((c) => c.method)).toEqual(["thread/start"]);
+  });
+
+  // Codex 0.167's own words, for a thread it has no transcript of.
+  it.each(["thread/resume", "thread/fork"])("says so when the thread to continue does not exist (%s)", async (method) => {
+    const { died } = await refused({ resumeSessionId: "old", fork: method === "thread/fork" }, method, "no rollout found for thread id old");
+    expect(isConversationGone(died)).toBe(true);
+  });
+
+  it("still only fails the turn when the thread is open and the turn is refused", async () => {
+    const { session, fake, released } = makeSession();
+    fake.refuse("turn/start", new Error("model is overloaded"));
+    session.send({ text: "one" });
+    expect(await take(session, 2)).toMatchObject([{ type: "init" }, { type: "turn-end", ok: false, result: "model is overloaded" }]);
+    session.send({ text: "two" });
+    await fake.tick();
+    expect(fake.calls.filter((c) => c.method === "turn/start")).toHaveLength(2);
+    expect(released()).toBe(0);
+  });
+
+  it("stays quiet when it was stopped before the refusal came", async () => {
+    const { session, fake } = makeSession();
+    let refuse!: (err: Error) => void;
+    fake.reply("thread/start", new Promise((_resolve, reject) => (refuse = reject)));
+    session.send({ text: "one" });
+    await fake.tick();
+    await session.dispose();
+    refuse(new Error("codex app-server connection disposed"));
+    expect(await take(session, 5)).toEqual([]);
+  });
+});
+
 describe("CodexSession control", () => {
   it("interrupts the active turn by id", async () => {
     const { session, fake } = makeSession();
@@ -1256,7 +1311,7 @@ describe("CodexSession control", () => {
     });
   });
 
-  it("reports a failed open as a failed turn instead of throwing", async () => {
+  it("dies when Codex opens a thread with no id", async () => {
     const fake = fakeConn();
     fake.reply("thread/start", {});
     const session = new CodexSession({
@@ -1273,9 +1328,7 @@ describe("CodexSession control", () => {
     });
     const events = take(session, 1);
     session.send({ text: "go" });
-    expect(await events).toEqual([
-      { type: "turn-end", ok: false, subtype: "error", result: "codex returned a thread with no id" },
-    ]);
+    await expect(events).rejects.toThrow("codex returned a thread with no id");
   });
 
   it("releases its connection hold on dispose", async () => {

@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { AcpConnection, type AcpProcess } from "./rpc.js";
 import { AcpSession, toAcpMcpServers, toSlashCommands, splitPermissionTitle } from "./session.js";
 import { toEnvironmentBlock } from "./options.js";
-import type { HarnessEvent, HarnessSessionSpec } from "@dispatch/shared";
+import { isConversationGone, type HarnessEvent, type HarnessSessionSpec } from "@dispatch/shared";
 
 /**
  * A scripted ACP agent.
@@ -19,6 +19,8 @@ class FakeAgent {
   /** Every frame the adapter sent us, parsed. */
   readonly sent: Record<string, unknown>[] = [];
   killed = false;
+  /** Requests answered with an error, by method. */
+  readonly refusals: Record<string, { code?: number; message?: string; data?: unknown }> = {};
   /** Called for each request the adapter makes; return a result or undefined. */
   onRequest?: (method: string, params: Record<string, unknown>, id: number | string) => unknown;
 
@@ -52,6 +54,8 @@ class FakeAgent {
     const { id, method } = frame as { id?: number | string; method?: string };
     if (id === undefined || !method) return;
     const params = (frame.params ?? {}) as Record<string, unknown>;
+    const error = this.refusals[method];
+    if (error) return void this.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, error }) + "\n");
     let result = this.onRequest?.(method, params, id);
     if (result === undefined) {
       if (method === "initialize") {
@@ -121,6 +125,8 @@ function build(over: Partial<HarnessSessionSpec> = {}): {
   agent: FakeAgent;
   session: AcpSession;
   events: HarnessEvent[];
+  /** What the event stream threw, once it has. */
+  died: () => Error | undefined;
   drain: () => Promise<void>;
 } {
   const agent = new FakeAgent();
@@ -132,15 +138,60 @@ function build(over: Partial<HarnessSessionSpec> = {}): {
   let n = 0;
   const session = new AcpSession({ spec: spec(over), conn, genId: () => `id${++n}` });
   const events: HarnessEvent[] = [];
+  let death: Error | undefined;
   void (async () => {
     for await (const e of session.events) events.push(e);
-  })();
+  })().catch((err: Error) => (death = err));
   const drain = async (): Promise<void> => {
     // Let the queued microtasks and stream writes settle.
     for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 2));
   };
-  return { agent, session, events, drain };
+  return { agent, session, events, died: () => death, drain };
 }
+
+// The turn was reported as failed and the session stayed, with nothing open: whatever was sent next waited for ever.
+describe("AcpSession when its session cannot be opened", () => {
+  it.each(["initialize", "session/new", "session/set_mode"])("dies with the reason when %s is refused, and ends the agent", async (method) => {
+    const { agent, session, events, died, drain } = build();
+    agent.refusals[method] = { code: -32603, message: "Internal error", data: "no provider configured" };
+    session.send({ text: "one" });
+    await drain();
+    // goose puts the reason in `data`. Without it all anyone saw was "Internal error".
+    expect(died()?.message).toBe("Internal error: no provider configured");
+    expect(isConversationGone(died())).toBe(false);
+    expect(events).toEqual([]);
+    expect(agent.killed).toBe(true);
+  });
+
+  // goose 1.51.0's own words, for a session it has no transcript of.
+  it("says so when the session to continue does not exist", async () => {
+    const { agent, session, died, drain } = build({ resumeSessionId: "old" });
+    agent.refusals["session/load"] = { code: -32002, message: "Resource not found", data: "Session not found: old" };
+    session.send({ text: "one" });
+    await drain();
+    expect(isConversationGone(died())).toBe(true);
+  });
+
+  it("dies the same way when the first thing asked of it was a compaction", async () => {
+    const { agent, session, died, drain } = build();
+    agent.refusals["session/new"] = { message: "nope", data: { not: "text" } };
+    await session.compact();
+    await drain();
+    expect(died()?.message).toBe("nope");
+  });
+
+  it("still only fails the turn when the session is open and the prompt is refused", async () => {
+    const { agent, session, events, died, drain } = build();
+    agent.refusals["session/prompt"] = { message: "model is overloaded" };
+    session.send({ text: "one" });
+    await drain();
+    expect(events.at(-1)).toMatchObject({ type: "turn-end", ok: false, result: "model is overloaded" });
+    expect([died(), agent.killed]).toEqual([undefined, false]);
+    session.send({ text: "two" });
+    await drain();
+    expect(agent.sent.filter((f) => f.method === "session/prompt")).toHaveLength(2);
+  });
+});
 
 describe("AcpSession", () => {
   it("opens a session, applies the asked-for posture, and announces init", async () => {
