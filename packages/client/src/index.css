@@ -1246,6 +1246,35 @@ html[data-cm-nav="back"]::view-transition-new(cm-surface) {
 }
 
 /*
+ * CHAT SWITCH — the travel itself is components/chat/transcriptMotion.ts.
+ *
+ * A copied row is new to the document, so any entrance or loop on something
+ * inside it would start over while the row is on its way out.
+ */
+.cm-ghosts * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Messages still on their way (TranscriptSkeleton). Opacity on ONE box, so it
+   stays on the compositor however many bars it holds; the mask thins the far
+   end out, since how many messages are missing isn't known. */
+.cm-skeleton {
+  animation: cm-skeleton 1.4s ease-in-out infinite alternate;
+  mask-image: linear-gradient(to bottom, transparent, black 70%);
+}
+@keyframes cm-skeleton {
+  from {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cm-skeleton {
+    animation: none;
+  }
+}
+
+/*
  * Clickable-code-pointer target highlight in the Monaco preview. Applied via a
  * decorations collection (MonacoPane) — class names, not markup — so they live
  * here as literal rules. Accent wash on the line(s) + a crisp accent gutter bar.

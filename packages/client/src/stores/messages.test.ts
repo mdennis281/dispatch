@@ -110,7 +110,7 @@ describe("messages store — windowed transcript paging", () => {
   it("setForChat seeds the window + its paging state", () => {
     useMessages.getState().setForChat(CHAT, [assistantRow("m3", "c")], { hasMore: true });
     expect(ids()).toEqual(["m3"]);
-    expect(useMessages.getState().pages[CHAT]).toEqual({ hasMore: true, loadingOlder: false, load: "idle" });
+    expect(useMessages.getState().pages[CHAT]).toEqual({ hasMore: true, loadingOlder: false, load: "idle", loaded: true });
   });
 
   it("prepends an older page ABOVE the current window, preserving order", () => {
@@ -121,7 +121,7 @@ describe("messages store — windowed transcript paging", () => {
       loadingOlder: false,
     });
     expect(ids()).toEqual(["m1", "m2", "m3", "m4"]);
-    expect(useMessages.getState().pages[CHAT]).toEqual({ hasMore: false, loadingOlder: false, load: "idle" });
+    expect(useMessages.getState().pages[CHAT]).toEqual({ hasMore: false, loadingOlder: false, load: "idle", loaded: true });
   });
 
   it("a double-fired page cannot duplicate rows", () => {
@@ -243,7 +243,7 @@ describe("messages store — live window trimming", () => {
     useMessages.getState().trimWindow(CHAT);
     // The chat held its whole history, so `hasMore` was false — trimming is what
     // puts older rows back on the server side of the boundary.
-    expect(useMessages.getState().pages[CHAT]).toEqual({ hasMore: true, loadingOlder: false, load: "idle" });
+    expect(useMessages.getState().pages[CHAT]).toEqual({ hasMore: true, loadingOlder: false, load: "idle", loaded: true });
   });
 
   it("is a no-op (identity-stable) inside the slack — no re-slice per append", () => {
@@ -311,6 +311,17 @@ describe("messages store — reconnect re-reads the newest page", () => {
       .setForChat(CHAT, [assistantRow("m3", "c"), assistantRow("m4", "d")], { hasMore: true });
 
     expect(ids()).toEqual(["m1", "m2", "m3", "m4"]);
+  });
+
+  it("keeps the page's older rows when only live rows were held", () => {
+    // A running chat, just opened: its newest row is streamed in while the
+    // first page is still on its way, and that page contains the row too.
+    const all = ["a", "b", "c", "d"].map((id) => assistantRow(id, id));
+    useMessages.getState().append(CHAT, all[3]!);
+    expect(useMessages.getState().pages[CHAT]?.loaded ?? false).toBe(false);
+    useMessages.getState().setForChat(CHAT, all, { load: "ready" });
+    expect(useMessages.getState().byChat[CHAT]!.map((m) => m.id)).toEqual(["a", "b", "c", "d"]);
+    expect(useMessages.getState().pages[CHAT]!.loaded).toBe(true);
   });
 
   it("is a complete no-op when the snapshot brought nothing new", () => {

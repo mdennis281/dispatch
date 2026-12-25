@@ -24,9 +24,15 @@ export interface ChatPage {
    * `failed` is only reached once the retries in `ensureChatMessages` are spent.
    */
   load: "idle" | "loading" | "ready" | "failed";
+  /**
+   * The newest page has landed at least once, so any rows held are a whole
+   * window and not just the live rows that beat it here. A reconnect re-reads
+   * the page, and `load: "loading"` alone made that look like a first load.
+   */
+  loaded: boolean;
 }
 
-const DEFAULT_PAGE: ChatPage = { hasMore: false, loadingOlder: false, load: "idle" };
+const DEFAULT_PAGE: ChatPage = { hasMore: false, loadingOlder: false, load: "idle", loaded: false };
 
 /**
  * Ceiling on how many rows a chat's window keeps once live rows start arriving.
@@ -210,7 +216,10 @@ export const useMessages = create<MessagesStore>((set) => ({
           const at = positions.get(messages[i]!.id);
           if (at !== undefined) {
             cut = at;
-            from = i;
+            // Nothing held above the overlap, so the page's own older rows go
+            // there. Without this, one live row beating the first page threw
+            // away every message above it.
+            from = at === 0 ? 0 : i;
             break;
           }
         }
@@ -258,6 +267,7 @@ export const useMessages = create<MessagesStore>((set) => ({
         ...DEFAULT_PAGE,
         ...(page ?? {}),
         ...(cut > 0 ? { hasMore: prevPage.hasMore } : {}),
+        loaded: true,
       };
 
       return {
