@@ -655,6 +655,57 @@ describe("CodexSession during a compaction turn", () => {
     expect(texts(fake.calls.at(-1))).toEqual(["hello"]);
   });
 
+  it("does not send a held message once its turn was stopped", async () => {
+    const { session, fake, events } = await running();
+    fake.refuse("turn/steer", NOT_STEERABLE);
+    session.send({ text: "one" });
+    await fake.tick();
+    session.send({ text: "two" });
+    expect(session.pending()).toBe(2);
+
+    await session.dropPending();
+    expect(session.pending()).toBe(0);
+    await session.interrupt();
+    fake.push("turn/completed", completed("turn-1"));
+    await untilTurnEnd(events);
+    void events.next();
+    await fake.tick();
+    expect(fake.calls.at(-1)?.method).toBe("turn/interrupt");
+
+    // Only what was waiting is gone. The next message runs.
+    session.send({ text: "three" });
+    await fake.tick();
+    expect(texts(fake.calls.at(-1))).toEqual(["three"]);
+  });
+
+  it("does not hold a message refused just after its turn was stopped, but keeps a newer one", async () => {
+    const { session, fake, events } = await running();
+    fake.refuse("turn/steer", NOT_STEERABLE);
+    session.send({ text: "one" });
+    // "one" is still on the wire, so there is nothing to drop yet.
+    const dropped = session.dropPending();
+    session.send({ text: "sent after Stop" });
+    await dropped;
+    expect(session.pending()).toBe(1);
+
+    fake.push("turn/completed", completed("turn-1"));
+    await untilTurnEnd(events);
+    void events.next();
+    await fake.tick();
+    expect(fake.calls.at(-1)?.method).toBe("turn/start");
+    expect(texts(fake.calls.at(-1))).toEqual(["sent after Stop"]);
+  });
+
+  it("does not send what was waiting behind a message Codex took as its turn was stopped", async () => {
+    const { session, fake } = await running();
+    session.send({ text: "one" });
+    session.send({ text: "two" });
+    await session.dropPending();
+    await fake.tick();
+    expect(fake.calls.filter((c) => c.method === "turn/steer").map(texts)).toEqual([["one"]]);
+    expect(session.pending()).toBe(0);
+  });
+
   it("still opens a new turn when the steered turn simply ended in between", async () => {
     const { session, fake } = await running();
     fake.refuse("turn/steer", new Error("expected active turn id turn-1 but found none"));

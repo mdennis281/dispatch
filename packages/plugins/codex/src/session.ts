@@ -160,7 +160,7 @@ export class CodexSession implements HarnessSession {
    */
   private outbox: HarnessInput[] = [];
   /** Messages in a `turn/steer` / `turn/start` call that hasn't answered yet. */
-  private inflight = 0;
+  private inflight: HarnessInput[] = [];
   /** That call. Until a `turn/start` answers, its turn has no id to stop it by. */
   private submitting?: Promise<boolean>;
   /**
@@ -267,7 +267,16 @@ export class CodexSession implements HarnessSession {
     // In-flight counts: a call racing a turn end may come back refused and be
     // held, and the broker reads this at that turn end to decide whether the
     // chat is still running.
-    return this.outbox.length + this.inflight;
+    return this.outbox.length + this.inflight.length;
+  }
+
+  /** Its turn was stopped. A message still held would go out as a turn of its own, after "Interrupted.". */
+  async dropPending(): Promise<void> {
+    const dropped = [...this.outbox, ...this.inflight];
+    this.outbox = [];
+    // The call on the wire may yet be refused, and what it carried held.
+    await this.submitting?.catch(() => {});
+    this.outbox = this.outbox.filter((m) => !dropped.includes(m));
   }
 
   /** Open (or resume/fork) the thread, then drain whatever is queued. */
@@ -327,7 +336,7 @@ export class CodexSession implements HarnessSession {
     // One call at a time. Two calls racing into a compaction are both refused,
     // and re-queued in the order they came back they could swap. Whatever is
     // sent meanwhile waits here and goes next.
-    if (!this.threadId || this.disposed || this.nonSteerable || this.inflight) return;
+    if (!this.threadId || this.disposed || this.nonSteerable || this.inflight.length) return;
     const batch = this.outbox;
     if (!batch.length) return;
     this.outbox = [];
@@ -336,16 +345,16 @@ export class CodexSession implements HarnessSession {
     if (!input.length) return;
 
     const endsBefore = this.turnsCompleted;
-    this.inflight = batch.length;
+    this.inflight = batch;
     let sent: boolean;
     try {
       sent = await (this.submitting = this.submit(input));
     } catch (err) {
-      this.inflight = 0;
+      this.inflight = [];
       this.releaseHeld();
       throw err;
     }
-    this.inflight = 0;
+    this.inflight = [];
     if (sent) this.releaseHeld();
     else this.hold(batch, endsBefore);
   }
@@ -924,10 +933,7 @@ export class CodexSession implements HarnessSession {
     this.effort = effort;
     if (this.threadId) {
       const supported = this.opts.supportedEfforts?.(this.model) ?? [];
-      await this.conn.call("thread/settings/update", {
-        threadId: this.threadId,
-        effort: clampEffort(effort, supported),
-      });
+      await this.conn.call("thread/settings/update", { threadId: this.threadId, effort: clampEffort(effort, supported) });
     }
   }
 
@@ -942,13 +948,7 @@ export class CodexSession implements HarnessSession {
       try {
         await this.conn.call("thread/inject_items", {
           threadId: this.threadId,
-          items: [
-            {
-              type: "message",
-              role: "user",
-              content: [{ type: "input_text", text: codexCompactNote(f) }],
-            },
-          ],
+          items: [{ type: "message", role: "user", content: [{ type: "input_text", text: codexCompactNote(f) }] }],
         });
       } catch {
         /* compact anyway */

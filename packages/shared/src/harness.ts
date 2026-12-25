@@ -677,10 +677,7 @@ export interface HarnessGuardBlockedEvent {
   continuation: "in-place" | "restart-turn";
 }
 
-/**
- * The session compacted its own context and continued. Emit it ONCE per
- * compaction, when it has finished — it becomes a transcript row.
- */
+/** The session compacted its context and continued. Emit ONCE per compaction, when done: it becomes a transcript row. */
 export interface HarnessCompactedEvent {
   type: "compacted";
   /** "auto" for the runtime's own trigger, "manual" for a host-requested one. */
@@ -785,6 +782,8 @@ export interface HarnessSession {
   pending(): number;
   /** Stop the current turn but keep the session alive. */
   interrupt(): Promise<void>;
+  /** Called before {@link interrupt} when a person stops the turn: forget the {@link pending} messages. */
+  dropPending?(): Promise<void>;
   /**
    * Switch posture mid-session, where supported.
    *
