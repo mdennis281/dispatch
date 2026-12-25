@@ -35,7 +35,6 @@ import {
   FolderGit2,
   GitMerge,
   GitPullRequest,
-  MessageSquare,
   Pause,
   Play,
   RefreshCw,
@@ -68,8 +67,8 @@ import { useOverlay } from "../../stores/view.js";
 import { useChats } from "../../stores/chats.js";
 import { useProjects } from "../../stores/projects.js";
 import { useAllPrs, usePrs } from "../../stores/prs.js";
-import { selectChat } from "../../stores/navigation.js";
 import { LoadNote } from "../pr/LoadNote.js";
+import { ChatChip } from "./ChatChip.js";
 import { ReviewAgentChip, ReviewerProblemNotice } from "../pr/ReviewAgentChip.js";
 import { PrStatusChips } from "../chat/rows/PrStateView.js";
 import {
@@ -173,36 +172,6 @@ function Row({
       </div>
       {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
     </div>
-  );
-}
-
-/**
- * The chat a resource belongs to, as a button that navigates there — or a plain
- * "unattributed" marker.
- *
- * That marker is the whole reason the registry exists. A worktree with no owner
- * used to be indistinguishable from one whose owner the app simply hadn't
- * worked out yet; now it is a visible, fixable state.
- */
-function ChatChip({ chatId }: { chatId?: string }) {
-  const chat = useChats((s) => (chatId ? s.byId[chatId] : undefined));
-  const close = useOverlay("workspace").close;
-  if (!chatId) return <Chip tone="warn">unattributed</Chip>;
-  if (!chat) return <Chip tone="neutral">chat gone</Chip>;
-  return (
-    <Button
-      variant="subtle"
-      size="sm"
-      className="max-w-[18rem] gap-1 px-1.5 text-xs"
-      onClick={() => {
-        selectChat(chatId);
-        close();
-      }}
-      title={`Go to “${chat.title}”`}
-    >
-      <MessageSquare size={11} className="shrink-0" />
-      <span className="truncate">{chat.title}</span>
-    </Button>
   );
 }
 

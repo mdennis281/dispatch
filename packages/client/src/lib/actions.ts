@@ -21,7 +21,7 @@ import type {
   SendMode,
 } from "@dispatch/shared";
 import { ws } from "./ws.js";
-import { api } from "./api.js";
+import { api, ApiError } from "./api.js";
 import { useChats } from "../stores/chats.js";
 import { newClientId, usePendingSends } from "../stores/pendingSends.js";
 import { loadPrsOfAllChats } from "../stores/prs.js";
@@ -412,8 +412,10 @@ export async function loadOlderChats(projectId: string): Promise<number> {
  * `GET /api/chats/:id` is cheap and makes "every chat is still reachable" true
  * rather than nearly true.
  *
- * Resolves false when the chat genuinely does not exist (deleted, or a stale
- * link), so a caller can tell "not loaded" from "not there".
+ * Resolves false ONLY when the server says the chat does not exist (deleted, or
+ * a stale link), so a caller can tell "not loaded" from "not there". Any other
+ * failure rejects: a server that is restarting knows nothing about the chat, and
+ * answering false for it would report a chat as deleted that is still there.
  */
 export async function ensureChatLoaded(chatId: string): Promise<boolean> {
   if (useChats.getState().byId[chatId]) return true;
@@ -421,8 +423,9 @@ export async function ensureChatLoaded(chatId: string): Promise<boolean> {
     const chat = await api.chats.get(chatId);
     useChats.getState().mergeChats([chat]);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return false;
+    throw err;
   }
 }
 
