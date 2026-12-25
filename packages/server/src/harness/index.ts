@@ -54,17 +54,6 @@ export class ProviderUnavailableError extends HttpError {
   }
 }
 
-/** The 409 body a route answers a {@link ProviderUnavailableError} with. */
-export function providerUnavailableBody(err: ProviderUnavailableError): {
-  error: string;
-  code: "provider-unavailable";
-  provider?: HarnessKind;
-  reason: ProviderUnavailable["reason"];
-} {
-  const { message, provider, reason } = err.unavailable;
-  return { error: message, code: err.code, ...(provider ? { provider } : {}), reason };
-}
-
 export interface HarnessRegistryOpts {
   /**
    * Providers to register up front, as a plugin would — for tests that drive a

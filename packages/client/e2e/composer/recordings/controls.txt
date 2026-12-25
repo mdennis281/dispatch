@@ -194,13 +194,18 @@
   focus:
     the box
 
+## then the model is changed from another window
+  screen:
+    -   - text: Haiku
+    +   - text: Opus
+
 ## inherit the model
   ws {"type":"set-model","chatId":"chat_alpha","model":null}
   GET /api/subscriptions -> 200
   focus:
     nothing
   screen:
-    -   - text: Haiku
+    -   - text: Opus
     +   - text: Default
 
 ## Claude's accounts
@@ -333,7 +338,9 @@
     +   - text: Edit
     + - button "effort High"
     +   - text: effort High
+    -   - text: Default
     - - button "Persona — off" [expanded]
+    +   - text: Sonnet
     + - 'button "Persona: Sceptic"':
     +   - text: Sceptic
     - - menu:
@@ -429,7 +436,7 @@
     - - button "effort High"
     -   - text: effort High
     - - button "Model"
-    -   - text: Default
+    -   - text: Sonnet
     + - button "Mode — Plan"
     +   - text: Plan
     + - button "effort Low"

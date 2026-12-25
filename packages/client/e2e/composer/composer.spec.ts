@@ -456,6 +456,12 @@ scenario("controls", "mode, effort, model, account, agent and persona", {}, asyn
     await rig.openChat(BRAVO);
     await rig.openChat(ALPHA);
   });
+  await rig.step("then the model is changed from another window", () =>
+    rig.emit({
+      type: "chat-update",
+      chat: { ...fx.CHATS[0], modeId: undefined, effort: undefined, model: "opus[1m]" },
+    }),
+  );
   await rig.step("inherit the model", async () => {
     await brain();
     await rig.item(/^Use default/).click();
@@ -597,6 +603,40 @@ scenario(
   `-${process.platform}`,
 );
 
+scenario("narrowed", "Tab past Send, before and after the window narrows", {}, async (rig) => {
+  const pastSend = async () => {
+    await rig.tool("Send").focus();
+    await rig.page.keyboard.press("Tab");
+  };
+  await rig.step("wide: on into the side panel, which is a column here", pastSend);
+  // Below 1280 that panel is a drawer, parked shut off the edge of the window.
+  await rig.step("narrowed: past the shut drawer", async () => {
+    await rig.resize(1100);
+    await pastSend();
+  });
+  await rig.step("opened at that width: the same", async () => {
+    await rig.reload();
+    await pastSend();
+  });
+  // Back to a column. Coming from a phone, React turns the drawer's own element into it.
+  await rig.step("down to a phone and wide again: into the side panel", async () => {
+    await rig.resize(600);
+    await rig.settle();
+    await rig.resize(1440);
+    await rig.settle();
+    await pastSend();
+  });
+  await rig.step("opened as a phone, then widened: the same", async () => {
+    await rig.resize(600);
+    await rig.reload();
+    await rig.openChat(ALPHA); // a phone starts on the list, with no chat open
+    await rig.settle();
+    await rig.resize(1440);
+    await rig.settle();
+    await pastSend();
+  });
+});
+
 /* ---------------------------------------------------- standing down for a question */
 
 scenario("question", "stepping aside while a question is open", { chat: ECHO }, async (rig) => {
@@ -644,10 +684,6 @@ scenario("question", "stepping aside while a question is open", { chat: ECHO }, 
   await rig.step("away and back: a draft is never hidden", async () => {
     await rig.openChat(ALPHA);
     await rig.openChat(ECHO);
-    // Whether the caret lands by itself here is a coin toss: the frame that focuses
-    // the box races the render that un-hides it. Settled by hand, so this records
-    // the part that is decided.
-    await rig.editor.click();
   });
   await rig.step("remove it: stub again", () =>
     rig.composer.getByRole("button", { name: "remove attachment" }).click({ force: true }),
@@ -827,12 +863,18 @@ scenario("phone", "on a phone", { touch: true, width: 390, height: 844 }, async 
     await rig.editor.tap();
     await page.keyboard.type("from the bus");
   });
-  // Not a slip in this test: the tap takes focus off the box, the bottom nav comes
-  // back, and Send has moved 53px by the time the finger lifts. With a real keyboard
-  // up the nav stays away until it retracts, so this needs a touch device without one
-  // (a tablet with a hardware keyboard). Recorded as it is, not as it should be.
-  await rig.step("tap Send with no on-screen keyboard: the first tap is lost", () => rig.tool("Send").tap());
-  await rig.step("tap it again", () => rig.tool("Send").tap());
+  // With no on-screen keyboard (a tablet with a hardware one) nothing holds the bottom nav
+  // away once the box loses focus. It has to wait for the press to finish: coming back
+  // sooner moves Send 53px between the press and the release, and no click is made.
+  await rig.step("tap Send with no on-screen keyboard", () => rig.tool("Send").tap());
+  await rig.step("the same with a trackpad, whose press and release are apart", async () => {
+    await rig.editor.tap();
+    await page.keyboard.type("from the train");
+    await rig.tool("Send").hover();
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+  });
   await rig.step("the options sheet", () => rig.tool("Composer options").tap());
   for (const [name, title] of [
     [/^Attach/, "attach"],

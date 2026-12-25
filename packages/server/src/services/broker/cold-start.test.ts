@@ -279,6 +279,29 @@ describe("ending a session whose process is still starting", () => {
     expect(t.specs).toHaveLength(0);
     expect((await t.store.getChat("c1"))?.harness).toBe("claude");
   });
+
+  /** What is in the checkout's skills folder, copies that are still being removed included. */
+  const copied = () => readdir(skillsTargetDir(t.repo, providerFor("codex").skillsDir)).catch(() => [] as string[]);
+
+  it.each(["before", "after"])("a start that was called off %s it copied the skills leaves none behind the one that replaced it", async (when) => {
+    const held = new Hold();
+    t = await scriptedBroker(when === "after" ? { sshKeys: { envFor: () => held.wait(), bind: () => ({}) } as never } : {});
+    if (when === "before") vi.spyOn(t.store, "getMode").mockImplementation(() => held.wait().then(() => null));
+    await coldChat();
+    await held.start();
+    await t.broker.stop("c1");
+    await expect.poll(copied).toEqual([]);
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(1);
+    expect((await copied()).length).toBeGreaterThan(0);
+    // Only now does the first start get to look at the checkout, or to find it was called off.
+    held.release();
+    await settle();
+    expect((await copied()).length).toBeGreaterThan(0);
+    await t.finish("c1");
+    await t.broker.stop("c1");
+    await expect.poll(copied).toEqual([]);
+  });
 });
 
 describe("Stop while the chat's process is still starting", () => {

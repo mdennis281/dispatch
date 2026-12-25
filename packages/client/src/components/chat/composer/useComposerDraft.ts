@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { loadDraft } from "../../../lib/composerDrafts.js";
 import { usePendingSends } from "../../../stores/pendingSends.js";
 import type { ComposerAttachments } from "./useComposerAttachments.js";
@@ -26,17 +26,16 @@ export function useComposerDraft({
   box,
   files,
   setError,
-  onChatSwitch,
 }: {
   chatId: string;
   box: ComposerEditor;
   files: ComposerAttachments;
   setError: (error: string | null) => void;
-  /** Runs with the switch, for state the caller re-seeds per chat. */
-  onChatSwitch: () => void;
 }) {
   const { editor, dictation, setIsEmpty, attachmentsRef, insertRichRef } = box;
   const { putAttachments } = files;
+  // Counts the chats opened, so opening one is something the effect below can follow.
+  const [opened, setOpened] = useState(0);
 
   // Reset the composer when switching chats — but rehydrate the incoming chat's
   // unsent draft (text AND attachments) instead of clearing, so neither a
@@ -55,15 +54,22 @@ export function useComposerDraft({
     files.load(saved.images);
     setError(null);
     setIsEmpty(editor.isEmpty);
-    onChatSwitch();
+    setOpened((n) => n + 1);
+  }, [chatId, editor, dictation.stop]);
 
-    // Land the caret in the composer so an opened chat — brand new, picked from
-    // the sidebar, or jumped to from the palette — is typeable immediately. Every
-    // open path ends at a `chat.id` change here (or a remount coming back from the
-    // git/memory views), so this one effect covers them all. Deferred a frame so
-    // the focus lands after the click that opened the chat has settled, and after
-    // `setContent` above, which is what makes "end" the end of the restored draft.
-    // ...but NOT on touch, where "typeable immediately" is the wrong default:
+  // Land the caret in the composer so an opened chat — brand new, picked from
+  // the sidebar, or jumped to from the palette — is typeable immediately. Every
+  // open path ends at a `chat.id` change above (or a remount coming back from the
+  // git/memory views), so this one effect covers them all.
+  //
+  // An effect of its own, because a box standing down for a question is
+  // `display: none` and cannot take focus. The draft loaded above is what brings
+  // it back, one render later. Asking for the frame up there raced that render, and
+  // a chat with a question open and a draft waiting often opened with no caret.
+  // `opened` changes in the same render that shows the box.
+  useEffect(() => {
+    if (!opened || !editor) return;
+    // NOT on touch, where "typeable immediately" is the wrong default:
     // you open a chat to READ it, and a caret landing in the composer either
     // throws the keyboard over half the transcript or — because iOS refuses a
     // programmatic focus that no gesture asked for — raises no keyboard at all
@@ -71,12 +77,14 @@ export function useComposerDraft({
     // down until the next tap elsewhere. Tapping the composer still focuses it.
     if (matchMedia("(pointer: coarse)").matches) return;
 
+    // Deferred a frame so the focus lands after the click that opened the chat has
+    // settled. "end" is the end of the restored draft.
     const raf = requestAnimationFrame(() => {
       if (editor.isDestroyed || typingElsewhere(editor.view.dom)) return;
       editor.commands.focus("end");
     });
     return () => cancelAnimationFrame(raf);
-  }, [chatId, editor, dictation.stop]);
+  }, [opened, editor]);
 
   // A failed send's "Edit" hands its text and attachments back here. Appended
   // below whatever is already typed rather than replacing it: the user may have

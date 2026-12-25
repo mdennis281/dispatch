@@ -2984,9 +2984,9 @@ export class SessionBroker {
         await this.patchChat(session.chatId, {
           sessionId: event.sessionId,
           ...(retired ? { costBaselineUsd: undefined, tokenBaseline: undefined } : {}),
-          model: session.model,
-          harness: session.harnessKind,
-          harnessHandoff: undefined,
+          // Not `session.model`, the runtime's id for the pick ("opus" → "claude-opus-5-6[1m]"). Saved, it
+          // became the pick: a rule set for "opus" stopped matching, and an unpinned chat was pinned.
+          harness: session.harnessKind, harnessHandoff: undefined,
         });
         await this.emit(session, {
           ...base,
@@ -4131,7 +4131,7 @@ ${placedNote}`);
       effort: s.effort,
       agentId: s.agentId,
       personaId: s.personaId,
-      sessionId: s.sessionId,
+      sessionId: s.sessionId, model: s.modelOverride ?? s.model,
       started: s.started,
       pendingPermissionIds: this.cards.openIds(s),
     };

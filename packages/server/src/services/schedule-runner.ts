@@ -29,6 +29,7 @@
 import {
   describeCron,
   formatLocalTime,
+  HttpError,
   isChatWorking,
   MISSED_COUNT_CAP,
   realProjects,
@@ -184,7 +185,7 @@ export class ScheduleRunner {
   runNow(projectId: string, scheduleId: string): Promise<{ chatId: string }> {
     return this.serial(async () => {
       const schedule = this.opts.schedulesFor(projectId).find((s) => s.id === scheduleId);
-      if (!schedule) throw new Error(`no schedule "${scheduleId}" in this project`);
+      if (!schedule) throw new HttpError(404, `no schedule "${scheduleId}" in this project`);
       const now = this.now();
       const state = (await this.store.getScheduleState(projectId, scheduleId)) ?? {
         projectId,

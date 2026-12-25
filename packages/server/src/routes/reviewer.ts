@@ -19,7 +19,8 @@
  */
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { reviewerStatus } from "@dispatch/shared";
+import { HttpError, reviewerStatus } from "@dispatch/shared";
+import { optionalText, parseBody, requiredText } from "../http/validate.js";
 import { verifyReviewer } from "../services/reviewer.js";
 import { readFault } from "../store/read-fault.js";
 
@@ -27,19 +28,20 @@ const PutSchema = z.object({
   // No `login`: the account's name is read back from GitHub with the token, not
   // taken from the form. A form field for it would only be a second place for
   // the two to disagree, and the wrong one would win.
-  token: z.string().min(1),
+  token: requiredText,
   /**
    * Which repo to run the collaborator check against. A project id rather than
    * an `owner/name` because the config view knows which project it is showing
    * and does NOT know the slug — resolving it here beats teaching the client to
    * parse a git remote.
    */
-  projectId: z.string().optional(),
+  projectId: optionalText,
 });
 
 const VerifySchema = z.object({
+  // Empty stays empty: an emptied box is "no token", not "check the stored one".
   token: z.string().optional(),
-  projectId: z.string().optional(),
+  projectId: optionalText,
 });
 
 /** The repo a check should run against, or undefined to skip the repo checks. */
@@ -56,11 +58,9 @@ export function registerReviewerRoutes(app: FastifyInstance): void {
 
   app.get("/api/reviewer", async () => reviewerStatus(await store.getReviewer()));
 
-  app.put("/api/reviewer", async (req, reply) => {
-    const parsed = PutSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    const { token } = parsed.data;
-    const repo = await repoFor(app, parsed.data.projectId);
+  app.put("/api/reviewer", async (req) => {
+    const { token, projectId } = parseBody(req, PutSchema);
+    const repo = await repoFor(app, projectId);
 
     // Verify BEFORE storing. A credential that is saved and then reported broken
     // leaves the config view showing a configured reviewer that cannot review —
@@ -68,7 +68,7 @@ export function registerReviewerRoutes(app: FastifyInstance): void {
     // prevent. The account's real login comes from GitHub, never from the form.
     const verified = await verifyReviewer(app.services.github, store, { token, repo });
     if (!verified.login) {
-      return reply.code(400).send({ error: verified.checks[0]?.detail ?? "token rejected", verify: verified });
+      throw new HttpError(400, verified.checks[0]?.detail ?? "token rejected", { detail: { verify: verified } });
     }
 
     const existing = await store.getReviewer().catch(readFault("reviewer credential"));
@@ -87,12 +87,8 @@ export function registerReviewerRoutes(app: FastifyInstance): void {
     return reply.code(204).send();
   });
 
-  app.post("/api/reviewer/verify", async (req, reply) => {
-    const parsed = VerifySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.message });
-    return verifyReviewer(app.services.github, store, {
-      token: parsed.data.token,
-      repo: await repoFor(app, parsed.data.projectId),
-    });
+  app.post("/api/reviewer/verify", async (req) => {
+    const { token, projectId } = parseBody(req, VerifySchema);
+    return verifyReviewer(app.services.github, store, { token, repo: await repoFor(app, projectId) });
   });
 }

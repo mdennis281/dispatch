@@ -6,7 +6,9 @@ import { spawnChat, type SpawnChatInput } from "./chat-spawn.js";
  * `spawnChat` on its own. What it hands to `createChat` for each kind of parent
  * is covered through the real container in container.test.ts.
  */
-function setup(over: { sendMessage?: () => Promise<void>; settings?: unknown } = {}) {
+function setup(
+  over: { sendMessage?: () => Promise<void>; settings?: unknown; parent?: Partial<Chat>; running?: string } = {},
+) {
   const order: string[] = [];
   const createChat = vi.fn(async (input: { projectId: string }) => {
     order.push("create");
@@ -15,7 +17,7 @@ function setup(over: { sendMessage?: () => Promise<void>; settings?: unknown } =
   const patchChat = vi.fn(async () => null);
   const deps = {
     store: {
-      getChat: async () => ({ id: "parent", title: "Parent", projectId: "p1", harness: "claude" }) as Chat,
+      getChat: async () => ({ id: "parent", title: "Parent", projectId: "p1", harness: "claude", ...over.parent }) as Chat,
       settingsOrNull: async () => over.settings ?? null,
       patchChat,
     },
@@ -24,6 +26,7 @@ function setup(over: { sendMessage?: () => Promise<void>; settings?: unknown } =
         order.push("send");
         await over.sendMessage?.();
       },
+      getSession: () => (over.running ? { model: over.running } : undefined),
     },
     chatCompletionNotices: {
       arm: vi.fn(() => void order.push("arm")),
@@ -62,6 +65,17 @@ describe("spawnChat", () => {
     await expect(spawn({ notifyWhenComplete: true })).rejects.toThrow("no session");
     expect(order.at(-1)).toBe("disarm");
     expect(patchChat).toHaveBeenCalledWith("child", { notifyChatId: undefined });
+  });
+
+  it.each([
+    ["the model its parent picked", { parent: { model: "opus" }, running: "opus" }, "opus"],
+    // The record names none, and in another project the child would come up on that project's default.
+    ["the model its parent runs as, when the parent follows the default", { running: "sonnet" }, "sonnet"],
+    ["no model from a parent nobody has opened since the server came up", {}, undefined],
+  ])("hands the child %s", async (_what, over, model) => {
+    const { spawn, createChat } = setup(over);
+    await spawn();
+    expect(createChat.mock.calls[0]![0]).toMatchObject({ parent: { harness: "claude", model } });
   });
 
   it("refuses an account that does not exist, or that belongs to another provider, before creating anything", async () => {

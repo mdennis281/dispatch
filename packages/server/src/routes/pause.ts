@@ -15,49 +15,43 @@
  * this GET is only the initial load.
  */
 import type { FastifyInstance } from "fastify";
+import { HttpError } from "@dispatch/shared";
+import { chatOr404, projectOr404 } from "../http/lookups.js";
+
+type OfChat = { Params: { chatId: string } };
+type OfProject = { Params: { projectId: string } };
 
 export function registerPauseRoutes(app: FastifyInstance): void {
+  const { store } = app.cm;
   const { pause } = app.services;
 
   app.get("/api/scheduler", async () => pause.snapshot());
 
   app.post("/api/pause", async () => ({ paused: await pause.pause() }));
 
-  app.post("/api/pause/kill", async (_req, reply) => {
-    try {
-      return await pause.killProcesses();
-    } catch {
-      return reply.code(409).send({ error: "Pause all chats before killing their processes." });
-    }
-  });
+  app.post("/api/pause/kill", async () => pause.killProcesses());
 
   app.post("/api/pause/resume", async () => pause.resume());
 
   app.post("/api/pause/scoped/resume-all", async () => pause.resumeAllScoped());
 
-  app.post<{ Params: { chatId: string } }>("/api/pause/chats/:chatId", async (req, reply) => {
-    const chat = await app.cm.store.chatOrNull(req.params.chatId);
-    if (!chat) return reply.code(404).send({ error: "No such chat." });
+  app.post<OfChat>("/api/pause/chats/:chatId", async (req) => {
+    const chat = await chatOr404(store, req.params.chatId);
     return { paused: await pause.pauseChat(chat.id) };
   });
 
-  app.post<{ Params: { chatId: string } }>("/api/pause/chats/:chatId/resume", async (req) =>
-    pause.resumeChat(req.params.chatId),
-  );
+  app.post<OfChat>("/api/pause/chats/:chatId/resume", async (req) => pause.resumeChat(req.params.chatId));
 
-  app.post<{ Params: { projectId: string } }>("/api/pause/projects/:projectId", async (req, reply) => {
-    const project = await app.cm.store.projectOrNull(req.params.projectId);
-    if (!project) return reply.code(404).send({ error: "No such project." });
+  app.post<OfProject>("/api/pause/projects/:projectId", async (req) => {
+    const project = await projectOr404(store, req.params.projectId);
     return { paused: await pause.pauseProject(project.id) };
   });
 
-  app.post<{ Params: { projectId: string } }>("/api/pause/projects/:projectId/resume", async (req) =>
-    pause.resumeProject(req.params.projectId),
-  );
+  app.post<OfProject>("/api/pause/projects/:projectId/resume", async (req) => pause.resumeProject(req.params.projectId));
 
-  app.post<{ Params: { chatId: string } }>("/api/scheduler/run/:chatId", async (req, reply) => {
+  app.post<OfChat>("/api/scheduler/run/:chatId", async (req) => {
     if (pause.runNow(req.params.chatId)) return { ok: true };
     // Not queued (it already started, or never was) or the app is paused.
-    return reply.code(409).send({ error: "That chat is not waiting in the queue — or everything is paused." });
+    throw new HttpError(409, "That chat is not waiting in the queue — or everything is paused.");
   });
 }

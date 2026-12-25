@@ -113,6 +113,8 @@ export interface SessionView {
   agentId?: string;
   personaId?: string;
   sessionId?: string;
+  /** What the session runs as: the pick or the inherited default, else what the runtime reported. */
+  model?: string;
   started: boolean;
   pendingPermissionIds: string[];
 }

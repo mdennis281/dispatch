@@ -43,9 +43,7 @@ describe("POST /api/shutdown", () => {
   it("refuses when the server has no shutdown wiring", async () => {
     const res = await app.inject({ method: "POST", url: "/api/shutdown" });
     expect(res.statusCode).toBe(503);
-    const body = res.json();
-    expect(body.ok).toBe(false);
-    expect(body.error).toContain("pnpm app:stop");
+    expect(res.json().error).toContain("pnpm app:stop");
   });
 
   it("accepts once shutdown is wired, and answers before tearing down", async () => {
