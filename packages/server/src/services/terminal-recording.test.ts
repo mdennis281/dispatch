@@ -67,6 +67,10 @@ describe("what the terminals do", () => {
     await expect(outlines.join("\n")).toMatchFileSnapshot("terminal-recording.outline.txt");
   });
 
+  it("gives the real clock back", async () => {
+    await new Promise((r) => setTimeout(r, 1));
+  });
+
   it("has a story for every public method", () => {
     expect((Object.keys(METHODS) as Method[]).filter((m) => !called.has(m))).toEqual([]);
   });
