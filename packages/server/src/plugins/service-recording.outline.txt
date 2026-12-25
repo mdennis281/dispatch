@@ -585,8 +585,8 @@ switch: two at once
   load(): read discover:shipped discover = undefined [alpha active] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0)
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref beta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
-  setEnabled("beta", false) + setEnabled("alpha", false) + setEnabled("beta", true): read write read timer:5000 unref timer:5000 unref write beta.onShutdown(disable,5000ms) clear read timer:5000 unref timer:5000 unref write alpha.onShutdown(disable,5000ms) clear abort:beta.onShutdown clear beta.deactivate timer:10000 unref = beta active clear abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = alpha disabled [alpha disabled]
-  beta.deactivate answers undefined: clear = beta active
+  setEnabled("beta", false) + setEnabled("alpha", false) + setEnabled("beta", true): read write read timer:5000 unref timer:5000 unref write beta.onShutdown(disable,5000ms) clear timer:5000 unref timer:5000 unref alpha.onShutdown(disable,5000ms) clear abort:beta.onShutdown clear beta.deactivate timer:10000 unref clear abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = alpha disabled [alpha disabled] [beta disabled]
+  beta.deactivate answers undefined: clear = beta disabled read write = beta disabled [beta disabled needsRestart]
   dispose(): = undefined
 
 switch: what it does with updates
