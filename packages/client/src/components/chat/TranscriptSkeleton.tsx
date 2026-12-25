@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn.js";
-import { CELL_ATTR, ITEMS_ATTR } from "./transcriptMotion.js";
+import { CELL_ATTR, CELL_PX, ITEMS_ATTR } from "./transcriptMotion.js";
 
-/** Every cell is this tall. The even spacing is what says "not messages yet". */
-const CELL_PX = 72;
 /** Cells above an open transcript that has older messages. */
 const OLDER_CELLS = 4;
 /** Enough for the tallest pane; the surplus runs off the top, unscrollable. */

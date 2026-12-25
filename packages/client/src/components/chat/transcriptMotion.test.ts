@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pairFromBottom, staggerDelay, timeLeft } from "./transcriptMotion.js";
+import { CELL_PX, evenLines, pairFromBottom, staggerDelay, timeLeft } from "./transcriptMotion.js";
 
 const running = (currentTime: number | null, endTime = 200, playState = "running") =>
   ({ playState, currentTime, effect: { getComputedTiming: () => ({ endTime }) } }) as unknown as Animation;
@@ -13,6 +13,16 @@ describe("which old line becomes which new one", () => {
   it("leaves the topmost lines without a source when there are more than before", () => {
     expect(pairFromBottom(2, 4)).toEqual([-1, -1, 0, 1]);
     expect(pairFromBottom(0, 2)).toEqual([-1, -1]);
+  });
+});
+
+describe("the grid between two chats", () => {
+  it("is evenly spaced, ends at the bottom, and covers the pane", () => {
+    const lines = evenLines(100, 600);
+    expect(lines.at(-1)).toBe(600);
+    expect(lines[0]! - 100).toBeLessThan(CELL_PX);
+    expect(lines[0]).toBeGreaterThanOrEqual(100);
+    for (let i = 1; i < lines.length; i++) expect(lines[i]! - lines[i - 1]!).toBe(CELL_PX);
   });
 });
 

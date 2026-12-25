@@ -19,6 +19,8 @@ const FADE_MS = 120;
 const STAGGER_MS = 20;
 /** The cascade stops growing here, so a screenful of one-liners isn't a slow reveal. */
 const MAX_STAGGER_MS = 100;
+/** Old edges to even spacing, and even spacing to the new edges. */
+const GATHER_MS = 160;
 const SLIDE_MS = 200;
 /** A line going from solid back to the ordinary faint divider. */
 const RELAX_MS = 260;
@@ -29,6 +31,10 @@ const SLIDE_EASE = "cubic-bezier(0.65, 0, 0.2, 1)";
 export const ITEMS_ATTR = "data-motion-items";
 /** A cell of the loader grid, which always gives way to messages. */
 export const CELL_ATTR = "data-motion-cell";
+/** Every cell is this tall. The even spacing is what says "not messages yet". */
+export const CELL_PX = 72;
+/** The column's bottom padding (`py-2`): where the last line sits above the pane's edge. */
+const COLUMN_END_PX = 8;
 
 /** When item `order` (0 = first) starts its fade, relative to the first. */
 export function staggerDelay(order: number): number {
@@ -45,6 +51,12 @@ export function pairFromBottom(sources: number, targets: number): number[] {
     const source = sources - (targets - i);
     return source >= 0 ? source : -1;
   });
+}
+
+/** Evenly spaced lines covering `top` to `bottom`, laid out upward from `bottom`. */
+export function evenLines(top: number, bottom: number): number[] {
+  const count = Math.max(1, Math.floor((bottom - top) / CELL_PX) + 1);
+  return Array.from({ length: count }, (_, i) => bottom - (count - 1 - i) * CELL_PX);
 }
 
 /**
@@ -99,14 +111,23 @@ function hasLine(el: HTMLElement): boolean {
 
 /* ------------------------------------------------------------------ leaving */
 
+/** Where a line was, in viewport px. */
+export interface Line {
+  y: number;
+  /** Already the stronger line rather than the ordinary faint divider. */
+  solid: boolean;
+  /** At rest in the loader grid, so already evenly spaced. */
+  even: boolean;
+}
+
 /** One item on screen, recorded before React removed it. */
 export interface Leaver {
   el: HTMLElement;
   /** A copy to fade out, or null if its contents weren't showing yet. */
   copy: HTMLElement | null;
   rect: DOMRect;
-  /** Where its line is, in viewport px; null if it has none. */
-  line: { y: number; solid: boolean } | null;
+  /** Null if it has none. */
+  line: Line | null;
 }
 
 /**
@@ -123,7 +144,12 @@ export function captureLeavers(items: HTMLElement[], scroller: HTMLElement): Lea
       const moving = el.dataset.lined !== undefined;
       const { transform } = getComputedStyle(el, "::after");
       const offset = moving && transform !== "none" ? new DOMMatrix(transform).m42 : 0;
-      line = { y: rect.bottom + offset, solid: moving || el.hasAttribute(CELL_ATTR) };
+      const cell = el.hasAttribute(CELL_ATTR);
+      line = {
+        y: rect.bottom + offset,
+        solid: moving || cell,
+        even: cell && Math.abs(offset) < 1,
+      };
     }
 
     const shown = contents(el).map((child) => Number(getComputedStyle(child).opacity));
@@ -216,12 +242,19 @@ function measureRows(items: HTMLElement[], last: number, paneHeight: number): ()
   return () => forced.forEach((el) => el.style.removeProperty("content-visibility"));
 }
 
-/** Slide lines from where the old edges were to `fresh` items' own, then fade the items in. */
+/**
+ * Slide lines from where the old edges were to `fresh` items' own, then fade the
+ * items in.
+ *
+ * Always by way of the even grid, also when the messages are already here and
+ * no loader will show. Straight from one chat's edges to another's, the lines
+ * crowded together on the way and read as a glitch.
+ */
 export function bringIn(opts: {
   items: HTMLElement[];
   fresh: ReadonlySet<HTMLElement>;
   /** Lines the old items left behind, top to bottom. */
-  lines: { y: number; solid: boolean }[];
+  lines: Line[];
   /** Fades the lines wait for before they set off. */
   leaving: Animation[];
   /** Keep contents hidden at least this long (ms). */
@@ -259,12 +292,34 @@ export function bringIn(opts: {
   const still = prefersReducedMotion();
   const arrivals = inView(items, scroller).filter(({ el }) => fresh.has(el));
   const ruled = still ? [] : arrivals.filter(({ el }) => hasLine(el));
-  const pairs = pairFromBottom(lines.length, ruled.length);
-
   // The lines set off while the last message is still fading, and the first
   // message starts to show as they settle; end to end it all took too long.
   const slideAt = timeLeft(leaving) * 0.6;
-  const showAt = Math.max(still ? 0 : slideAt + SLIDE_MS * 0.75, holdFor);
+  const toCells = arrivals.some(({ el }) => el.hasAttribute(CELL_ATTR));
+  const gather = !still && !toCells && lines.some((line) => !line.even);
+  const gatheredAt = slideAt + (gather ? GATHER_MS : 0);
+  const showAt = Math.max(still ? 0 : gatheredAt + SLIDE_MS * 0.75, holdFor);
+
+  // The grid in between, or just the lines as they are if that is a grid already.
+  const pane = scroller.getBoundingClientRect();
+  const gridEnd = reader ? reader.getBoundingClientRect().top : pane.bottom - COLUMN_END_PX;
+  const grid = gather ? evenLines(pane.top, gridEnd) : lines.map((line) => line.y);
+  const sources = pairFromBottom(lines.length, grid.length);
+  const slots = pairFromBottom(grid.length, ruled.length);
+  /** A line's way through the grid to `end`, as offsets from `end`. */
+  const wayTo = (slot: number, end: number, total: number): Keyframe[] => {
+    const from = lines[sources[slot] ?? -1];
+    const even = grid[slot] ?? end;
+    const start = `translateY(${(from?.y ?? even) - end}px)`;
+    const middle = `translateY(${even - end}px)`;
+    const at = (ms: number) => ms / total;
+    return [
+      { transform: start, opacity: from ? (from.solid ? 1 : 0.4) : 0 },
+      { transform: start, opacity: from ? 1 : 0, offset: at(slideAt), easing: SLIDE_EASE },
+      // A line with no source has to be in by now, or the grid has gaps.
+      { transform: middle, opacity: from || gather ? 1 : 0, offset: at(gatheredAt), easing: SLIDE_EASE },
+    ];
+  };
 
   const animations: Animation[] = [];
   // Newest first: the reverse of the way they leave.
@@ -284,16 +339,13 @@ export function bringIn(opts: {
 
   const settledAt = showAt + staggerDelay(arrivals.length) + FADE_MS;
   ruled.forEach(({ el, rect }, i) => {
-    const from = lines[pairs[i]!];
     const total = settledAt + RELAX_MS;
     const at = (ms: number) => ms / total;
-    const start = `translateY(${from ? from.y - rect.bottom : 0}px)`;
     el.dataset.lined = "";
     const line = el.animate(
       [
-        { transform: start, opacity: from ? (from.solid ? 1 : 0.4) : 0 },
-        { transform: start, opacity: from ? 1 : 0, offset: at(slideAt), easing: SLIDE_EASE },
-        { transform: "none", opacity: 1, offset: at(slideAt + SLIDE_MS) },
+        ...wayTo(slots[i]!, rect.bottom, total),
+        { transform: "none", opacity: 1, offset: at(gatheredAt + SLIDE_MS) },
         { transform: "none", opacity: 1, offset: at(settledAt) },
         { transform: "none", opacity: 0 },
       ],
@@ -308,20 +360,22 @@ export function bringIn(opts: {
     animations.push(line, divider);
   });
 
-  // More lines than the new screen has edges: the spare ones go with the messages.
+  // More lines in the grid than the new screen has edges: the spare ones fade
+  // where they stand while the rest slide away.
   if (!still) {
-    const pane = layer.getBoundingClientRect();
-    for (const spare of lines.slice(0, Math.max(0, lines.length - ruled.length))) {
+    const layerTop = layer.getBoundingClientRect().top;
+    const total = gatheredAt + SLIDE_MS * 0.6;
+    grid.slice(0, Math.max(0, grid.length - ruled.length)).forEach((y, slot) => {
       const node = document.createElement("div");
       node.className = "cm-motion-line";
-      node.style.top = `${spare.y - pane.top - 1}px`;
+      node.style.top = `${y - layerTop - 1}px`;
       layer.append(node);
-      const fade = node.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: slideAt + SLIDE_MS * 0.6,
+      const fade = node.animate([...wayTo(slot, y, total), { transform: "none", opacity: 0 }], {
+        duration: total,
         fill: "both",
       });
       fade.onfinish = fade.oncancel = () => node.remove();
-    }
+    });
   }
 
   void Promise.allSettled(animations.map((a) => a.finished)).then(() => {
