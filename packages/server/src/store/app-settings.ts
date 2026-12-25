@@ -1,5 +1,5 @@
 /**
- * What `config.json` may hold. The reads and writes are in the Store; this is
+ * What `config.json` may hold. Reading and writing it is in settings.ts; this is
  * only the shape, and the settings a new install starts from.
  *
  * Every field is optional or has a default, so a file written by an older build
