@@ -77,6 +77,22 @@ function runDpapi(op: "Protect" | "Unprotect", inputB64: string): Promise<string
   });
 }
 
+/**
+ * `readJson` for a file that holds credentials. What JSON.parse says of a damaged file quotes
+ * the text around the fault, and an error travels: server.log cuts that text out, but crash.log
+ * and the row of a plugin that failed on it do not, and there it was a piece of the key. So it
+ * is replaced here, by the name of the file and the position when there is one.
+ */
+export async function readCredentialFile(path: string): Promise<unknown> {
+  return readJson(path).catch((err: unknown) => {
+    if (!(err instanceof SyntaxError)) throw err;
+    const at = / in JSON( at position \d+ \(line \d+ column \d+\))$/.exec(err.message)?.[1];
+    const cut = err.message === "Unexpected end of JSON input" ? ": it ends too early" : "";
+    // Without the original as the cause: that is the text this is here to keep back.
+    throw new Error(`${path} is not valid JSON${at ?? cut}`);
+  });
+}
+
 /** The data key of one store: loaded (or minted) on first use, then cached. */
 export class DataKeyFile {
   private key: Buffer | null = null;
@@ -90,9 +106,10 @@ export class DataKeyFile {
 
   async get(): Promise<Buffer> {
     if (this.key) return this.key;
-    const raw = await readJson(this.path);
+    const raw = await readCredentialFile(this.path);
     if (raw !== undefined) {
-      const kf = KeyFileSchema.parse(raw);
+      const kf = KeyFileSchema.safeParse(raw).data;
+      if (!kf) throw new Error(`${this.path} is not a valid data key file`);
       const protector = kf.protection === "dpapi" ? dpapiKeyProtector : plainKeyProtector;
       // Tests inject a protector; honour it for the kind it claims to be.
       const use = this.protector.kind === kf.protection ? this.protector : protector;

@@ -249,7 +249,7 @@ describe("SshKeyStore — sub-apps and plugins", () => {
     expect(await fresh.revokePlugin("y")).toEqual([]);
     // Without what the parser says, which quotes the file.
     const failure = await fresh.revokePlugin("x").catch((err: unknown) => err as Error);
-    expect(failure).toMatchObject({ message: "an SSH key file is not valid JSON" });
+    expect(failure).toMatchObject({ message: `${join(dir, "ssh-keys.json")} is not valid JSON` });
     expect((failure as Error).cause).toBeUndefined();
   });
 
