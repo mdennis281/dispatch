@@ -15,7 +15,7 @@ interface SshKeysStore {
 /**
  * Settings → SSH keys. A store rather than component state because the list
  * changes from OUTSIDE the page: an agent's grant card approved in a chat, or
- * the other instance revoking one. `ssh-keys-changed` (stores/index.ts) calls
+ * the other instance revoking one. `ssh-keys-changed` (stores/serverEvents.ts) calls
  * `load` again so the page is never showing a grant that no longer exists.
  */
 export const useSshKeys = create<SshKeysStore>((set) => ({
