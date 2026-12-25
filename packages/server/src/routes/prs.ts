@@ -1,6 +1,6 @@
 /**
  * REST for the tracked-PR catalog.
- *   GET  /api/prs?scope=&projectId=&chatId=&q=&since=&limit= → PrRecord[]
+ *   GET  /api/prs?scope=&projectId=&chatId=&q=&since=&limit= → PrRosterRow[]
  *   POST /api/prs/refresh {key}                              → PrRecord (poll now)
  *
  * The GET is a pure read of `.data/prs.json` — no GitHub call, ever. That is the
@@ -14,7 +14,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { HttpError, parseRegistryQuery } from "@dispatch/shared";
+import { HttpError, parseRegistryQuery, prRosterRow } from "@dispatch/shared";
 import { parseBody, requiredText } from "../http/validate.js";
 
 const RefreshBody = z.object({ key: requiredText });
@@ -22,7 +22,9 @@ const RefreshBody = z.object({ key: requiredText });
 export function registerPrRoutes(app: FastifyInstance): void {
   const { prRegistry } = app.services;
 
-  app.get("/api/prs", async (req) => prRegistry.list(parseRegistryQuery(req.query as Record<string, unknown>)));
+  app.get("/api/prs", async (req) =>
+    (await prRegistry.list(parseRegistryQuery(req.query as Record<string, unknown>))).map(prRosterRow),
+  );
 
   // Poll ONE row on demand — the catalog's per-row "check now". Without it the
   // only way to force a refresh is to wait out the adaptive cadence, which for a

@@ -28,7 +28,7 @@ import {
   WATCH_PR_DEFAULT_TIMEOUT_SECONDS,
   WATCH_PR_POLL_INTERVAL_MS,
   WATCH_PR_TIMEOUT_CAP_SECONDS,
-  type PrRecord,
+  type PrRosterRow,
   type PrSnapshot,
   type PrToolPayload,
   type TaskStatusRow,
@@ -89,11 +89,11 @@ function watchTarget(input: Record<string, unknown>): { number: number; repo?: s
  * Returns the stored object, so it is safe to select directly.
  */
 function findRecord(
-  byKey: Record<string, PrRecord>,
+  byKey: Record<string, PrRosterRow>,
   target: { number: number; repo?: string },
   chatId: string,
   projectId: string | undefined,
-): PrRecord | undefined {
+): PrRosterRow | undefined {
   if (target.repo) return byKey[prRecordKey(target.repo, target.number)];
   const rows = Object.values(byKey).filter((r) => r.number === target.number);
   const owned = rows.find((r) => r.chatId === chatId);
@@ -119,7 +119,7 @@ function useCardPr(
   entry: PrRunEntry,
   tool: string,
   payload: PrToolPayload | null,
-): { pr: PrSnapshot | null; record?: PrRecord; live: boolean } {
+): { pr: PrSnapshot | null; record?: PrRosterRow; live: boolean } {
   const frozen = payload?.pr ?? null;
   const target =
     tool !== "watch_pr"
@@ -282,7 +282,7 @@ function WatchStatus({
   entry: PrRunEntry;
   state: ToolDetailState;
   payload: PrToolPayload | null;
-  record?: PrRecord;
+  record?: PrRosterRow;
 }) {
   const running = state === "running";
   const now = useNowTick(running);

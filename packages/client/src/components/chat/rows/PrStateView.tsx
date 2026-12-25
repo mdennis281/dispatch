@@ -21,11 +21,11 @@ import {
 } from "lucide-react";
 import {
   prReviewAgentView,
+  unresolvedThreads,
   type CheckRun,
   type PrReviewAgentState,
   type PrReviewer,
   type PrSnapshot,
-  type ReviewThread,
 } from "@dispatch/shared";
 import { Chip, type Tone } from "../../ui/Chip.js";
 import { ReviewAgentChip } from "../../pr/ReviewAgentChip.js";
@@ -133,11 +133,6 @@ export function ReviewerChip({ reviewer }: { reviewer: PrReviewer }) {
       {reviewer.stale ? " (stale)" : ""}
     </Chip>
   );
-}
-
-/** Unresolved = open AND not outdated. An outdated thread is about gone code. */
-export function unresolvedThreads(threads: ReviewThread[]): ReviewThread[] {
-  return threads.filter((t) => !t.isResolved && !t.isOutdated);
 }
 
 /* ------------------------------------------------------------------- strip */

@@ -15,14 +15,14 @@
  */
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import type { PrRecord } from "@dispatch/shared";
+import type { PrRosterRow } from "@dispatch/shared";
 
 interface PrsStore {
-  byKey: Record<string, PrRecord>;
+  byKey: Record<string, PrRosterRow>;
   /** Replace the whole roster (hydrate / reconnect). */
-  hydrate: (records: PrRecord[]) => void;
+  hydrate: (records: PrRosterRow[]) => void;
   /** Apply one `pr-record-update`. */
-  upsert: (record: PrRecord) => void;
+  upsert: (record: PrRosterRow) => void;
 }
 
 export const usePrs = create<PrsStore>((set) => ({
@@ -40,7 +40,7 @@ export const usePrs = create<PrsStore>((set) => ({
  * exported for `getState()` callers and for the tests, which is the only place a
  * one-shot answer is what's wanted.
  */
-export function selectPrs(s: PrsStore): PrRecord[] {
+export function selectPrs(s: PrsStore): PrRosterRow[] {
   return Object.values(s.byKey).sort((a, b) => b.lastChangedAt - a.lastChangedAt);
 }
 
@@ -60,7 +60,7 @@ export function selectPrs(s: PrsStore): PrRecord[] {
  * mounted at the app root and runs its hooks whether or not the overlay is open —
  * took the entire UI down with it.
  */
-export function useAllPrs(): PrRecord[] {
+export function useAllPrs(): PrRosterRow[] {
   return usePrs(useShallow(selectPrs));
 }
 
@@ -84,7 +84,7 @@ export function usePrReviewAgent(
   chatId: string,
   prNumber: number,
   repo?: string,
-): PrRecord["reviewAgent"] {
+): PrRosterRow["reviewAgent"] {
   return usePrs((s) => {
     if (repo) return s.byKey[`${repo}#${prNumber}`]?.reviewAgent;
     return Object.values(s.byKey).find((r) => r.chatId === chatId && r.number === prNumber)

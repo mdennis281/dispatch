@@ -29,7 +29,7 @@
  * ragged page.
  */
 import { ExternalLink, GitBranch } from "lucide-react";
-import type { PrRecord } from "@dispatch/shared";
+import type { PrRosterRow } from "@dispatch/shared";
 import { StatusDot, toneText } from "../ui/StatusDot.js";
 import { useProjects } from "../../stores/projects.js";
 import { relTimeShort } from "../../lib/format.js";
@@ -80,7 +80,7 @@ export function BranchMark({ worktrees }: { worktrees: readonly HomeWorktreeRow[
  * `prsByChat`), because a row has space for one and the open one is the one
  * still worth a glance.
  */
-export function PrMark({ prs }: { prs: readonly PrRecord[] }) {
+export function PrMark({ prs }: { prs: readonly PrRosterRow[] }) {
   const first = prs[0];
   if (!first) return null;
   const mark = prMark(first);
@@ -110,7 +110,7 @@ export function PrMark({ prs }: { prs: readonly PrRecord[] }) {
  * quieter than a chat row — no status glyph, muted title — because it is
  * something that EXISTS rather than something anybody here is doing.
  */
-export function OrphanPrRow({ pr }: { pr: PrRecord }) {
+export function OrphanPrRow({ pr }: { pr: PrRosterRow }) {
   const mark = prMark(pr);
   const project = useProjects((s) => s.projects.find((p) => p.id === pr.projectId));
   return (

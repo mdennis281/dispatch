@@ -45,7 +45,7 @@ import {
   Zap,
 } from "lucide-react";
 import type {
-  PrRecord,
+  PrRosterRow,
   RegistryScope,
   RegistrySort,
   TerminalInfo,
@@ -384,7 +384,7 @@ function KillAllButton({
 
 /* --------------------------------------------------------------- PR rows */
 
-function PrRow({ pr, showProject }: { pr: PrRecord; showProject: boolean }) {
+function PrRow({ pr, showProject }: { pr: PrRosterRow; showProject: boolean }) {
   const closeOverlay = useOverlay("workspace").close;
   const link = pr.url && pr.url !== "#" ? pr.url : undefined;
   const open = pr.state === "open";

@@ -17,7 +17,7 @@
  * path has no branch on it, a PR has to survive the chat that opened it being
  * deleted, and a PR's whole state has to fold into one word and one colour.
  */
-import type { Chat, PrRecord } from "@dispatch/shared";
+import type { Chat, PrRosterRow } from "@dispatch/shared";
 import { worktreeKey } from "@dispatch/shared";
 import type { DotTone } from "../ui/StatusDot.js";
 import { summarizeChecks } from "../pr/checks.js";
@@ -98,15 +98,15 @@ export function worktreeRows(chats: readonly Chat[]): HomeWorktreeRow[] {
  * Open first, because a row has space for ONE mark and an open PR is the one
  * still worth a glance; within each half, most recently changed.
  */
-export function prsByChat(prs: readonly PrRecord[]): Map<string, PrRecord[]> {
-  const by = new Map<string, PrRecord[]>();
+export function prsByChat(prs: readonly PrRosterRow[]): Map<string, PrRosterRow[]> {
+  const by = new Map<string, PrRosterRow[]>();
   for (const pr of prs) {
     if (!pr.chatId) continue;
     const list = by.get(pr.chatId);
     if (list) list.push(pr);
     else by.set(pr.chatId, [pr]);
   }
-  const rank = (p: PrRecord) => (p.state === "open" ? 0 : 1);
+  const rank = (p: PrRosterRow) => (p.state === "open" ? 0 : 1);
   for (const list of by.values()) {
     list.sort((a, b) => rank(a) - rank(b) || b.lastChangedAt - a.lastChangedAt);
   }
@@ -143,10 +143,10 @@ export function worktreesByChat(rows: readonly HomeWorktreeRow[]): Map<string, H
  * decided by what can be RENDERED rather than by whether a field is set.
  */
 export function orphanPrs(
-  prs: readonly PrRecord[],
+  prs: readonly PrRosterRow[],
   known: ReadonlySet<string>,
-): PrRecord[] {
-  const rank = (p: PrRecord) => (p.state === "open" ? 0 : 1);
+): PrRosterRow[] {
+  const rank = (p: PrRosterRow) => (p.state === "open" ? 0 : 1);
   return prs
     .filter((pr) => !pr.chatId || !known.has(pr.chatId))
     .sort((a, b) => rank(a) - rank(b) || b.lastChangedAt - a.lastChangedAt);
@@ -164,7 +164,7 @@ export function orphanPrs(
  * Settled PRs keep a tone and lose the detail: a merged PR's last check run is
  * a fact about history, and this is a four-character column.
  */
-export function prMark(pr: PrRecord): { tone: DotTone; label: string } {
+export function prMark(pr: PrRosterRow): { tone: DotTone; label: string } {
   if (pr.state === "merged") return { tone: "success", label: "merged" };
   if (pr.state === "closed") return { tone: "muted", label: "closed" };
   if (pr.isDraft) return { tone: "muted", label: "draft" };

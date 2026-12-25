@@ -10,6 +10,7 @@
  */
 import { ciState, summarizeChecks, type CiState } from "./checks.js";
 import { prRecordKey, type PRRef, type PrRecord } from "./domain.js";
+import { unresolvedThreads } from "./pr-roster.js";
 
 export interface ChatPrStatus {
   number: number;
@@ -35,7 +36,7 @@ export interface ChatPrStatus {
 /** Join one ref to its registry row (when the sweep tracks it). */
 export function chatPrStatus(ref: PRRef, record?: PrRecord | null): ChatPrStatus {
   const s = record ? summarizeChecks(record.checks) : null;
-  const unresolved = record?.threads.filter((t) => !t.isResolved && !t.isOutdated).length;
+  const unresolved = record && unresolvedThreads(record.threads).length;
   return {
     number: ref.number,
     ...(ref.repo ?? record?.repo ? { repo: ref.repo ?? record?.repo } : {}),
