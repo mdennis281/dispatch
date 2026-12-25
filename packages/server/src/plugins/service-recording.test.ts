@@ -114,15 +114,17 @@ const capturePath = process.env.PLUGIN_CAPTURE;
 describe.runIf(capturePath)("the full recording", () => {
   it("is written", { timeout: 10 * 60_000 }, async () => {
     const out: string[] = [];
-    const section = async (title: string, story: Story, world: World, fault?: number): Promise<string[]> => {
+    const section = async (title: string, story: Story, world: World, fault?: number) => {
       const { entries, ops } = await record(make, story, world, fault);
       out.push(`=== ${title}`, ...entries.map((e) => e.full), "");
-      return ops;
+      return { ops, starts: entries.filter((e) => e.short?.startsWith("import:")).length };
     };
     for (const { title, story } of everyStory) {
-      const ops = await section(title, story, NORMAL);
+      const { ops, starts } = await section(title, story, NORMAL);
       await section(`${title} [bare host]`, story, { bare: true });
-      await section(`${title} [slow]`, story, { slow: true });
+      const slow = await section(`${title} [slow]`, story, { slow: true });
+      // Slow is about what overtakes what, which says nothing if the plugins never start.
+      if (starts) expect(slow.starts, title).toBeGreaterThan(0);
       for (const [nth, op] of ops.entries()) await section(`${title} [call ${nth}, ${op}, fails]`, story, NORMAL, nth);
     }
     expect(out.length).toBeGreaterThan(everyStory.length);

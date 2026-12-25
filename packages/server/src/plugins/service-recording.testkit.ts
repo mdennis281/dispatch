@@ -362,8 +362,24 @@ export class Rig {
   async op<T>(full: string, short: string | undefined, fn: () => T | Promise<T>, failure = FAULT): Promise<T> {
     note(full, short);
     if (faulty(full)) throw new Error(failure);
-    if (this.world.slow) for (let i = 0; i < 3; i++) await turn();
+    if (this.world.slow) await this.slowly();
     return fn();
+  }
+
+  /** How many slow calls have not come back yet. */
+  private outstanding = 0;
+  private async slowly(): Promise<void> {
+    this.outstanding += 1;
+    for (let i = 0; i < 3; i++) await turn();
+    this.outstanding -= 1;
+  }
+  /** Go on for as long as slow calls are coming back and it is not `over`. One that is held back does not count. */
+  private async turnsUntil(over: () => boolean): Promise<void> {
+    while (this.outstanding && !over()) await turn();
+  }
+  /** No slow call is left, so nothing of this recording can end up in the next one. */
+  settled(): Promise<void> {
+    return this.turnsUntil(() => false);
   }
 
   /** One that answers at once. */
@@ -390,7 +406,7 @@ export class Rig {
     note(full, short);
     if (this.brokenDiscovery) throw this.brokenDiscovery;
     if (faulty(full)) return [];
-    if (this.world.slow) for (let i = 0; i < 3; i++) await turn();
+    if (this.world.slow) await this.slowly();
     return [...this.disk]
       .filter(([, spec]) => !!spec.builtin === shipped || spec.builtin === "copied")
       .sort(([a], [b]) => (a < b ? -1 : 1))
@@ -686,8 +702,12 @@ export class Rig {
 
   /* --------------------------------------------------------------- steps */
 
-  /** One step of a story: do it, let everything it set off settle, and say what changed. */
-  async step(title: string, fn: () => void): Promise<void> {
+  /**
+   * One step of a story: do it, let everything it set off settle, and say what
+   * changed. With slow collaborators the next step overtakes it, unless it says
+   * what it takes to be `over`.
+   */
+  async step(title: string, fn: () => void, over = (): boolean => true): Promise<void> {
     note(`> ${title}`, `\n  ${title}:`);
     countTicks();
     try {
@@ -697,6 +717,7 @@ export class Rig {
     }
     // Everything the service waits for is a promise, so one turn lets all of it run.
     await turn();
+    await this.turnsUntil(over);
     this.noteState();
   }
 
@@ -722,13 +743,22 @@ export class Rig {
   /** Call several in one breath, before any of them has got anywhere. */
   together(...calls: Array<{ [M in Method]: [M, ...Parameters<PluginService[M]>] }[Method]>): Promise<void> {
     const titles = calls.map(([method, ...args]) => `${method}(${args.map(show).join(", ")})`);
+    // The server waits for the first two before it does anything else, and a story for the
+    // third: overtaken, there would be no plugin yet for the rest of it to be about.
+    const awaited = new Set<Method>(["load", "activateShipped", "activateAll"]);
+    let left = 0;
     return this.step(titles.join(" + "), () => {
       for (const [method, ...args] of calls) {
         called.add(method);
         const n = ++this.calls;
-        this.outcome(`#${n} ${method}`, (this.svc[method] as (...a: unknown[]) => unknown).call(this.svc, ...args));
+        const out = (this.svc[method] as (...a: unknown[]) => unknown).call(this.svc, ...args);
+        this.outcome(`#${n} ${method}`, out);
+        if (!awaited.has(method)) continue;
+        left += 1;
+        const done = () => void (left -= 1);
+        (out as Promise<void>).then(done, done);
       }
-    });
+    }, () => left === 0);
   }
 
   /** Something a plugin does by itself, or a listener is told. */
@@ -753,7 +783,9 @@ export class Rig {
   }
 
   /** Let the oldest held `what` go on. */
-  answer(what: string, value?: unknown): Promise<void> {
+  async answer(what: string, value?: unknown): Promise<void> {
+    // Not before it was asked, however slowly that comes about.
+    await this.turnsUntil(() => !!this.waiting.get(what)?.length);
     return this.step(`${what} answers ${value instanceof Error ? gist(value) : show(value)}`, () => {
       const one = this.waiting.get(what)?.shift();
       if (!one) note(`(nothing is waiting for ${what})`, "(nobody waits)");
@@ -851,6 +883,7 @@ export async function record(make: MakeService, story: Story, world: World, faul
     await story(rig).catch((err: unknown) => note(`the story cannot go on: ${show(err)}`, "STOPS HERE"));
     await rig.call("dispose");
     // Whatever a slow call still had in hand belongs to this recording.
+    await rig.settled();
     for (let i = 0; i < 12; i++) await turn();
     // The budget of a hook that never came back is all that may be left.
     const left = vi.getTimerCount();

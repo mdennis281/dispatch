@@ -229,8 +229,9 @@ export const STORIES: Record<string, Record<string, Story>> = {
       }
     },
     "with a log and a fault box of its own": async (r) => {
-      r.plugin("alpha", { hooks: { ...quiet, activate: new Error("no") } });
+      r.plugin("alpha", { provides: { x: [1] }, hooks: { ...quiet, activate: new Error("no") } });
       r.plugin("beta", { uses: { alpha: { uses: ["x@1"] } } });
+      r.plugin("gamma");
       const said: string[] = [];
       await r.boot({ log: (line) => void said.push(line), fault: (kind, err) => void said.push(`${kind}: ${String(err)}`) });
       await r.does("what was said", () => said);

@@ -146,10 +146,10 @@ activation: words that decide how a line is logged
   dispose(): = undefined
 
 activation: with a log and a fault box of its own
-  load(): read discover:shipped discover = undefined [alpha active] [beta blocked "needs alpha (x@1): alpha 1.0.0 does not provide x@1"] host(loaded) nodes(alpha@1.0.0,beta@1.0.0)
+  load(): read discover:shipped discover = undefined [alpha active] [beta active] [gamma active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0,gamma@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear = undefined [alpha error "no"]
-  what was said: = ["plugin \"alpha\" failed to activate: Error: no"]
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,provides) timer:30000 unref clear import:gamma/server/index.js timer:30000 unref clear gamma.activate(instance) timer:30000 unref clear cleanups.retry = undefined [alpha error "no"] [beta blocked "needs alpha (x@1): alpha failed to start: no"]
+  what was said: = ["plugin \"alpha\" failed to activate: Error: no","[dispatch] plugin \"beta\" is blocked: needs alpha (x@1): alpha failed to start: no","[plugin:gamma] active (v1.0.0)"]
   dispose(): = undefined [alpha active]
 
 reconcile: it is told of every chat, then its failed cleanups are run again
