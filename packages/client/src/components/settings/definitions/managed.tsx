@@ -54,6 +54,8 @@ export const permissionsSettings = (): SectionSettings => ({
         description: "A mode controls two things: which tools an agent can use at all, and when it asks you first.",
         keywords:
           "mode permission level plan auto edit bypass yolo don't ask accept edits block blocked disallowed allowed tools only restrict restriction create new delete copy mcp server servers turn off project",
+        // To look: the editor locks itself for a viewer, and says why.
+        viewerEditable: true,
         Component: ModesList,
       }),
       custom({

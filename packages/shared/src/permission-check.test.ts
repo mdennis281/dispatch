@@ -32,6 +32,15 @@ describe("explainToolCall", () => {
     }
   });
 
+  it("knows which allowed tools the second AI is still asked about", () => {
+    const allowedTools = ["Bash", "PowerShell", "Agent", "WebFetch", "mcp__proxmox"];
+    const at = (tool: string) => explainToolCall(tool, { permissionMode: "auto", allowedTools }, []);
+    for (const tool of ["Bash", "PowerShell", "Agent"]) expect(at(tool)).toMatchObject({ outcome: "level", answer: "judged" });
+    for (const tool of ["WebFetch", "mcp__proxmox__delete"]) expect(at(tool)).toEqual({ outcome: "listed", by: "only-list" });
+    // Allowed by the level alone, it is judged.
+    expect(explainToolCall("mcp__proxmox__delete", { permissionMode: "auto" }, [])).toMatchObject({ outcome: "level", answer: "judged" });
+  });
+
   it("doesn't call plan mode a lock", () => {
     expect(explainToolCall("Bash", { permissionMode: "plan", autoAllowTools: ["Bash"] }, ["Bash"])).toMatchObject({ outcome: "level", answer: "told-not-to" });
   });

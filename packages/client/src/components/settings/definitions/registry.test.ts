@@ -51,6 +51,7 @@ describe("settings registry", () => {
     );
     expect(editable.filter((x) => x.section === "storage").map((x) => x.def.id)).toEqual(["storage.survey"]);
     // The explanation and the check write nothing, and a viewer asks why too.
-    expect(editable.filter((x) => x.section === "permissions").map((x) => x.def.id)).toEqual(["permissions.how", "permissions.check"]);
+    // Modes open read-only for them.
+    expect(editable.filter((x) => x.section === "permissions").map((x) => x.def.id)).toEqual(["permissions.how", "permissions.check", "permissions.modes"]);
   });
 });

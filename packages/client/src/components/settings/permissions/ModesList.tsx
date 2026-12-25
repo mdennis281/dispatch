@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Lock, Plus } from "lucide-react";
 import { isEditableHome, modeInEffect, type ModeCatalogEntry } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
+import { useReadOnly } from "../../../stores/auth.js";
 import { reloadModes, usePermissionsData } from "../../../stores/permissions.js";
 import { Button } from "../../ui/Button.js";
 import { Chip } from "../../ui/Chip.js";
@@ -14,6 +15,7 @@ import { isDefaultMode, modeKey, modeSections, modeSummary, modeTitle, unrestric
 export function ModesList() {
   const { modes, defaultModeId, error, loading, focus, taken } = usePermissionsData();
   const [target, setTarget] = useState<EditorTarget | null>(null);
+  const viewer = useReadOnly();
 
   useEffect(() => {
     if (focus?.kind === "new") setTarget({ newIn: focus.projectId });
@@ -50,11 +52,15 @@ export function ModesList() {
     <div className="space-y-3">
       <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4">
         <p className="text-xs leading-relaxed text-secondary">
-          {unrestrictedNote(modes) ?? "Open a mode to change what it can use."} Or make a new one with only the tools and MCP servers you choose.
+          {viewer
+            ? "Open a mode to see what it can use, and when it asks."
+            : `${unrestrictedNote(modes) ?? "Open a mode to change what it can use."} Or make a new one with only the tools and MCP servers you choose.`}
         </p>
-        <Button type="button" variant="primary" leftIcon={<Plus />} className="shrink-0" onClick={() => setTarget({ newIn: undefined })}>
-          New mode
-        </Button>
+        {!viewer && (
+          <Button type="button" variant="primary" leftIcon={<Plus />} className="shrink-0" onClick={() => setTarget({ newIn: undefined })}>
+            New mode
+          </Button>
+        )}
       </div>
       {modeSections(modes).map((s) => (
         <section key={s.title}>

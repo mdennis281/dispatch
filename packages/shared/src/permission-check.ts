@@ -46,6 +46,15 @@ export type ToolAnswer =
   | { outcome: "listed"; by: "only-list" }
   | { outcome: "level"; level: PermissionMode; answer: LevelAnswer };
 
+/**
+ * What the second AI still judges at the `auto` level when a list allows it.
+ * Claude drops a blanket allowance for these on entering that level, since one
+ * would let anything through; every other allowed tool runs without the AI
+ * being asked. Read out of the bundled 2.1.358 runtime (it logs "Ignoring
+ * dangerous permission … (bypasses classifier)") and its permission-modes docs.
+ */
+const STILL_JUDGED = new Set(["Bash", "PowerShell", "Agent", "Task", "Monitor"]);
+
 export function explainToolCall(
   tool: string,
   mode: Pick<ModeConfig, "permissionMode" | "allowedTools" | "disallowedTools" | "autoAllowTools">,
@@ -66,6 +75,7 @@ export function explainToolCall(
   }
   if (SELF_GATED_TOOLS.has(tool)) return { outcome: "own-card" };
   if (NEVER_AUTO_ALLOW.includes(tool)) return { outcome: "decision" };
+  if (level === "auto" && onOnlyList && !STILL_JUDGED.has(tool)) return { outcome: "listed", by: "only-list" };
   if (level === "bypassPermissions" || level === "auto") {
     return { outcome: "level", level, answer: levelAnswer(level, tool) };
   }
@@ -77,6 +87,8 @@ export function explainToolCall(
 
 function levelAnswer(level: PermissionMode, tool: string): LevelAnswer {
   const kind = toolKind(tool);
+  // Before "internal": a subagent starts unasked elsewhere, but is judged here.
+  if (level === "auto" && STILL_JUDGED.has(tool)) return "judged";
   if (level === "bypassPermissions" || kind === "internal") return "runs";
   switch (level) {
     case "auto":
