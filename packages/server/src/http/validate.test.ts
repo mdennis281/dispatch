@@ -94,6 +94,16 @@ describe("the integration API's reading of a request", () => {
     expect(refusal(() => read(undefined))).toBe("a, b, c and d required");
   });
 
+  // Named one by one, 60,000 of them took 14 seconds in which nothing else was served.
+  it("stops naming them in a request with thousands", () => {
+    const List = z.object({ ids: z.array(z.string()).optional(), rows: z.array(z.object({ a: z.string() })).optional() });
+    const said = (input: unknown) => refusal(() => parseContract(input, List, "the request body"));
+    const wrong = said({ ids: Array.from({ length: 60_000 }, () => 0) });
+    expect(wrong).toMatch(/^ids\[0\] must be text; ids\[1\] must be text; .*; ids\[49\] must be text; and 59950 more$/);
+    const missing = said({ rows: Array.from({ length: 60_000 }, () => ({})) });
+    expect(missing).toMatch(/^rows\[0\]\.a, rows\[1\]\.a, .*, rows\[49\]\.a and 59950 more required$/);
+  });
+
   it("refuses a null where the app's own routes read one as left out", () => {
     const sent = { a: "a", b: "b", c: 1, d: true, e: null };
     expect(refusal(() => read(sent))).toBe("e must be text");
