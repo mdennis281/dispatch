@@ -28,6 +28,28 @@ describe("HarnessEventQueue", () => {
     expect(await r.next()).toEqual({ value: undefined, done: true });
   });
 
+  it("ends with an error once what is left has been read, and says it once", async () => {
+    const q = new HarnessEventQueue<string>();
+    q.push("last");
+    q.end(new Error("died"));
+    q.end();
+    expect(await q.next()).toEqual({ value: "last", done: false });
+    await expect(q.next()).rejects.toThrow("died");
+    expect(await q.next()).toEqual({ value: undefined, done: true });
+
+    const parked = new HarnessEventQueue<string>();
+    const pending = parked.next();
+    parked.end(new Error("died"));
+    await expect(pending).rejects.toThrow("died");
+  });
+
+  it("does not take back an ordinary end", async () => {
+    const q = new HarnessEventQueue<string>();
+    q.end();
+    q.end(new Error("too late"));
+    expect(await q.next()).toEqual({ value: undefined, done: true });
+  });
+
   it("drops pushes after end — late events have nowhere to go", async () => {
     const q = new HarnessEventQueue<number>();
     q.end();

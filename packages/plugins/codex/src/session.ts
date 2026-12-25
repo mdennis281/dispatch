@@ -44,7 +44,7 @@ import type {
 } from "@dispatch/shared";
 import { CodexStreamDecoder, codexToolCall, legacySubagentToolUseId, questionsOf } from "./stream.js";
 import { toCodexPosture, toDeveloperInstructions, clampEffort } from "./options.js";
-import { HarnessEventQueue } from "@dispatch/shared";
+import { HarnessEventQueue, runtimeDeath } from "@dispatch/shared";
 import { catchToolGuard } from "@dispatch/shared";
 import { codexCompactNote, normalizeCompactFocus } from "@dispatch/shared";
 import type { CodexConnection, RpcFrame, ServerRequest } from "./rpc.js";
@@ -245,10 +245,6 @@ export class CodexSession implements HarnessSession {
     this.out.push(...events);
   }
 
-  private end(): void {
-    this.out.end();
-  }
-
   /* --------------------------------------------------------- sending */
 
   send(input: HarnessInput): void {
@@ -257,7 +253,7 @@ export class CodexSession implements HarnessSession {
     this.outbox.push(input);
     if (!this.started) {
       this.started = true;
-      void this.open().catch((err) => this.fail(err));
+      void this.open().catch((err) => this.die(err));
     } else {
       void this.flush().catch((err) => this.fail(err));
     }
@@ -319,7 +315,7 @@ export class CodexSession implements HarnessSession {
       permissionMode: this.spec.permissionMode,
     });
 
-    await this.flush();
+    this.releaseHeld();
   }
 
   /** Send everything queued: start a turn, or steer the running one. */
@@ -915,9 +911,7 @@ export class CodexSession implements HarnessSession {
 
   async setModel(model: string): Promise<void> {
     this.model = model;
-    if (this.threadId) {
-      await this.conn.call("thread/settings/update", { threadId: this.threadId, model });
-    }
+    if (this.threadId) await this.conn.call("thread/settings/update", { threadId: this.threadId, model });
   }
 
   async setEffort(effort: Effort): Promise<void> {
@@ -1022,6 +1016,12 @@ export class CodexSession implements HarnessSession {
     this.emit({ type: "turn-end", ok: false, subtype: "error", result: message });
   }
 
+  /** There is no thread to send to, now or later. Failing only the turn left the next message waiting for ever. */
+  private die(err: unknown): Promise<void> {
+    this.out.end(runtimeDeath(err instanceof Error ? err.message : String(err), /no rollout found for thread/));
+    return this.dispose();
+  }
+
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
@@ -1048,7 +1048,7 @@ export class CodexSession implements HarnessSession {
     } finally {
       // These are local ownership operations and must run even when both RPCs
       // time out; otherwise the shared-process ref and event stream leak.
-      this.end();
+      this.out.end();
       this.release();
     }
   }

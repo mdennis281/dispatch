@@ -124,6 +124,11 @@ export const DISPATCH_CLIENT_CAPABILITIES = {
   _meta: { goose: { customNotifications: true } },
 } as const;
 
+/** goose names the kind of error in `message` ("Resource not found") and says what went wrong in `data`. */
+function errorText({ message = "acp rpc error", data }: NonNullable<RpcFrame["error"]>): string {
+  return typeof data === "string" && data ? `${message}: ${data}` : message;
+}
+
 /** A live ACP connection to one agent process. */
 export class AcpConnection {
   private proc?: AcpProcess;
@@ -223,7 +228,7 @@ export class AcpConnection {
       if (!p) return;
       this.pending.delete(frame.id);
       p.cancel?.();
-      if (frame.error) p.reject(new Error(frame.error.message ?? "acp rpc error"));
+      if (frame.error) p.reject(new Error(errorText(frame.error)));
       else p.resolve(frame.result);
       return;
     }

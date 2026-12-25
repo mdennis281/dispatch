@@ -48,7 +48,7 @@ import { readFileSync } from "node:fs";
 import type { ImageRef, SlashCommandInfo } from "@dispatch/shared";
 import type { AcpConnection, AgentRequest, RpcFrame } from "./rpc.js";
 import { AcpStreamDecoder, configuredToolName, turnEndOf, toolNameOf, remapInput } from "./stream.js";
-import { HarnessEventQueue } from "@dispatch/shared";
+import { HarnessEventQueue, runtimeDeath } from "@dispatch/shared";
 import { catchToolGuard } from "@dispatch/shared";
 import {
   toAcpMode,
@@ -172,7 +172,7 @@ export class AcpSession implements HarnessSession {
     this.outbox.push(input);
     if (!this.started) {
       this.started = true;
-      void this.open().catch((err) => this.fail(err));
+      void this.open().catch((err) => this.die(err));
     } else {
       void this.flush().catch((err) => this.fail(err));
     }
@@ -188,10 +188,6 @@ export class AcpSession implements HarnessSession {
 
     this.unsubscribes.push(this.conn.onNotify((f) => this.onNotify(f)));
     this.unsubscribes.push(this.conn.onRequest((r) => this.onAgentRequest(r)));
-    this.conn.events.once("close", (err: Error) => {
-      if (!this.disposed) this.fail(err);
-      this.end();
-    });
 
     const mcpServers = toAcpMcpServers(this.spec);
 
@@ -227,7 +223,14 @@ export class AcpSession implements HarnessSession {
       ...(this.window() !== undefined ? { contextWindow: this.window() } : {}),
     });
 
-    await this.flush();
+    // Only now: an exit while it opens also rejects the call above, and ending
+    // the stream here first threw away the reason `die` was about to give.
+    this.conn.events.once("close", (err: Error) => {
+      if (!this.disposed) this.fail(err);
+      this.end();
+    });
+
+    void this.flush().catch((err) => this.fail(err));
   }
 
   /**
@@ -545,7 +548,7 @@ export class AcpSession implements HarnessSession {
     this.outbox.unshift({ text: `/${kind}`, control: kind });
     if (!this.started) {
       this.started = true;
-      void this.open().catch((err) => this.fail(err));
+      void this.open().catch((err) => this.die(err));
     } else {
       void this.flush().catch((err) => this.fail(err));
     }
@@ -596,6 +599,12 @@ export class AcpSession implements HarnessSession {
    */
   pid(): number | undefined {
     return this.conn.pid();
+  }
+
+  /** There is no session to send to, now or later. Failing only the turn left the next message waiting for ever. */
+  private die(err: unknown): Promise<void> {
+    this.out.end(runtimeDeath(err instanceof Error ? err.message : String(err), /Session not found/));
+    return this.dispose();
   }
 
   async dispose(): Promise<void> {
