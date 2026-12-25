@@ -223,9 +223,10 @@ export function PluginsSection() {
             all={plugins ?? []}
             canManage={canManage}
             onChange={replace}
-            // Switching a provider off stops its required users at once, so
-            // their rows are re-read rather than left saying "Active".
-            onToggled={load}
+            // Switching a provider off stops its required users at once, and an
+            // uninstall that fails has stopped the plugin all the same, so the
+            // rows are re-read rather than left saying "Active".
+            onStale={load}
             check={checks[p.id]}
             onCheck={() => void check(p.id)}
             onRemoved={(res) => removed(p, res)}
@@ -583,7 +584,7 @@ export function PluginCard({
   all,
   canManage,
   onChange,
-  onToggled,
+  onStale,
   check,
   onCheck,
   onRemoved,
@@ -594,8 +595,8 @@ export function PluginCard({
   /** False for anyone but the owner: show the state, offer no way to change it. */
   canManage: boolean;
   onChange: (next: PluginInfo) => void;
-  /** After a toggle reached other plugins too. */
-  onToggled?: () => void;
+  /** The server changed rows it did not send back: a toggle reached other plugins, or an uninstall failed. */
+  onStale?: () => void;
   check?: CheckState;
   onCheck: () => void;
   onRemoved: (result: PluginUninstallResult) => void;
@@ -624,7 +625,7 @@ export function PluginCard({
     try {
       onChange(await api.plugins.setEnabled(plugin.id, enabled));
       setConfirmOff(false);
-      if (!enabled && (reach.stops.length || reach.degrades.length)) onToggled?.();
+      if (!enabled && (reach.stops.length || reach.degrades.length)) onStale?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setConfirmOff(false);
@@ -808,6 +809,7 @@ export function PluginCard({
         plugin={plugin}
         open={uninstalling}
         onClose={() => setUninstalling(false)}
+        onFailed={() => onStale?.()}
         onRemoved={(res) => {
           setUninstalling(false);
           onRemoved(res);

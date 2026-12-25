@@ -999,6 +999,10 @@ live in `state.db`); the CLI reaches them only with `--data-dir`. A browser bund
 open tab already imported has no unload hook, so the result says those tabs keep it
 until they reload.
 
+When the directory cannot be deleted (Windows, while something has it open), the
+request fails with the reason, but the plugin has been stopped by then. Its row says
+so ("Restart to load") and gives the reason, and Uninstall can be run again.
+
 **Built-in plugins** get none of this: no Update ("Built-in, updates with
 Dispatch"), no Uninstall, and Install refuses their ids. The enable toggle stays.
 All six routes (check, update, uninstall preview and uninstall, auto-update,
