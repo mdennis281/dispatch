@@ -40,12 +40,14 @@ import { join } from "node:path";
 import * as z from "zod";
 import {
   HttpError,
+  SSH_KEY_PLUGIN_GRANTS_FILE,
   type SshGrantScope,
   type SshKeyCreate,
   type SshKeyGrant,
   SshKeyGrantSchema,
   type SshKeyPluginGrant,
   SshKeyPluginGrantSchema,
+  SshKeyPluginGrantsFileSchema,
   type SshKeysListing,
   type SshKeySummary,
   SshKeySummarySchema,
@@ -67,7 +69,6 @@ import { logger } from "../../log.js";
 const log = logger("ssh-keys");
 
 const KeyEntrySchema = SshKeySummarySchema.extend({ iv: z.string(), tag: z.string(), data: z.string() });
-const PluginGrantsFileSchema = z.object({ version: z.literal(1), grants: z.array(SshKeyPluginGrantSchema) });
 type KeyEntry = z.infer<typeof KeyEntrySchema>;
 const FileSchema = z.object({
   version: z.literal(1),
@@ -75,7 +76,7 @@ const FileSchema = z.object({
   grants: z.array(SshKeyGrantSchema),
 });
 type StoreFile = z.infer<typeof FileSchema>;
-type PluginGrantsFile = z.infer<typeof PluginGrantsFileSchema>;
+type PluginGrantsFile = z.infer<typeof SshKeyPluginGrantsFileSchema>;
 
 /** "Last used" is a hint for Settings, not an audit log — at most one write a minute per key. */
 const USE_FLUSH_MS = 60_000;
@@ -137,7 +138,7 @@ export class SshKeyStore {
 
   constructor(opts: SshKeyStoreOptions) {
     this.file = join(opts.configDir, "ssh-keys.json");
-    this.pluginFile = join(opts.configDir, "ssh-key-plugin-grants.json");
+    this.pluginFile = join(opts.configDir, SSH_KEY_PLUGIN_GRANTS_FILE);
     this.keys = new DataKeyFile(join(opts.configDir, "ssh-keys.key"), opts.protector ?? defaultKeyProtector(), "SSH key store");
   }
 
@@ -524,7 +525,7 @@ export class SshKeyStore {
         return false;
       }
     }
-    const parsed = raw === undefined ? undefined : PluginGrantsFileSchema.safeParse(raw).data;
+    const parsed = raw === undefined ? undefined : SshKeyPluginGrantsFileSchema.safeParse(raw).data;
     this.pluginDamaged = mtime !== -1 && !parsed;
     if (this.pluginDamaged) {
       log.warn("not a valid plugin grant list; no plugin can use an SSH key until it is fixed", { file: this.pluginFile });

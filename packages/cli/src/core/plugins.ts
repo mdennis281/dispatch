@@ -637,6 +637,12 @@ async function removeEntry(target: string): Promise<void> {
 }
 
 /**
+ * The last thing before an install puts anything in place; throws to refuse it. `replacing` is
+ * whether a plugin of that id is installed now. The server does the same before it gets here.
+ */
+export type PrepareInstall = (id: string, replacing: boolean) => Promise<void>;
+
+/**
  * `dispatch plugin add`: copy a validated plugin into `<configDir>/plugins/<id>`.
  * Validated in the SOURCE first, so nothing invalid is ever on disk under the
  * root — a half-installed plugin would otherwise show as `invalid` in Settings
@@ -655,6 +661,7 @@ export async function addPlugin(
      * (`core/plugin-deps.ts`); the server judges before it gets here.
      */
     check?: (manifest: PluginManifest) => Promise<string[] | void> | string[] | void;
+    prepare?: PrepareInstall;
   } = {},
 ): Promise<InstallResult> {
   const { pluginDir, scratch, source: recorded } = await materialise(source, opts.plugin);
@@ -671,6 +678,7 @@ export async function addPlugin(
     await recoverInterruptedSwaps(root);
     const replaced = await claimSlot(root, id, !!opts.force);
     const warnings = (await opts.check?.(found.manifest!)) ?? [];
+    await opts.prepare?.(id, replaced);
     const target = join(root, id);
     // Copy to a sibling tmp dir and swap it in, so an interrupted copy never
     // leaves a half-plugin the loader would list as broken — nor, on a
@@ -714,7 +722,7 @@ export async function addPlugin(
 export async function linkPlugin(
   configDir: string,
   source: string,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; prepare?: PrepareInstall } = {},
 ): Promise<InstallResult> {
   const abs = resolve(source);
   if (!existsSync(join(abs, PLUGIN_MANIFEST_FILE))) throw new CmError(`no ${PLUGIN_MANIFEST_FILE} in ${abs}`);
@@ -725,6 +733,7 @@ export async function linkPlugin(
   const id = found.manifest!.id;
   await recoverInterruptedSwaps(root);
   const replaced = await claimSlot(root, id, !!opts.force);
+  await opts.prepare?.(id, replaced);
   const target = join(root, id);
   const tmp = join(root, `.${id}.${process.pid}.tmp`);
   if (await exists(tmp)) await removeEntry(tmp);
@@ -737,6 +746,14 @@ export async function linkPlugin(
   }
   const plugin = await readPluginDir(target, id);
   return { plugin, outcome: replaced ? "replaced" : "linked", dir: target };
+}
+
+/**
+ * Whether there is a plugin of exactly this id, valid or not. By name, and not by asking for the
+ * path: Windows finds `alpha` under `Alpha` and `alpha/` too, but what is filed under the id is not.
+ */
+export async function pluginInstalled(configDir: string, id: string): Promise<boolean> {
+  return (await readdir(pluginsRoot(configDir)).catch((): string[] => [])).includes(id);
 }
 
 /** `dispatch plugin remove`: delete the directory, or unlink it if it was linked. */
