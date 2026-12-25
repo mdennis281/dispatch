@@ -284,7 +284,7 @@ describe("SshKeyStore — sub-apps and plugins", () => {
     await s.grantPlugin(a.id, "x");
     const file = join(dir, "ssh-key-plugin-grants.json");
     const good = await readFile(file, "utf8");
-    for (const broken of [good.replace("]", ",]"), good.replace('"version": 1', '"version": 2')]) {
+    for (const broken of [good.slice(0, -1), good.replace('"version": 1', '"version": 2')]) {
       await writeFile(file, broken);
       const fresh = open();
       // Mended by hand later, it would grant `x` the key again.
