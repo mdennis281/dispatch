@@ -44,6 +44,7 @@ function retireOpening(session: LiveSession): void {
   const live = session.harnessSession;
   if (!live || !session.opening) return;
   const { sent, ...from } = session.opening;
+  session.opening = undefined;
   Object.assign(session, from);
   session.outbox = [...sent, ...session.outbox];
   // First, so nothing it still has to say reaches the transcript.
@@ -103,15 +104,28 @@ export function stopStart(session: LiveSession, deps: StopStartDeps): true {
 }
 
 /**
+ * Drop what a chat was still going to send, as its session ends. A runtime that
+ * is still opening its conversation has not run what it was given either.
+ */
+export function dropOutbox(session: LiveSession, deps: Pick<StopStartDeps, "usage" | "patchChat">): void {
+  const dropped = [...(session.opening?.sent ?? []), ...session.outbox];
+  session.outbox = [];
+  if (dropped.some((item) => item.command?.kind === "clear")) forgetConversation(session, deps);
+}
+
+/**
  * A `/clear` dropped with the rest had already been announced in the transcript,
  * and the next message would have resumed everything it said was gone. With no
  * runtime to give it to, resuming nothing comes to the same.
  */
-function forgetConversation(session: LiveSession, deps: StopStartDeps): void {
+function forgetConversation(session: LiveSession, deps: Pick<StopStartDeps, "usage" | "patchChat">): void {
   session.sessionId = undefined;
   session.resumeSessionId = undefined;
   session.forkAtUuid = undefined;
   session.fork = false;
   deps.usage.resetBaseline(session);
-  void deps.patchChat({ sessionId: undefined, costBaselineUsd: undefined, tokenBaseline: undefined });
+  // Chained, for a shutdown to wait for: the next run resumes whatever the record names.
+  session.writeChain = session.writeChain
+    .catch(() => {})
+    .then(() => deps.patchChat({ sessionId: undefined, costBaselineUsd: undefined, tokenBaseline: undefined }));
 }

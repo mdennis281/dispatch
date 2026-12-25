@@ -309,6 +309,140 @@ describe("ending a session whose process is still starting", () => {
   });
 });
 
+/** The transcript has said "Cleared the model's context" by then, so the next message must not resume what it had. */
+describe("Clear context on a chat whose session ends before the runtime has got to it", () => {
+  /** A chat that rests on the conversation "old", cleared, with the start that does it held at its first wait. */
+  async function clearing(before: () => unknown = () => {}): Promise<() => void> {
+    t = await scriptedBroker({ capabilities: { controlTurns: true } });
+    await t.store.updateSettings((s) => ({
+      ...s,
+      subscriptions: [{ id: "one", name: "One", provider: "codex" }, { id: "two", name: "Two", provider: "codex", configDir: t.worktree }],
+    }) as typeof s);
+    t.broker.resume(await t.store.saveChat({
+      id: "c1", projectId: "p1", title: "Untitled", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+      sessionId: "old", costBaselineUsd: 3, worktrees: [], prs: [], createdAt: 1,
+    } as unknown as Chat));
+    const read = t.store.settingsOrNull.bind(t.store);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(t.store, "settingsOrNull").mockImplementationOnce(async () => {
+      await gate;
+      return read();
+    });
+    await before();
+    t.broker.clearContext("c1");
+    expect(t.broker.getStatus("c1")).toBe("running");
+    return release;
+  }
+  async function resumed(): Promise<string | undefined> {
+    await t.broker.sendMessage("c1", "next");
+    await expect.poll(() => t.specs.length).toBe(1);
+    return t.specs[0]!.resumeSessionId;
+  }
+  const saved = async () => {
+    const chat = (await t.store.getChat("c1"))!;
+    return [chat.sessionId, chat.costBaselineUsd];
+  };
+
+  it("ended by hand", async () => {
+    const release = await clearing();
+    await t.broker.stop("c1");
+    release();
+    await settle();
+    expect(await resumed()).toBeUndefined();
+    expect(await saved()).toEqual([undefined, undefined]);
+  });
+
+  it("with a message sent before it still waiting too", async () => {
+    const release = await clearing(() => t.broker.sendMessage("c1", "one"));
+    await t.broker.stop("c1");
+    release();
+    await settle();
+    expect(await resumed()).toBeUndefined();
+  });
+
+  it.each([true, false])("by a switch to another account (which can carry the conversation over: %s)", async (carries) => {
+    const release = await clearing();
+    const find = HarnessRegistry.prototype.find;
+    vi.spyOn(HarnessRegistry.prototype, "find").mockImplementation(function (this: HarnessRegistry, kind) {
+      const harness = find.call(this, kind);
+      return harness && { ...harness, transferSession: async () => carries };
+    });
+    await t.broker.setSubscription("c1", "two");
+    release();
+    await settle();
+    // Nor is it handed over as text, which is what a conversation that cannot be carried gets.
+    expect(await t.store.getChat("c1")).toMatchObject({ subscriptionId: "two" });
+    expect((await t.store.getChat("c1"))!.harnessHandoff).toBeUndefined();
+    expect(await resumed()).toBeUndefined();
+    expect((await saved())[0]).toBeUndefined();
+  });
+
+  it("by Dispatch shutting down", async () => {
+    const release = await clearing();
+    const patch = t.store.patchChat.bind(t.store);
+    vi.spyOn(t.store, "patchChat").mockImplementation(async (id, change) => {
+      if ("costBaselineUsd" in change) await settle(); // A slow disk: a shutdown that does not wait exits before it.
+      return patch(id, change);
+    });
+    await t.broker.dispose();
+    release();
+    expect(await saved()).toEqual([undefined, undefined]);
+  });
+
+  it("because the provider is gone", async () => {
+    const release = await clearing();
+    const gone = vi.spyOn(HarnessRegistry.prototype, "resolve").mockReturnValue({
+      ok: false,
+      unavailable: { code: PROVIDER_UNAVAILABLE, provider: "codex", reason: "not-installed", message: "Codex is gone." } as never,
+    });
+    release();
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("error");
+    gone.mockRestore();
+    expect(await resumed()).toBeUndefined();
+  });
+
+  it("while the runtime was opening its conversation", async () => {
+    const release = await clearing();
+    release();
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(sent).toEqual(["/clear"]);
+    await t.broker.stop("c1");
+    await t.broker.sendMessage("c1", "next");
+    await expect.poll(() => t.specs.length).toBe(2);
+    expect(t.specs[1]!.resumeSessionId).toBeUndefined();
+  });
+
+  it("is kept by a start that fails, and runs before the next message", async () => {
+    const release = await clearing();
+    vi.spyOn(t.broker as unknown as { buildOptions: () => Promise<never> }, "buildOptions").mockRejectedValueOnce(new Error("setup failed"));
+    release();
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("error");
+    expect(await resumed()).toBe("old");
+    await expect.poll(sent).toEqual(["/clear", "next"]);
+  });
+
+  it.each(["starting", "opening its conversation"])("is kept, not dropped, by a pause that ends the processes of a chat still %s", async (phase) => {
+    const release = await clearing(() => t.broker.sendMessage("c1", "one"));
+    if (phase !== "starting") {
+      release();
+      await expect.poll(() => t.specs.length).toBe(1);
+    }
+    const before = t.specs.length;
+    await t.broker.pauseAll();
+    await t.broker.stopKeepingQueued("c1");
+    release();
+    await settle();
+    expect(t.broker.getStatus("c1")).toBe("queued");
+    expect(await saved()).toEqual(["old", 3]);
+    t.broker.resumeAll(["c1"]);
+    await expect.poll(() => t.specs.length).toBe(before + 1);
+    // "one" was sent to the conversation as it was, and the clear comes after it.
+    expect(t.specs.at(-1)!.resumeSessionId).toBe("old");
+    await expect.poll(sent).toEqual(["one", "/clear"]);
+  });
+});
+
 describe("Stop while the chat's process is still starting", () => {
   /** A start's first wait comes before `running` is published, so this holds the one read outright. */
   const settings: (typeof waits)[number] = ["its settings", () => ({}), (h) => {
