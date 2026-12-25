@@ -56,6 +56,7 @@ import {
   grantedPluginCapabilities,
   type PluginDependencyNode,
 } from "@dispatch/shared";
+import { KeyedMutex } from "../store/fsq.js";
 import type { Store } from "../store/index.js";
 import { createRunnerView, dispatchPorts } from "./runner-view.js";
 import { recordFault } from "../crash-log.js";
@@ -180,6 +181,12 @@ export class PluginService implements PluginContributionSource {
    */
   private readonly providersSettled: { promise: Promise<void>; resolve: () => void };
   private disposed = false;
+  /**
+   * One switch of a plugin at a time. Switched on while its switch-off was still
+   * running, it found the plugin "active" and asked for no restart, and the row
+   * went on saying "active" when the switch-off had stopped it.
+   */
+  private readonly switching = new KeyedMutex();
 
   constructor(opts: PluginServiceOptions) {
     let settle!: () => void;
@@ -585,6 +592,12 @@ export class PluginService implements PluginContributionSource {
    * once in this process cannot be re-imported fresh anyway.
    */
   async setEnabled(id: string, enabled: boolean): Promise<PluginInfo> {
+    // Before the lock, which keeps every id it is given.
+    if (!this.records.has(id)) throw new PluginNotFound(id);
+    return this.switching.run(id, () => this.switchTo(id, enabled));
+  }
+
+  private async switchTo(id: string, enabled: boolean): Promise<PluginInfo> {
     const rec = this.records.get(id);
     if (!rec) throw new PluginNotFound(id);
     if (!enabled) {

@@ -121,6 +121,12 @@ export function PluginsSection() {
     });
   }, [background, plugins]);
 
+  // One whose files are gone has nothing to update, whatever a check said before.
+  useEffect(() => {
+    const gone = new Set(plugins?.filter((p) => p.status === "uninstalled" && checks[p.id]).map((p) => p.id));
+    if (gone.size) setChecks((c) => Object.fromEntries(Object.entries(c).filter(([id]) => !gone.has(id))));
+  }, [plugins, checks]);
+
   // A detail page opens at its top, not at the scroll offset the list was at.
   const open = (next: View) => {
     setView(next);
@@ -203,6 +209,8 @@ export function PluginsSection() {
   }
 
   const catalogList = catalogs?.catalogs ?? [];
+  // A catalog offers one whose uninstall is unfinished: its files are gone.
+  const present = plugins?.filter((p) => p.status !== "uninstalled") ?? [];
   // On the card as well as the list: that is where the greyed-out controls are.
   const ownerNote = canManage ? null : (
     <p className="text-xs text-muted">Only the owner can install, switch on or configure plugins.</p>
@@ -253,7 +261,7 @@ export function PluginsSection() {
     const catalog = catalogList.find((c) => c.id === view.catalogId);
     const member = catalog?.plugins.find((m) => m.subdir === view.subdir);
     if (catalog && member) {
-      const nowInstalled = member.id ? plugins?.find((x) => x.id === member.id) : undefined;
+      const nowInstalled = member.id ? present.find((x) => x.id === member.id) : undefined;
       return (
         <div ref={top} className="space-y-3">
           <BackBar onBack={back}>
@@ -279,7 +287,7 @@ export function PluginsSection() {
 
   /* ------------------------------------------------------------------ list */
 
-  const installedIds = new Set(plugins?.map((p) => p.id) ?? []);
+  const installedIds = new Set(present.map((p) => p.id));
   const enabledCatalogs = catalogList.filter((c) => c.enabled);
 
   return (
