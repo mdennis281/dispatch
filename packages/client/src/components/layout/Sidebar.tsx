@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, BarChart3, Brain, FolderOpen, GitBranch, Workflow, Loader2 } from "lucide-react";
 import { isGlobalProject } from "@dispatch/shared";
 import type { RunnerRow } from "@dispatch/shared";
@@ -367,35 +367,40 @@ export function Sidebar() {
           ) : (
             // One run per queue, labelled only when it has rows: an empty
             // "Needs input" header would be a permanent line of chrome saying
-            // nothing. The rows stay direct siblings under `chatListRef` (no
-            // wrapper per queue) so the FLIP animation still sees a row cross
-            // from one queue to another as one element moving.
-            CHAT_SECTIONS.map((section) => {
+            // nothing.
+            //
+            // One flat list of keyed siblings, with no wrapper and no
+            // `<Fragment key={section}>` per queue: React carries a keyed child
+            // over only within the same parent. Grouped by queue, a chat that
+            // went from idle to working got a brand-new row, so an unfolded
+            // branch folded itself and a rename being typed was thrown away.
+            CHAT_SECTIONS.flatMap((section) => {
               const run = branches.filter((b) => b.section === section);
               // A brand-new chat files under "New", newest first, so that is
               // where its placeholder goes — even when the section is otherwise
               // empty and would not be drawn at all.
               const placeholder = creating && section === "new";
-              if (run.length === 0 && !placeholder) return null;
-              return (
-                <Fragment key={section}>
-                  <SectionLabel className="px-2.5 pb-0.5 pt-2 first:pt-0 !text-[0.6rem]">
-                    {SECTION_LABEL[section]}
-                  </SectionLabel>
-                  {placeholder && <PendingChatRow />}
-                  {run.map((branch) => (
-                    <ChatBranchRows
-                      key={branch.chat.id}
-                      branch={branch}
-                      activeChatId={activeChatId}
-                      attentionByChat={attentionByChat}
-                      runtimeByChat={runtimeByChat}
-                      now={now}
-                      onSelect={setActiveChat}
-                    />
-                  ))}
-                </Fragment>
-              );
+              if (run.length === 0 && !placeholder) return [];
+              return [
+                <SectionLabel
+                  key={`section:${section}`}
+                  className="px-2.5 pb-0.5 pt-2 first:pt-0 !text-[0.6rem]"
+                >
+                  {SECTION_LABEL[section]}
+                </SectionLabel>,
+                placeholder && <PendingChatRow key="pending" />,
+                ...run.map((branch) => (
+                  <ChatBranchRows
+                    key={branch.chat.id}
+                    branch={branch}
+                    activeChatId={activeChatId}
+                    attentionByChat={attentionByChat}
+                    runtimeByChat={runtimeByChat}
+                    now={now}
+                    onSelect={setActiveChat}
+                  />
+                )),
+              ];
             })
           )}
         </div>

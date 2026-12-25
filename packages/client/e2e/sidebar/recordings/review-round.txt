@@ -148,11 +148,10 @@
 
 ## a second reviewer starts
   focus:
-    nothing
+    sidebar: Show live chats only
   rows:
     - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 1 chat"
-    - review "#104" secondary, "5 comments" warn, "2m 10s" accent-2, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104", "2m 10s reviewing"
-    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
     + review "#104" secondary, "Running" accent, "now" muted | 28px | git-pull-request-arrow accent live | titles: "Pull request 104"
   screen:
     -   - text: Chats 24 New
@@ -161,8 +160,7 @@
     -   - 'button "1 review of #104 — all idle Delta landed PR done · 12h · 2m 10s"'
     -   - 'button "Hide 1 review of #104" [expanded]'
     +   - 'button "2 reviews of #104 — 1 working Delta landed PR done · 12h · 2m 10s"'
-    +   - 'button "Show all — 2 reviews of #104"'
-    -   - button "#104 5 comments 2m 10s now"
+    +   - button "Show live chats only" [expanded]
     +   - button "#104 Running now"
     +   - text: Idle
     -   - button "2 older chats"
@@ -170,38 +168,53 @@
 
 ## it asks for a permission
   rows:
-    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square warn, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square warn, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
     + review "#104" secondary, "Awaiting input" warn | 28px | git-pull-request-arrow warn live, dot warn live | titles: "Pull request 104"
-    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
+    + review "#104" secondary, "5 comments" warn, "2m 10s" accent-2, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104", "2m 10s reviewing"
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
     - review "#104" secondary, "Running" accent, "now" muted | 28px | git-pull-request-arrow accent live | titles: "Pull request 104"
+    - review "#104" secondary, "5 comments" warn, "2m 10s" accent-2, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104", "2m 10s reviewing"
   screen:
     +   - 'button "2 reviews of #104 — needs an answer Delta landed PR done · 12h · 2m 10s"'
-    +   - 'button "Show all — 2 reviews of #104"'
+    +   - button "Show live chats only" [expanded]
     +   - button "Chat options"
     +   - button "#104 Awaiting input"
+    +   - button "#104 5 comments 2m 10s now"
     -   - 'button "2 reviews of #104 — 1 working Delta landed PR done · 12h · 2m 10s"'
-    -   - 'button "Show all — 2 reviews of #104"'
+    -   - button "Show live chats only" [expanded]
     -   - button "Chat options"
     -   - button "#104 Running now"
+    -   - button "#104 5 comments 2m 10s now"
 
 ## it approves with nothing to say
+  focus:
+    sidebar: Hide 2 reviews of #104
   rows:
-    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square warn, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square warn, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
     - review "#104" secondary, "Awaiting input" warn | 28px | git-pull-request-arrow warn live, dot warn live | titles: "Pull request 104"
-    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
+    - review "#104" secondary, "5 comments" warn, "2m 10s" accent-2, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104", "2m 10s reviewing"
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
+    + review "#104" secondary, "no comments" info, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104"
+    + review "#104" secondary, "5 comments" warn, "2m 10s" accent-2, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104", "2m 10s reviewing"
   screen:
     -   - 'button "2 reviews of #104 — needs an answer Delta landed PR done · 12h · 2m 10s"'
-    -   - 'button "Show all — 2 reviews of #104"'
+    -   - button "Show live chats only" [expanded]
     -   - button "Chat options"
     -   - button "#104 Awaiting input"
+    -   - button "#104 5 comments 2m 10s now"
     +   - 'button "2 reviews of #104 — all idle Delta landed PR done · 12h · 2m 10s"'
-    +   - 'button "Show 2 reviews of #104"'
+    +   - 'button "Hide 2 reviews of #104" [expanded]'
     +   - button "Chat options"
+    +   - button "#104 no comments now"
+    +   - button "#104 5 comments 2m 10s now"
 
 ## a chat the reviewer started is folded under the review
+  focus:
+    sidebar: Show live chats only
   rows:
-    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
-    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
+    - review "#104" secondary, "no comments" info, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104"
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
     + review "#104" secondary, "no comments" info, "now" muted | 28px | git-pull-request-arrow faint | fold: chevron-right muted half open | titles: "Pull request 104"
     + spawn "Review helper" secondary, "Running" accent, "now" muted | 48px | messages-square accent live | titles: "Review helper"
   screen:
@@ -209,20 +222,19 @@
     +   - text: Chats 26 New
     -   - text: Idle
     -   - 'button "2 reviews of #104 — all idle Delta landed PR done · 12h · 2m 10s"'
-    -   - 'button "Show 2 reviews of #104"'
+    -   - 'button "Hide 2 reviews of #104" [expanded]'
     +   - 'button "2 reviews of #104 and 1 chat — 1 working Delta landed PR done · 12h · 2m 10s"'
-    +   - 'button "Show all — 2 reviews of #104 and 1 chat"'
+    +   - button "Show live chats only" [expanded]
     +   - button "Show all — 1 chat"
-    +   - button "#104 no comments now"
     +   - button "Review helper Running now"
     +   - text: Idle
     -   - button "1 older chat"
 
 ## fold control of a review
-  focus:
-    sidebar: Show live chats only
   rows:
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
     - review "#104" secondary, "no comments" info, "now" muted | 28px | git-pull-request-arrow faint | fold: chevron-right muted half open | titles: "Pull request 104"
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
     + review "#104" secondary, "no comments" info, "now" muted | 28px | git-pull-request-arrow faint | fold: chevron-right muted open | titles: "Pull request 104"
   screen:
     -   - button "Show all — 1 chat"
@@ -230,39 +242,25 @@
 
 ## and it is done
   focus:
-    nothing
+    sidebar: Hide 1 chat
   rows:
     - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
-    - review "#104" secondary, "no comments" info, "now" muted | 28px | git-pull-request-arrow faint | fold: chevron-right muted open | titles: "Pull request 104"
-    - spawn "Review helper" secondary, "Running" accent, "now" muted | 48px | messages-square accent live | titles: "Review helper"
     + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
+    - spawn "Review helper" secondary, "Running" accent, "now" muted | 48px | messages-square accent live | titles: "Review helper"
+    + spawn "Review helper" secondary, "Idle" faint, "now" muted | 48px | messages-square faint | titles: "Review helper"
   screen:
     -   - 'button "2 reviews of #104 and 1 chat — 1 working Delta landed PR done · 12h · 2m 10s"'
-    -   - 'button "Show all — 2 reviews of #104 and 1 chat"'
-    -   - button "Chat options"
     -   - button "Show live chats only" [expanded]
-    -   - button "#104 no comments now"
-    -   - button "Review helper Running now"
+    +   - text: Idle
     +   - 'button "2 reviews of #104 and 1 chat — all idle Delta landed PR done · 12h · 2m 10s"'
-    +   - 'button "Show 2 reviews of #104 and 1 chat"'
-    +   - button "Chat options"
-
-## unfold again: it changed queue on the way
-  focus:
-    sidebar: Hide 2 reviews of #104 and 1 chat
-  rows:
-    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
-    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
-    + review "#104" secondary, "no comments" info, "now" muted | 28px | git-pull-request-arrow faint | fold: chevron-right muted | titles: "Pull request 104"
-    + review "#104" secondary, "5 comments" warn, "2m 10s" accent-2, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104", "2m 10s reviewing"
-  screen:
-    -   - 'button "Show 2 reviews of #104 and 1 chat"'
     +   - 'button "Hide 2 reviews of #104 and 1 chat" [expanded]'
-    +   - button "Show 1 chat"
-    +   - button "#104 no comments now"
-    +   - button "#104 5 comments 2m 10s now"
+    -   - button "Show live chats only" [expanded]
+    +   - button "Hide 1 chat" [expanded]
+    -   - button "Review helper Running now"
+    +   - button "Review helper Idle now"
+    -   - text: Idle
 
-## open the first round
+## still unfolded after changing queue: open the first round
   GET /api/chats/chat_round_1/messages?limit=150 -> 200
   in the main area:
     review: #104 round one
@@ -271,8 +269,6 @@
   focus:
     elsewhere
   rows:
-    - chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
-    + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square secondary, square-terminal faint | titles: "2m 10s of agent time — this chat, its subagents, and 3 chats"
     - review "#104" secondary, "5 comments" warn, "2m 10s" accent-2, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104", "2m 10s reviewing"
     - chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
     + review "#104" primary, "5 comments" warn, "2m 10s" accent-2, "now" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 104", "2m 10s reviewing"

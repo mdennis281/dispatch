@@ -289,26 +289,13 @@
     +   - 'button "fix: Alpha helper Idle 1h 2m 4h"'
     +   - button "PR Idle 1d"
 
-## it starts working: in the other queue its row begins folded
-  focus:
-    nothing
+## it starts working: in the other queue its row is still unfolded
   rows:
     - chat "Alpha parent" secondary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
-    - review "#101" secondary, "no comments" info, "2h" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 101"
-    - review "#101" secondary, "3 comments" warn, "1m 35s" accent-2, "3h" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 101", "1m 35s reviewing"
-    - spawn "fix" accent, ": Alpha helper" secondary, "Idle" faint, "1h 2m" accent-2, "4h" muted | 28px | messages-square faint | fold: chevron-right muted | titles: "**fix**: Alpha helper", "1h 2m of agent time"
-    - review "PR" secondary, "Idle" faint, "1d" muted | 28px | git-pull-request-arrow faint | titles: "Reviewing a pull request"
-    + chat "Alpha parent" secondary, "Running" accent, "now" muted, "1h 16m" accent-2 | 10px | dot accent live, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    + chat "Alpha parent" secondary, "Running" accent, "now" muted, "1h 16m" accent-2 | 10px | dot accent live, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
   screen:
     -   - text: Idle
     -   - 'button "4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle 1 background shell, 5 session processes Alpha parent Idle · 1h · 1h 16m"'
     -   - button "End 6 processes"
-    -   - 'button "Hide 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat" [expanded]'
     +   - 'button "4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle 1 background shell, 5 session processes Alpha parent Running · now · 1h 16m"'
-    +   - 'button "Show 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat"'
-    -   - button "#101 no comments 2h"
-    -   - button "#101 3 comments 1m 35s 3h"
-    -   - 'button "Show 1 review of #102"'
-    -   - 'button "fix: Alpha helper Idle 1h 2m 4h"'
-    -   - button "PR Idle 1d"
     +   - text: Idle

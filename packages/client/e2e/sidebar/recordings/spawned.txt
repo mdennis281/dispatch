@@ -139,16 +139,14 @@
     +   - 'button "test: New helper Running 1m 5s now"'
 
 ## it asks something
-  focus:
-    nothing
   rows:
-    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | titles: "1m 47s of agent time — this chat, its subagents, and 1 chat"
+    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | tray out | titles: "1m 47s of agent time — this chat, its subagents, and 1 chat"
     + spawn "test" accent, ": New helper" secondary, "Awaiting input" warn, "1m 5s" accent-2 | 28px | messages-square warn live, dot warn live | titles: "**test**: New helper", "1m 5s of agent time"
     - chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square accent, square-terminal accent-2 | tray out | titles: "1m 47s of agent time — this chat, its subagents, and 1 chat"
     - spawn "test" accent, ": New helper" secondary, "Running" accent, "1m 5s" accent-2, "now" muted | 28px | messages-square accent live | titles: "**test**: New helper", "1m 5s of agent time"
   screen:
     +   - button "1 chat — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
-    +   - button "Show all — 1 chat"
+    +   - button "Show live chats only" [expanded]
     +   - button "Chat options"
     +   - 'button "test: New helper Awaiting input 1m 5s"'
     -   - button "1 chat — 1 working 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
@@ -158,18 +156,16 @@
 
 ## it spawns one itself
   rows:
-    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | titles: "1m 47s of agent time — this chat, its subagents, and 1 chat"
+    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | tray out | titles: "1m 47s of agent time — this chat, its subagents, and 1 chat"
     - spawn "test" accent, ": New helper" secondary, "Awaiting input" warn, "1m 5s" accent-2 | 28px | messages-square warn live, dot warn live | titles: "**test**: New helper", "1m 5s of agent time"
-    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | titles: "1m 47s of agent time — this chat, its subagents, and 2 chats"
+    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | tray out | titles: "1m 47s of agent time — this chat, its subagents, and 2 chats"
     + spawn "test" accent, ": New helper" secondary, "Awaiting input" warn, "1m 5s" accent-2 | 28px | messages-square warn live, dot warn live | fold: chevron-right muted half open | titles: "**test**: New helper", "1m 5s of agent time"
     + spawn "Grandchild" secondary, "Running" accent, "now" muted | 48px | messages-square accent live | titles: "Grandchild"
   screen:
     -   - text: Chats 24 New
     +   - text: Chats 25 New
     -   - button "1 chat — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
-    -   - button "Show all — 1 chat"
     +   - button "2 chats — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
-    +   - button "Show all — 2 chats"
     +   - button "Show all — 1 chat"
     +   - button "Grandchild Running now"
     -   - button "2 older chats"
@@ -189,16 +185,14 @@
 
 ## one level further down is drawn at the deepest indent there is
   rows:
-    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | titles: "1m 47s of agent time — this chat, its subagents, and 2 chats"
-    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | titles: "1m 47s of agent time — this chat, its subagents, and 3 chats"
+    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | tray out | titles: "1m 47s of agent time — this chat, its subagents, and 2 chats"
+    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | tray out | titles: "1m 47s of agent time — this chat, its subagents, and 3 chats"
     + spawn "Great-grandchild" secondary, "Running" accent, "now" muted | 48px | messages-square accent live | titles: "Great-grandchild"
   screen:
     -   - text: Chats 25 New
     +   - text: Chats 26 New
     -   - button "2 chats — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
-    -   - button "Show all — 2 chats"
     +   - button "3 chats — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
-    +   - button "Show all — 3 chats"
     -   - button "Show all — 1 chat"
     +   - button "Show all — 2 chats"
     +   - button "Great-grandchild Running now"
@@ -213,6 +207,8 @@
   focus:
     elsewhere
   rows:
+    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | tray out | titles: "1m 47s of agent time — this chat, its subagents, and 3 chats"
+    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | titles: "1m 47s of agent time — this chat, its subagents, and 3 chats"
     - spawn "Grandchild" secondary, "Awaiting input" warn | 48px | messages-square warn live, dot warn live | titles: "Grandchild"
     + spawn "Grandchild" primary, "Awaiting input" warn | 48px | messages-square warn live, dot warn live | titles: "Grandchild"
     - chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
@@ -231,7 +227,7 @@
     -   - text: Chats 26 New
     +   - text: Chats 25 New
     -   - button "3 chats — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
-    -   - button "Show all — 3 chats"
+    -   - button "Show live chats only" [expanded]
     +   - button "1 chat — 1 working Grandchild Awaiting input · now"
     +   - button "Show all — 1 chat"
     -   - button "Show all — 2 chats"

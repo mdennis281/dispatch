@@ -217,14 +217,35 @@
     -   - button "Chat options"
     +   - textbox "Rename chat": Half a na
 
-## it starts working under them: the edit is gone with the row
-  focus:
-    nothing
+## it starts working under them: the row moves up and the edit goes on
   rows:
     + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Running" accent, "now" muted, "2h" accent-2 | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
     - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "PR done" success, "now" muted, "2h" accent-2 | 10px | dot success, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
   screen:
     +   - button "Kilo with a title that is far too long to fit in a column this narrow Running · now · 2h"
-    +   - button "Chat options"
+    +   - textbox "Rename chat": Half a na
     -   - button "Kilo with a title that is far too long to fit in a column this narrow PR done · now · 2h"
     -   - textbox "Rename chat": Half a na
+
+## they type on, and it finishes: the row moves back down
+  rows:
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Running" accent, "now" muted, "2h" accent-2 | 10px | dot accent live, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "now" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+  screen:
+    -   - button "Kilo with a title that is far too long to fit in a column this narrow Running · now · 2h"
+    -   - textbox "Rename chat": Half a na
+    +   - button "Kilo with a title that is far too long to fit in a column this narrow Idle · now · 2h"
+    +   - textbox "Rename chat": Half a name
+
+## they save it
+  ws {"type":"set-title","chatId":"chat_kilo","title":"Half a name!"}
+  focus:
+    nothing
+  rows:
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "now" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Half a name!" secondary, "Idle" faint, "now" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+  screen:
+    -   - button "Kilo with a title that is far too long to fit in a column this narrow Idle · now · 2h"
+    -   - textbox "Rename chat": Half a name
+    +   - button "Half a name! Idle · now · 2h"
+    +   - button "Chat options"
