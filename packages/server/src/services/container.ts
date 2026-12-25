@@ -187,7 +187,7 @@ export interface ServiceOverrides {
    * Run Metrics-route reads on the metrics worker thread. Defaults to on,
    * except under vitest: every suite that builds services would otherwise
    * start a thread (and a tsx loader inside it) it never reads from. The
-   * worker has its own suite, metrics-reader.long.test.ts.
+   * worker has its own suite, metrics-reader.test.ts.
    */
   metricsWorker?: boolean;
   fsExplorer?: FsExplorerService;

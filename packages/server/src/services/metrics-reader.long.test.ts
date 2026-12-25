@@ -1,46 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, it, expect } from "vitest";
 import { LimitQuerySchema } from "@dispatch/shared";
-import { StateDb } from "../store/db.js";
-import { MetricsService } from "./metrics.js";
-import { TokenLedger } from "./metrics-tokens.js";
-import { LimitLedger } from "./limit-ledger.js";
-import { PrFlowLedger } from "./pr-flow-ledger.js";
-import { MetricsReadAborted, MetricsReader } from "./metrics-reader.js";
+import { MetricsReadAborted } from "./metrics-reader.js";
+import { freshReaderPerTest, limits, reader } from "./metrics-reader.testkit.js";
 
-let dir: string;
-let db: StateDb;
-let metrics: MetricsService;
-let limits: LimitLedger;
-let reader: MetricsReader;
-
-function makeReader(useWorker = true): MetricsReader {
-  return new MetricsReader({
-    db,
-    metrics,
-    tokens: new TokenLedger(db),
-    limits,
-    prFlow: new PrFlowLedger(db),
-    useWorker,
-    testHooks: true,
-  });
-}
-
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "cm-reader-"));
-  db = new StateDb(dir);
-  metrics = new MetricsService({ db, flushMs: 0 });
-  limits = new LimitLedger(db);
-  reader = makeReader();
-});
-afterEach(async () => {
-  await reader.dispose();
-  metrics.dispose();
-  db.close();
-  await rm(dir, { recursive: true, force: true });
-});
+freshReaderPerTest();
 
 /** Worst gap between 10 ms timer ticks on THIS thread while `work` runs. */
 async function worstTimerGap<T>(work: Promise<T>): Promise<{ gap: number; value: T }> {
@@ -60,21 +23,6 @@ async function worstTimerGap<T>(work: Promise<T>): Promise<{ gap: number; value:
 }
 
 describe("MetricsReader — the metrics worker thread", () => {
-  it("answers on a worker thread, and sees rows still in the main thread's buffer", async () => {
-    reader.start();
-    expect(reader.onWorker).toBe(true);
-    // Buffered, NOT flushed: the worker's own connection can only see it
-    // because the reader flushes before it sends the request.
-    metrics.record({ ts: Date.now() - 1_000, category: "tool", identifier: "Bash", chatId: "c1", toolUseId: "t1" });
-    const totals = await reader.call("totals", { groupBy: "identifier" });
-    expect(totals.total).toBe(1);
-    expect(totals.totals[0]?.key).toBe("Bash");
-    // Same answer the in-process read gives, across the structured clone.
-    expect(await reader.call("totals", { groupBy: "identifier" })).toEqual(
-      metrics.totals({ groupBy: "identifier" }),
-    );
-  });
-
   it("keeps the main event loop free while the worker is busy", async () => {
     reader.start();
     await reader.call("ledgerCounts", undefined); // thread warm
@@ -154,14 +102,5 @@ describe("MetricsReader — the metrics worker thread", () => {
     // its line reach the newest reading, as the in-process read always did.
     expect(await line(held)).toEqual([t0, t0 + 10 * MIN]);
     expect(await line([])).toEqual([t0]);
-  });
-
-  it("runs the same table in-process when told not to use a worker", async () => {
-    await reader.dispose();
-    reader = makeReader(false);
-    reader.start();
-    expect(reader.onWorker).toBe(false);
-    metrics.record({ ts: Date.now() - 1_000, category: "tool", identifier: "Read", chatId: "c1", toolUseId: "t2" });
-    expect((await reader.call("totals", { groupBy: "identifier" })).total).toBe(1);
   });
 });

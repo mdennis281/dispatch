@@ -5,14 +5,14 @@ import base from "./vitest.config.js";
  * The long-running tests: `*.long.test.ts`, run by `nightly.yml` and by the
  * gate in `promote.yml`. One file while working on it:
  *
- *   pnpm --filter @dispatch/server test:long cold-start
+ *   pnpm --filter @dispatch/server test:long metrics-rollup
  *
- * WHAT BELONGS HERE. A file that is slow because it is EXHAUSTIVE (every
- * combination, random seeds, real worker threads), whose everyday behaviour a
- * short test also covers. PRs merge themselves on green, so a break only a long
- * test can see reaches `main` and the unstable channel before anyone hears of
- * it. Access control, and anything that deletes a user's files, stays short
- * however slow it is.
+ * WHAT BELONGS HERE. Cases that are slow because they are EXHAUSTIVE (more
+ * seeds, every combination) or have to wait on real time. Leave the everyday
+ * behaviour in a short `*.test.ts` beside them, sharing a `*.testkit.ts`: PRs
+ * merge themselves on green, so a break only a long test can see reaches `main`
+ * and the unstable channel first. Access control, sessions, and anything that
+ * deletes a user's files stay short however slow they are.
  */
 export default defineConfig({
   test: {
