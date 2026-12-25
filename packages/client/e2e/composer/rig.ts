@@ -112,7 +112,9 @@ export class Rig {
       ws.onMessage((raw) => this.onFrame(JSON.parse(String(raw)) as Json));
       ws.send(JSON.stringify({ type: "hello", serverTime: Date.now(), version: "2026.01.05.00000" }));
     });
-    await this.page.route("**/api/**", async (route) => {
+    // By the start of the path, not `**/api/**`: Vite serves the client's own `src/lib/api/`,
+    // and answering those modules with a 404 leaves the app on its splash screen.
+    await this.page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
       const req = route.request();
       const url = new URL(req.url());
       const path = url.pathname + url.search;
