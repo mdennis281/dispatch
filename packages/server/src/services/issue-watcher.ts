@@ -26,6 +26,7 @@
  * reviewer hook, so this file never learns what a chat is.
  */
 import {
+  HttpError,
   issueKey,
   issueSourceLabel,
   matchIssue,
@@ -471,7 +472,8 @@ export class IssueWatcher {
    */
   async listOpen(projectId: string): Promise<ListedIssue[]> {
     const tracker = await this.opts.trackerFor(projectId);
-    if (!tracker) throw new Error("no issue source: set issues.source or point origin at a supported host");
+    // 409, as the CI page answers a project with no GitHub remote: nothing is broken.
+    if (!tracker) throw new HttpError(409, "no issue source: set issues.source or point origin at a supported host");
     const policy = resolveIssuePolicy(this.opts.configFor(projectId));
     const [open, claims, watch] = await Promise.all([
       tracker.list({ state: "open", limit: POLL_LIMIT }),

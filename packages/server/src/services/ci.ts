@@ -30,6 +30,7 @@ import type {
   Project,
 } from "@dispatch/shared";
 import { ghExec } from "./gh-exec.js";
+import { GhError, GhInputError, howItFailed, parseGhJson } from "./gh-fault.js";
 import { parseWorkflowDispatch, type ExecaLike } from "./github.js";
 
 /**
@@ -209,7 +210,7 @@ export function mapJob(j: RawJob): CiJob {
 
 /** Positive integer id, or throw — every id here is interpolated into a URL path. */
 function id(n: number, what: string): number {
-  if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`invalid ${what} id "${n}"`);
+  if (!Number.isSafeInteger(n) || n <= 0) throw new GhInputError(`invalid ${what} id "${n}"`);
   return n;
 }
 
@@ -236,9 +237,9 @@ export class CiService {
     try {
       repo = await this.resolveRepo(project);
     } catch (err) {
-      throw new CiUnavailableError(
-        `No GitHub repository for this project (${err instanceof Error ? err.message.split("\n")[0] : String(err)})`,
-      );
+      // Only what `gh` said about the checkout: a bug in here is no fact about the project.
+      if (!(err instanceof HttpError)) throw err;
+      throw new CiUnavailableError(`No GitHub repository for this project (${err.message.split("\n")[0]})`);
     }
     this.repos.set(project.id, { key, repo, at: this.now() });
     return repo;
@@ -396,7 +397,7 @@ export class CiService {
     inputs: Record<string, string> = {},
   ): Promise<void> {
     const repo = await this.repo(project);
-    if (!ref.trim()) throw new Error("dispatch: a ref is required");
+    if (!ref.trim()) throw new GhInputError("ref required");
     const args = [
       "api",
       "-X",
@@ -408,7 +409,7 @@ export class CiService {
       `ref=${ref.trim()}`,
     ];
     for (const [k, v] of Object.entries(inputs)) {
-      if (!/^[A-Za-z0-9_-]+$/.test(k)) throw new Error(`dispatch: invalid input name "${k}"`);
+      if (!/^[A-Za-z0-9_-]+$/.test(k)) throw new GhInputError(`invalid input name "${k}"`);
       args.push("-f", `inputs[${k}]=${v}`);
     }
     await this.ghRaw(args);
@@ -434,12 +435,7 @@ export class CiService {
   /* ------------------------------------------------------------- internals */
 
   private async api<T>(path: string): Promise<T> {
-    const out = await this.ghRaw(["api", path]);
-    try {
-      return JSON.parse(out) as T;
-    } catch (e) {
-      throw new Error(`gh api ${path}: invalid JSON (${String(e)})`);
-    }
+    return parseGhJson<T>(`gh api ${path}`, await this.ghRaw(["api", path]));
   }
 
   private async ghRaw(args: string[]): Promise<string> {
@@ -450,7 +446,7 @@ export class CiService {
       // gh prints the API's own message ("Cannot cancel a workflow run that is
       // completed.") — that, not the argv, is what the human needs to read.
       const msg = /^gh: (.*)$/m.exec(detail)?.[1] ?? detail.split("\n")[0];
-      throw new Error(msg || `gh ${args[0]} failed (exit ${res.exitCode})`);
+      throw new GhError(msg || `gh ${args[0]} ${howItFailed(res)}`);
     }
     return res.stdout ?? "";
   }

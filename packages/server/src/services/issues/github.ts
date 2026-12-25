@@ -23,6 +23,7 @@ import {
   type IssuePatch,
   type IssueSource,
 } from "@dispatch/shared";
+import { GhError, GhInputError, howItFailed, parseGhJson } from "../gh-fault.js";
 import type { ExecaLike } from "../github.js";
 import type { IssueListQuery, IssueProvider } from "./provider.js";
 
@@ -248,12 +249,12 @@ export class GitHubIssueProvider implements IssueProvider {
   private path(source: IssueSource, rest: string): string {
     // Re-validated here, not trusted from the caller: `repo` becomes part of a
     // URL path, and an authored source is only as clean as the YAML it came from.
-    if (!ISSUE_REPO_RE.test(source.repo)) throw new Error(`invalid repo "${source.repo}"`);
+    if (!ISSUE_REPO_RE.test(source.repo)) throw new GhInputError(`invalid repo "${source.repo}"`);
     return `repos/${source.repo}/${rest}`;
   }
 
   private num(n: number): number {
-    if (!Number.isInteger(n) || n <= 0) throw new Error(`invalid issue number ${n}`);
+    if (!Number.isInteger(n) || n <= 0) throw new GhInputError(`invalid issue number ${n}`);
     return n;
   }
 
@@ -265,11 +266,11 @@ export class GitHubIssueProvider implements IssueProvider {
     const host = source.host ? ["--hostname", source.host] : [];
     const res = await this.exec("gh", ["api", ...host, ...args], { reject: false });
     if (res.exitCode !== 0) {
-      const detail = (res.stderr || res.stdout || "gh api failed").trim();
+      const detail = (res.stderr || res.stdout || `gh api ${howItFailed(res)}`).trim();
       if (opts.notFound && /\b404\b|Not Found/i.test(detail)) return null;
-      throw new Error(detail.slice(0, 500));
+      throw new GhError(detail.slice(0, 500));
     }
     const out = res.stdout.trim();
-    return out ? (JSON.parse(out) as T) : null;
+    return out ? parseGhJson<T>("gh api", out) : null;
   }
 }

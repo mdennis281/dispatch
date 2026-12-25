@@ -5,8 +5,8 @@
  *
  *   GET  /api/projects/:projectId/ci                          → CiSummary
  *   GET  /api/projects/:projectId/ci/workflows                → CiWorkflow[]
- *   GET  /api/projects/:projectId/ci/workflows/:id/dispatch   → CiDispatchInfo
- *   POST /api/projects/:projectId/ci/workflows/:id/dispatch   { ref, inputs? } → 202
+ *   GET  /api/projects/:projectId/ci/workflows/:workflowId/dispatch → CiDispatchInfo
+ *   POST /api/projects/:projectId/ci/workflows/:workflowId/dispatch { ref, inputs? } → 202
  *   GET  /api/projects/:projectId/ci/runs?workflowId&branch&event&status&page&perPage → CiRunPage
  *   GET  /api/projects/:projectId/ci/runs/:runId              → CiRun
  *   GET  /api/projects/:projectId/ci/runs/:runId/jobs         → CiJob[]
@@ -20,160 +20,101 @@
  * project or the thing is gone, 409 the project has no CI to speak of (no
  * GitHub remote — an empty state, not an error), 502 the provider failed.
  */
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import type { Project } from "@dispatch/shared";
-import { CiNotFoundError, CiUnavailableError } from "../services/ci.js";
+import { projectOr404 } from "../http/lookups.js";
+import { optionalText, parseBody, parseParams, parseQuery, queryNumber, requiredText, trimmedText } from "../http/validate.js";
 
-const DispatchBodySchema = z.object({
-  ref: z.string().min(1),
-  inputs: z.record(z.string(), z.string()).optional(),
+const pathId = z.coerce.number({ error: "must be a number above 0" })
+  .int({ error: "must be a whole number above 0" })
+  .positive({ error: "must be a number above 0" });
+const ProjectParams = z.object({ projectId: requiredText });
+const WorkflowParams = ProjectParams.extend({ workflowId: pathId });
+const RunParams = ProjectParams.extend({ runId: pathId });
+const JobParams = ProjectParams.extend({ jobId: pathId });
+
+const DispatchBody = z.object({ ref: trimmedText, inputs: z.record(z.string(), z.string()).optional() });
+const RerunBody = z.object({ failedOnly: z.boolean().optional() });
+
+const position = queryNumber({ min: 1, int: true });
+const RunsQuery = z.object({
+  workflowId: position,
+  branch: optionalText,
+  event: optionalText,
+  status: optionalText,
+  page: position,
+  perPage: position,
 });
 
-const RerunBodySchema = z.object({ failedOnly: z.boolean().optional() }).default({});
-
-/** Optional positive int from a query string; `undefined` when absent. */
-function intParam(v: string | undefined): number | undefined {
-  if (v === undefined || v === "") return undefined;
-  const n = Number(v);
-  return Number.isSafeInteger(n) && n > 0 ? n : NaN;
-}
+/** The provider took it. What it does next shows in the run list. */
+const ACCEPTED = { ok: true };
 
 export function registerCiRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
   const { ci } = app.services;
+  const projectOf = ({ projectId }: { projectId: string }): Promise<Project> => projectOr404(store, projectId);
 
-  /**
-   * Resolve the project and run `fn`, mapping failures onto the status codes
-   * above. Every route goes through here, so none of them can forget a case.
-   */
-  async function withProject<T>(
-    projectId: string,
-    reply: FastifyReply,
-    fn: (project: Project) => Promise<T>,
-  ): Promise<T | FastifyReply> {
-    const project = await store.projectOrNull(projectId);
-    if (!project) return reply.code(404).send({ error: "project not found" });
-    try {
-      return await fn(project);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (err instanceof CiUnavailableError) return reply.code(409).send({ error: msg });
-      if (err instanceof CiNotFoundError) return reply.code(404).send({ error: msg });
-      if (/^invalid .* id/.test(msg)) return reply.code(400).send({ error: msg });
-      return reply.code(502).send({ error: msg });
-    }
-  }
+  app.get("/api/projects/:projectId/ci", async (req) =>
+    ci.summary(await projectOf(parseParams(req, ProjectParams))));
 
-  type P = { projectId: string };
+  app.get("/api/projects/:projectId/ci/workflows", async (req) =>
+    ci.workflows(await projectOf(parseParams(req, ProjectParams))));
 
-  app.get<{ Params: P }>("/api/projects/:projectId/ci", (req, reply) =>
-    withProject(req.params.projectId, reply, (p) => ci.summary(p)),
-  );
-
-  app.get<{ Params: P }>("/api/projects/:projectId/ci/workflows", (req, reply) =>
-    withProject(req.params.projectId, reply, (p) => ci.workflows(p)),
-  );
-
-  app.get<{ Params: P & { id: string } }>(
-    "/api/projects/:projectId/ci/workflows/:id/dispatch",
-    (req, reply) =>
-      withProject(req.params.projectId, reply, (p) => ci.dispatchInfo(p, Number(req.params.id))),
-  );
-
-  app.post<{ Params: P & { id: string } }>(
-    "/api/projects/:projectId/ci/workflows/:id/dispatch",
-    async (req, reply) => {
-      const body = DispatchBodySchema.safeParse(req.body ?? {});
-      if (!body.success) return reply.code(400).send({ error: body.error.message });
-      return withProject(req.params.projectId, reply, async (p) => {
-        await ci.dispatch(p, Number(req.params.id), body.data.ref, body.data.inputs);
-        return reply.code(202).send({ ok: true });
-      });
-    },
-  );
-
-  app.get<{
-    Params: P;
-    Querystring: {
-      workflowId?: string;
-      branch?: string;
-      event?: string;
-      status?: string;
-      page?: string;
-      perPage?: string;
-    };
-  }>("/api/projects/:projectId/ci/runs", (req, reply) => {
-    const q = req.query;
-    const workflowId = intParam(q.workflowId);
-    const page = intParam(q.page);
-    const perPage = intParam(q.perPage);
-    if ([workflowId, page, perPage].some((n) => Number.isNaN(n))) {
-      return reply.code(400).send({ error: "workflowId, page and perPage must be positive integers" });
-    }
-    return withProject(req.params.projectId, reply, (p) =>
-      ci.runs(p, {
-        workflowId,
-        branch: q.branch || undefined,
-        event: q.event || undefined,
-        status: q.status || undefined,
-        page,
-        perPage,
-      }),
-    );
+  app.get("/api/projects/:projectId/ci/workflows/:workflowId/dispatch", async (req) => {
+    const params = parseParams(req, WorkflowParams);
+    return ci.dispatchInfo(await projectOf(params), params.workflowId);
   });
 
-  app.get<{ Params: P & { runId: string } }>(
-    "/api/projects/:projectId/ci/runs/:runId",
-    (req, reply) =>
-      withProject(req.params.projectId, reply, (p) => ci.run(p, Number(req.params.runId))),
-  );
+  app.post("/api/projects/:projectId/ci/workflows/:workflowId/dispatch", async (req, reply) => {
+    const params = parseParams(req, WorkflowParams);
+    const { ref, inputs } = parseBody(req, DispatchBody);
+    await ci.dispatch(await projectOf(params), params.workflowId, ref, inputs);
+    return reply.code(202).send(ACCEPTED);
+  });
 
-  app.get<{ Params: P & { runId: string } }>(
-    "/api/projects/:projectId/ci/runs/:runId/jobs",
-    (req, reply) =>
-      withProject(req.params.projectId, reply, (p) => ci.jobs(p, Number(req.params.runId))),
-  );
+  app.get("/api/projects/:projectId/ci/runs", async (req) => {
+    const params = parseParams(req, ProjectParams);
+    const filter = parseQuery(req, RunsQuery);
+    return ci.runs(await projectOf(params), filter);
+  });
 
-  app.get<{ Params: P & { runId: string } }>(
-    "/api/projects/:projectId/ci/runs/:runId/artifacts",
-    (req, reply) =>
-      withProject(req.params.projectId, reply, (p) => ci.artifacts(p, Number(req.params.runId))),
-  );
+  app.get("/api/projects/:projectId/ci/runs/:runId", async (req) => {
+    const params = parseParams(req, RunParams);
+    return ci.run(await projectOf(params), params.runId);
+  });
 
-  app.post<{ Params: P & { runId: string } }>(
-    "/api/projects/:projectId/ci/runs/:runId/rerun",
-    async (req, reply) => {
-      const body = RerunBodySchema.safeParse(req.body ?? {});
-      if (!body.success) return reply.code(400).send({ error: body.error.message });
-      return withProject(req.params.projectId, reply, async (p) => {
-        await ci.rerun(p, Number(req.params.runId), { failedOnly: body.data.failedOnly });
-        return reply.code(202).send({ ok: true });
-      });
-    },
-  );
+  app.get("/api/projects/:projectId/ci/runs/:runId/jobs", async (req) => {
+    const params = parseParams(req, RunParams);
+    return ci.jobs(await projectOf(params), params.runId);
+  });
 
-  app.post<{ Params: P & { runId: string } }>(
-    "/api/projects/:projectId/ci/runs/:runId/cancel",
-    (req, reply) =>
-      withProject(req.params.projectId, reply, async (p) => {
-        await ci.cancel(p, Number(req.params.runId));
-        return reply.code(202).send({ ok: true });
-      }),
-  );
+  app.get("/api/projects/:projectId/ci/runs/:runId/artifacts", async (req) => {
+    const params = parseParams(req, RunParams);
+    return ci.artifacts(await projectOf(params), params.runId);
+  });
 
-  app.get<{ Params: P & { jobId: string } }>(
-    "/api/projects/:projectId/ci/jobs/:jobId/logs",
-    (req, reply) =>
-      withProject(req.params.projectId, reply, (p) => ci.jobLog(p, Number(req.params.jobId))),
-  );
+  app.post("/api/projects/:projectId/ci/runs/:runId/rerun", async (req, reply) => {
+    const params = parseParams(req, RunParams);
+    const { failedOnly } = parseBody(req, RerunBody);
+    await ci.rerun(await projectOf(params), params.runId, { failedOnly });
+    return reply.code(202).send(ACCEPTED);
+  });
 
-  app.post<{ Params: P & { jobId: string } }>(
-    "/api/projects/:projectId/ci/jobs/:jobId/rerun",
-    (req, reply) =>
-      withProject(req.params.projectId, reply, async (p) => {
-        await ci.rerunJob(p, Number(req.params.jobId));
-        return reply.code(202).send({ ok: true });
-      }),
-  );
+  app.post("/api/projects/:projectId/ci/runs/:runId/cancel", async (req, reply) => {
+    const params = parseParams(req, RunParams);
+    await ci.cancel(await projectOf(params), params.runId);
+    return reply.code(202).send(ACCEPTED);
+  });
+
+  app.get("/api/projects/:projectId/ci/jobs/:jobId/logs", async (req) => {
+    const params = parseParams(req, JobParams);
+    return ci.jobLog(await projectOf(params), params.jobId);
+  });
+
+  app.post("/api/projects/:projectId/ci/jobs/:jobId/rerun", async (req, reply) => {
+    const params = parseParams(req, JobParams);
+    await ci.rerunJob(await projectOf(params), params.jobId);
+    return reply.code(202).send(ACCEPTED);
+  });
 }
