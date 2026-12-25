@@ -10,6 +10,7 @@ const worktrees = vi.fn();
 const prs = vi.fn();
 const runs = vi.fn();
 const memories = vi.fn();
+const prDetail = vi.fn();
 
 vi.mock("../lib/api.js", () => ({
   ApiError: class ApiError extends Error {
@@ -25,6 +26,7 @@ vi.mock("../lib/api.js", () => ({
     github: {
       prs: (projectId: string) => prs(projectId),
       runs: (projectId: string) => runs(projectId),
+      prDetail: (projectId: string, number: number) => prDetail(projectId, number),
     },
     memory: { list: (projectId: string) => memories(projectId) },
   },
@@ -33,6 +35,7 @@ vi.mock("../lib/api.js", () => ({
 const { applyServerEvent, loadProjectPanels, useChats, usePanels, useProjects } = await import(
   "./index.js"
 );
+const { refreshPr, refreshRuns } = await import("./projectLoads.js");
 
 /** A promise the test settles by hand, so it decides which answer is the slow one. */
 function deferred<T>() {
@@ -62,6 +65,7 @@ beforeEach(() => {
   prs.mockReset().mockImplementation(async (id: string) => rowsOf(id).prs);
   runs.mockReset().mockImplementation(async (id: string) => rowsOf(id).workflowRuns);
   memories.mockReset().mockResolvedValue([]);
+  prDetail.mockReset().mockImplementation(async (id: string) => ({ ...rowsOf(id).prs[0], checks: [id] }));
   usePanels.getState().hydrate({ worktrees: [], diffs: {}, prs: [], workflowRuns: [] });
   useProjects.setState({ activeProjectId: "old" });
 });
@@ -125,6 +129,41 @@ describe("the right panel's rows after a project switch", () => {
     await loadProjectPanels("new");
     await vi.advanceTimersByTimeAsync(1_000);
 
+    expect(shown()).toEqual(rowsOf("new"));
+  });
+});
+
+/** The PR card's poll and the Actions tab's Refresh, which fold single rows in. */
+describe("a row refreshed after a project switch", () => {
+  it("is folded into the project on screen", async () => {
+    await loadProjectPanels("old");
+    await refreshPr("old", 7);
+    runs.mockResolvedValue([{ id: "later-run" }]);
+    await refreshRuns("old");
+    expect(shown().prs).toEqual([{ number: 7, title: "old PR", checks: ["old"] }]);
+    expect(shown().workflowRuns).toEqual([{ id: "later-run" }, { id: "old-run" }]);
+  });
+
+  // Both projects have a PR #7, so the old one's detail used to replace the new one's row.
+  it("does not put the old project's PR over the new one's", async () => {
+    const slow = deferred<unknown>();
+    prDetail.mockReturnValueOnce(slow.promise);
+    const refresh = refreshPr("old", 7);
+    useProjects.setState({ activeProjectId: "new" });
+    await loadProjectPanels("new");
+    slow.resolve({ number: 7, title: "old PR" });
+    await refresh;
+    expect(shown()).toEqual(rowsOf("new"));
+  });
+
+  it("does not add the old project's runs to the new one's", async () => {
+    const slow = deferred<unknown[]>();
+    runs.mockReturnValueOnce(slow.promise);
+    const refresh = refreshRuns("old");
+    useProjects.setState({ activeProjectId: "new" });
+    await loadProjectPanels("new");
+    slow.resolve(rowsOf("old").workflowRuns);
+    await refresh;
     expect(shown()).toEqual(rowsOf("new"));
   });
 });
