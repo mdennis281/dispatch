@@ -1,7 +1,20 @@
-/** The rollup's everyday behaviour. More seeds, late writes and rebuilds: metrics-rollup.long.test.ts. */
+/** The rollup's everyday behaviour. More seeds and rebuilds: metrics-rollup.long.test.ts. */
 import { describe, it, expect } from "vitest";
 import { HOUR_MS, floorHour, rollSpans, rollupFrontier, type RawSpan } from "./metrics-rollup.js";
-import { MIN, NOW, build, db, freshLedgerPerTest, rawSnapshot, rng, seed, snapshot } from "./metrics-rollup.testkit.js";
+import {
+  DAY,
+  MIN,
+  NOW,
+  build,
+  builder,
+  db,
+  freshLedgerPerTest,
+  metrics,
+  rawSnapshot,
+  rng,
+  seed,
+  snapshot,
+} from "./metrics-rollup.testkit.js";
 
 freshLedgerPerTest();
 
@@ -70,5 +83,30 @@ describe("rollups — every read is exactly what the raw rows give", () => {
     // is genuinely in play for every multi-hour window above.
     expect(rollupFrontier(db)).toBe(floorHour(NOW - 60_000));
     expect(snapshot()).toEqual(raw);
+  });
+
+  it("stays exact through late writes into sealed hours, and recovers the rollup", () => {
+    seed(rng(7));
+    build();
+    // A span closing late (its hours were sealed while it was open), a span
+    // imported into the past, an event backfilled into a sealed hour.
+    const open = db.prepare("SELECT span_key AS k FROM metric_span WHERE end_ts IS NULL LIMIT 1").get() as
+      | { k: string }
+      | undefined;
+    expect(open).toBeDefined();
+    metrics.closeSpan(open!.k, NOW - 5 * MIN);
+    metrics.recordSpans([
+      { state: "tool", identifier: "Bash", chatId: "c2", startTs: NOW - 2 * DAY, endTs: NOW - 2 * DAY + 95 * MIN, spanKey: "late" },
+    ]);
+    metrics.record({ ts: NOW - 3 * DAY, category: "tool", identifier: "Edit", chatId: "c1", toolUseId: "late-e" });
+    metrics.flush();
+
+    // Dirty below the frontier: reads refuse the rollup outright…
+    expect(rollupFrontier(db)).toBe(0);
+    expect(snapshot()).toEqual(rawSnapshot());
+    // …until the worker's step recomputes those hours.
+    while (builder.processDirty());
+    expect(rollupFrontier(db)).toBeGreaterThan(0);
+    expect(snapshot()).toEqual(rawSnapshot());
   });
 });
