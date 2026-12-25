@@ -13,14 +13,13 @@ import {
 } from "@dispatch/shared";
 import { get, post, put } from "./http.js";
 
-/* stop the whole app (see routes/shutdown.ts) */
-export const shutdown = () => post<{ ok: boolean; error?: string }>("/api/shutdown");
+/* stop the whole app (see routes/shutdown.ts). A refusal throws, as on every call here. */
+export const shutdown = () => post<void>("/api/shutdown");
 
 /* stop and have the launcher start it again (see routes/shutdown.ts) */
 export const restart = {
   status: () => get<{ supported: boolean; error?: string }>("/api/restart"),
-  request: (resumeAgents: boolean) =>
-    post<{ ok: boolean; error?: string }>("/api/restart", { resumeAgents }),
+  request: (resumeAgents: boolean) => post<void>("/api/restart", { resumeAgents }),
 };
 
 /* in-app release updates (see routes/update.ts) */
@@ -40,10 +39,7 @@ export const update = {
    * card that was clicked showed.
    */
   install: (tag?: string) =>
-    post<{ ok: boolean; tag?: string; version?: string | null; error?: string }>(
-      "/api/update/install",
-      tag ? { tag } : undefined,
-    ),
+    post<{ tag?: string; version?: string | null }>("/api/update/install", tag ? { tag } : undefined),
 };
 
 /* the global pause — see server/src/services/pause.ts */
