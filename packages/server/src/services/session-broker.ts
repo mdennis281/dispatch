@@ -1591,6 +1591,7 @@ export class SessionBroker {
     // screen down, for the same reason.
     session.resumeSessionId = session.sessionId;
     session.startToken = undefined;
+    dropOutbox(session, { usage: this.usage, patchChat: (patch) => this.patchChat(chatId, patch) });
     // Already terminal — nothing to tear down. Never re-run onDone (that would
     // emit a duplicate "Session ended" attention item, e.g. from dispose()).
     if ((session.status === "done" || session.status === "error") && !session.started) {
@@ -1602,7 +1603,6 @@ export class SessionBroker {
     // stopped session's spans have a known end, and an open row would otherwise
     // be truncated back to the last heartbeat by the next boot.
     session.activity.dispose(this.now());
-    dropOutbox(session, { usage: this.usage, patchChat: (patch) => this.patchChat(chatId, patch) });
     this.dequeue(chatId);
 
     if (session.started && session.harnessSession) {

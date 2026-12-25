@@ -105,12 +105,17 @@ export function stopStart(session: LiveSession, deps: StopStartDeps): true {
 
 /**
  * Drop what a chat was still going to send, as its session ends. A runtime that
- * is still opening its conversation has not run what it was given either.
+ * is still opening its conversation, or ended while it was, has not run what it
+ * was given either.
+ *
+ * A session that had already ended keeps its messages for the next start. Not a
+ * clear: a switch to another account and a shutdown both throw the session away.
  */
 export function dropOutbox(session: LiveSession, deps: Pick<StopStartDeps, "usage" | "patchChat">): void {
-  const dropped = [...(session.opening?.sent ?? []), ...session.outbox];
-  session.outbox = [];
-  if (dropped.some((item) => item.command?.kind === "clear")) forgetConversation(session, deps);
+  const cleared = [...(session.opening?.sent ?? []), ...session.outbox].some((item) => item.command?.kind === "clear");
+  const ended = !session.started && (session.status === "done" || session.status === "error");
+  if (cleared || !ended) session.outbox = [];
+  if (cleared) forgetConversation(session, deps);
 }
 
 /**

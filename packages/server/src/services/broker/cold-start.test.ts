@@ -312,7 +312,7 @@ describe("ending a session whose process is still starting", () => {
 /** The transcript has said "Cleared the model's context" by then, so the next message must not resume what it had. */
 describe("Clear context on a chat whose session ends before the runtime has got to it", () => {
   /** A chat that rests on the conversation "old", cleared, with the start that does it held at its first wait. */
-  async function clearing(before: () => unknown = () => {}): Promise<() => void> {
+  async function clearing(before: () => unknown = () => {}, clear = true): Promise<() => void> {
     t = await scriptedBroker({ capabilities: { controlTurns: true } });
     await t.store.updateSettings((s) => ({
       ...s,
@@ -330,7 +330,7 @@ describe("Clear context on a chat whose session ends before the runtime has got 
       return read();
     });
     await before();
-    t.broker.clearContext("c1");
+    if (clear) t.broker.clearContext("c1");
     expect(t.broker.getStatus("c1")).toBe("running");
     return release;
   }
@@ -411,6 +411,56 @@ describe("Clear context on a chat whose session ends before the runtime has got 
     await t.broker.sendMessage("c1", "next");
     await expect.poll(() => t.specs.length).toBe(2);
     expect(t.specs[1]!.resumeSessionId).toBeUndefined();
+  });
+
+  /** The chat has already failed, or ended, by the time its session is stopped. */
+  const failures: [string, () => Promise<void>][] = [
+    ["the start failed", async () => {
+      vi.spyOn(t.broker as unknown as { buildOptions: () => Promise<never> }, "buildOptions").mockRejectedValueOnce(new Error("setup failed"));
+    }],
+    ["the runtime ended while it was opening its conversation", async () => {
+      await expect.poll(() => t.specs.length).toBe(1);
+      await expect.poll(sent).toEqual(["/clear"]);
+      await t.runtime().dispose();
+    }],
+  ];
+  const ends: [string, () => Promise<void>][] = [
+    ["ended by hand", () => t.broker.stop("c1")],
+    ["a switch to another account", async () => {
+      const find = HarnessRegistry.prototype.find;
+      vi.spyOn(HarnessRegistry.prototype, "find").mockImplementation(function (this: HarnessRegistry, kind) {
+        const harness = find.call(this, kind);
+        return harness && { ...harness, transferSession: async () => true };
+      });
+      await t.broker.setSubscription("c1", "two");
+    }],
+    ["Dispatch shutting down", () => t.broker.dispose()],
+  ];
+  it.each(failures.flatMap(([why, fail]) => ends.map(([how, end]) => [why, how, fail, end] as const)))("after %s, by %s", async (_why, how, fail, end) => {
+    const release = await clearing();
+    const failing = fail();
+    release();
+    await failing;
+    await expect.poll(() => ["error", "done"].includes(t.broker.getStatus("c1")!)).toBe(true);
+    const before = t.specs.length;
+    await end();
+    // Nothing polls after a shutdown: it has to be saved by the time that is over.
+    if (how === "Dispatch shutting down") return expect(await saved()).toEqual([undefined, undefined]);
+    await expect.poll(async () => (await saved())[0]).toBeUndefined();
+    await t.broker.sendMessage("c1", "next");
+    await expect.poll(() => t.specs.length).toBe(before + 1);
+    expect(t.specs.at(-1)!.resumeSessionId).toBeUndefined();
+    await expect.poll(sent).toEqual(["next"]);
+  });
+
+  it("changes nothing for a message a failed start left waiting, when there is no clear", async () => {
+    const release = await clearing(() => t.broker.sendMessage("c1", "one"), false);
+    vi.spyOn(t.broker as unknown as { buildOptions: () => Promise<never> }, "buildOptions").mockRejectedValueOnce(new Error("setup failed"));
+    release();
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("error");
+    await t.broker.stop("c1");
+    expect(await resumed()).toBe("old");
+    await expect.poll(sent).toEqual(["one", "next"]);
   });
 
   it("is kept by a start that fails, and runs before the next message", async () => {
@@ -522,6 +572,7 @@ describe("Stop while the chat's process is still starting", () => {
     await t.broker.interrupt("c1");
     await expect.poll(() => t.broker.getStatus("c2")).toBe("running");
     held.release();
+    await expect.poll(() => t.specs.length).toBe(1);
     await settle();
     expect(t.specs).toHaveLength(1);
     expect(sent()).toEqual(["my turn"]);
