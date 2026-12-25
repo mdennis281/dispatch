@@ -2,6 +2,9 @@
  * PluginService — the plugin host's lifecycle: discover, resolve enablement,
  * activate, run, deactivate. See docs/plugins.md → "Lifecycle".
  *
+ * How each of these is done is in `service/`, a module per concern. Here is which
+ * plugin comes up or goes down, and when, and the one object everyone else holds.
+ *
  * Three decisions here are the ones a later change is most likely to undo by
  * accident, so they get their reasons up front:
  *
@@ -32,9 +35,6 @@
  *   consults the plugin's own find-my-way table (`OwnedResources.routes`),
  *   which deactivate empties. See `routes/plugins.ts` for the wildcard.
  */
-import { unwatchFile, watchFile } from "node:fs";
-import { realpath } from "node:fs/promises";
-import { basename, resolve, sep } from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   HttpError,
@@ -42,31 +42,22 @@ import {
   PLUGIN_RECONCILE_BUDGET_MS,
   PLUGIN_SHUTDOWN_BUDGET_MS,
   applySettingsPatch,
-  checkPluginSettings,
   compilePluginSettingsSchema,
-  manifestPathDir,
-  sameSettingsValue,
-  pluginSecretAllowed,
   type ModeConfig,
   type PluginInfo,
   type PluginInstance,
   type PluginLiveChat,
-  type PluginOrigin,
   type PluginShutdownReason,
   type PluginSource,
   type PluginAutoUpdate,
-  DEFAULT_PLUGIN_AUTO_UPDATE,
   type PluginUninstallPreview,
   type PluginUninstallResult,
   type SkillConfig,
   grantedPluginCapabilities,
-  optionalPluginCapabilities,
-  ignoredOptionalCapabilitiesNote,
   type PluginDependencyNode,
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { createRunnerView, dispatchPorts } from "./runner-view.js";
-import { KeyedMutex } from "../store/fsq.js";
 import { recordFault } from "../crash-log.js";
 import type { InstructionFile, PluginContributionSource } from "../services/authored-config.js";
 import {
@@ -78,8 +69,6 @@ import {
   discoverPlugins,
   discoverPluginsAt,
   pluginsRoot,
-  removePlugin,
-  withoutCredentials,
 } from "./manifest.js";
 import { pluginOAuthManifestView, type PluginOAuthManifestView } from "./oauth.js";
 import {
@@ -91,11 +80,15 @@ import { PluginProcessHost, type PluginProcessRunner } from "./processes.js";
 import type { PluginCleanupQueue } from "./cleanup.js";
 import { logger } from "../log.js";
 import { PluginActivator } from "./service/activation.js";
+import { PluginsContributed } from "./service/contributed.js";
 import { PluginDependencies } from "./service/dependencies.js";
-import { describe, PluginLifecycleError, PluginNotFound, PluginSettingsInvalid } from "./service/errors.js";
+import { PluginLifecycleError, PluginNotFound } from "./service/errors.js";
 import { PluginLinks } from "./service/links.js";
-import { statusOf, type PluginRecord } from "./service/record.js";
+import { type PluginRecord } from "./service/record.js";
+import { PluginRows } from "./service/rows.js";
+import { PluginSettingsFile } from "./service/settings.js";
 import { PluginStopper } from "./service/stopping.js";
+import { PluginUninstaller } from "./service/uninstall.js";
 
 export { PluginLifecycleError, PluginNotFound, PluginSettingsInvalid } from "./service/errors.js";
 
@@ -152,15 +145,16 @@ export interface PluginServiceOptions {
   log?: (line: string) => void;
 }
 
-/** How often the shared config.json is polled for the other instance's writes — the secrets watcher's interval. */
-const SETTINGS_WATCH_MS = 2_000;
-
 export class PluginService implements PluginContributionSource {
   private readonly records = new Map<string, PluginRecord>();
   private readonly dependencies = new PluginDependencies(this.records);
   private readonly links: PluginLinks;
   private readonly activator: PluginActivator;
   private readonly stopper: PluginStopper;
+  private readonly settingsFile: PluginSettingsFile;
+  private readonly rows: PluginRows;
+  private readonly contributed = new PluginsContributed(this.records);
+  private readonly uninstaller: PluginUninstaller;
   private readonly configDir: string;
   private readonly shippedRoot: string | undefined;
   private readonly store: Store;
@@ -186,12 +180,6 @@ export class PluginService implements PluginContributionSource {
    */
   private readonly providersSettled: { promise: Promise<void>; resolve: () => void };
   private disposed = false;
-  /**
-   * Serialises every plugin-settings write AND the on-disk reconcile, so the
-   * watcher can never adopt a file read from before a write that is landing.
-   */
-  private readonly settingsLock = new KeyedMutex();
-  private stopSettingsWatch: (() => void) | undefined;
 
   constructor(opts: PluginServiceOptions) {
     let settle!: () => void;
@@ -236,12 +224,19 @@ export class PluginService implements PluginContributionSource {
       log: (line) => this.log(line),
       fault: (kind, err) => this.fault(kind, err),
     });
+    this.settingsFile = new PluginSettingsFile({
+      records: this.records,
+      store: this.store,
+      ctxDeps: this.ctxDeps,
+      log: (line) => this.log(line),
+      fault: (kind, err) => this.fault(kind, err),
+    });
     this.activator = new PluginActivator({
       ctxDeps: this.ctxDeps,
       store: this.store,
       processHost,
       runnerView,
-      writeSettings: (rec, compute) => this.writeSettings(rec, compute),
+      writeSettings: (rec, compute) => this.settingsFile.writeSettings(rec, compute),
       links: this.links,
       stopper: this.stopper,
       cleanups: this.cleanups,
@@ -258,6 +253,23 @@ export class PluginService implements PluginContributionSource {
       reconcileBudgetMs: opts.reconcileBudgetMs ?? PLUGIN_RECONCILE_BUDGET_MS,
       disposed: () => this.disposed,
       log: (line) => this.log(line),
+      fault: (kind, err) => this.fault(kind, err),
+    });
+    this.rows = new PluginRows({
+      dependencies: this.dependencies,
+      cleanups: this.cleanups,
+      ctxDeps: this.ctxDeps,
+    });
+    this.uninstaller = new PluginUninstaller({
+      configDir: this.configDir,
+      records: this.records,
+      store: this.store,
+      dependencies: this.dependencies,
+      starting: (rec) => this.starting(rec),
+      stopper: this.stopper,
+      processHost,
+      cleanups: this.cleanups,
+      ctxDeps: this.ctxDeps,
       fault: (kind, err) => this.fault(kind, err),
     });
   }
@@ -486,7 +498,7 @@ export class PluginService implements PluginContributionSource {
    */
   async dispose(): Promise<void> {
     this.disposed = true;
-    this.stopSettingsWatch?.();
+    this.settingsFile.stopSettingsWatch?.();
     // Nothing more will activate; release anything still waiting on it.
     this.providersSettled.resolve();
     // Joins the pass `installShutdown` already started with the real reason;
@@ -513,78 +525,8 @@ export class PluginService implements PluginContributionSource {
     return pluginOAuthManifestView(rec.manifest);
   }
 
-  /** See `PluginOriginSchema`. A link wins over a recorded source: what is on disk is the author's working tree. */
-  private originOf(rec: PluginRecord): PluginOrigin {
-    if (rec.builtin) return "builtin";
-    if (rec.linked) return "linked";
-    if (rec.source?.type === "git") return "url";
-    if (rec.source?.type === "local") return "local";
-    return "unknown";
-  }
-
   info(rec: PluginRecord): PluginInfo {
-    const m = rec.manifest;
-    const error = rec.phase === "error" ? rec.activationError : rec.phase === "blocked" ? rec.blockedReason : rec.error;
-    const oauthView = m ? pluginOAuthManifestView(m) : undefined;
-    const oauth = oauthView && this.ctxDeps.pluginOAuth ? this.ctxDeps.pluginOAuth.status(rec.id, oauthView) : undefined;
-    const pendingCleanups = this.cleanups?.summary(rec.id);
-    const check = rec.settingsCheck;
-    const settingsErrors = check?.ok ? check.check(rec.settings).map((e) => e.message) : [];
-    const optional = optionalPluginCapabilities(m);
-    const ignoredNote = ignoredOptionalCapabilitiesNote(optional.ignored);
-    const dependencies = this.dependencies.dependencyInfo(rec);
-    const dependents = this.dependencies.resolution.dependents.get(rec.id) ?? [];
-    const provides = Object.entries(m?.provides ?? {}).flatMap(([name, majors]) => majors.map((n) => `${name}@${n}`));
-    const warnings = [
-      ...(ignoredNote ? [ignoredNote] : []),
-      ...rec.contributions.warnings,
-      // Said on the row, because the alternative is a schema that looks enforced and is not.
-      ...(check && !check.ok ? [`settings schema is not enforced (${check.reason}) — saves are stored unchecked`] : []),
-    ];
-    return {
-      id: rec.id,
-      name: m?.name ?? rec.id,
-      ...(m?.version ? { version: m.version } : {}),
-      ...(m?.description ? { description: m.description } : {}),
-      dir: rec.dir,
-      ...(rec.builtin ? { builtin: true } : {}),
-      status: statusOf(rec),
-      ...(error ? { error } : {}),
-      enabled: rec.enabled,
-      ...(rec.needsRestart ? { needsRestart: true } : {}),
-      capabilities: grantedPluginCapabilities(m),
-      ...(optional.granted.length ? { optionalCapabilities: optional.granted } : {}),
-      hasServer: !!m?.server, tools: this.ctxDeps.tools?.list(rec.id),
-      // The ENTRY MODULE's URL, not the directory's: the SPA `import()`s this
-      // string as-is, and the file's name is the manifest's to choose
-      // (`client/main.js` is as valid as `client/index.js`).
-      // Not advertised while the files on disk are newer than the loaded code
-      // (see `filesReplaced`): the loader would import a bundle that 404s.
-      ...(m?.client && !rec.filesReplaced ? { clientUrl: `/plugins/${rec.id}/${basename(m.client)}` } : {}),
-      ...(rec.settingsSchema !== undefined ? { settingsSchema: rec.settingsSchema } : {}),
-      settings: rec.settings,
-      ...(settingsErrors.length ? { settingsErrors } : {}),
-      ...(m?.secrets ? { secrets: m.secrets } : {}),
-      ...(oauth?.length ? { oauth } : {}),
-      ...(warnings.length ? { warnings } : {}),
-      ...(pendingCleanups ? { pendingCleanups } : {}),
-      ...(dependencies.length ? { dependencies } : {}),
-      ...(dependents.length ? { dependents } : {}),
-      ...(provides.length ? { provides } : {}),
-      origin: this.originOf(rec),
-      // Served to every signed-in user and drawn on the row, so a token
-      // someone put in a clone URL (the CLI strips it; a hand-edited config
-      // may not) never leaves the server.
-      ...(rec.source && !rec.linked
-        ? {
-            source:
-              rec.source.type === "git"
-                ? { ...rec.source, url: withoutCredentials(rec.source.url), cloneUrl: withoutCredentials(rec.source.cloneUrl) }
-                : rec.source,
-          }
-        : {}),
-      ...(this.originOf(rec) === "url" ? { autoUpdate: rec.autoUpdate ?? DEFAULT_PLUGIN_AUTO_UPDATE } : {}),
-    };
+    return this.rows.info(rec);
   }
 
   list(): PluginInfo[] {
@@ -603,108 +545,35 @@ export class PluginService implements PluginContributionSource {
 
   /* -------------------------------------------------------- contributions */
 
-  /**
-   * Plugins whose contributions are IN EFFECT: valid, compatible and enabled.
-   * Activation phase is deliberately not consulted — a plugin whose server
-   * module threw still has valid skills, and a contributions-only plugin has
-   * no module to activate. Id order, which is also activation order, so a
-   * name two plugins both claim is resolved the same way everywhere.
-   */
-  private contributing(): PluginRecord[] {
-    return [...this.records.values()]
-      // A blocked plugin is not running, and what it contributes may lean on
-      // the dependency that is missing (a skill telling the agent to use a
-      // backend that is not there) — so it contributes nothing, like one off.
-      .filter((r) => r.manifest && !r.incompatible && r.enabled && r.phase !== "blocked")
-      .sort((a, b) => a.id.localeCompare(b.id));
-  }
-
-  /** Contributed skills, each with the plugin it came from. */
   skills(): Array<{ pluginId: string; skill: SkillConfig }> {
-    return this.contributing().flatMap((r) => r.contributions.skills.map((skill) => ({ pluginId: r.id, skill })));
+    return this.contributed.skills();
   }
 
-  /** Contributed instructions — injected between shipped and global. */
   instructions(): Array<{ pluginId: string; file: InstructionFile }> {
-    return this.contributing().flatMap((r) => r.contributions.instructions.map((file) => ({ pluginId: r.id, file })));
+    return this.contributed.instructions();
   }
 
-  /** Contributed personas. */
   personas(): Array<{ pluginId: string; file: InstructionFile }> {
-    return this.contributing().flatMap((r) => r.contributions.personas.map((file) => ({ pluginId: r.id, file })));
+    return this.contributed.personas();
   }
 
-  /** Contributed modes, scope `plugin`, each stamped with its `pluginId`. */
   modes(): ModeConfig[] {
-    const seen = new Set<string>();
-    const out: ModeConfig[] = [];
-    for (const r of this.contributing()) {
-      for (const m of r.contributions.modes) {
-        if (seen.has(m.id)) continue;
-        seen.add(m.id);
-        out.push(m);
-      }
-    }
-    return out;
+    return this.contributed.modes();
   }
 
-  /**
-   * Every declared MCP server from every VALID plugin — disabled ones too,
-   * with `byDefault: false` — so the catalog can list what a toggle could turn
-   * on. Selection for a session happens in `selectPluginMcpServers`.
-   */
+  /** Of disabled plugins too, switched off, so that the catalog can list them. */
   mcpServers(): PluginMcpDeclaration[] {
-    const out: PluginMcpDeclaration[] = [];
-    for (const r of [...this.records.values()].sort((a, b) => a.id.localeCompare(b.id))) {
-      if (!r.manifest || r.incompatible) continue;
-      for (const decl of r.contributions.mcpServers) {
-        const on = r.enabled && r.phase !== "blocked";
-        out.push({
-          ...decl,
-          byDefault: on,
-          defaultReason: on
-            ? `declared by plugin "${r.id}"`
-            : r.enabled
-              ? `off — plugin "${r.id}" is blocked: ${r.blockedReason ?? "a dependency is missing"}`
-              : `off — plugin "${r.id}" is switched off in Settings → Plugins`,
-        });
-      }
-    }
-    return out;
+    return this.contributed.mcpServers();
+  }
+
+  /** The folder served publicly at `/plugins/<id>/`, or undefined when nothing should be. */
+  clientRoot(id: string): string | undefined {
+    return this.contributed.clientRoot(id);
   }
 
   /** The host API major, for the pane's "built for" text. */
   get apiVersion(): number {
     return PLUGIN_API_VERSION;
-  }
-
-  /**
-   * The absolute directory served publicly at `/plugins/<id>/`, or undefined
-   * when nothing should be: no such plugin, no `client` entry, invalid or
-   * incompatible manifest, or the toggle is off. Deactivation (`setEnabled`
-   * false) therefore also pulls the client bundle, which is the only "undo"
-   * the browser half has — there is no deactivate hook on that side.
-   *
-   * Belt and braces over the schema: `PluginManifestSchema` already refuses a
-   * `client` at the plugin root or beside the server module, but this is the
-   * one place a path becomes a public directory, so it re-checks that the
-   * resolved directory is strictly INSIDE the plugin dir and not the dir
-   * itself. A manifest that somehow got past validation (hand-edited after
-   * `load()`, a future schema relaxation) still cannot publish `plugin.yaml`.
-   */
-  clientRoot(id: string): string | undefined {
-    const rec = this.records.get(id);
-    const client = rec?.manifest?.client;
-    if (!rec || !client || !rec.enabled || rec.incompatible) return undefined;
-    // Installed (or toggled on) since boot and never activated: its server
-    // half is not running, so its client half has nothing to talk to.
-    if (rec.needsRestart && rec.phase !== "active") return undefined;
-    if (rec.phase === "blocked") return undefined;
-    if (rec.filesReplaced) return undefined;
-    const base = resolve(rec.dir);
-    const dir = resolve(base, manifestPathDir(client));
-    if (dir === base || !dir.startsWith(base + sep)) return undefined;
-    return dir;
   }
 
   /* ----------------------------------------------------------- mutations */
@@ -777,7 +646,7 @@ export class PluginService implements PluginContributionSource {
   async setSettings(id: string, settings: Record<string, unknown>): Promise<PluginInfo> {
     const rec = this.records.get(id);
     if (!rec) throw new PluginNotFound(id);
-    await this.writeSettings(rec, () => settings);
+    await this.settingsFile.writeSettings(rec, () => settings);
     return this.info(rec);
   }
 
@@ -789,89 +658,18 @@ export class PluginService implements PluginContributionSource {
   async patchSettings(id: string, patch: Record<string, unknown>): Promise<PluginInfo> {
     const rec = this.records.get(id);
     if (!rec) throw new PluginNotFound(id);
-    await this.writeSettings(rec, (stored) => applySettingsPatch(stored, patch));
+    await this.settingsFile.writeSettings(rec, (stored) => applySettingsPatch(stored, patch));
     return this.info(rec);
   }
 
-  /**
-   * The one settings write path. `compute` runs against what is ON DISK under
-   * the store's lock — not this instance's cached copy, which may predate a
-   * write the other instance made — and the schema is enforced against that.
-   */
-  private async writeSettings(
-    rec: PluginRecord,
-    compute: (stored: Record<string, unknown>) => Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    return this.settingsLock.run("settings", async () => {
-      // `ctx.settings.set` is bound to the record it was activated with and
-      // outlives an uninstall: a fetch in flight when the owner removes the
-      // plugin with "also delete its data" resolves, calls `set`, and would
-      // write the purged entry back — for a reinstall to pick up. Disabled or
-      // deactivated is harmless (same record); gone is not.
-      if (this.records.get(rec.id) !== rec) throw new PluginNotFound(rec.id);
-      let next: Record<string, unknown> = {};
-      await this.store.updateSettings((current) => {
-        const stored = current.plugins?.[rec.id]?.settings ?? {};
-        next = compute(stored);
-        const { refused } = checkPluginSettings(rec.settingsCheck, stored, next);
-        if (refused.length) throw new PluginSettingsInvalid(rec.id, refused);
-        if (sameSettingsValue(stored, next)) return null;
-        return { ...current, plugins: { ...current.plugins, [rec.id]: { ...current.plugins?.[rec.id], settings: next } } };
-      });
-      this.adoptSettings(rec, next);
-      return next;
-    });
+  /** Adopt what the other instance wrote to config.json. */
+  reconcileSettings(): Promise<void> {
+    return this.settingsFile.reconcileSettings();
   }
 
-  /**
-   * Take `next` as the plugin's settings and tell everyone — its `onChange`
-   * listeners and every client (`plugin-settings`). A no-op when nothing
-   * changed, which is also what stops a listener that writes back the same
-   * value from looping.
-   */
-  private adoptSettings(rec: PluginRecord, next: Record<string, unknown>): void {
-    if (sameSettingsValue(rec.settings, next)) return;
-    rec.settings = next;
-    for (const fn of rec.owned?.settingsListeners ?? []) {
-      try {
-        fn(next);
-      } catch (err) {
-        this.fault(`plugin "${rec.id}" settings listener threw`, err);
-      }
-    }
-    this.ctxDeps.bus.publish({ type: "plugin-settings", plugin: rec.id, settings: next });
-  }
-
-  /**
-   * Re-read every plugin's settings from config.json and adopt what changed.
-   * Both instances share config/, and each caches settings for the
-   * synchronous `ctx.settings.get()`; without this, a host list the dev
-   * instance's plugin stored stayed invisible to the stable one until it
-   * restarted.
-   */
-  async reconcileSettings(): Promise<void> {
-    await this.settingsLock.run("settings", async () => {
-      const entries = (await this.store.getSettings()).plugins ?? {};
-      for (const rec of this.records.values()) this.adoptSettings(rec, entries[rec.id]?.settings ?? {});
-    });
-  }
-
-  /**
-   * Poll config.json for the other instance's writes (`watchFile`, as the
-   * secret store does: the file is replaced by rename on every save, which
-   * `fs.watch` loses track of on Windows). Stopped by `dispose()`.
-   */
+  /** Do so whenever that file changes, until `dispose()`. */
   watchSettings(): void {
-    if (this.stopSettingsWatch) return;
-    const file = this.store.settingsFilePath();
-    const onChange = () => {
-      void this.reconcileSettings().catch((err: unknown) => this.log(`[dispatch] plugin settings reload failed: ${describe(err)}`));
-    };
-    watchFile(file, { interval: SETTINGS_WATCH_MS, persistent: false }, onChange);
-    this.stopSettingsWatch = () => {
-      unwatchFile(file, onChange);
-      this.stopSettingsWatch = undefined;
-    };
+    this.settingsFile.watchSettings();
   }
 
   /**
@@ -935,179 +733,13 @@ export class PluginService implements PluginContributionSource {
 
   /* ----------------------------------------------------------- uninstall */
 
-  private uninstallable(id: string): PluginRecord {
-    const rec = this.records.get(id);
-    if (!rec) throw new PluginNotFound(id);
-    if (rec.builtin) throw new PluginLifecycleError(`"${id}" is built into Dispatch — switch it off instead`, 409);
-    return rec;
+  /** Exactly what `uninstall` would remove. */
+  uninstallPreview(id: string): Promise<PluginUninstallPreview> {
+    return this.uninstaller.uninstallPreview(id);
   }
 
-  /**
-   * Exactly what `uninstall` would remove, so the confirm dialog can name it
-   * instead of saying "and its data". kv rows and OAuth tokens are counted in
-   * THIS instance's database; the other instance (stable vs dev) has its own.
-   */
-  async uninstallPreview(id: string): Promise<PluginUninstallPreview> {
-    const rec = this.uninstallable(id);
-    const entry = (await this.store.getSettings()).plugins?.[id];
-    const db = this.store.stateDb;
-    const kvKeys = (db.prepare("SELECT COUNT(*) AS n FROM plugin_kv WHERE plugin = ?").get(id) as { n: number }).n;
-    const sharedKeys = this.ctxDeps.sharedState?.count(id) ?? 0;
-    const oauth = (
-      db.prepare("SELECT name FROM plugin_oauth_token WHERE plugin = ? ORDER BY name").all(id) as Array<{ name: string }>
-    ).map((r) => r.name);
-    // Secrets are named by the manifest and live in the GLOBAL store, where
-    // nothing records who wrote them. One that another installed plugin also
-    // lists is kept: deleting it would break that plugin, and the owner asked
-    // to remove this one. A prefix entry names nothing by itself, so it is
-    // expanded against what is stored — the keys `ctx.secrets.set` minted.
-    const stored = (await this.ctxDeps.secrets.list()).filter((s) => s.scope === "global").map((s) => s.name);
-    const declared = rec.manifest?.secrets ?? [];
-    const exact = declared.filter((n) => !n.endsWith("*"));
-    const minted = stored.filter((n) => !exact.includes(n) && pluginSecretAllowed(declared, n));
-    const secrets: string[] = [];
-    const sharedSecrets: PluginUninstallPreview["data"]["sharedSecrets"] = [];
-    for (const name of [...exact.filter((n) => stored.includes(n)), ...minted]) {
-      const alsoUsedBy = [...this.records.values()]
-        .filter((r) => r.id !== id && pluginSecretAllowed(r.manifest?.secrets, name))
-        .map((r) => r.id);
-      if (alsoUsedBy.length) sharedSecrets.push({ name, alsoUsedBy });
-      else secrets.push(name);
-    }
-    const linkTarget = rec.linked ? await realpath(rec.dir).catch(() => undefined) : undefined;
-    return {
-      id,
-      name: rec.manifest?.name ?? id,
-      origin: this.originOf(rec),
-      dir: rec.dir,
-      removes: rec.linked ? "link" : "directory",
-      ...(linkTarget ? { linkTarget } : {}),
-      active: rec.phase === "active",
-      hasClient: !!rec.manifest?.client,
-      // Named up front, so the dialog can say why Uninstall is refused before
-      // the owner clicks it rather than after.
-      usedBy: this.dependencies.dependentsOf(id).map((r) => r.id),
-      data: {
-        settings: entry?.enabled !== undefined || Object.keys(entry?.settings ?? {}).length > 0,
-        kvKeys,
-        // Shared with the other instance: purging removes them for both. Only
-        // said when there are some, like a box nobody needs to read otherwise.
-        ...(sharedKeys ? { sharedKeys } : {}),
-        secrets,
-        sharedSecrets,
-        oauth,
-      },
-    };
-  }
-
-  /**
-   * Remove a plugin: deactivate it in place (the teardown a toggle-off runs —
-   * routes, listeners and processes go, and its contributions vanish with the
-   * record), then delete its directory, or only the link for a linked one.
-   * The recorded source always goes. With `purge`, so does everything keyed
-   * by its id outside the directory: the config entry, this instance's kv
-   * rows and OAuth tokens, and the secrets it alone listed.
-   *
-   * Without `purge` the toggle and settings stay, so reinstalling the same id
-   * picks up where it left off.
-   */
-  async uninstall(id: string, opts: { purge?: boolean } = {}): Promise<PluginUninstallResult> {
-    const rec = this.uninstallable(id);
-    if (rec.phase === "activating") {
-      throw new PluginLifecycleError(`"${id}" is still activating — try again in a moment`, 409);
-    }
-    if (this.starting(rec)) {
-      // `pending` at boot: removing it now runs none of its hooks, so an
-      // uninstall that should have destroyed what it made would leave it.
-      throw new PluginLifecycleError(`"${id}" is still starting — try again in a moment`, 409);
-    }
-    const users = this.dependencies.dependentsOf(id);
-    if (users.length) {
-      // Never a cascade: uninstalling what depends on it would run THEIR
-      // uninstall hooks (proxmox-terminal's destroys every container it made)
-      // as a side effect of removing something else.
-      const names = users.map((r) => `"${r.id}"`).join(", ");
-      throw new PluginLifecycleError(
-        `"${id}" is used by ${names} — uninstall ${users.length === 1 ? "it" : "them"} first, or switch "${id}" off instead`,
-        409,
-      );
-    }
-    const preview = await this.uninstallPreview(id);
-    const wasRunning = rec.phase === "active" || rec.phase === "error";
-    // Down BEFORE the files go: a process it started may hold its directory
-    // open (Windows refuses to delete a process's cwd), and a `pending` record
-    // must not be picked up by an `activateAll` still walking its snapshot.
-    if (wasRunning || rec.phase === "pending") await this.stopper.deactivateOne(rec, "uninstall");
-    rec.phase = "inactive";
-    this.processHost?.unregister(id);
-    try {
-      await removePlugin(this.configDir, id);
-    } catch (err) {
-      throw new PluginLifecycleError(`could not remove ${rec.dir}: ${describe(err)}`, 500);
-    }
-    this.records.delete(id);
-    this.dependencies.resolve();
-    // SSH key grants go on EVERY uninstall, purge or not. Settings and secrets
-    // stay so a reinstall picks up where it left off; a credential stays with
-    // the code it was handed to, and whatever is installed under this id next
-    // must be granted it again by the owner. Re-granting is one click.
-    await this.ctxDeps.ssh?.pluginRemoved(id).catch((err) => {
-      this.fault(`plugin "${id}" uninstall: its SSH key grants were not removed`, err);
-    });
-    // Whatever it never managed to clean up is past saving: the code that
-    // could run those hooks is gone, and a row nobody can retry would sit on
-    // nothing forever. Its `onShutdown("uninstall")` above was the last word.
-    this.cleanups?.dropPlugin(id);
-    await this.store.updateSettings((current) => {
-      const plugins = { ...current.plugins };
-      if (opts.purge) {
-        delete plugins[id];
-      } else if (plugins[id]) {
-        const { source: _dropped, ...rest } = plugins[id]!;
-        if (Object.keys(rest).length) plugins[id] = rest;
-        else delete plugins[id];
-      }
-      return { ...current, plugins };
-    });
-    let purged: PluginUninstallResult["purged"];
-    if (opts.purge) {
-      const db = this.store.stateDb;
-      db.prepare("DELETE FROM plugin_kv WHERE plugin = ?").run(id);
-      db.prepare("DELETE FROM plugin_oauth_token WHERE plugin = ?").run(id);
-      try {
-        this.ctxDeps.sharedState?.purge(id);
-      } catch (err) {
-        this.fault(`plugin "${id}" uninstall: its shared state was not deleted`, err);
-      }
-      const deleted: string[] = [];
-      for (const name of preview.data.secrets) {
-        try {
-          await this.ctxDeps.secrets.delete({ scope: "global", name });
-          deleted.push(name);
-        } catch (err) {
-          this.fault(`plugin "${id}" uninstall: secret ${name} was not deleted`, err);
-        }
-      }
-      purged = {
-        settings: preview.data.settings,
-        kvKeys: preview.data.kvKeys,
-        ...(preview.data.sharedKeys !== undefined ? { sharedKeys: preview.data.sharedKeys } : {}),
-        secrets: deleted,
-        oauth: preview.data.oauth,
-      };
-    }
-    // The server half is gone. The browser half is not: a bundle an open tab
-    // already imported has no unload hook (the same limit a toggle-off has),
-    // so it lingers there until the tab reloads.
-    const clientLoaded = preview.hasClient && rec.enabled && wasRunning;
-    return {
-      id,
-      removed: preview.removes,
-      deactivated: wasRunning,
-      needsRestart: clientLoaded,
-      ...(clientLoaded ? { note: "Its browser code stays loaded in tabs that are already open until they reload." } : {}),
-      ...(purged ? { purged } : {}),
-    };
+  uninstall(id: string, opts: { purge?: boolean } = {}): Promise<PluginUninstallResult> {
+    return this.uninstaller.uninstall(id, opts);
   }
 
   /* ------------------------------------------------------------- routing */

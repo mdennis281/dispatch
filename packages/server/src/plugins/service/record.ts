@@ -5,6 +5,7 @@ import type {
   PluginExportFactory,
   PluginManifest,
   PluginModule,
+  PluginOrigin,
   PluginSource,
   PluginStatus,
 } from "@dispatch/shared";
@@ -96,4 +97,13 @@ export function statusOf(rec: PluginRecord): PluginStatus {
   // `pending` at boot is a window of milliseconds; `pending` after a toggle
   // is the restart-required state, and `needsRestart` says which.
   return rec.needsRestart ? "disabled" : "active";
+}
+
+/** See `PluginOriginSchema`. A link wins over a recorded source: what is on disk is the author's working tree. */
+export function originOf(rec: PluginRecord): PluginOrigin {
+  if (rec.builtin) return "builtin";
+  if (rec.linked) return "linked";
+  if (rec.source?.type === "git") return "url";
+  if (rec.source?.type === "local") return "local";
+  return "unknown";
 }
