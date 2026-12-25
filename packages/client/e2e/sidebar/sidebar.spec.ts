@@ -86,7 +86,7 @@ scenario("folding", "folding and unfolding a branch", {}, async (rig) => {
   });
   await rig.step("open the worker", () => rig.row(BRAVO_WORKER).click());
   await rig.step("unfold a branch once more", () => rig.useTray(ALPHA, /^Show/));
-  await rig.step("it starts working: in the other queue its row begins folded", () => rig.status(ALPHA, "running"));
+  await rig.step("it starts working: in the other queue its row is still unfolded", () => rig.status(ALPHA, "running"));
 });
 
 scenario("statuses", "what moves a chat from one queue to the next", {}, async (rig) => {
@@ -125,7 +125,15 @@ scenario("statuses", "what moves a chat from one queue to the next", {}, async (
     await expect(rig.page.getByRole("textbox", { name: "Rename chat" })).toBeFocused();
     await rig.page.keyboard.type("Half a na");
   });
-  await rig.step("it starts working under them: the edit is gone with the row", () => rig.status(KILO, "running"));
+  await rig.step("it starts working under them: the row moves up and the edit goes on", () => rig.status(KILO, "running"));
+  await rig.step("they type on, and it finishes: the row moves back down", async () => {
+    await rig.page.keyboard.type("me");
+    rig.status(KILO, "idle");
+  });
+  await rig.step("they save it", async () => {
+    await rig.page.keyboard.type("!");
+    await rig.page.keyboard.press("Enter");
+  });
 });
 
 /* --------------------------------------------------------- what is folded */
@@ -167,8 +175,7 @@ scenario("review-round", "a pull request through two rounds of review", {}, asyn
   });
   await rig.step("fold control of a review", () => rig.rail.getByRole("button", { name: "Show all — 1 chat" }).click());
   await rig.step("and it is done", () => rig.status("chat_review_helper", "idle"));
-  await rig.step("unfold again: it changed queue on the way", () => rig.useTray(DELTA, /^Show 2 reviews/));
-  await rig.step("open the first round", () => rig.rail.getByTestId("review-row").filter({ hasText: "5 comments" }).click());
+  await rig.step("still unfolded after changing queue: open the first round", () => rig.rail.getByTestId("review-row").filter({ hasText: "5 comments" }).click());
 });
 
 scenario("spawned", "chats another chat started", {}, async (rig) => {
