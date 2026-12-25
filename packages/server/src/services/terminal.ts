@@ -159,6 +159,8 @@ export class TerminalService {
   private readonly archived = new Map<string, TerminalRecord>();
   /** In-flight tree-kills, so {@link reap} can prove the trees actually went. */
   private readonly pendingKills = new Set<Promise<unknown>>();
+  /** Shells killed but not archived yet, so {@link purge} can stop that. */
+  private readonly closing = new Set<Terminal>();
 
   constructor(opts: TerminalServiceOptions) {
     this.bus = opts.bus;
@@ -670,7 +672,8 @@ export class TerminalService {
     // they are the interesting ones, since they are what it said on the way
     // out.
     const killed = this.killProc(term);
-    this.trackKill(killed.then(() => this.transcripts.archiveOnClose(term)));
+    this.closing.add(term);
+    this.trackKill(killed.then(() => this.transcripts.archiveOnClose(term)).finally(() => this.closing.delete(term)));
     this.bus.publish({ type: "terminal-closed", terminalId: term.id, chatId: term.chatId });
     return killed;
   }
@@ -678,6 +681,9 @@ export class TerminalService {
   /** Forget a shell AND its transcript outright (an explicit "delete this"). */
   async purge(terminalId: string): Promise<void> {
     this.kill(terminalId);
+    // The kill archives the shell once its processes are gone, which is after the
+    // delete below: without this the row and its last output came back.
+    for (const term of this.closing) if (term.id === terminalId) term.purged = true;
     this.archived.delete(terminalId);
     await this.store?.deleteTerminalRecord(terminalId).catch(flushLog.fallback(null, "terminal record not deleted", { terminalId }));
   }

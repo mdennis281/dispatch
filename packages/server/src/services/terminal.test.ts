@@ -896,6 +896,31 @@ describe("TerminalService — durable roster and transcripts", () => {
     expect(await store.listTerminalRecords()).toEqual([]);
   });
 
+  // The kill archives a shell only once its processes are gone, which is after the
+  // purge has deleted the record: the row and its last output came back.
+  it.each([
+    ["an open shell", false],
+    ["a shell whose processes are still being killed", true],
+  ])("purging %s forgets it for good", async (_which, closedFirst) => {
+    let processesGone!: () => void;
+    const dying = new Promise<void>((r) => (processesGone = r));
+    const { svc, shells } = makeService({ store, killTree: vi.fn().mockReturnValue(dying) });
+    await svc.run({ chatId: "c1", name: "build", command: "printout hi", cwd: "C:\\repo" });
+    await svc.flush();
+    const { logId } = (await store.listTerminalRecords())[0]!;
+    shells[0]!.pid = 42;
+
+    if (closedFirst) svc.kill("c1::build");
+    await svc.purge("c1::build");
+    shells[0]!.stdout.emit("data", Buffer.from("last words\n"));
+    processesGone();
+    await svc.flush();
+
+    expect(svc.catalog({ scope: "chat", chatId: "c1" })).toEqual([]);
+    expect(await store.listTerminalRecords()).toEqual([]);
+    expect(await store.readTerminalLines(logId)).toEqual([]);
+  });
+
   it("records output it could not write, once however long the disk stays full, and keeps the row", async () => {
     resetLoggingForTest();
     const logs = captureLogs({ level: "warn" });

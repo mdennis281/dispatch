@@ -369,11 +369,11 @@ closing terminals: and forgetting it
   reconcile(): list = undefined
   run "build": spawn save <live> started <live busy> interval:1000000000 unref $ timer:600000 command probe
   shell1 finishes with 0: clear ended <live> = exit 0 notice
-  purge("c1::main"): tree-kill <closed> delete kill <exited> append = undefined save
+  purge("c1::main"): tree-kill <closed> delete kill <exited> = undefined
   purge("c1::old"): delete = undefined
   purge("nobody"): delete = undefined
   flush(): = undefined
-  catalog({"scope":"all"}): = 2 of them
+  catalog({"scope":"all"}): = 1 of them
   dispose(): clear = undefined
 
 closing terminals: everything, waiting for it
