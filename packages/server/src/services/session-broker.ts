@@ -157,7 +157,7 @@ import {
   SELF_GATED_TOOLS,
 } from "./broker/cards.js";
 import { CardRequests } from "./broker/card-requests.js";
-import { beginOpening, dropOutbox, runtimeEnded, showsOpen, stopStart, type StopStartDeps } from "./broker/cold-start.js";
+import { beginOpening, dropOutbox, noteEvent, noteSent, runtimeEnded, stopStart, type StopStartDeps } from "./broker/cold-start.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
@@ -2402,7 +2402,7 @@ export class SessionBroker {
           effort: session.effort,
         });
       }
-      session.opening?.sent.push(...session.outbox);
+      noteSent(session);
       session.outbox = [];
     }
   }
@@ -2946,7 +2946,7 @@ export class SessionBroker {
 
   /** Neutral provider events → Dispatch's persisted transcript and live wire. */
   private async handleHarnessEvent(session: LiveSession, event: HarnessEvent): Promise<void> {
-    if (showsOpen(event)) session.opening = undefined;
+    noteEvent(session, event);
     const base = {
       id: this.genId(),
       chatId: session.chatId,

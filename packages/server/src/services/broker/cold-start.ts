@@ -30,17 +30,28 @@ export interface StopStartDeps {
 export function beginOpening(session: LiveSession): void {
   const { resumeSessionId, forkAtUuid, fork } = session;
   session.opening = { resumeSessionId, forkAtUuid, fork, sent: [] };
+  session.clearing = false;
   session.resumeSessionId = undefined;
   session.forkAtUuid = undefined;
   session.fork = false;
 }
 
+/** The outbox has gone to the runtime. */
+export function noteSent(session: LiveSession): void {
+  session.opening?.sent.push(...session.outbox);
+  if (session.outbox.some((item) => item.command?.kind === "clear")) session.clearing = true;
+}
+
 /**
- * Whether an event shows that the conversation is open. Goose reports usage while
- * it reloads one, and Claude fails the turn when it cannot open one, then exits.
+ * What an event says about the conversation. That it is open: but Goose reports
+ * usage while it reloads one, and Claude fails the turn when it cannot open one,
+ * then exits. And that a clear is done: it is a turn of its own, right after the
+ * one it waited for, and Claude reports the new conversation's id within it.
  */
-export function showsOpen(event: HarnessEvent): boolean {
-  return event.type !== "usage" && event.type !== "notice" && !(event.type === "turn-end" && !event.ok);
+export function noteEvent(session: LiveSession, event: HarnessEvent): void {
+  if (event.type === "turn-end") session.clearing = false;
+  const showsOpen = event.type !== "usage" && event.type !== "notice" && !(event.type === "turn-end" && !event.ok);
+  if (showsOpen) session.opening = undefined;
 }
 
 /**
@@ -61,6 +72,8 @@ export function runtimeEnded(session: LiveSession, deps: StopStartDeps, err?: un
     return tell(session, deps, "warn", GONE);
   }
   if (!opening) {
+    if (session.stopping) return; // `stop` and `fork` have said what comes next.
+    if (session.clearing) return forgetConversation(session, deps);
     session.resumeSessionId = session.sessionId;
     return;
   }

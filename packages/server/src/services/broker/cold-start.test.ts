@@ -430,6 +430,74 @@ describe("a runtime that dies by itself", () => {
     expect(t.specs[1]!.resumeSessionId).toBeUndefined();
   });
 
+  describe("with a cleared context handed to it", () => {
+    const id = async () => (await t.store.getChat("c1"))!.sessionId;
+    /** Claude and Goose take a clear as a turn of its own. Their runtime has "s1" open and is answering "one". */
+    async function answering(): Promise<void> {
+      t = await scriptedBroker({ capabilities: { controlTurns: true } });
+      t.broker.resume(await t.store.saveChat({
+        id: "c1", projectId: "p1", title: "Untitled", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+        sessionId: "s1", worktrees: [], prs: [], createdAt: 1,
+      } as unknown as Chat));
+      await t.broker.sendMessage("c1", "one");
+      await expect.poll(() => t.specs.length).toBe(1);
+      t.runtime().emit(init);
+      await expect.poll(async () => (await t.rows("c1")).some((r) => r.kind === "system")).toBe(true);
+    }
+    async function clear(): Promise<void> {
+      t.broker.clearContext("c1");
+      await expect.poll(sent).toContain("/clear");
+    }
+
+    it("that it had not got to, behind an answer: the next message starts a new conversation", async () => {
+      await answering();
+      await clear();
+      t.runtime().die(crash);
+      expect(await next()).toMatchObject({ resumeSessionId: undefined });
+      await expect.poll(id).toBeUndefined();
+
+      // That clear is done with: the new conversation outlives a crash like any other.
+      t.runtime().emit({ ...init, sessionId: "s2" });
+      await expect.poll(id).toBe("s2");
+      t.runtime().die(crash);
+      await expect.poll(() => t.broker.getStatus("c1")).toBe("error");
+      await t.broker.sendMessage("c1", "three");
+      await expect.poll(() => t.specs.length).toBe(3);
+      expect(t.specs[2]!.resumeSessionId).toBe("s2");
+    });
+
+    it("that it had not finished, on a chat at rest: the same", async () => {
+      await answering();
+      await t.finish("c1");
+      await clear();
+      t.runtime().die(crash);
+      expect(await next()).toMatchObject({ resumeSessionId: undefined });
+    });
+
+    it("that it had not finished, just after opening the conversation: the same", async () => {
+      t = await scriptedBroker({ capabilities: { controlTurns: true } });
+      t.broker.resume(await t.store.saveChat({
+        id: "c1", projectId: "p1", title: "Untitled", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+        sessionId: "s1", worktrees: [], prs: [], createdAt: 1,
+      } as unknown as Chat));
+      await clear();
+      t.runtime().emit(init);
+      await expect.poll(async () => (await t.rows("c1")).some((r) => r.kind === "system")).toBe(true);
+      t.runtime().die(crash);
+      expect(await next()).toMatchObject({ resumeSessionId: undefined });
+    });
+
+    // Claude moves to a new conversation, and says so within the clear's own turn. Goose empties the one it has.
+    it.each([["Claude", "s2", [{ ...init, sessionId: "s2" }]], ["Goose", "s1", []]] as const)("that it had carried out (%s): the next message goes on from there", async (_who, now, events) => {
+      await answering();
+      await t.finish("c1");
+      await clear();
+      await t.finish("c1", ...events);
+      t.runtime().die(crash);
+      expect(await next()).toMatchObject({ resumeSessionId: now });
+    });
+  });
+
   // The way out when a conversation can never be opened again: without it every message would fail.
   it("before it ran a cleared context: the next message starts a new conversation", async () => {
     await sentOne();
