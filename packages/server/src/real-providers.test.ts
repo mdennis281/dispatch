@@ -1,11 +1,27 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { exec, execFile, execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { execa } from "execa";
 import { HarnessRegistry } from "./harness/index.js";
 import { defaultRegistry } from "./harness/default-registry.js";
 import { QuietRegistry } from "./harness/registry.testkit.js";
 import { allowRealProviders, takeReached } from "./real-providers.testkit.js";
+
+/** A folder with a `claude` this platform finds by that name, and which says so if it ever runs. */
+let shims: string;
+beforeAll(async () => {
+  shims = await mkdtemp(join(tmpdir(), "cm shims-"));
+  const ran = join(shims, "ran");
+  await writeFile(join(shims, "claude.cmd"), `@echo ran> "${ran}"\r\n`);
+  await writeFile(join(shims, "claude"), `#!/bin/sh\necho ran > "${ran}"\n`, { mode: 0o755 });
+});
+afterAll(async () => {
+  await rm(shims, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+});
 
 // Each case trips the wire on purpose, so it takes what it caught.
 const caught = () => takeReached().map((e) => e.message);
@@ -21,10 +37,32 @@ it("catches a provider CLI however it is started, and starts nothing", async () 
   expect(() => execFileSync("codex", ["--version"])).toThrow(/ENOENT/);
   expect(caught()).toEqual([
     "started codex app-server",
-    "started claude.exe auth status",
+    "started claude auth status",
     "started claude -p name this chat",
     "started codex --version",
   ]);
+});
+
+it("catches one that is started through a shell, as an npm shim is on Windows", async () => {
+  const env = { PATH: shims, Path: shims };
+  await execa("claude", ["-p", "name this chat"], { reject: false, env });
+  await execa(join(shims, "claude.cmd"), ["-p", "name this chat"], { reject: false });
+  await execa("claude", ["auth", "status"], { reject: false, env: { PATH: "", Path: "" } });
+  await new Promise((done) => exec("claude auth status", { env: { ...process.env, ...env } }, done));
+  await new Promise((done) => exec(`"${join(shims, "claude")}" -p hi`, done));
+  expect(existsSync(join(shims, "ran"))).toBe(false);
+  expect(caught()).toEqual([
+    "started claude -p name this chat",
+    "started claude -p name this chat",
+    "started claude auth status",
+    "started claude auth status",
+    "started claude -p hi",
+  ]);
+});
+
+it("leaves a shell alone that only mentions one", async () => {
+  const { stdout } = await promisify(exec)("echo claude");
+  expect(stdout.trim()).toBe("claude");
 });
 
 it("catches a call to a model API", async () => {
@@ -53,7 +91,7 @@ it("gives an app a quiet registry when the test names none", async () => {
 it("steps aside for a suite that is about the real thing", async () => {
   allowRealProviders();
   expect(process.env.DISPATCH_CLAUDE_PATH).toBeUndefined();
-  // A name no machine has, spelled so that the wire would have caught it.
-  await execa(join("no", "such", "claude"), { reject: false });
+  await execa("claude", ["-p", "hi"], { env: { PATH: shims, Path: shims } });
+  expect(existsSync(join(shims, "ran"))).toBe(true);
   expect(caught()).toEqual([]);
 });

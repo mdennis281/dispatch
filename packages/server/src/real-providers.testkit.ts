@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 const CLI = /^(claude|codex|goose)(\.(exe|cmd|ps1))?$/i;
+const SHELL = /^(cmd|sh|bash|zsh|pwsh|powershell)(\.exe)?$/i;
 const MODEL_API = /(^|\.)(anthropic|openai|chatgpt)\.com$/;
 
 /**
@@ -44,15 +45,32 @@ export function allowRealProviders(): void {
   for (const name of Object.keys(PATH_VARS)) delete process.env[name];
 }
 
+/**
+ * What is really being started: the program and the words after it. `exec()`,
+ * `shell: true` and, on Windows, execa for an npm shim or a name it cannot find
+ * all start a shell and hand it the command as one string.
+ */
+function commandOf(file: string, args: string[]): { program: string; rest: string } {
+  const at = SHELL.test(basename(file)) ? args.findIndex((a) => /^[/-]c$/i.test(a)) : -1;
+  if (at === -1) return { program: file, rest: args.join(" ") };
+  // `cmd /s` drops the outer pair of quotes; `^` is its escape character.
+  const line = (args[at + 1] ?? "").replace(/^"(.*)"$/s, "$1");
+  const [word = "", quoted, bare] = /^\s*(?:"([^"]+)"|((?:\^.|[^\s"^])+))/.exec(line) ?? [];
+  const plain = (text: string) => text.replace(/\^(.)/g, "$1");
+  return { program: plain(quoted ?? bare ?? ""), rest: plain(line.slice(word.length)).replaceAll('"', "").trim() };
+}
+
 /** The file to start in place of `file`: itself, or nothing that exists. */
 function checked(file: unknown, args: unknown): unknown {
-  if (allowed || typeof file !== "string" || !CLI.test(basename(file))) return file;
-  const list = Array.isArray(args) ? args.map(String) : [];
+  if (allowed || typeof file !== "string") return file;
+  const { program, rest } = commandOf(file, Array.isArray(args) ? args.map(String) : []);
+  const name = basename(program);
+  if (!CLI.test(name)) return file;
   // Asking NOWHERE for a version starts nothing and is how an adapter begins.
-  if (dirname(file) !== NOWHERE || !list.includes("--version")) {
-    reached.push(new Error(`started ${[basename(file), ...list].join(" ").slice(0, 120)}`));
+  if (dirname(program) !== NOWHERE || !rest.includes("--version")) {
+    reached.push(new Error(`started ${name.replace(/\.\w+$/, "")} ${rest}`.trim().slice(0, 120)));
   }
-  return join(NOWHERE, basename(file));
+  return join(NOWHERE, name);
 }
 
 export function installTripwire(): void {
