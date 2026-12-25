@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, GitBranch, SquareTerminal } from "lucide-react";
-import type { RunnerInstance, SubApp } from "@dispatch/shared";
+import type { RunnerRow, SubApp } from "@dispatch/shared";
 import { useRunners } from "../../stores/runners.js";
 import { cn } from "../../lib/cn.js";
 import { relTimeShort } from "../../lib/format.js";
@@ -12,13 +12,13 @@ import { StatusDot } from "../ui/StatusDot.js";
 import { RunnerTranscript } from "./RunnerTranscript.js";
 import { openRunnerLogWindow } from "./RunnerLogWindow.js";
 
-const ACTIVE = new Set<RunnerInstance["status"]>(["starting", "running", "stopping"]);
+const ACTIVE = new Set<RunnerRow["status"]>(["starting", "running", "stopping"]);
 
 export function sortSubAppRuns(
-  runs: RunnerInstance[],
+  runs: RunnerRow[],
   projectId: string,
   subAppId: string,
-): RunnerInstance[] {
+): RunnerRow[] {
   return runs
     .filter((run) => run.projectId === projectId && run.subAppId === subAppId)
     .sort((a, b) => {
@@ -27,7 +27,7 @@ export function sortSubAppRuns(
     });
 }
 
-function outcome(run: RunnerInstance): { label: string; tone: Tone } {
+function outcome(run: RunnerRow): { label: string; tone: Tone } {
   if (run.status === "starting") return { label: "starting", tone: "accent" };
   if (run.status === "running") return { label: "running", tone: "accent" };
   if (run.status === "stopping") return { label: "stopping", tone: "warn" };
@@ -47,7 +47,7 @@ function RunRow({
   selected,
   onSelect,
 }: {
-  run: RunnerInstance;
+  run: RunnerRow;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -176,7 +176,7 @@ export function SubAppRunsPopover({
 }: {
   app: SubApp;
   projectId: string;
-  latest?: RunnerInstance;
+  latest?: RunnerRow;
 }) {
   return (
     <Popover

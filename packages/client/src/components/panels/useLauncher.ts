@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
-import type { BranchInfo, RunnerInstance } from "@dispatch/shared";
+import type { BranchInfo, RunnerRow } from "@dispatch/shared";
 import { api } from "../../lib/api.js";
 import { actions } from "../../lib/actions.js";
 import { usePanels } from "../../stores/panels.js";
@@ -203,9 +203,9 @@ export function launchSubApp(
 
 /** The live runner (if any) for a subApp on a given branch/path in this scope. */
 export function findRunner(
-  runners: Record<string, RunnerInstance>,
+  runners: Record<string, RunnerRow>,
   opts: { subAppId: string; branch?: string; worktreePath?: string; chatId?: string },
-): RunnerInstance | undefined {
+): RunnerRow | undefined {
   const active = new Set(["starting", "running", "stopping"]);
   const mine = Object.values(runners).filter((r) => {
     if (r.subAppId !== opts.subAppId) return false;

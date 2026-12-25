@@ -117,3 +117,26 @@ describe("POST /api/runners — config-sourced subApps", () => {
     });
   });
 });
+
+describe("GET /api/runners", () => {
+  it("sends what a screen shows of a run, and how it ended only if it crashed", async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "cm-runner-route-"));
+    const { runner } = captureRunner();
+    const run = (id: string, status: RunnerInstance["status"]): RunnerInstance => ({
+      id, status, projectId: "p1", chatId: "c1", worktreePath: "/wt", branch: "b", subAppId: "web", pid: 7, port: 81, url: "u",
+      startedAt: 1, usedDocker: true, exitCode: 3, exitSignal: "SIGKILL",
+      endedAt: 2, ports: [81, 82], kind: "docker", composeDir: "/wt", composeFile: "c.yml", owner: "plugin:x", adopted: true,
+    });
+    runner.list = async () => [run("r1", "stopped"), run("r2", "crashed")];
+    app = await buildApp({ config: { ...loadConfig(), dataDir }, store: new Store(dataDir), bus: new EventBus(), serviceOverrides: { runner } });
+
+    const shown = {
+      projectId: "p1", chatId: "c1", worktreePath: "/wt", branch: "b", subAppId: "web", pid: 7, port: 81, url: "u",
+      startedAt: 1, usedDocker: true,
+    };
+    expect((await app.inject({ method: "GET", url: "/api/runners" })).json()).toEqual([
+      { ...shown, id: "r1", status: "stopped" },
+      { ...shown, id: "r2", status: "crashed", exitCode: 3, exitSignal: "SIGKILL" },
+    ]);
+  });
+});

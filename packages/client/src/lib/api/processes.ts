@@ -1,6 +1,7 @@
 /** What is running on this machine: app runners, terminals, ports, and what it all costs. */
 import type {
   RunnerInstance,
+  RunnerRow,
   RunnerLogLine,
   RegistryQuery,
   TerminalInfo,
@@ -46,7 +47,7 @@ export interface KillResult {
 /* runners */
 export const runners = {
   // Unchecked for its cost: see check.ts.
-  list: () => get<RunnerInstance[]>("/api/runners"),
+  list: () => get<RunnerRow[]>("/api/runners"),
   start: (body: {
     subAppId: string;
     worktreePath?: string;

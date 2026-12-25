@@ -12,7 +12,7 @@ import {
   SquarePen,
   type LucideIcon,
 } from "lucide-react";
-import type { Chat, RunnerInstance, SubApp } from "@dispatch/shared";
+import type { Chat, RunnerRow, SubApp } from "@dispatch/shared";
 import { useRunners, belongsToChat } from "../../stores/runners.js";
 import { useProjects } from "../../stores/projects.js";
 import { actions } from "../../lib/actions.js";
@@ -41,9 +41,9 @@ const SUBAPP_ICON: Record<string, LucideIcon> = {
   "studio-director": Clapperboard,
 };
 
-const ACTIVE = new Set<RunnerInstance["status"]>(["starting", "running", "stopping"]);
+const ACTIVE = new Set<RunnerRow["status"]>(["starting", "running", "stopping"]);
 
-function RunnerCard({ runner }: { runner: RunnerInstance }) {
+function RunnerCard({ runner }: { runner: RunnerRow }) {
   const Icon = SUBAPP_ICON[runner.subAppId] ?? Circle;
   const running = runner.status === "running";
   const active = ACTIVE.has(runner.status);
@@ -178,7 +178,7 @@ function LaunchRow({
   target: LaunchTarget | undefined;
   projectId: string;
   chatId: string;
-  runningRunner: RunnerInstance | undefined;
+  runningRunner: RunnerRow | undefined;
 }) {
   const Icon = SUBAPP_ICON[subApp.id] ?? Circle;
   const isActive = !!runningRunner && ACTIVE.has(runningRunner.status);
