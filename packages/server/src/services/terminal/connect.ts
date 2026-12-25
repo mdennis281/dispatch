@@ -239,8 +239,10 @@ export class ShellConnector {
 
   /**
    * Spawn a local shell, or end the terminal and return undefined. A spawn can throw
-   * (no memory or processes left on the host), and nobody awaits `connect` for a
+   * (no memory or file handles left on the host), and nobody awaits `connect` for a
    * terminal opened from the UI: it stayed "live" for good with no shell behind it.
+   * A missing folder or program does not throw: the child emits `error`, and `attach`
+   * ends the terminal on that.
    */
   private startLocal(
     term: Terminal,

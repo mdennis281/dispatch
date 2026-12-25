@@ -75,9 +75,17 @@ export const shellFlavour: ShellFlavour = process.platform === "win32" ? "powers
 /** Default shell: a persistent, stdin-piped PowerShell or bash (see file header). */
 export const defaultSpawnShell: SpawnShell = (cwd, overlay) => {
   const env = overlay ? { ...process.env, ...overlay } : process.env;
-  return (shellFlavour === "powershell"
+  const child = shellFlavour === "powershell"
     ? nodeSpawn("powershell.exe", ["-NoLogo", "-NoProfile", "-Command", "-"], { cwd, windowsHide: true, env })
-    : nodeSpawn(posixShell(), [], { cwd, env })) as unknown as ShellProcess;
+    : nodeSpawn(posixShell(), [], { cwd, env });
+  // With no file handle left (EMFILE, ENFILE) Node does not throw: it hands back a child
+  // without streams and emits the error a tick later. Taken for a shell, that left a
+  // terminal "live" with nothing behind it, and the error, unheard, was uncaught.
+  if (!(child.stdout as unknown)) {
+    child.on("error", () => {});
+    throw new Error("the host has too many open files");
+  }
+  return child as unknown as ShellProcess;
 };
 
 /** `bash` where it exists, else `sh`. Resolved per spawn: PATH can change. */

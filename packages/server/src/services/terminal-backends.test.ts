@@ -462,17 +462,17 @@ describe("a local shell that cannot be started", () => {
   it("ends the terminal and says why, and the next command tries again", async () => {
     const h = setup();
     h.registry.register(fakeBackend(), "plug");
-    h.host.error = new Error("spawn EAGAIN");
+    h.host.error = new Error("spawn ENOMEM");
     h.svc.create("c1", "t", "/w");
     await flush();
 
     expect(h.svc.listChat("c1")[0]).toMatchObject({ status: "exited" });
     expect(notices()).toEqual([
-      "Terminal 't': The Dispatch host could not start a shell: spawn EAGAIN. Nothing was run.",
+      "Terminal 't': The Dispatch host could not start a shell: spawn ENOMEM. Nothing was run.",
     ]);
 
     const again = await h.svc.run({ chatId: "c1", name: "t", command: "say hi", cwd: "/w" });
-    expect(again).toMatchObject({ output: "", exitCode: null, error: expect.stringMatching(/did not start: .*spawn EAGAIN\. Nothing ran/) });
+    expect(again).toMatchObject({ output: "", exitCode: null, error: expect.stringMatching(/did not start: .*spawn ENOMEM\. Nothing ran/) });
 
     h.host.error = undefined;
     expect(await h.svc.run({ chatId: "c1", name: "t", command: "say hi", cwd: "/w" })).toMatchObject({ output: "hi", exitCode: 0 });
@@ -482,10 +482,10 @@ describe("a local shell that cannot be started", () => {
     const h = setup();
     h.registry.register(fakeBackend({ spawn: async () => Promise.reject(new Error("pveproxy is down")) }), "plug");
     h.chats.set("c1", { terminalBackend: "box" });
-    h.host.error = new Error("spawn EAGAIN");
+    h.host.error = new Error("spawn ENOMEM");
     const res = await h.svc.run({ chatId: "c1", name: "t", command: "say hi", cwd: "/w" });
 
-    const both = /Test box could not start a shell: pveproxy is down, and the Dispatch host could not start a shell: spawn EAGAIN/;
+    const both = /Test box could not start a shell: pveproxy is down, and the Dispatch host could not start a shell: spawn ENOMEM/;
     expect(res.error).toMatch(both);
     // `failed` is what keeps the row in the panel, with the reason and a Retry.
     expect(h.svc.listChat("c1")[0]).toMatchObject({
