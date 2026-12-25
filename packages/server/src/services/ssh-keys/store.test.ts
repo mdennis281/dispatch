@@ -277,4 +277,27 @@ describe("SshKeyStore — sub-apps and plugins", () => {
     expect(fresh.identitiesFor("p1", "c1")).toHaveLength(1);
     expect(fresh.identitiesForPlugin("x")).toEqual([]);
   });
+
+  it("does not call a plugin's grants revoked while the file that holds them is broken", async () => {
+    const s = open();
+    const a = await s.create({ mode: "generate", name: "a" });
+    await s.grantPlugin(a.id, "x");
+    const file = join(dir, "ssh-key-plugin-grants.json");
+    const good = await readFile(file, "utf8");
+    for (const broken of [good.replace("]", ",]"), good.replace('"version": 1', '"version": 2')]) {
+      await writeFile(file, broken);
+      const fresh = open();
+      // Mended by hand later, it would grant `x` the key again.
+      await expect(fresh.revokePlugin("x")).rejects.toThrow(/ssh-key-plugin-grants\.json is not a valid list .* Fix or delete it/);
+      await expect(fresh.revokePlugin("x")).rejects.toThrow(/Fix or delete it/);
+      expect(await readFile(file, "utf8")).toBe(broken);
+      await writeFile(file, good);
+      expect(await fresh.revokePlugin("x")).toEqual(["a"]);
+    }
+    // A new grant replaces a broken file, and with it whatever was in there.
+    await writeFile(file, "{ not json");
+    const fresh = open();
+    await fresh.grantPlugin(a.id, "y");
+    expect(await fresh.revokePlugin("x")).toEqual([]);
+  });
 });

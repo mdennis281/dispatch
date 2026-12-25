@@ -126,6 +126,8 @@ export class SshKeyStore {
   private pluginMtimeMs = -1;
   /** Why the plugin grants could not be read last time. While set, they are not written either. */
   private pluginFault: unknown;
+  /** The plugin grants were read and make no sense. They grant nothing, until somebody mends the file. */
+  private pluginDamaged = false;
   private synced = false;
   private watching = false;
   private listeners = new Set<() => void>();
@@ -316,6 +318,7 @@ export class SshKeyStore {
       if (changed && this.synced) this.emit();
       // Not read is not "none": the grant is still on disk, and works again once it can be read.
       if (this.pluginFault) throw this.unreadableGrants();
+      if (this.pluginDamaged) throw new Error(`${this.pluginFile} is not a valid list of plugin key grants. Fix or delete it.`);
       return this.pluginGrants.some((g) => g.pluginId === pluginId);
     });
     if (!granted) return [];
@@ -447,6 +450,7 @@ export class SshKeyStore {
       if (grantsChanged) {
         await writeJsonAtomic(this.pluginFile, pluginDraft, { mode: 0o600 });
         this.pluginGrants = pluginDraft.grants;
+        this.pluginDamaged = false;
         this.pluginMtimeMs = (await stat(this.pluginFile).catch(() => null))?.mtimeMs ?? -1;
       }
       this.emit();
@@ -521,7 +525,8 @@ export class SshKeyStore {
       }
     }
     const parsed = raw === undefined ? undefined : PluginGrantsFileSchema.safeParse(raw).data;
-    if (mtime !== -1 && !parsed) {
+    this.pluginDamaged = mtime !== -1 && !parsed;
+    if (this.pluginDamaged) {
       log.warn("not a valid plugin grant list; no plugin can use an SSH key until it is fixed", { file: this.pluginFile });
     }
     this.pluginGrants = parsed?.grants ?? [];
