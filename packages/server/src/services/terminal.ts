@@ -227,19 +227,10 @@ export class TerminalService {
       // said, a shell that died between calls (a dropped connection, above all)
       // came back silently and the agent's next relative path ran in the wrong
       // directory.
-      // A shell its backend refused never started, so there was no cwd or env
-      // to lose, and its own error already said so.
-      const replaced = term
-        ? term.failure
-          ? undefined
-          : this.endedHow(term)
-        : this.archived.has(key)
-          ? "was closed, or Dispatch restarted"
-          : undefined;
       term = this.open(key, name, args.cwd ?? process.cwd(), args);
-      if (replaced) {
+      if (term.replaced) {
         term.respawnNotice =
-          `Terminal '${name}' is a NEW shell: the one before it under this name ${replaced}. ` +
+          `Terminal '${name}' is a NEW shell: the one before it under this name ${term.replaced}. ` +
           `Nothing carried over — it starts in its default directory with a fresh environment, ` +
           `so \`cd\` and set any variables again.`;
       }
@@ -436,6 +427,7 @@ export class TerminalService {
       // Known up front for a local spawn or an explicit pick; otherwise learned
       // when `connect` resolves.
       placement: location ?? (connecting ? undefined : LOCAL_TERMINAL_BACKEND),
+      replaced: this.replacedHow(key),
     };
     this.archived.delete(key);
     this.terminals.set(key, term);
@@ -600,8 +592,13 @@ export class TerminalService {
     this.publishUpdate(term);
   }
 
-  /** How the shell a reopened name replaces ended, for the respawn notice. */
-  private endedHow(term: Terminal): string {
+  /** How the shell a reopened name replaces ended, for the respawn notice. Undefined when there was none. */
+  private replacedHow(key: string): string | undefined {
+    const term = this.terminals.get(key);
+    if (!term) return this.archived.has(key) ? "was closed, or Dispatch restarted" : undefined;
+    // One that never started had no cwd or env to lose, and its own error said so. The
+    // shell IT was replacing did, and nobody has been told yet.
+    if (term.failure) return term.replaced;
     return term.exitReason ? endedPhrase(term, term.exitReason) : "exited";
   }
 
