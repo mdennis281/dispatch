@@ -1,0 +1,119 @@
+## another chat, no chat, the same chat, another project
+
+* open chat c2
+  chats.setActiveChat("c2")
+  messages.evictExcept(["c2", "c1"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150})
+  pendingSends.reconcile("c2", [<first of c2>, <second of c2>])
+  messages.setForChat("c2", [<first of c2>, <second of c2>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c2")
+  <- attention.pendingPermissions()
+  <- chats.checkpoints("c2")
+  checkpoints.hydrate("c2", ["checkpoint-of-c2"])
+* close it
+  chats.setActiveChat(null)
+* open it again
+  chats.setActiveChat("c2")
+  messages.evictExcept(["c2", "c1"])
+* open project p2
+  projects.setActiveProject("p2")
+  -> worktrees.list("p2")
+  <- worktrees.list("p2")
+  -> github.prs("p2", {state: "all", limit: 40})
+  <- github.prs("p2", {state: "all", limit: 40})
+  -> github.runs("p2", {limit: 20})
+  <- github.runs("p2", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p2")
+  <- memory.list("p2")
+  memory.setForProject("p2", [<memory m1>])
+* open project p2 again
+  projects.setActiveProject("p2")
+
+## started again it still follows once, and stopped not at all
+
+* open chat c2
+  chats.setActiveChat("c2")
+  messages.evictExcept(["c2", "c1"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150})
+  pendingSends.reconcile("c2", [<first of c2>, <second of c2>])
+  messages.setForChat("c2", [<first of c2>, <second of c2>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c2")
+  <- attention.pendingPermissions()
+  <- chats.checkpoints("c2")
+  checkpoints.hydrate("c2", ["checkpoint-of-c2"])
+* open chat c3, after stopLiveData
+  chats.setActiveChat("c3")
+* open project p2, after stopLiveData
+  projects.setActiveProject("p2")
+
+## another project while the first one's panels are still loading
+
+* open project p2
+  projects.setActiveProject("p2")
+  -> worktrees.list("p2")
+* back to p1
+  projects.setActiveProject("p1")
+  -> worktrees.list("p1")
+  <- worktrees.list("p2")
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
+  <- github.prs("p1", {state: "all", limit: 40})
+  -> github.runs("p1", {limit: 20})
+  <- github.runs("p1", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p1")
+  <- memory.list("p1")
+  memory.setForProject("p1", [<memory m1>])
+
+### when it fails: worktrees.list("p2")
+
+  @ -> worktrees.list("p1")
+- <- worktrees.list("p2")
++ <- worktrees.list("p2") FAILS 503
+
+### when it answers last: worktrees.list("p2")
+
+  @ -> worktrees.list("p1")
+- <- worktrees.list("p2")
+  @ memory.setForProject("p1", [<memory m1>])
++ <- worktrees.list("p2")
+
+### when it fails: worktrees.list("p1")
+
+  @ <- worktrees.list("p2")
+- <- worktrees.list("p1")
++ <- worktrees.list("p1") FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+
+### when it fails: github.prs("p1", {state: "all", limit: 40})
+
+  @ -> github.prs("p1", {state: "all", limit: 40})
+- <- github.prs("p1", {state: "all", limit: 40})
++ <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
+
+### when it fails: github.runs("p1", {limit: 20})
+
+  @ -> github.runs("p1", {limit: 20})
+- <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ <- github.runs("p1", {limit: 20}) FAILS 503
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
+
+### when it fails: memory.list("p1")
+
+  @ -> memory.list("p1")
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
++ <- memory.list("p1") FAILS 503

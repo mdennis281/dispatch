@@ -1,0 +1,35 @@
+## runner-log
+
+* runner-log
+  runners.appendLog("r1", {stream: "stderr", line: "ready", ts: 7})
+  eventTap.publishServerEvent({type: "runner-log", runnerId: "r1", stream: "stderr", line: "ready", ts: 7})
+
+## runner-update
+
+* runner-update
+  runners.upsert(<runner r1>)
+  eventTap.publishServerEvent({type: "runner-update", runner: <runner r1>})
+
+## terminal-update
+
+* terminal-update
+  terminals.upsert(<terminal t1>)
+  eventTap.publishServerEvent({type: "terminal-update", terminal: <terminal t1>})
+
+## terminal-output
+
+* terminal-output
+  terminals.appendLine("t1", {stream: "stdout", chunk: "ok", ts: 7})
+  eventTap.publishServerEvent({type: "terminal-output", terminalId: "t1", chatId: "c1", stream: "stdout", chunk: "ok", ts: 7})
+
+## terminal-closed
+
+* terminal-closed
+  terminals.close("t1")
+  eventTap.publishServerEvent({type: "terminal-closed", terminalId: "t1", chatId: "c1"})
+
+## terminal-backends
+
+* terminal-backends
+  terminals.setBackends([{id: "mac", label: "Mac", shell: "bash"}], [{chatId: "c1", backend: "mac", remotePort: 80, url: "http://x"}])
+  eventTap.publishServerEvent({type: "terminal-backends", backends: [{id: "mac", label: "Mac", shell: "bash"}], ports: [{chatId: "c1", backend: "mac", remotePort: 80, url: "http://x"}]})

@@ -1,0 +1,141 @@
+## hello: from a newer build, so the page reloads and reads nothing
+
+* hello
+  connection.onHello(2, "2.0.0")
+  staleReload.planStaleReload("0.9.0", "2.0.0", <sessionStorage>)
+  staleReload.runStaleReload("reload")
+  eventTap.publishServerEvent({type: "hello", serverTime: 2, version: "2.0.0"})
+
+## hello: the reload is the updating screen's while an update is on its way
+
+Unlike "the first connect":
+
+  @ * hello
+- connection.setState("open")
+- connection.onHello(1000000, "1.0.0")
+- staleReload.planStaleReload("0.9.0", "1.0.0", <sessionStorage>)
++ connection.onHello(2, "2.0.0")
+  @ -> prs.list()
+- eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
++ eventTap.publishServerEvent({type: "hello", serverTime: 2, version: "2.0.0"})
+
+## server-shutdown
+
+* server-shutdown
+  connection.onServerShutdown("api request", undefined)
+  eventTap.publishServerEvent({type: "server-shutdown", reason: "api request"})
+
+## server-shutdown: to start again
+
+* server-shutdown
+  connection.onServerShutdown("restart requested", true)
+  eventTap.publishServerEvent({type: "server-shutdown", reason: "restart requested", restarting: true})
+
+## providers-changed
+
+* providers-changed
+  -> harnesses.list()
+  subscriptions.load()
+  -> subscriptions.list()
+  eventTap.publishServerEvent({type: "providers-changed"})
+  <- harnesses.list()
+  harnesses.setHarnesses([<harness>])
+  <- subscriptions.list()
+
+### when it fails: harnesses.list()
+
+  @ eventTap.publishServerEvent({type: "providers-changed"})
+- <- harnesses.list()
+- harnesses.setHarnesses([<harness>])
++ <- harnesses.list() FAILS 503
+
+### when it answers last: harnesses.list()
+
+  @ eventTap.publishServerEvent({type: "providers-changed"})
++ <- subscriptions.list()
+  @ harnesses.setHarnesses([<harness>])
+- <- subscriptions.list()
+
+### when it fails: subscriptions.list()
+
+  @ harnesses.setHarnesses([<harness>])
+- <- subscriptions.list()
++ <- subscriptions.list() FAILS 503
+
+## providers-changed: before the accounts were ever read
+
+* providers-changed
+  -> harnesses.list()
+  eventTap.publishServerEvent({type: "providers-changed"})
+  <- harnesses.list()
+  harnesses.setHarnesses([<harness>])
+
+### when it fails: harnesses.list()
+
+  @ eventTap.publishServerEvent({type: "providers-changed"})
+- <- harnesses.list()
+- harnesses.setHarnesses([<harness>])
++ <- harnesses.list() FAILS 503
+
+## ssh-keys-changed: nobody has looked at the keys
+
+* ssh-keys-changed
+  eventTap.publishServerEvent({type: "ssh-keys-changed"})
+
+## ssh-keys-changed: with the list on screen
+
+* ssh-keys-changed
+  sshKeys.load()
+  -> sshKeys.list()
+  eventTap.publishServerEvent({type: "ssh-keys-changed"})
+  <- sshKeys.list()
+
+### when it fails: sshKeys.list()
+
+  @ eventTap.publishServerEvent({type: "ssh-keys-changed"})
+- <- sshKeys.list()
++ <- sshKeys.list() FAILS 503
+
+## usage-update
+
+* usage-update
+  usage.set(<usage>)
+  eventTap.publishServerEvent({type: "usage-update", usage: <usage>})
+
+## update-available
+
+* update-available
+  update.set(<update status>)
+  eventTap.publishServerEvent({type: "update-available", status: <update status>})
+
+## restart-resume
+
+* restart-resume
+  restartResume.set(null)
+  eventTap.publishServerEvent({type: "restart-resume", status: null})
+
+## scheduler
+
+* scheduler
+  scheduler.set(<schedule>)
+  eventTap.publishServerEvent({type: "scheduler", snapshot: <schedule>})
+
+## pong
+
+* pong
+  eventTap.publishServerEvent({type: "pong", nonce: "n"})
+
+## plugin-event
+
+* plugin-event
+  eventTap.publishServerEvent({type: "plugin-event", plugin: "x", payload: {a: 1}})
+
+## plugin-settings
+
+* plugin-settings
+  eventTap.publishServerEvent({type: "plugin-settings", plugin: "x", settings: {a: 1}})
+
+## an event this build does not know
+
+* from-the-future
+  eventTap.publishServerEvent({type: "from-the-future"})

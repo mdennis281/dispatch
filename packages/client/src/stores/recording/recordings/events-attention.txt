@@ -1,0 +1,112 @@
+## permission-request
+
+* permission-request
+  messages.upsertPermissionRequest("c1", <card ask-1>)
+  eventTap.publishServerEvent({type: "permission-request", chatId: "c1", request: <card ask-1>})
+
+## permission-request: the agent asks the human to take the browser
+
+* permission-request
+  messages.upsertPermissionRequest("c1", <card take-1>)
+  browserPreview.requestControl("c1", {reason: "log in", server: "playwright", requestId: "take-1"})
+  eventTap.publishServerEvent({type: "permission-request", chatId: "c1", request: <card take-1>})
+
+## permission-resolved
+
+* permission-resolved
+  messages.resolvePermission("c1", "ask-1", "allow")
+  browserPreview.clearControlRequest("c1", "ask-1")
+  eventTap.publishServerEvent({type: "permission-resolved", chatId: "c1", requestId: "ask-1", decision: "allow"})
+
+## attention-add: a chat's first item, then its second
+
+* attention-add, attention-add
+  attention.add(<item asks>)
+  browserNotify.notifyAttention(<item asks>, "Chat c1", 1)
+  browserNotify.setAttentionBadge(2)
+  eventTap.publishServerEvent({type: "attention-add", item: <item asks>})
+  attention.add(<item also-asks>)
+  browserNotify.notifyAttention(<item also-asks>, "Chat c1", 2)
+  browserNotify.setAttentionBadge(3)
+  eventTap.publishServerEvent({type: "attention-add", item: <item also-asks>})
+
+## attention-add: of a kind the queue hides, so no notification
+
+* attention-add
+  attention.add(<item also-finished>)
+  browserNotify.setAttentionBadge(0)
+  eventTap.publishServerEvent({type: "attention-add", item: <item also-finished>})
+
+## attention-add: beside one the queue hides, which is not counted
+
+* attention-add
+  attention.add(<item asks>)
+  browserNotify.notifyAttention(<item asks>, "Chat c1", 1)
+  browserNotify.setAttentionBadge(1)
+  eventTap.publishServerEvent({type: "attention-add", item: <item asks>})
+
+## attention-filter: hides an item already there
+
+* attention-filter
+  attention.setFilter({kinds: {done: false}, reviewKinds: {}})
+  browserNotify.setAttentionBadge(0)
+  eventTap.publishServerEvent({type: "attention-filter", filter: {kinds: {done: false}, reviewKinds: {}}})
+
+## attention-resolve: the chat is named
+
+* attention-resolve
+  attention.resolve("finished")
+  browserNotify.syncChatNotification("c2", [], "Chat c2")
+  browserNotify.setAttentionBadge(0)
+  eventTap.publishServerEvent({type: "attention-resolve", id: "finished", chatId: "c2"})
+
+## attention-resolve: the chat is read off the item, which has another
+
+* attention-resolve
+  attention.resolve("asks")
+  browserNotify.syncChatNotification("c1", [<item also-asks>], "Chat c1")
+  browserNotify.setAttentionBadge(2)
+  eventTap.publishServerEvent({type: "attention-resolve", id: "asks"})
+
+## attention-resolve: only one the queue hides is left, so no notification stays
+
+* attention-resolve
+  attention.resolve("asks")
+  browserNotify.syncChatNotification("c1", [], "Chat c1")
+  browserNotify.setAttentionBadge(0)
+  eventTap.publishServerEvent({type: "attention-resolve", id: "asks"})
+
+## attention-resolve: the chat is read off an item the queue hides
+
+* attention-resolve
+  attention.resolve("finished")
+  browserNotify.syncChatNotification("c2", [], "Chat c2")
+  browserNotify.setAttentionBadge(0)
+  eventTap.publishServerEvent({type: "attention-resolve", id: "finished"})
+
+## attention-resolve: an item this window never had
+
+* attention-resolve
+  attention.resolve("unknown")
+  browserNotify.setAttentionBadge(1)
+  eventTap.publishServerEvent({type: "attention-resolve", id: "unknown"})
+
+## attention-resolve: an item this window never had, in a chat that is named
+
+* attention-resolve
+  attention.resolve("unknown")
+  browserNotify.syncChatNotification("c2", [<item finished>], "Chat c2")
+  browserNotify.setAttentionBadge(1)
+  eventTap.publishServerEvent({type: "attention-resolve", id: "unknown", chatId: "c2"})
+
+## notice
+
+* notice
+  notices.push({level: "warn", text: "careful", chatId: "c1"})
+  eventTap.publishServerEvent({type: "notice", level: "warn", text: "careful", chatId: "c1"})
+
+## error
+
+* error
+  notices.push({level: "error", text: "it broke", detail: "here", chatId: "c1"})
+  eventTap.publishServerEvent({type: "error", message: "it broke", detail: "here", chatId: "c1", code: "x"})
