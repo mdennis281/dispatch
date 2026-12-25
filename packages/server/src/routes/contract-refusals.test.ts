@@ -101,6 +101,77 @@ describe("the integration API", () => {
     token = await mint(INTEGRATION_SCOPES.filter((s) => !s.startsWith("tools:")), ["mine"]);
   });
 
+  it("hands the event feed what was asked for, and how far the caller may see", async () => {
+    const said: string[] = [];
+    vi.spyOn(app.services.eventFeed, "poll").mockImplementation((query, reach) => {
+      const projects = reach.projects && [...reach.projects];
+      said.push(`  ${JSON.stringify(query)} ${projects?.join() ?? "every project"}: ${reach.types.join()}`);
+      return { events: [], nextCursor: "0" } as never;
+    });
+    const ask = async (who: string, query: string) => {
+      said.push(`${query}`);
+      const line = await wire(who, [`GET /api/integration/events${query}`]);
+      if (!line.startsWith("200")) said.push(`  ${line.slice(0, 3)} ${line.split(" | ").slice(1).join(" | ").slice(0, 90)}`);
+    };
+    for (const query of [
+      "", "?cursor=7&limit=20", "?since=0", "?since=1700000000000", "?since=2026-01-02T03:04:05Z", "?since=2026-01-02",
+      "?types=chat.settled", "?types=%20pr.opened%20,,pr.merged,pr.opened", "?types=,", "?types=",
+      "?projectId=mine", "?chatId=chat-mine",
+      "?cursor=7&since=5&limit=1&types=pr.closed&projectId=mine&chatId=chat-mine",
+      // Two things wrong at once: which one is named.
+      "?types=nope&since=whenever", "?since=whenever&projectId=other", "?projectId=other&chatId=nope", "?limit=0&types=nope",
+    ]) await ask(token, query);
+    said.push("a token for chats only");
+    await ask(await mint(["chats:read"]), "");
+    said.push("the owner");
+    await ask(owner, "");
+    await ask(owner, "?projectId=nope");
+    expect(said.join("\n")).toMatchInlineSnapshot(`
+      "
+        {} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?cursor=7&limit=20
+        {"cursor":"7","limit":20} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?since=0
+        {"since":0} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?since=1700000000000
+        {"since":1700000000000} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?since=2026-01-02T03:04:05Z
+        {"since":1767323045000} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?since=2026-01-02
+        {"since":1767312000000} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?types=chat.settled
+        {"types":["chat.settled"]} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?types=%20pr.opened%20,,pr.merged,pr.opened
+        {"types":["pr.opened","pr.merged","pr.opened"]} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?types=,
+        {} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?types=
+        {} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?projectId=mine
+        {"projectIds":["mine"]} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?chatId=chat-mine
+        {"chatId":"chat-mine"} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?cursor=7&since=5&limit=1&types=pr.closed&projectId=mine&chatId=chat-mine
+        {"cursor":"7","since":5,"limit":1,"types":["pr.closed"],"projectIds":["mine"],"chatId":"chat-mine"} mine: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?types=nope&since=whenever
+        400 {"error":"Unknown event type(s): nope. Valid: chat.settled, pr.opened, pr.merged, pr.close
+      ?since=whenever&projectId=other
+        400 {"error":"\\"whenever\\" is not a time — pass epoch ms or ISO 8601."}
+      ?projectId=other&chatId=nope
+        404 {"error":"No project \\"other\\"."}
+      ?limit=0&types=nope
+        400 {"error":"limit must be more than 0"}
+      a token for chats only
+
+        {} every project: chat.settled
+      the owner
+
+        {} every project: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved
+      ?projectId=nope
+        {"projectIds":["nope"]} every project: chat.settled,pr.opened,pr.merged,pr.closed,attention.raised,attention.resolved"
+    `);
+  });
+
   it("names the scope a token is missing", async () => {
     const calls: Ask[] = [
       "GET /api/integration/chats",
