@@ -15,7 +15,7 @@
  * (`testing.test.ts`). Here they only show that the context is wired to them.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PLUGIN_CAPABILITIES } from "@dispatch/shared";
+import { PLUGIN_APPROVAL_MAX_TIMEOUT_SECONDS, PLUGIN_CAPABILITIES, PLUGIN_SHARED_LIMITS, SECRET_VALUE_MAX } from "@dispatch/shared";
 import { createTestContext, createTestHost, createTestSharedStore, type TestContext, type TestContextOptions } from "./testing.js";
 
 const NOW = 1_700_000_000_000;
@@ -318,6 +318,12 @@ story("ssh", async (r) => {
   await r.step("agent for undefined", () => ctx.ssh.agent({ key: undefined }));
   await r.step("grant", () => t.ssh.grant({ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" } as Loose));
   await r.step("grant one it has", () => t.ssh.grant({ id: "k3", name: "Other" } as Loose));
+  await r.step("grant one named like another's id, and one named like another's fingerprint", () => {
+    t.ssh.grant({ id: "k4", name: "k2", fingerprint: "SHA256:ddd" } as Loose);
+    t.ssh.grant({ id: "k5", name: "aaa", fingerprint: "SHA256:eee" } as Loose);
+  });
+  await r.step("an id wins over a name", () => ctx.ssh.agent({ key: "k2" }));
+  await r.step("a fingerprint wins over a name", () => ctx.ssh.agent({ key: "aaa" }));
   await r.step("revoke", () => t.ssh.revoke("k1"));
   await r.step("revoke one it does not have", () => t.ssh.revoke("k1"));
   await r.step("stop listening", () => off());
@@ -343,6 +349,7 @@ story("approvals", async (r) => {
     ["c", { title: "t", timeoutSeconds: NaN }], ["c", { title: "t", timeoutSeconds: Infinity }], ["c", { title: "t", timeoutSeconds: 1e9 }], ["c", { title: "t", timeoutSeconds: "5" }],
   ] as Loose[]) await r.step(`request(${show(chat)}, ${show(req)})`, () => ctx.approvals.request(chat, req));
   r.title("answers");
+  await r.step("everything exactly at its limit", async () => (await ctx.approvals.request("c", { title: "x".repeat(200), detail: "x".repeat(4000), command: "x".repeat(8000), cwd: "x".repeat(1000), machine: "x".repeat(200), timeoutSeconds: PLUGIN_APPROVAL_MAX_TIMEOUT_SECONDS })).decision);
   await r.step("nobody answers", () => ctx.approvals.request("c", { title: " padded ", detail: "d", command: "ls", cwd: "/", machine: "m", timeoutSeconds: 5 }));
   await r.step("already withdrawn", () => ctx.approvals.request("c", { title: "t", signal: AbortSignal.abort(new Error("gone")) }));
   for (const answer of ["approved", "denied", { decision: "approved", by: "Mo" }, { decision: "denied", by: "Mo" }, { decision: "timeout", by: "Mo" }, { decision: "approved", by: "" }, { decision: "approved", extra: 1 }, undefined] as Loose[]) {
@@ -369,6 +376,11 @@ story("tools", async (r) => {
     ["a description too long", { ...ok, description: "x".repeat(4001) }], ["no handler", { ...ok, handler: "x" }], ["a schema that is no object", { ...ok, inputSchema: { type: "string" } }], ["a null schema", { ...ok, inputSchema: null }],
   ] as Loose[]) await r.step(`register ${label}`, () => ctx.tools.register(tool));
   let off: Loose;
+  await r.step("a name and a description exactly at their limits", () => {
+    const longest = "a".repeat(64 - "mcp__dispatch-plugin-me__".length);
+    ctx.tools.register({ ...ok, name: longest, description: "x".repeat(4000) })();
+    return longest.length;
+  });
   await r.step("register", () => (off = ctx.tools.register(ok)));
   await r.step("register it again", () => ctx.tools.register(ok));
   await r.step("register one with a schema", () => ctx.tools.register({ ...ok, name: "another", inputSchema: { type: "object", properties: { a: {} } } }));
@@ -407,7 +419,7 @@ story("shared", async (r) => {
   const a = only(r, ["shared"], { sharedStore: store, instance: { id: "A", role: "stable" as Loose } }, "a").ctx.shared;
   const b = only(r, ["shared"], { sharedStore: store, instance: { id: "B", role: "dev" as Loose } }, "b").ctx.shared;
   const nobody = only(r, ["shared"], { sharedStore: store, instance: null }, "nobody").ctx.shared;
-  const other = only(r, ["shared"], { id: "other", sharedStore: store }, "other").ctx.shared;
+  const other = only(r, ["shared"], { id: "me2", sharedStore: store }, "other").ctx.shared;
   const stored = () => r.write(`    store ${show(store)}`);
   r.title("values");
   await r.step("get, nothing there", () => a.get("k"));
@@ -418,6 +430,7 @@ story("shared", async (r) => {
   await r.step("entry from the other instance", () => b.entry("k"));
   await r.step("each read is a copy", async () => (await a.get("k")) === (await a.get("k")));
   await r.step("another plugin does not see it", () => other.get("k"));
+  await r.step("another plugin counts its own versions", () => other.set("k", "theirs"));
   await r.step("set without an instance", () => nobody.set("n", 1));
   await r.step("entry", () => a.entry("n"));
   await r.step("compareAndSet, right version", () => b.compareAndSet("k", 1, "two"));
@@ -430,6 +443,7 @@ story("shared", async (r) => {
   await r.step("set after a delete: the version is not reused", () => a.set("n", 1));
   await r.step("list", () => a.list());
   await r.step("list a prefix", () => a.list("k"));
+  await r.step("another plugin's list", () => other.list());
   await r.step("delete", () => a.delete("k"));
   await r.step("delete again", () => a.delete("k"));
   stored();
@@ -438,6 +452,19 @@ story("shared", async (r) => {
   await r.step("a value with no JSON", () => a.set("k", () => 1));
   await r.step("a value too big", () => a.set("k", "x".repeat(1024 * 1024)));
   await r.step("the refused write used up a version", () => a.set("k", 1));
+  await r.step("a key and a value exactly at their limits", async () => {
+    const key = "x".repeat(256);
+    return [await a.set(key, "x".repeat(PLUGIN_SHARED_LIMITS.valueBytes - 2)), await a.delete(key)];
+  });
+  await r.step("a lock name and lease times exactly at their limits", async () => {
+    const name = "x".repeat(128), leases = [];
+    for (const ttlMs of [PLUGIN_SHARED_LIMITS.minTtlMs, PLUGIN_SHARED_LIMITS.maxTtlMs]) {
+      const lease = await a.lock(name, { ttlMs });
+      leases.push(lease.expiresAt - lease.acquiredAt);
+      await lease.release();
+    }
+    return leases;
+  });
   for (const name of ["", 5, "x".repeat(129)]) for (const op of ["lock", "holder"]) await r.step(`${op}(${show(name)})`, () => a[op](name));
   for (const ttlMs of [999, 3_600_001, NaN, "5000"]) await r.step(`lock for ${show(ttlMs)}`, () => a.lock("l", { ttlMs }));
   r.title("locks");
@@ -449,9 +476,10 @@ story("shared", async (r) => {
   await r.step("holder, asked by the other", () => b.holder("l"));
   await r.step("holder, asked without an instance", () => nobody.holder("l"));
   await r.step("lock, taken", take(b, "no", "l"));
-  await r.step("lock, already withdrawn", take(b, "no", "l", { signal: AbortSignal.abort() }));
+  await r.step("a free lock, already withdrawn: not taken", async () => [await b.lock("free", { signal: AbortSignal.abort() }), await b.holder("free")]);
   clock.now += 5_000;
   await r.step("renew", () => got.a.renew());
+  await r.step("the lease, for as long as it was taken", () => got.a);
   await r.step("renew for longer", () => got.a.renew(20_000));
   await r.step("renew for too long", () => got.a.renew(1));
   await r.step("the lease", () => got.a);
@@ -513,6 +541,7 @@ story("routes", async (r) => {
   await r.step("root", () => t.routes.call("GET", "/"));
   await r.step("root, no path", () => t.routes.call("GET", ""));
   await r.step("a parameter, encoded", () => t.routes.call("get", "/chats/a%20b/x/"));
+  await r.step("a path two routes match: the first registered answers", () => t.routes.call("get", "/chats/fixed/x"));
   await r.step("a query in the path and beside it", () => t.routes.call("get", "/chats/1/x?a=1&b=2&a=3", { query: { b: "given", c: ["x", "y"] }, params: { chatId: "given", more: "1" }, headers: { "X-Up": "1" }, body: { b: 1 } }));
   await r.step("status and headers, value returned", () => t.routes.call("post", "/items", { body: "b" }));
   await r.step("sent wins over returned", () => t.routes.call("put", "/items/7"));
@@ -526,7 +555,7 @@ story("routes", async (r) => {
 
 story("secrets", async (r) => {
   for (const [title, caps, opts] of [
-    ["read only, no list in the manifest", ["secrets"], {}], ["read only, some listed", ["secrets"], { manifestSecrets: ["B", "MY_*"] }],
+    ["read only, no list in the manifest", ["secrets"], {}], ["read only, some listed", ["secrets"], { manifestSecrets: ["B", "MY_*"] }], ["read only, none listed", ["secrets"], { manifestSecrets: [] }],
     ["write only", ["secrets:write"], {}], ["write, some listed", ["secrets", "secrets:write"], { manifestSecrets: ["B", "MY_*"] }], ["write, no list", ["secrets", "secrets:write"], {}],
   ] as Loose[]) {
     r.title(title);
@@ -537,7 +566,7 @@ story("secrets", async (r) => {
     for (const name of ["A", "B", "MY_ONE", "NOPE"]) await r.step(`get ${name}`, () => ctx.secrets.get(name));
     await r.step("one the test adds", () => (t.secrets.set("MY_TWO", "2"), ctx.secrets.get("MY_TWO")));
     if (!ctx.secrets.set) continue;
-    for (const [name, value] of [["bad name", "x"], ["", "x"], ["A", "x"], ["B", ""], ["B", 5], ["B", undefined], ["B", "x".repeat(200_000)], ["B", "new"], ["MY_NEW", "n"]] as Loose[]) await r.step(`set ${show(name)} to ${show(value)}`, () => ctx.secrets.set(name, value));
+    for (const [name, value] of [["bad name", "x"], ["", "x"], ["A", "x"], ["B", ""], ["B", 5], ["B", undefined], ["B", "x".repeat(SECRET_VALUE_MAX + 1)], ["B", "x".repeat(SECRET_VALUE_MAX)], ["B", "new"], ["MY_NEW", "n"]] as Loose[]) await r.step(`set ${show(name)} to ${show(value)}`, () => ctx.secrets.set(name, value));
     for (const name of ["bad name", "A", "B", "B"]) await r.step(`delete ${show(name)}`, () => ctx.secrets.delete(name));
   }
 });
@@ -608,13 +637,14 @@ story("small-ones", async (r) => {
   await r.step("recall all", () => m.ctx.memory.recall("p1"));
   await r.step("recall by a word", () => m.ctx.memory.recall("p1", "body b"));
   await r.step("recall, no match", () => m.ctx.memory.recall("p1", "zzz"));
+  await r.step("recall for another project", () => m.ctx.memory.recall("p2"));
   await r.step("forget", () => m.ctx.memory.forget("p1", "one"));
   await r.step("forget, no such project", () => m.ctx.memory.forget("p9", "one"));
   r.title("processes");
   const p = only(r, ["process"]);
   await r.step("start, not there", () => p.ctx.processes.start("web"));
   await r.step("stop, not there", () => p.ctx.processes.stop("web"));
-  p.t.processes.set("web", { id: "web", status: "idle", ports: [1] });
+  p.t.processes.set("web", { id: "web", status: "idle", ports: [1] }).set("db", { id: "db", status: "idle" });
   await r.step("start", () => p.ctx.processes.start("web"));
   await r.step("stop", () => p.ctx.processes.stop("web"));
   await r.step("list", () => p.ctx.processes.list());
@@ -628,7 +658,7 @@ story("small-ones", async (r) => {
   await r.step("reservedPorts", () => n.ctx.runner.reservedPorts());
   r.title("oauth");
   const o = only(r, ["oauth"]);
-  o.t.oauthTokens.set("gh", "tok");
+  o.t.oauthTokens.set("gh", "tok").set("gl", "tok2");
   await r.step("connectUrl", () => o.ctx.oauth.connectUrl("a b"));
   await r.step("token", () => o.ctx.oauth.token("gh"));
   await r.step("token, not there", () => o.ctx.oauth.token("x"));
@@ -706,11 +736,14 @@ story("terminals", async (r) => {
   await r.step("spawnProcess, with core's defaults", () => t.terminals.spawnProcess("proc", { chatId: "c1" }));
   await r.step("spawnProcess with more", () => t.terminals.spawnProcess("proc", { chatId: "c1", name: "srv", cwd: "/x" }));
   ctx.terminals.registerBackend(back("last", { onChatIdle: r.fn("last.onChatIdle"), onChatDeleted: r.fn("last.onChatDeleted") }));
+  void ctx.terminals.publishPort("box", port({ chatId: "c2" }));
   await r.step("chatIdle", () => t.terminals.chatIdle("c1", "p1"));
   await r.step("chatDeleted, one hook fails", () => t.terminals.chatDeleted("c1", "p1"));
   r.title("unregistering");
   void ctx.terminals.publishPort("box", port({ chatId: "c7" }));
   void ctx.terminals.publishPort("last", port({ chatId: "c8" }));
+  ctx.terminals.setStatus("last", { state: "online" });
+  ctx.terminals.updateBackend("last", { label: "Last" });
   await r.step("unregister, not there", () => ctx.terminals.unregisterBackend("nope"));
   await r.step("unregister box", () => ctx.terminals.unregisterBackend("box"));
   await r.step("unregister one with nothing to dispose", () => ctx.terminals.unregisterBackend("me/x"));
@@ -818,6 +851,7 @@ story("lifecycle", async (r) => {
   const mod = (over: Loose = {}): Loose => ({ activate: () => {}, onShutdown: r.fn("onShutdown"), deactivate: r.fn("deactivate"), reconcile: r.fn("reconcile"), ...over });
   await r.step("shutdown", () => t.lifecycle.shutdown(mod(), "restart" as Loose));
   await r.step("shutdown without hooks", () => t.lifecycle.shutdown({ activate: () => {} } as Loose, "disable" as Loose));
+  await r.step("shutdown waits for a deactivate that takes a while", () => t.lifecycle.shutdown(mod({ deactivate: () => new Promise((done) => setTimeout(done, 70)) }), "stop" as Loose));
   await r.step("shutdown, the hook throws: deactivate still runs", () => t.lifecycle.shutdown(mod({ onShutdown: () => { throw new Error("hook broke"); } }), "stop" as Loose));
   await r.step("shutdown, deactivate throws", () => t.lifecycle.shutdown(mod({ deactivate: () => { throw new Error("deactivate broke"); } }), "stop" as Loose));
   const slow = (e: { signal: AbortSignal }) => new Promise(() => void e.signal.addEventListener("abort", () => r.write(`    aborted: ${show(e.signal)}`)));
@@ -842,6 +876,7 @@ story("links", async (r) => {
   const again = only(r, [], { dependencies: { dep: { api: { 1: { hi: () => "hi" } } } } });
   again.ctx.dependencies.onLost("dep", () => { throw new Error("listener broke"); });
   await r.step("lose, the listener throws", () => again.t.lose("dep"));
+  await r.step("and is lost all the same", () => again.ctx.dependencies.state("dep"));
   await r.step("revoke", () => only(r, [], { dependencies: { dep: { api: { 1: {} } } } }).t.revoke("dep"));
   const unheard = only(r, [], { dependencies: { dep: { api: { 1: {} } } } });
   unheard.ctx.dependencies.onLost("dep", r.fn("onLost"));

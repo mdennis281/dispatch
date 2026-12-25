@@ -25,6 +25,8 @@ t = createTestContext({ id: "me", capabilities: ["tools"], name: "My Plugin" })
     throws Error: tools.register: ok's inputSchema must be a JSON Schema with type "object"
 - register a null schema
     throws Error: tools.register: ok's inputSchema must be a JSON Schema with type "object"
+- a name and a description exactly at their limits
+    returns 39
 - register
     returns fn (anonymous)/0
     t.tools.list() is now ["ok"]

@@ -17,6 +17,8 @@ t = createTestContext({ id: "me", capabilities: ["memory"] })
     resolves "## two\nSecond\n\nBody B" after 1 turns
 - recall, no match
     resolves "" after 1 turns
+- recall for another project
+    resolves "" after 1 turns
 - forget
     resolves undefined after 1 turns
     t.memory is now Map("p1" => Map("two" => { name: "two", description: "Second", body: "Body B" }))
@@ -31,12 +33,12 @@ t2 = createTestContext({ id: "me", capabilities: ["process"] })
     rejects Error: no process "web" after 1 turns
 - start
     resolves undefined after 1 turns
-    t2.processes is now Map("web" => { id: "web", status: "running", ports: [1] })
+    t2.processes is now Map("web" => { id: "web", status: "running", ports: [1] }, "db" => { id: "db", status: "idle" })
 - stop
     resolves undefined after 1 turns
-    t2.processes is now Map("web" => { id: "web", status: "stopped", ports: [1] })
+    t2.processes is now Map("web" => { id: "web", status: "stopped", ports: [1] }, "db" => { id: "db", status: "idle" })
 - list
-    resolves [{ id: "web", status: "stopped", ports: [1] }] after 1 turns
+    resolves [{ id: "web", status: "stopped", ports: [1] }, { id: "db", status: "idle" }] after 1 turns
 - a row is a copy, its ports are not
     resolves [false, true] after 2 turns
 
@@ -55,14 +57,14 @@ t3 = createTestContext({ id: "me", capabilities: ["runner"] })
 t4 = createTestContext({ id: "me", capabilities: ["oauth"] })
 - connectUrl
     resolves "https://example.invalid/oauth/authorize?client=a%20b" after 1 turns
-    t4.oauthTokens is now Map("gh" => "tok")
+    t4.oauthTokens is now Map("gh" => "tok", "gl" => "tok2")
 - token
     resolves "tok" after 1 turns
 - token, not there
     resolves undefined after 1 turns
 - disconnect
     resolves undefined after 1 turns
-    t4.oauthTokens is now Map()
+    t4.oauthTokens is now Map("gl" => "tok2")
 
 # providers
 t5 = createTestContext({ id: "me", capabilities: ["providers"] })

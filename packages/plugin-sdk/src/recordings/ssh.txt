@@ -47,10 +47,23 @@ t = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", n
     t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }]
 - grant one it has
     returns undefined
-- revoke
-    calls onChange([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+- grant one named like another's id, and one named like another's fingerprint
+    calls onChange([{ id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    calls onChange([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
     returns undefined
-    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }]
+    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }]
+- an id wins over a name
+    reads sshAgent
+    resolves "test-ssh-agent:k2" after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }, { key: "" }, { key: 5 }, { key: null }, {}, { key: "k2" }]
+- a fingerprint wins over a name
+    reads sshAgent
+    resolves "test-ssh-agent:k1" after 1 turns
+    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }, { key: "" }, { key: 5 }, { key: null }, {}, { key: "k2" }, { key: "aaa" }]
+- revoke
+    calls onChange([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    returns undefined
+    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }]
 - revoke one it does not have
     returns undefined
 - stop listening
@@ -59,7 +72,7 @@ t = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", n
     returns false
 - revoke unheard
     returns undefined
-    t.ssh.keys is now [{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }]
+    t.ssh.keys is now [{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }]
 - the test's own list is left alone
     returns 2
 

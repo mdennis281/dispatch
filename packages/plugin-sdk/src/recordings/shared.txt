@@ -1,7 +1,7 @@
 a = createTestContext({ id: "me", capabilities: ["shared"], sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 }, instance: { id: "A", role: "stable" } })
 b = createTestContext({ id: "me", capabilities: ["shared"], sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 }, instance: { id: "B", role: "dev" } })
 nobody = createTestContext({ id: "me", capabilities: ["shared"], sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 }, instance: null })
-other = createTestContext({ id: "other", capabilities: ["shared"], sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 } })
+other = createTestContext({ id: "me2", capabilities: ["shared"], sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 } })
 
 # values
 - get, nothing there
@@ -18,6 +18,8 @@ other = createTestContext({ id: "other", capabilities: ["shared"], sharedStore: 
     resolves false after 3 turns
 - another plugin does not see it
     resolves undefined after 1 turns
+- another plugin counts its own versions
+    resolves 1 after 1 turns
 - set without an instance
     resolves 2 after 1 turns
 - entry
@@ -42,11 +44,13 @@ other = createTestContext({ id: "other", capabilities: ["shared"], sharedStore: 
     resolves ["k", "n"] after 1 turns
 - list a prefix
     resolves ["k"] after 1 turns
+- another plugin's list
+    resolves ["k"] after 1 turns
 - delete
     resolves true after 1 turns
 - delete again
     resolves false after 1 turns
-    store { values: Map("me\u0000n" => { value: 1, version: 5, updatedAt: 1000, updatedBy: "A" }), locks: Map(), seq: Map("me" => 5), now: fn now/0 }
+    store { values: Map("me2\u0000k" => { value: "theirs", version: 1, updatedAt: 1000, updatedBy: "test-instance" }, "me\u0000n" => { value: 1, version: 5, updatedAt: 1000, updatedBy: "A" }), locks: Map(), seq: Map("me" => 5, "me2" => 1), now: fn now/0 }
 
 # what the host refuses
 - get("")
@@ -85,6 +89,10 @@ other = createTestContext({ id: "other", capabilities: ["shared"], sharedStore: 
     rejects Error: shared: the value is over 1048576 bytes as JSON after 1 turns
 - the refused write used up a version
     resolves 8 after 1 turns
+- a key and a value exactly at their limits
+    resolves [9, true] after 3 turns
+- a lock name and lease times exactly at their limits
+    resolves [1000, 3600000] after 5 turns
 - lock("")
     rejects Error: shared: a lock name is a string of 1–128 characters after 1 turns
 - holder("")
@@ -119,10 +127,12 @@ other = createTestContext({ id: "other", capabilities: ["shared"], sharedStore: 
     resolves { instanceId: "A", role: "stable", mine: false, acquiredAt: 1000, expiresAt: 11000 } after 1 turns
 - lock, taken
     resolves undefined after 2 turns
-- lock, already withdrawn
-    resolves undefined after 2 turns
+- a free lock, already withdrawn: not taken
+    resolves [undefined, undefined] after 3 turns
 - renew
     resolves true after 1 turns
+- the lease, for as long as it was taken
+    returns { name: "l", acquiredAt: 1000, get expiresAt: 16000, get lost: false, renew: fn renew/1, release: fn release/0 }
 - renew for longer
     resolves true after 1 turns
 - renew for too long
@@ -165,7 +175,7 @@ other = createTestContext({ id: "other", capabilities: ["shared"], sharedStore: 
 - lock, waiting until time is up
     is still waiting
     resolves undefined after 5 ms
-    store { values: Map("me\u0000n" => { value: 1, version: 5, updatedAt: 1000, updatedBy: "A" }, "me\u0000k" => { value: 1, version: 8, updatedAt: 1000, updatedBy: "A" }), locks: Map("me\u0000l" => { token: "0.004", instanceId: "A", role: "stable", acquiredAt: 56000, expiresAt: 86000 }), seq: Map("me" => 8), now: fn now/0 }
+    store { values: Map("me2\u0000k" => { value: "theirs", version: 1, updatedAt: 1000, updatedBy: "test-instance" }, "me\u0000n" => { value: 1, version: 5, updatedAt: 1000, updatedBy: "A" }, "me\u0000k" => { value: 1, version: 8, updatedAt: 1000, updatedBy: "A" }), locks: Map("me\u0000l" => { token: "0.006", instanceId: "A", role: "stable", acquiredAt: 56000, expiresAt: 86000 }), seq: Map("me" => 9, "me2" => 1), now: fn now/0 }
 
 # a store of its own
 x = createTestContext({ id: "me", capabilities: ["shared"] })

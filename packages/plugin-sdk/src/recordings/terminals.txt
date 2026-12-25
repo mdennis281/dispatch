@@ -244,22 +244,25 @@ t9 = createTestContext({ id: "me", capabilities: ["terminals"] })
     calls last.onChatIdle({ chatId: "c1", projectId: "p1" })
     resolves undefined after 5 turns
     t.terminalBackends is now Map("box" => { id: "box", spawn: fn (anonymous)/0, fallback: "local", dispose: fn (anonymous)/0 }, "me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
+    t.terminalPorts is now [{ chatId: "c1", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", remoteUrl: "https://given/", backend: "me/x" }, { chatId: "c1", remotePort: 17, localPort: 9, url: "https://[::1]:4/p", backend: "box", remoteUrl: "https://localhost:17/p" }, { chatId: "c1", remotePort: 8, localPort: 9, url: "HTTP://h", backend: "box", remoteUrl: "http://localhost:8" }, { chatId: "c1", remotePort: 10, localPort: 9, url: "ws://h:1/x", backend: "box", remoteUrl: "http://localhost:10" }, { chatId: "c1", remotePort: 0, localPort: 9, url: "", backend: "box", remoteUrl: "http://localhost:0" }, { chatId: "c2", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }]
 - chatDeleted, one hook fails
     calls proc.onChatDeleted({ chatId: "c1", projectId: "p1" })
     rejects Error: still busy after 4 turns
-    t.terminalPorts is now []
+    t.terminalPorts is now [{ chatId: "c2", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }]
 
 # unregistering
 - unregister, not there
     throws Error: terminal backend "nope" was not registered by plugin "me"
-    t.terminalPorts is now [{ chatId: "c7", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }, { chatId: "c8", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "last", remoteUrl: "http://localhost:5173/a?b#c" }]
+    t.terminalPorts is now [{ chatId: "c2", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }, { chatId: "c7", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }, { chatId: "c8", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "last", remoteUrl: "http://localhost:5173/a?b#c" }]
+    t.terminalStatus is now Map("box" => { state: "online" }, "last" => { state: "online" })
+    t.terminalUpdates is now Map("box" => { label: "Box", shell: "zsh" }, "last" => { label: "Last" })
 - unregister box
     calls box.dispose()
     resolves undefined after 2 turns
     t.terminalBackends is now Map("me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
     t.terminalPorts is now [{ chatId: "c8", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "last", remoteUrl: "http://localhost:5173/a?b#c" }]
-    t.terminalStatus is now Map()
-    t.terminalUpdates is now Map()
+    t.terminalStatus is now Map("last" => { state: "online" })
+    t.terminalUpdates is now Map("last" => { label: "Last" })
 - unregister one with nothing to dispose
     resolves undefined after 2 turns
     t.terminalBackends is now Map("proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })

@@ -18,6 +18,9 @@ t2 = createTestContext({ id: "me", capabilities: ["routes"] })
 - a parameter, encoded
     calls chat({ method: "GET", url: "/chats/a%20b/x/", params: { chatId: "a b" }, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
     resolves { status: 200, headers: {}, body: { ok: true } } after 2 turns
+- a path two routes match: the first registered answers
+    calls chat({ method: "GET", url: "/chats/fixed/x", params: { chatId: "fixed" }, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
+    resolves { status: 200, headers: {}, body: { ok: true } } after 2 turns
 - a query in the path and beside it
     calls chat({ method: "GET", url: "/chats/1/x?a=1&b=2&a=3", params: { chatId: "given", more: "1" }, query: { b: "2", c: ["x", "y"], a: "3" }, headers: { x-up: "1" }, body: { b: 1 } }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
     resolves { status: 200, headers: {}, body: { ok: true } } after 2 turns

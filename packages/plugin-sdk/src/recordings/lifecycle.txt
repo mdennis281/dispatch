@@ -5,11 +5,14 @@ t = createTestContext({ id: "me", capabilities: [] })
     resolves { overran: false, elapsedMs: 0 } after 6 turns
 - shutdown without hooks
     resolves { overran: false, elapsedMs: 0 } after 6 turns
+- shutdown waits for a deactivate that takes a while
+    calls onShutdown({ reason: "stop", deadline: 1700000005000, signal: signal })
+    resolves { overran: false, elapsedMs: 0 } after 70 ms
 - shutdown, the hook throws: deactivate still runs
     calls deactivate()
     resolves { overran: false, error: Error: hook broke, elapsedMs: 0 } after 6 turns
 - shutdown, deactivate throws
-    calls onShutdown({ reason: "stop", deadline: 1700000005000, signal: signal })
+    calls onShutdown({ reason: "stop", deadline: 1700000005070, signal: signal })
     rejects Error: deactivate broke after 5 turns
 - shutdown over a given budget
     aborted: signal(aborted: Error: budget of 25ms exceeded)
@@ -20,7 +23,7 @@ t = createTestContext({ id: "me", capabilities: [] })
     calls deactivate()
     resolves { overran: true, elapsedMs: 5000 } after 5000 ms
 - reconcile
-    calls reconcile({ chats: [{ id: "c1" }], deadline: 1700000125025, signal: signal })
+    calls reconcile({ chats: [{ id: "c1" }], deadline: 1700000125095, signal: signal })
     resolves { overran: false, elapsedMs: 0 } after 4 turns
 - reconcile without the hook
     resolves { overran: false, elapsedMs: 0 } after 4 turns
