@@ -56,11 +56,11 @@ t = createTestContext({ id: "me", capabilities: [], settings: { a: 1, nested: { 
     t.settings.get() is now { q: 2 }
 
 # with a schema
-t = createTestContext({ id: "me", capabilities: [], settings: { url: 7, n: 1 }, settingsSchema: { type: "object", properties: { url: { type: "string" }, n: { type: "number", minimum: 0 } }, required: ["n"], additionalProperties: false } })
+t2 = createTestContext({ id: "me", capabilities: [], settings: { url: 7, n: 1 }, settingsSchema: { type: "object", properties: { url: { type: "string" }, n: { type: "number", minimum: 0 } }, required: ["n"], additionalProperties: false } })
 - a value that fits
     calls listener({ url: 7, n: 2 })
     resolves { url: 7, n: 2 } after 1 turns
-    t.settings.get() is now { url: 7, n: 2 }
+    t2.settings.get() is now { url: 7, n: 2 }
 - a value that does not
     rejects Error: settings for "me" do not match its schema — n: Invalid input: expected number, received string after 1 turns
 - several that do not
@@ -70,8 +70,8 @@ t = createTestContext({ id: "me", capabilities: [], settings: { url: 7, n: 1 }, 
 - repairing the one that was wrong before
     calls listener({ url: "u", n: 2 })
     resolves { url: "u", n: 2 } after 1 turns
-    t.settings.get() is now { url: "u", n: 2 }
+    t2.settings.get() is now { url: "u", n: 2 }
 - the test may set anything
     calls listener({ n: "bad" })
     returns undefined
-    t.settings.get() is now { n: "bad" }
+    t2.settings.get() is now { n: "bad" }

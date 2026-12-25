@@ -47,77 +47,77 @@ t = createTestContext({ id: "me", capabilities: ["approvals"] })
 - already withdrawn
     resolves { decision: "cancelled", at: 1700000000000 } after 1 turns
 - the test answers "approved"
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+t2 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
     reads approve, approve
     calls approve("c", { title: "t" })
     resolves { decision: "approved", at: 1700000000000 } after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
+    t2.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
 - the test answers "denied"
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+t3 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
     reads approve, approve
     calls approve("c", { title: "t" })
     resolves { decision: "denied", at: 1700000000000 } after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "denied", at: 1700000000000 } }]
+    t3.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "denied", at: 1700000000000 } }]
 - the test answers { decision: "approved", by: "Mo" }
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+t4 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
     reads approve, approve
     calls approve("c", { title: "t" })
     resolves { decision: "approved", by: "Mo", at: 1700000000000 } after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", by: "Mo", at: 1700000000000 } }]
+    t4.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", by: "Mo", at: 1700000000000 } }]
 - the test answers { decision: "denied", by: "Mo" }
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+t5 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
     reads approve, approve
     calls approve("c", { title: "t" })
     resolves { decision: "denied", by: "Mo", at: 1700000000000 } after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "denied", by: "Mo", at: 1700000000000 } }]
+    t5.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "denied", by: "Mo", at: 1700000000000 } }]
 - the test answers { decision: "timeout", by: "Mo" }
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+t6 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
     reads approve, approve
     calls approve("c", { title: "t" })
     resolves { decision: "timeout", at: 1700000000000 } after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "timeout", at: 1700000000000 } }]
+    t6.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "timeout", at: 1700000000000 } }]
 - the test answers { decision: "approved", by: "" }
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+t7 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
     reads approve, approve
     calls approve("c", { title: "t" })
     resolves { decision: "approved", at: 1700000000000 } after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
+    t7.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
 - the test answers { decision: "approved", extra: 1 }
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+t8 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
     reads approve, approve
     calls approve("c", { title: "t" })
     resolves { decision: "approved", at: 1700000000000 } after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
+    t8.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
 - the test answers undefined
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
+t9 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn (anonymous)/0 })
     reads approve, approve
     calls approve("c", { title: "t" })
     rejects TypeError: Cannot read properties of undefined (reading 'decision') after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" } }]
+    t9.approvals is now [{ chatId: "c", request: { title: "t" } }]
 - the test answers later
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
+t10 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
     reads approve, approve
     resolves { decision: "approved", at: 1700000000000 } after 5 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
+    t10.approvals is now [{ chatId: "c", request: { title: "t" }, result: { decision: "approved", at: 1700000000000 } }]
 - the test's answer throws
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
+t11 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
     reads approve, approve
     rejects Error: no after 1 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" } }]
+    t11.approvals is now [{ chatId: "c", request: { title: "t" } }]
 - the test's answer rejects
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
+t12 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
     reads approve, approve
     rejects Error: no after 4 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t" } }]
+    t12.approvals is now [{ chatId: "c", request: { title: "t" } }]
 
 # withdrawn while waiting
-t = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
+t13 = createTestContext({ id: "me", capabilities: ["approvals"], approve: fn approve/0 })
 - request
     reads approve, approve
     is still waiting
-    t.approvals is now [{ chatId: "c", request: { title: "t", signal: signal } }]
+    t13.approvals is now [{ chatId: "c", request: { title: "t", signal: signal } }]
 - abort
     returns undefined
-    t.approvals is now [{ chatId: "c", request: { title: "t", signal: signal(aborted: AbortError: This operation was aborted) } }]
+    t13.approvals is now [{ chatId: "c", request: { title: "t", signal: signal(aborted: AbortError: This operation was aborted) } }]
     resolves { decision: "cancelled", at: 1700000000000 } after 2 turns
-    t.approvals is now [{ chatId: "c", request: { title: "t", signal: signal(aborted: AbortError: This operation was aborted) }, result: { decision: "cancelled", at: 1700000000000 } }]
+    t13.approvals is now [{ chatId: "c", request: { title: "t", signal: signal(aborted: AbortError: This operation was aborted) }, result: { decision: "cancelled", at: 1700000000000 } }]

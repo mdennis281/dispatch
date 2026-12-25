@@ -19,7 +19,7 @@ t = createTestContext({ id: "me", capabilities: ["chats:read"], chats: [{ id: "c
 - list({ archived: true, projectId: "p2", status: "running", since: 20, limit: 5 })
     resolves [{ id: "c2", title: "second", projectId: "p2", status: "running", archived: true, updatedAt: 20 }] after 1 turns
 - at most 50
-t = createTestContext({ id: "me", capabilities: ["chats:read"], chats: [{ id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }] })
+t2 = createTestContext({ id: "me", capabilities: ["chats:read"], chats: [{ id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }, { id: "x" }] })
     resolves 50 after 2 turns
 - find
     resolves [{ id: "c1", title: "First Chat", projectId: "p1", status: "idle", archived: false, updatedAt: 10, prs: [{ number: 1 }] }] after 1 turns
@@ -42,11 +42,12 @@ t = createTestContext({ id: "me", capabilities: ["chats:read"], chats: [{ id: "x
     resolves null after 1 turns
 - attention.list
     resolves [{ id: "q1", kind: "question" }] after 2 turns
+    t.attention is now [{ id: "q1", kind: "question" }]
 - it is a copy
     resolves false after 2 turns
 
 # the test's own answers
-t = createTestContext({ id: "me", capabilities: ["chats:read"], readChat: fn (anonymous)/0, stateOf: fn (anonymous)/0 })
+t3 = createTestContext({ id: "me", capabilities: ["chats:read"], readChat: fn (anonymous)/0, stateOf: fn (anonymous)/0 })
 - read
     reads readChat, readChat
     calls readChat("c1", "digest")
@@ -61,38 +62,41 @@ t = createTestContext({ id: "me", capabilities: ["chats:read"], readChat: fn (an
     resolves null after 1 turns
 
 # writing
-t = createTestContext({ id: "me", capabilities: ["chats:write"], answerAsk: fn (anonymous)/0 })
+t4 = createTestContext({ id: "me", capabilities: ["chats:write"], answerAsk: fn (anonymous)/0 })
 - send
     resolves { ok: true } after 1 turns
-    t.sent is now [{ chatId: "c1", text: "hi" }]
+    t4.sent is now [{ chatId: "c1", text: "hi" }]
 - send with everything
     resolves { ok: true } after 1 turns
-    t.sent is now [{ chatId: "c1", text: "hi" }, { chatId: "c1", text: "hi", delivery: "queue", sender: "Bot" }]
+    t4.sent is now [{ chatId: "c1", text: "hi" }, { chatId: "c1", text: "hi", delivery: "queue", sender: "Bot" }]
 - ask, answered
     reads answerAsk
     calls answerAsk("c1", "known?")
     resolves { ok: true, askId: "ask-1", answered: true, answer: "yes" } after 1 turns
-    t.asked is now [{ chatId: "c1", question: "known?" }]
+    t4.asked is now [{ chatId: "c1", question: "known?" }]
 - ask, answered with nothing
     reads answerAsk
     calls answerAsk("c1", "empty?")
     resolves { ok: true, askId: "ask-2", answered: true, answer: "" } after 1 turns
-    t.asked is now [{ chatId: "c1", question: "known?" }, { chatId: "c1", question: "empty?", timeoutSeconds: 0 }]
+    t4.asked is now [{ chatId: "c1", question: "known?" }, { chatId: "c1", question: "empty?", timeoutSeconds: 0 }]
 - ask, not answered
     reads answerAsk
     calls answerAsk("c1", "unknown?")
     resolves { ok: true, askId: "ask-3", answered: false, reason: "timeout" } after 1 turns
-    t.asked is now [{ chatId: "c1", question: "known?" }, { chatId: "c1", question: "empty?", timeoutSeconds: 0 }, { chatId: "c1", question: "unknown?", timeoutSeconds: 5, sender: "Bot" }]
+    t4.asked is now [{ chatId: "c1", question: "known?" }, { chatId: "c1", question: "empty?", timeoutSeconds: 0 }, { chatId: "c1", question: "unknown?", timeoutSeconds: 5, sender: "Bot" }]
 - ask with nobody to answer
-t = createTestContext({ id: "me", capabilities: ["chats:write"] })
+t5 = createTestContext({ id: "me", capabilities: ["chats:write"] })
     reads answerAsk
     resolves { ok: true, askId: "ask-1", answered: false, reason: "timeout" } after 1 turns
-    t.asked is now [{ chatId: "c1", question: "known?" }]
+    t5.asked is now [{ chatId: "c1", question: "known?" }]
 - reply
     resolves { ok: true } after 1 turns
+    t4.replied is now [{ askId: "ask-1", answer: "ok" }]
 - answer, no such item
     resolves { ok: false, message: "no attention item \"q1\"" } after 1 turns
 - answer a question
     resolves { ok: true } after 1 turns
+    t4.answered is now [{ itemId: "q1", answer: { answer: "a" } }]
+    t4.attention is now [{ id: "q1", kind: "question" }, { id: "p1", kind: "permission" }]
 - answer something else
     resolves { ok: false, message: "attention item \"p1\" is a permission, not a question" } after 1 turns

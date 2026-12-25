@@ -12,21 +12,21 @@ t = createTestContext({ id: "me", capabilities: ["kv"], name: "Me", version: "2.
     resolves undefined after 5 turns
 - get afterwards
     returns undefined
-t = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: { hi: fn hi/0 } } } } })
+t2 = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: { hi: fn hi/0 } } } } })
 - lose, the listener throws
     rejects Error: listener broke after 5 turns
 - revoke
-t = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: {} } } } })
+t3 = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: {} } } } })
     returns undefined
-t = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: {} } } } })
+t4 = createTestContext({ id: "me", capabilities: [], dependencies: { dep: { api: { 1: {} } } } })
 - revoke does not tell a listener
     returns undefined
 
 # a plugin others use
-t = createTestContext({ id: "me", capabilities: [], provides: { mine: [1] } })
+t5 = createTestContext({ id: "me", capabilities: [], provides: { mine: [1] } })
 - serve
     returns undefined
-    t.served is now Map("mine@1" => fn (anonymous)/0)
+    t5.served is now Map("mine@1" => fn (anonymous)/0)
 - callAs
     reads name
     calls factory({ id: "other", name: "other", version: "0.0.0", capabilities: [], signal: signal })

@@ -47,6 +47,6 @@ t = createTestContext({ id: "me", capabilities: ["events"] })
     t.listenerCount() is now 8
 
 # without the capability
-t = createTestContext({ id: "me", capabilities: [] })
+t2 = createTestContext({ id: "me", capabilities: [] })
 - publish
     returns undefined

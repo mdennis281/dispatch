@@ -24,57 +24,57 @@ t = createTestContext({ id: "me", capabilities: ["memory"] })
     resolves undefined after 1 turns
 
 # processes
-t = createTestContext({ id: "me", capabilities: ["process"] })
+t2 = createTestContext({ id: "me", capabilities: ["process"] })
 - start, not there
     rejects Error: no process "web" after 1 turns
 - stop, not there
     rejects Error: no process "web" after 1 turns
 - start
     resolves undefined after 1 turns
-    t.processes is now Map("web" => { id: "web", status: "running", ports: [1] })
+    t2.processes is now Map("web" => { id: "web", status: "running", ports: [1] })
 - stop
     resolves undefined after 1 turns
-    t.processes is now Map("web" => { id: "web", status: "stopped", ports: [1] })
+    t2.processes is now Map("web" => { id: "web", status: "stopped", ports: [1] })
 - list
     resolves [{ id: "web", status: "stopped", ports: [1] }] after 1 turns
 - a row is a copy, its ports are not
     resolves [false, true] after 2 turns
 
 # runner
-t = createTestContext({ id: "me", capabilities: ["runner"] })
+t3 = createTestContext({ id: "me", capabilities: ["runner"] })
 - list
     resolves [{ id: "r1", ports: [5] }] after 1 turns
-    t.runnerProcesses is now [{ id: "r1", ports: [5] }]
-    t.reservedPorts is now [{ port: 4318, owner: "dispatch", reason: "the installed Dispatch instance's default port" }, { port: 4319, owner: "dispatch", reason: "the development Dispatch instance's default port" }, { port: 24678, owner: "dispatch", reason: "a development Dispatch instance's live-reload socket" }, { port: 80, owner: "me", reason: "why" }]
+    t3.runnerProcesses is now [{ id: "r1", ports: [5] }]
+    t3.reservedPorts is now [{ port: 4318, owner: "dispatch", reason: "the installed Dispatch instance's default port" }, { port: 4319, owner: "dispatch", reason: "the development Dispatch instance's default port" }, { port: 24678, owner: "dispatch", reason: "a development Dispatch instance's live-reload socket" }, { port: 80, owner: "me", reason: "why" }]
 - a row and its ports are copies
     resolves [false, false] after 2 turns
 - reservedPorts
     resolves [{ port: 80, owner: "me", reason: "why" }, { port: 4318, owner: "dispatch", reason: "the installed Dispatch instance's default port" }, { port: 4319, owner: "dispatch", reason: "the development Dispatch instance's default port" }, { port: 24678, owner: "dispatch", reason: "a development Dispatch instance's live-reload socket" }] after 1 turns
 
 # oauth
-t = createTestContext({ id: "me", capabilities: ["oauth"] })
+t4 = createTestContext({ id: "me", capabilities: ["oauth"] })
 - connectUrl
     resolves "https://example.invalid/oauth/authorize?client=a%20b" after 1 turns
-    t.oauthTokens is now Map("gh" => "tok")
+    t4.oauthTokens is now Map("gh" => "tok")
 - token
     resolves "tok" after 1 turns
 - token, not there
     resolves undefined after 1 turns
 - disconnect
     resolves undefined after 1 turns
-    t.oauthTokens is now Map()
+    t4.oauthTokens is now Map()
 
 # providers
-t = createTestContext({ id: "me", capabilities: ["providers"] })
+t5 = createTestContext({ id: "me", capabilities: ["providers"] })
 - register a as b
     throws Error: harness kind "a" does not match descriptor id "b"
 - register claude as claude
     throws Error: provider "claude" is already registered
 - register mine as mine
     returns undefined
-    t.providers is now [{ harness: { kind: "mine" }, descriptor: { id: "mine" } }]
+    t5.providers is now [{ harness: { kind: "mine" }, descriptor: { id: "mine" } }]
 - register mine as mine
     throws Error: provider "mine" is already registered
 - register more as more
     returns undefined
-    t.providers is now [{ harness: { kind: "mine" }, descriptor: { id: "mine" } }, { harness: { kind: "more" }, descriptor: { id: "more" } }]
+    t5.providers is now [{ harness: { kind: "mine" }, descriptor: { id: "mine" } }, { harness: { kind: "more" }, descriptor: { id: "more" } }]

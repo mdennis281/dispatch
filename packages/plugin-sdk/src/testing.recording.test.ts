@@ -88,8 +88,14 @@ class Recorder {
       return impl?.(...args) as R;
     };
   }
-  /** `createTestContext`, noting which options are read, and in which order. */
-  create(opts: TestContextOptions, name = "t"): TestContext {
+  /**
+   * `createTestContext`, noting which options are read, and in which order. Every
+   * context is watched to the end of its story under a name of its own (`t`, `t2`):
+   * one that took over a name hid all that happened to the first one after that.
+   */
+  create(opts: TestContextOptions, as = "t"): TestContext {
+    let name = as;
+    for (let n = 2; this.watched.has(name); n++) name = `${as}${n}`;
     const asked = new Proxy(opts, {
       get: (o, k, self) => {
         this.reads.push(String(k));

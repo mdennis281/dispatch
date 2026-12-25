@@ -4,11 +4,11 @@ t = createTestContext({ id: "me", capabilities: ["routes"] })
     rejects Error: no GET / registered — have: (nothing) after 1 turns
 
 # some routes
-t = createTestContext({ id: "me", capabilities: ["routes"] })
+t2 = createTestContext({ id: "me", capabilities: ["routes"] })
 - define
     router { get: fn (anonymous)/2, post: fn (anonymous)/2, put: fn (anonymous)/2, delete: fn (anonymous)/2 }
     returns "what define returns"
-    t.routes.list() is now ["GET /", "GET /chats/:chatId/x", "GET /chats/fixed/x", "POST /items", "PUT /items/:id", "DELETE /items/:id", "GET /throws", "GET /rejects"]
+    t2.routes.list() is now ["GET /", "GET /chats/:chatId/x", "GET /chats/fixed/x", "POST /items", "PUT /items/:id", "DELETE /items/:id", "GET /throws", "GET /rejects"]
 - root
     calls root({ method: "GET", url: "/", params: {}, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
     resolves { status: 200, headers: {}, body: "root" } after 2 turns

@@ -145,128 +145,128 @@ t = createTestContext({})
 
 # only events
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["events"] })
+t2 = createTestContext({ id: "me", capabilities: ["events"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, bus
   ctx.bus has on, subscribe
 
 # only routes
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["routes"] })
+t3 = createTestContext({ id: "me", capabilities: ["routes"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, routes
   ctx.routes has fn (anonymous)/1
 
 # only chats:read
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["chats:read"] })
+t4 = createTestContext({ id: "me", capabilities: ["chats:read"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, chats, attention
   ctx.chats has list, find, read, state
   ctx.attention has list
 
 # only chats:write
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["chats:write"] })
+t5 = createTestContext({ id: "me", capabilities: ["chats:write"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, chats, attention
   ctx.chats has send, ask, reply
   ctx.attention has answer
 
 # only memory
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["memory"] })
+t6 = createTestContext({ id: "me", capabilities: ["memory"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, memory
   ctx.memory has recall, remember, forget
 
 # only secrets
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["secrets"] })
+t7 = createTestContext({ id: "me", capabilities: ["secrets"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, secrets
   ctx.secrets has get, list
 
 # only secrets:write
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["secrets:write"] })
+t8 = createTestContext({ id: "me", capabilities: ["secrets:write"] })
   ctx has id, dir, version, instance, log, settings, projects, emit
 
 # only kv
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["kv"] })
+t9 = createTestContext({ id: "me", capabilities: ["kv"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, kv
   ctx.kv has get, set, delete, list
 
 # only mcp
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["mcp"] })
+t10 = createTestContext({ id: "me", capabilities: ["mcp"] })
   ctx has id, dir, version, instance, log, settings, projects, emit
 
 # only process
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["process"] })
+t11 = createTestContext({ id: "me", capabilities: ["process"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, processes
   ctx.processes has start, stop, list
 
 # only oauth
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["oauth"] })
+t12 = createTestContext({ id: "me", capabilities: ["oauth"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, oauth
   ctx.oauth has connectUrl, token, disconnect
 
 # only ui
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["ui"] })
+t13 = createTestContext({ id: "me", capabilities: ["ui"] })
   ctx has id, dir, version, instance, log, settings, projects, emit
 
 # only providers
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["providers"] })
+t14 = createTestContext({ id: "me", capabilities: ["providers"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, providers
   ctx.providers has register
 
 # only terminals
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["terminals"] })
+t15 = createTestContext({ id: "me", capabilities: ["terminals"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, terminals
   ctx.terminals has registerBackend, publishPort, ports, setStatus, updateBackend, unregisterBackend, runs, onRun
 
 # only approvals
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["approvals"] })
+t16 = createTestContext({ id: "me", capabilities: ["approvals"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, approvals
   ctx.approvals has request
 
 # only runner
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["runner"] })
+t17 = createTestContext({ id: "me", capabilities: ["runner"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, runner
   ctx.runner has list, reservedPorts
 
 # only shared
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, sharedStore, instance, instance, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["shared"] })
+t18 = createTestContext({ id: "me", capabilities: ["shared"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, shared
   ctx.shared has get, entry, set, compareAndSet, delete, list, lock, holder
 
 # only tools
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["tools"] })
+t19 = createTestContext({ id: "me", capabilities: ["tools"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, tools
   ctx.tools has register
 
 # only ssh
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["ssh"] })
+t20 = createTestContext({ id: "me", capabilities: ["ssh"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, ssh
   ctx.ssh has keys, agent, onChange
 
 # no capability at all, and some optional ones
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: [] })
+t21 = createTestContext({ id: "me", capabilities: [] })
   ctx has id, dir, version, instance, log, settings, projects, emit
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: ["kv"], optionalCapabilities: ["ssh", "not-a-capability", "events"] })
+t22 = createTestContext({ id: "me", capabilities: ["kv"], optionalCapabilities: ["ssh", "not-a-capability", "events"] })
   ctx has id, dir, version, instance, log, settings, projects, emit, bus, ssh, kv
 
 # every option given
     reads id, capabilities, kv, secrets, settings, settingsSchema, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, sharedStore, instance, instance, dependencies, name, version, optionalDependencies, dependencies, provides, provides
-t = createTestContext({ id: "full", name: "Full", version: "1.2.3", dir: "/there", settings: { a: 1 }, settingsSchema: { type: "object" }, secrets: { B: "2", A: "1" }, manifestSecrets: ["A"], instance: { id: "i1", role: "stable" }, sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 }, projects: [], chats: [], kv: { k: [1] }, answerAsk: fn answerAsk/0, approve: fn approve/0, readChat: fn readChat/0, stateOf: fn stateOf/0, dependencies: { dep: { api: { 1: { hi: fn hi/0 } } } }, optionalDependencies: ["dep"], provides: { mine: [1] }, dependents: [], sshKeys: [], sshAgent: "sock" })
+t23 = createTestContext({ id: "full", name: "Full", version: "1.2.3", dir: "/there", settings: { a: 1 }, settingsSchema: { type: "object" }, secrets: { B: "2", A: "1" }, manifestSecrets: ["A"], instance: { id: "i1", role: "stable" }, sharedStore: { values: Map(), locks: Map(), seq: Map(), now: fn now/0 }, projects: [], chats: [], kv: { k: [1] }, answerAsk: fn answerAsk/0, approve: fn approve/0, readChat: fn readChat/0, stateOf: fn stateOf/0, dependencies: { dep: { api: { 1: { hi: fn hi/0 } } } }, optionalDependencies: ["dep"], provides: { mine: [1] }, dependents: [], sshKeys: [], sshAgent: "sock" })
   ctx.id: "full"
   ctx.dir: "/there"
   ctx.version: "1.2.3"
@@ -300,19 +300,19 @@ t = createTestContext({ id: "full", name: "Full", version: "1.2.3", dir: "/there
 
 # the instance
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: [], instance: null })
+t24 = createTestContext({ id: "me", capabilities: [], instance: null })
   null gives undefined
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: [], instance: undefined })
+t25 = createTestContext({ id: "me", capabilities: [], instance: undefined })
   undefined gives { id: "test-instance", role: "other", dataDirFingerprint: "test-data-dir" }
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: [], instance: {} })
+t26 = createTestContext({ id: "me", capabilities: [], instance: {} })
   {} gives { id: "test-instance", role: "other", dataDirFingerprint: "test-data-dir" }
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: [], instance: { id: "x" } })
+t27 = createTestContext({ id: "me", capabilities: [], instance: { id: "x" } })
   { id: "x" } gives { id: "x", role: "other", dataDirFingerprint: "test-data-dir" }
     reads id, capabilities, capabilities, optionalCapabilities, kv, secrets, settings, settingsSchema, projects, chats, dir, version, instance, instance, sshKeys, dependencies, provides
-t = createTestContext({ id: "me", capabilities: [], instance: { extra: true } })
+t28 = createTestContext({ id: "me", capabilities: [], instance: { extra: true } })
   { extra: true } gives { id: "test-instance", role: "other", dataDirFingerprint: "test-data-dir", extra: true }
 
 # a settings schema that does not compile

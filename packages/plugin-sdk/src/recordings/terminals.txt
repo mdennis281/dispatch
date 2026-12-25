@@ -148,57 +148,57 @@ t = createTestContext({ id: "me", capabilities: ["terminals"] })
     resolves "handle" after 1 turns
 - spawn, not registered
     throws Error: no terminal backend "nope" registered — have: box, me/x
-t = createTestContext({ id: "me", capabilities: ["terminals"] })
+t2 = createTestContext({ id: "me", capabilities: ["terminals"] })
 - beforeRun, no hook
     resolves { ran: true, notices: [] } after 1 turns
-    t.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0 })
+    t2.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0 })
 - afterRun, no hook
     resolves { notices: [] } after 2 turns
-t = createTestContext({ id: "me", capabilities: ["terminals"] })
+t3 = createTestContext({ id: "me", capabilities: ["terminals"] })
 - beforeRun, a hook that says nothing
     calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
     resolves { ran: true, notices: [] } after 2 turns
-    t.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+    t3.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
 - afterRun, a hook that says nothing
     calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
     resolves { notices: [] } after 2 turns
-t = createTestContext({ id: "me", capabilities: ["terminals"] })
+t4 = createTestContext({ id: "me", capabilities: ["terminals"] })
 - beforeRun, a refusal
     calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
     resolves { ran: false, refusal: "no", notices: ["n"] } after 2 turns
-    t.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+    t4.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
 - afterRun, a refusal
     calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
     resolves { notices: ["n"] } after 2 turns
-t = createTestContext({ id: "me", capabilities: ["terminals"] })
+t5 = createTestContext({ id: "me", capabilities: ["terminals"] })
 - beforeRun, an empty refusal
     calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
     resolves { ran: false, refusal: "", notices: [] } after 2 turns
-    t.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+    t5.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
 - afterRun, an empty refusal
     calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
     resolves { notices: [] } after 2 turns
-t = createTestContext({ id: "me", capabilities: ["terminals"] })
+t6 = createTestContext({ id: "me", capabilities: ["terminals"] })
 - beforeRun, notices
     calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
     resolves { ran: true, notices: ["n"] } after 2 turns
-    t.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+    t6.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
 - afterRun, notices
     calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
     resolves { notices: ["n"] } after 2 turns
-t = createTestContext({ id: "me", capabilities: ["terminals"] })
+t7 = createTestContext({ id: "me", capabilities: ["terminals"] })
 - beforeRun, a throw
     calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
     resolves { ran: false, refusal: "broke", notices: [] } after 1 turns
-    t.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+    t7.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
 - afterRun, a throw
     calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
     rejects Error: broke after 1 turns
-t = createTestContext({ id: "me", capabilities: ["terminals"] })
+t8 = createTestContext({ id: "me", capabilities: ["terminals"] })
 - beforeRun, a thrown string
     calls beforeRun({ runId: "test-run-1", terminal: "main", cwd: "/repo", background: false, signal: signal, chatId: "c1", command: "ls" })
     resolves { ran: false, refusal: "broke", notices: [] } after 1 turns
-    t.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
+    t8.terminalBackends is now Map("h" => { id: "h", spawn: fn (anonymous)/0, beforeRun: fn (anonymous)/0, afterRun: fn (anonymous)/0 })
 - afterRun, a thrown string
     calls afterRun({ runId: "given", terminal: "main", cwd: "/repo", background: false, signal: signal, exitCode: 1, durationMs: 0, outcome: "finished", chatId: "c1", command: "ls" })
     rejects "broke" after 1 turns
@@ -218,27 +218,36 @@ t = createTestContext({ id: "me", capabilities: ["terminals"] })
     calls handle.on("exit", fn (anonymous)/0)
     calls handle.on("error", fn (anonymous)/0)
     resolves { handle: { stdout: { on: fn (anonymous)/0 }, stdin: { write: fn (anonymous)/0 }, on: fn (anonymous)/0 }, fromProcess: [], garbage: [], events: [], request: fn request/2, notify: fn notify/2, next: fn next/1 } after 2 turns
+    t.terminalBackends is now Map("box" => { id: "box", spawn: fn (anonymous)/0, fallback: "local", dispose: fn (anonymous)/0 }, "me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
 - chatIdle
     calls proc.onChatIdle({ chatId: "c1", projectId: "p1" })
     calls last.onChatIdle({ chatId: "c1", projectId: "p1" })
     resolves undefined after 5 turns
+    t.terminalBackends is now Map("box" => { id: "box", spawn: fn (anonymous)/0, fallback: "local", dispose: fn (anonymous)/0 }, "me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
 - chatDeleted, one hook fails
     calls proc.onChatDeleted({ chatId: "c1", projectId: "p1" })
     rejects Error: still busy after 4 turns
+    t.terminalPorts is now []
 
 # unregistering
 - unregister, not there
     throws Error: terminal backend "nope" was not registered by plugin "me"
+    t.terminalPorts is now [{ chatId: "c7", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "box", remoteUrl: "http://localhost:5173/a?b#c" }, { chatId: "c8", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "last", remoteUrl: "http://localhost:5173/a?b#c" }]
 - unregister box
     calls box.dispose()
     resolves undefined after 2 turns
+    t.terminalBackends is now Map("me/x" => { id: "me/x", spawn: fn (anonymous)/0, fallback: "refuse" }, "proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
+    t.terminalPorts is now [{ chatId: "c8", remotePort: 5173, localPort: 9, url: "http://127.0.0.1:9/a?b#c", backend: "last", remoteUrl: "http://localhost:5173/a?b#c" }]
+    t.terminalStatus is now Map()
+    t.terminalUpdates is now Map()
 - unregister one with nothing to dispose
     resolves undefined after 2 turns
+    t.terminalBackends is now Map("proc" => { id: "proc", spawn: fn (anonymous)/0, spawnProcess: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 }, "last" => { id: "last", spawn: fn (anonymous)/0, onChatIdle: fn (anonymous)/0, onChatDeleted: fn (anonymous)/0 })
 - unregister one that fails to dispose
     rejects Error: dispose broke after 2 turns
 
 # without the capability
-t = createTestContext({ id: "me", capabilities: [] })
+t9 = createTestContext({ id: "me", capabilities: [] })
 - startRun
     returns { runId: "test-run-1", terminal: "main", backend: "local", cwd: "/repo", command: "ls", background: false, startedAt: 1700000000000, chatId: "c1" }
 - beforeRun
