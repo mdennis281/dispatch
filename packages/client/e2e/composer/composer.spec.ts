@@ -15,7 +15,7 @@
  *
  * `recordings/*.txt` is committed, so a deliberate change to what the composer
  * sends or says is a readable diff in your PR. The DOM and the pixels are not (see
- * ./rig.ts); point DISPATCH_COMPOSER_BASELINE at one directory to share them
+ * ../recording/rig.ts); point DISPATCH_COMPOSER_BASELINE at one directory to share them
  * between two worktrees. A run that finds no local baseline writes one, and the
  * screenshots report themselves as failed that first time.
  *

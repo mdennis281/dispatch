@@ -11,7 +11,7 @@ export default async function setup(): Promise<() => Promise<void>> {
   // it today; clearing it is what keeps that true of whatever Vite's config grows
   // next. The build stamp is fixed because the sidebar prints it.
   for (const key of Object.keys(process.env)) {
-    if (/^(DISPATCH|CM)_/.test(key) && key !== "DISPATCH_COMPOSER_BASELINE") delete process.env[key];
+    if (/^(DISPATCH|CM)_/.test(key) && !/^DISPATCH_[A-Z]+_BASELINE$/.test(key)) delete process.env[key];
   }
   process.env.DISPATCH_BUILD_VERSION = "2026.01.05.00000";
 
@@ -20,7 +20,7 @@ export default async function setup(): Promise<() => Promise<void>> {
     configFile: join(clientRoot, "vite.config.ts"),
     // Its own cache: a dev server on the same checkout would otherwise have its
     // optimised deps rewritten underneath it.
-    cacheDir: join(clientRoot, "node_modules/.vite-composer-e2e"),
+    cacheDir: join(clientRoot, "node_modules/.vite-recording-e2e"),
     logLevel: "error",
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
   });
@@ -32,15 +32,15 @@ export default async function setup(): Promise<() => Promise<void>> {
   const browser = await chromium.launchServer({ headless: true });
 
   // Load the app once before anyone is timed. Cold, this compiles the whole client,
-  // and four workers asking for that at the same moment is four times the wait.
+  // and every worker asking for that at the same moment is that many times the wait.
   const warm = await chromium.connect(browser.wsEndpoint());
   const page = await warm.newPage();
   await page.goto(url, { timeout: 240_000 });
   await page.locator("#root > *").first().waitFor({ state: "attached", timeout: 240_000 });
   await warm.close();
 
-  process.env.COMPOSER_E2E_URL = url;
-  process.env.COMPOSER_E2E_BROWSER = browser.wsEndpoint();
+  process.env.RECORDING_URL = url;
+  process.env.RECORDING_BROWSER = browser.wsEndpoint();
   return async () => {
     await browser.close();
     await vite.close();

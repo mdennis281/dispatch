@@ -1,56 +1,22 @@
 /**
- * Drives the REAL client — the whole app, not a mounted `<Composer>` — with the
- * server replaced at the wire: Vite serves the source, Playwright answers every
- * `/api` request from ./fixture and stands in for `/ws`.
- *
- * At the wire rather than inside the stores because this exists to be run before
- * and after the composer is taken apart. A rig that reached into a store or a
- * hook would have to change with the thing it is measuring; frames, requests,
- * DOM and pixels do not.
- *
- * What a step records, and where each half goes:
- *
- *   - `recordings/<scenario>.txt`, COMMITTED: frames sent, requests made, the
- *     editor's content, the saved draft, and the accessible tree. Text a person
- *     can read in a diff.
- *   - `.verify-shots/composer/`, gitignored and per machine: the composer's exact
- *     DOM at every step, and the screenshots. Too brittle to commit (one class
- *     name changes them, and pixels depend on the machine's fonts) and exactly
- *     what a refactor that claims to change nothing has to match.
+ * The recording rig (../recording/rig.ts) for the composer: which chats, accounts and
+ * models the fake server has, how to work the box, and what of it gets written down.
  */
-import { chromium, expect, type BrowserContext, type Page, type TestInfo, type WebSocketRoute } from "@playwright/test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { expect, type Page, type TestInfo } from "@playwright/test";
+import { localBaseline } from "../recording/paths.js";
+import { clipAround, openPage, readable, RecordingRig, type Answer, type Json, type PageOptions } from "../recording/rig.js";
 import * as fx from "./fixture.js";
-import { localBaseline } from "./paths.js";
-
-/* ------------------------------------------------------------- the server */
-
-type Json = Record<string, unknown>;
-
-/** Frames that are plumbing, not something the composer decided to send. */
-const PLUMBING = new Set(["ping", "subscribe", "unsubscribe"]);
 
 const SHELL_DRAWERS = new Set(["Chats and projects", "Ship and run", "More"]);
 
-/** GETs worth recording: the ones the composer itself makes, not the shell's polling. */
-const OWN_READS = [/\/commands$/, /\/api\/models\?/, /\/api\/subscriptions$/, /\/personas$/, /\/api\/fs\/list/];
-
-export interface RigOptions {
+export interface RigOptions extends PageOptions {
   chat?: string;
-  width?: number;
-  height?: number;
-  theme?: "dark" | "light";
-  /** A phone: touch, coarse pointer. Width alone does not make one. */
-  touch?: boolean;
   /** What `/api/harnesses` answers at boot. */
   harnesses?: unknown[];
-  /** Runs before the app's first script: fake a microphone, seed storage. */
-  init?: () => void;
 }
 
-export class Rig {
-  readonly events: string[] = [];
+export class Rig extends RecordingRig {
+  protected readonly ownReads = [/\/commands$/, /\/api\/models\?/, /\/api\/subscriptions$/, /\/personas$/, /\/api\/fs\/list/];
   /** How the server answers a send. `hold` never does, so the ghost stays "sending". */
   ack: "ok" | "refuse" | "hold" = "ok";
   harnesses: unknown[];
@@ -59,46 +25,17 @@ export class Rig {
   onUpload: ((n: number) => Promise<{ status: number; json: Json } | null>) | null = null;
   /** `PUT /api/settings/send-mode` answers this status. */
   sendModeStatus = 200;
-  private socket: WebSocketRoute | null = null;
   private uploads = 0;
   private clientIds = new Map<string, string>();
-  private log: string[] = [];
-  private dom: string[] = [];
-  private last: Record<string, string> = {};
 
-  private constructor(
-    readonly page: Page,
-    readonly context: BrowserContext,
-    private readonly info: TestInfo,
-    private readonly scenario: string,
-    harnesses: unknown[],
-  ) {
+  private constructor(page: Page, info: TestInfo, scenario: string, harnesses: unknown[]) {
+    super(page, { info, scenario, baseline: localBaseline("composer") });
     this.harnesses = harnesses;
   }
 
   static async open(info: TestInfo, scenario: string, opts: RigOptions = {}): Promise<Rig> {
-    const browser = await chromium.connect(process.env.COMPOSER_E2E_BROWSER!);
-    const context = await browser.newContext({
-      viewport: { width: opts.width ?? 1440, height: opts.height ?? 900 },
-      hasTouch: opts.touch,
-      isMobile: opts.touch,
-      // No splash to sit through (its minimum is 0 with motion reduced) and no
-      // transition for a capture to land in the middle of.
-      reducedMotion: "reduce",
-      colorScheme: opts.theme ?? "dark",
-      timezoneId: "UTC",
-      locale: "en-US",
-      permissions: ["clipboard-read", "clipboard-write"],
-    });
-    // Short, so a locator that no longer matches says so instead of eating the test.
-    context.setDefaultTimeout(15_000);
-    const page = await context.newPage();
-    const rig = new Rig(page, context, info, scenario, opts.harnesses ?? fx.HARNESSES);
-    await page.addInitScript((theme) => localStorage.setItem("dispatch:theme", theme), opts.theme ?? "dark");
-    if (opts.init) await page.addInitScript(opts.init);
-    await rig.serve();
-    await page.goto(process.env.COMPOSER_E2E_URL!, { timeout: 60_000 });
-    await rig.ready();
+    const rig = new Rig(await openPage(opts), info, scenario, opts.harnesses ?? fx.HARNESSES);
+    await rig.load();
     if (opts.touch) await rig.openChat(opts.chat ?? fx.ALPHA);
     else if ((opts.chat ?? fx.ALPHA) !== fx.ALPHA) await rig.openChat(opts.chat!);
     await rig.settle();
@@ -106,36 +43,7 @@ export class Rig {
     return rig;
   }
 
-  private async serve(): Promise<void> {
-    await this.page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-      this.socket = ws;
-      ws.onMessage((raw) => this.onFrame(JSON.parse(String(raw)) as Json));
-      ws.send(JSON.stringify({ type: "hello", serverTime: Date.now(), version: "2026.01.05.00000" }));
-    });
-    // By the start of the path, not `**/api/**`: Vite serves the client's own `src/lib/api/`,
-    // and answering those modules with a 404 leaves the app on its splash screen.
-    await this.page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
-      const req = route.request();
-      const url = new URL(req.url());
-      const path = url.pathname + url.search;
-      const method = req.method();
-      const body = req.postData() ? (JSON.parse(req.postData()!) as Json) : undefined;
-      const answer = await this.answer(method, url, body);
-      if (method !== "GET" || OWN_READS.some((re) => re.test(path))) {
-        this.events.push(`${method} ${path}${body ? ` ${JSON.stringify(abbreviate(body))}` : ""} -> ${answer.status}`);
-      }
-      // A page that navigated away mid-request has nobody to answer.
-      await route
-        .fulfill(answer.png ? { status: 200, contentType: "image/png", body: fx.PNG } : { status: answer.status, json: answer.json })
-        .catch(() => {});
-    });
-  }
-
-  private async answer(
-    method: string,
-    url: URL,
-    body: Json | undefined,
-  ): Promise<{ status: number; json?: unknown; png?: boolean }> {
+  protected async answer(method: string, url: URL, body: Json | undefined): Promise<Answer> {
     const path = url.pathname;
     const ok = (json: unknown) => ({ status: 200, json });
     const chatId = /^\/api\/chats\/([^/]+)/.exec(path)?.[1];
@@ -162,7 +70,7 @@ export class Rig {
     }
     if (method !== "GET") return ok({});
     if (chatId) {
-      if (path.includes("/assets/")) return { status: 200, png: true };
+      if (path.includes("/assets/")) return { status: 200, png: fx.PNG };
       if (path.endsWith("/messages")) return ok(fx.MESSAGES[chatId] ?? []);
       if (path.endsWith("/commands")) return ok(fx.COMMANDS);
       if (path.endsWith("/context-usage")) return ok({ usage: null });
@@ -214,12 +122,7 @@ export class Rig {
     }
   }
 
-  private onFrame(frame: Json): void {
-    if (frame.type === "ping") {
-      this.emit({ type: "pong", nonce: frame.nonce });
-      return;
-    }
-    if (PLUMBING.has(String(frame.type))) return;
+  protected override onFrame(frame: Json): void {
     const clientId = frame.clientId as string | undefined;
     if (clientId) {
       if (!this.clientIds.has(clientId)) this.clientIds.set(clientId, `send-${this.clientIds.size + 1}`);
@@ -234,13 +137,7 @@ export class Rig {
       }
       return;
     }
-    this.events.push(`ws ${JSON.stringify(frame)}`);
-  }
-
-  /** Push a server event down the socket. */
-  emit(event: Json): void {
-    if (!this.socket) throw new Error("the client has not connected yet");
-    this.socket.send(JSON.stringify(event));
+    super.onFrame(frame);
   }
 
   /* --------------------------------------------------------------- locators */
@@ -280,22 +177,6 @@ export class Rig {
     await row.click();
     await expect(this.page.getByText(`A reply in ${fx.TITLE[id]}.`)).toBeVisible();
     await this.park();
-  }
-
-  async reload(): Promise<void> {
-    await this.page.reload();
-    await this.ready();
-    await this.settle();
-  }
-
-  /** Does not wait for the toolbar to re-fit: `step` and `shot` both do. */
-  async resize(width: number, height = 900): Promise<void> {
-    await this.page.setViewportSize({ width, height });
-  }
-
-  /** Mouse to a dead corner, so no capture depends on what was last hovered. */
-  async park(): Promise<void> {
-    await this.page.mouse.move(1, 1);
   }
 
   /** Paste files and/or text the way the browser delivers them: one ClipboardEvent. */
@@ -352,7 +233,7 @@ export class Rig {
   /* -------------------------------------------------------------- recording */
 
   /** The composer, plus whatever it has portalled to the body, as exact HTML. */
-  private readDom(): Promise<string> {
+  protected readDom(): Promise<string> {
     return this.page.evaluate(() => {
       const inner = document.querySelector('[data-shell-piece="composer"]');
       if (!inner) return "(no composer)";
@@ -364,53 +245,7 @@ export class Rig {
     });
   }
 
-  /** Wait until the composer has stopped changing: every timer in it is under 300ms. */
-  async settle(): Promise<void> {
-    let prev = "";
-    for (let i = 0; i < 40; i++) {
-      await this.page.waitForTimeout(i === 0 ? 320 : 120);
-      const cur = await this.readDom();
-      if (cur === prev) return;
-      prev = cur;
-    }
-    throw new Error("the composer never settled");
-  }
-
-  /**
-   * Do one thing, wait for it to finish, write down everything it caused.
-   * Unchanged state is left out, so a section reads as "this did that".
-   */
-  async step(label: string, action: () => unknown = () => {}): Promise<void> {
-    const from = this.events.length;
-    await action();
-    await this.park();
-    await this.settle();
-    const state = await this.state();
-    const lines = [`## ${label}`];
-    // Frames, then requests. Playwright reports the two over separate channels, so when both
-    // leave in the same few milliseconds the order they arrive here is not the client's.
-    const events = this.events.slice(from);
-    const isFrame = (e: string) => e.startsWith("ws ");
-    for (const e of events.filter(isFrame)) lines.push(`  ${e}`);
-    for (const e of events.filter((e) => !isFrame(e))) lines.push(`  ${e}`);
-    for (const [key, value] of Object.entries(state)) {
-      if (this.last[key] === value) continue;
-      const was = this.last[key];
-      const body = key === "screen" && was !== undefined ? delta(was, value) : value.split("\n");
-      lines.push(`  ${key}:`, ...body.map((l) => `    ${l}`));
-    }
-    if (lines.length === 1) lines.push("  (nothing)");
-    this.last = state;
-    this.log.push(lines.join("\n"));
-    this.dom.push(`## ${label}\n${normalise(await this.readDom())}`);
-  }
-
-  /** A line of the test's own, for a fact `state()` does not cover. */
-  note(label: string, value: unknown): void {
-    this.log.push(`## ${label}\n  ${typeof value === "string" ? value : JSON.stringify(value)}`);
-  }
-
-  private async state(): Promise<Record<string, string>> {
+  protected async state(): Promise<Record<string, string>> {
     const raw = await this.page.evaluate(() => {
       const root = document.querySelector('[data-shell-piece="composer"]');
       const ed = root?.querySelector<HTMLElement>(".ProseMirror");
@@ -443,115 +278,22 @@ export class Rig {
       if (SHELL_DRAWERS.has((await d.getAttribute("aria-label")) ?? "")) continue;
       trees.push(await d.ariaSnapshot());
     }
-    // Every control here has an icon, and "- img" under each says nothing.
-    const screen = normalise(trees.join("\n"))
-      .split("\n")
-      .filter((l) => !/^\s*- img$/.test(l))
-      .map((l) => (/^\s*- button .*:$/.test(l) ? l.slice(0, -1) : l))
-      .join("\n");
-    return { ...raw, screen };
+    return { ...raw, screen: readable(trees) };
   }
 
-  /** Compare everything recorded so far. Call once, at the end of a scenario. */
-  async finish(variant = ""): Promise<void> {
-    const dom = this.dom.join("\n\n") + "\n";
-    const file = join(localBaseline, "dom", `${this.scenario}.html`);
-    const mode = this.info.config.updateSnapshots;
-    if (mode === "all" || mode === "changed" || !existsSync(file)) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, dom);
-    } else {
-      // Only the first differing step: a whole-file diff of HTML is unreadable,
-      // and everything after the first difference usually follows from it.
-      const was = readFileSync(file, "utf8").split("\n\n## ");
-      const is = dom.split("\n\n## ");
-      const at = is.findIndex((section, i) => section !== was[i]);
-      const actual = join(localBaseline, "dom-actual", `${this.scenario}.html`);
-      if (at >= 0 || was.length !== is.length) {
-        mkdirSync(dirname(actual), { recursive: true });
-        writeFileSync(actual, dom);
-      }
-      expect.soft(is[at], `DOM differs from ${file}; this run is in ${actual}`).toBe(was[at]);
-      expect.soft(is.length, "number of recorded steps").toBe(was.length);
-    }
-    expect.soft(this.log.join("\n\n") + "\n").toMatchSnapshot(`${this.scenario}${variant}.txt`);
-    await this.context.browser()!.close();
+  /** The composer and any open menu. */
+  protected clip() {
+    // Not every dialog: the shell's drawers are always mounted, off-canvas, and
+    // taking them in would put the sidebar's clocks in the picture.
+    return clipAround(
+      this.page,
+      ':has(> [data-shell-piece="composer"]), [role=menu], [role=listbox], [role=dialog][aria-label="Composer options"]:not([inert])',
+    );
   }
-
-  /** The composer and any open menu, at the current size. Local baseline only. */
-  async shot(name: string): Promise<void> {
-    await this.park();
-    await this.settle();
-    const clip = await this.page.evaluate(() => {
-      const inner = document.querySelector('[data-shell-piece="composer"]')!;
-      // Not every dialog: the shell's drawers are always mounted, off-canvas, and
-      // taking them in would put the sidebar's clocks in the picture.
-      const open = '[role=menu], [role=listbox], [role=dialog][aria-label="Composer options"]:not([inert])';
-      const boxes = [inner.parentElement!, ...document.querySelectorAll(open)]
-        .map((el) => el.getBoundingClientRect())
-        .filter((b) => b.width > 0 && b.height > 0);
-      const x = Math.max(0, Math.floor(Math.min(...boxes.map((b) => b.left))));
-      const y = Math.max(0, Math.floor(Math.min(...boxes.map((b) => b.top))));
-      const right = Math.min(innerWidth, Math.ceil(Math.max(...boxes.map((b) => b.right))));
-      const bottom = Math.min(innerHeight, Math.ceil(Math.max(...boxes.map((b) => b.bottom))));
-      return { x, y, width: right - x, height: bottom - y };
-    });
-    await expect.soft(this.page).toHaveScreenshot([this.scenario, `${name}.png`], {
-      clip,
-      // The same code does not always draw the same pixels: one run in twenty or so,
-      // five pixels in the edge of the paperclip come out up to seven levels of 255
-      // apart. A few pixels are forgiven rather than a looser colour, because the
-      // smallest real change, a tint or a border, is faint but never this small.
-      maxDiffPixels: 8,
-      threshold: 0.02,
-    });
-  }
-
 }
 
 export interface FileSpec {
   name: string;
   type: string;
   body: string;
-}
-
-/** An upload's bytes say nothing a diff needs; its type and length do. */
-function abbreviate(body: Json): Json {
-  const data = body.data;
-  if (typeof data !== "string" || !data.startsWith("data:")) return body;
-  return { ...body, data: `${data.slice(0, data.indexOf(",") + 1)}(${data.length} chars)` };
-}
-
-/** The lines that left (-) and arrived (+), in order. Plain LCS: these trees are ~40 lines. */
-function delta(before: string, after: string): string[] {
-  const a = before.split("\n");
-  const b = after.split("\n");
-  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--)
-      lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
-  const out: string[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) {
-      i++;
-      j++;
-    } else if (j >= b.length || (i < a.length && lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) out.push(`- ${a[i++]}`);
-    else out.push(`+ ${b[j++]}`);
-  }
-  return out;
-}
-
-/** Strip what differs between two runs of the same code: React ids, blob urls, the port. */
-function normalise(text: string): string {
-  const seen = new Map<string, string>();
-  const nth = (kind: string) => (raw: string) => {
-    if (!seen.has(raw)) seen.set(raw, `${kind}-${seen.size + 1}`);
-    return seen.get(raw)!;
-  };
-  return text
-    .replace(/blob:http:\/\/[^"')\s]+/g, nth("blob"))
-    .replace(/:r[0-9a-z]+:/g, nth("id"))
-    .replace(/http:\/\/127\.0\.0\.1:\d+/g, "http://app");
 }

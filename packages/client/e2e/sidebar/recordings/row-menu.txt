@@ -1,0 +1,327 @@
+## open the menu of a chat holding processes
+  in the main area:
+    Alpha parent
+  drawer:
+    (none)
+  selected:
+    Alpha parent
+  focus:
+    sidebar: Chat options
+  tooltip:
+    (none)
+  toasts:
+    (none)
+  apps:
+    "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
+    "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
+    "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
+    "Docs site" secondary | circle muted, square-terminal secondary, play secondary
+  rows:
+    chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
+    chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    chat "Foxtrot failed" secondary, "Failed" danger, "14h" muted | 10px | dot danger, messages-square faint, square-terminal faint
+    chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint
+    spawn "Juliet asker" secondary, "Awaiting input" warn | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
+    chat "Hotel writes a skill" secondary, "Queued" accent, "16h" muted | 10px | wand-sparkles accent, messages-square faint, square-terminal faint | titles: "Writing a skill"
+    chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    spawn "Bravo worker" secondary, "Running" accent, "11m 1s" accent-2, "7h" muted | 28px | messages-square accent live | fold: chevron-right muted half open | titles: "Bravo worker", "11m 1s of agent time"
+    review "#103" secondary, "Waiting" info, "1m 1s" accent-2, "8h" muted | 48px | git-pull-request-arrow info live | titles: "Pull request 103", "1m 1s reviewing"
+    chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
+    chat "docs" accent, ": Golf nightly" secondary, "Idle" faint, "15h" muted | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
+    chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    chat "Lima unknown purpose" secondary, "Done" success, "1w" muted | 10px | dot success, messages-square faint, square-terminal faint
+  screen:
+    - complementary:
+      - button "Sidebar fixture C:/work/sidebar-fixture"
+      - button "Memory 2"
+      - button "Source Control 3"
+      - button "CI/CD"
+      - button "Files"
+      - button "Metrics"
+      - text: Apps 4
+      - button "main"
+      - text: Game client :4321
+      - button "Current and recent runs"
+      - button "Stop"
+      - text: Metrics exit 1
+      - button "Current and recent runs"
+      - button "Run"
+      - text: Studio SIGKILL
+      - button "Current and recent runs"
+      - button "Run"
+      - text: Docs site
+      - button "Current and recent runs"
+      - button "Run"
+      - text: Chats 23 New
+      - button "India unstarted New · 17h"
+      - button "Chat options"
+      - text: Needs input
+      - button "Echo question Awaiting input · 13h"
+      - button "Chat options"
+      - button "Foxtrot failed Failed · 14h"
+      - button "Chat options"
+      - button "2 chats — needs an answer Juliet asked below Idle · 18h"
+      - button "Show all — 2 chats"
+      - button "Chat options"
+      - button "Juliet asker Awaiting input"
+      - text: Working
+      - button "Hotel writes a skill Queued · 16h"
+      - button "Chat options"
+      - button "1 session process Charlie running Running · 11h · 42s"
+      - button "Chat options"
+      - 'button "1 review of #103 and 3 chats — 2 working Bravo busy below Idle · 6h · 11m 1s"'
+      - 'button "Show all — 1 review of #103 and 3 chats"'
+      - button "Chat options"
+      - 'button "Show all — 1 review of #103"'
+      - button "Bravo worker Running 11m 1s 7h"
+      - button "#103 Waiting 1m 1s 8h"
+      - text: Idle
+      - 'button "4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle 1 background shell, 5 session processes Alpha parent Idle · 1h · 1h 16m"'
+      - button "End 6 processes"
+      - 'button "Show 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat"'
+      - button "Chat options"
+      - button "Delta landed PR done · 12h"
+      - button "Chat options"
+      - 'button "1 background shell docs: Golf nightly Idle · 15h"'
+      - button "End 1 processes"
+      - button "Chat options"
+      - button "Kilo with a title that is far too long to fit in a column this narrow Idle · 2d · 2h"
+      - button "Chat options"
+      - button "Lima unknown purpose Done · 1w"
+      - button "Chat options"
+      - button "3 older chats"
+      - button "New chat"
+      - paragraph: v2026.01.05.00000
+    - menu:
+      - button "Rename"
+      - button "Regenerate title"
+      - button "Copy chat ID"
+      - button "Pause chat"
+      - button "Running processes (6)…"
+      - button "Kill branch processes (6)"
+      - button "Delete chat"
+
+## close it with Escape
+  screen:
+    - - menu:
+    -   - button "Rename"
+    -   - button "Regenerate title"
+    -   - button "Copy chat ID"
+    -   - button "Pause chat"
+    -   - button "Running processes (6)…"
+    -   - button "Kill branch processes (6)"
+    -   - button "Delete chat"
+
+## open the menu of a chat holding none
+  rows:
+    - chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
+    + chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint | tray out
+  screen:
+    + - menu:
+    +   - button "Rename"
+    +   - button "Regenerate title"
+    +   - button "Copy chat ID"
+    +   - button "Pause chat"
+    +   - button "No running processes"
+    +   - button "No processes to kill" [disabled]
+    +   - button "Delete chat"
+
+## close it and open another
+  rows:
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint | tray out
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | tray out | titles: "2h of agent time — this chat and its subagents"
+
+## rename
+  focus:
+    sidebar: Rename chat
+  rows:
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | tray out | titles: "2h of agent time — this chat and its subagents"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+  screen:
+    -   - button "Chat options"
+    +   - textbox "Rename chat": Kilo with a title that is far too long to fit in a column this narrow
+    - - menu:
+    -   - button "Rename"
+    -   - button "Regenerate title"
+    -   - button "Copy chat ID"
+    -   - button "Pause chat"
+    -   - button "No running processes"
+    -   - button "No processes to kill" [disabled]
+    -   - button "Delete chat"
+
+## Escape throws the edit away
+  focus:
+    nothing
+  screen:
+    -   - textbox "Rename chat": Kilo with a title that is far too long to fit in a column this narrow
+    +   - button "Chat options"
+
+## rename again, and Enter saves
+  ws {"type":"set-title","chatId":"chat_kilo","title":"**feat**: Kilo renamed"}
+  rows:
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "feat" accent, ": Kilo renamed" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+  screen:
+    -   - button "Kilo with a title that is far too long to fit in a column this narrow Idle · 2d · 2h"
+    +   - 'button "feat: Kilo renamed Idle · 2d · 2h"'
+
+## leaving the field saves too
+  ws {"type":"set-title","chatId":"chat_echo","title":"Echo renamed"}
+  rows:
+    - chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    + chat "Echo renamed" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+  screen:
+    -   - button "Echo question Awaiting input · 13h"
+    +   - button "Echo renamed Awaiting input · 13h"
+
+## write a new title
+  ws {"type":"regenerate-title","chatId":"chat_charlie"}
+
+## copy the id
+  toasts:
+    Chat ID copiedchat_charlie
+
+## put on the clipboard
+  chat_charlie
+
+## put the note away
+  toasts:
+    (none)
+
+## pause the chat
+  POST /api/pause/chats/chat_charlie -> 200
+
+## the menu of a paused chat
+  focus:
+    sidebar: Chat options
+  rows:
+    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | tray out | titles: "42s of agent time — this chat and its subagents"
+  screen:
+    + - menu:
+    +   - button "Rename"
+    +   - button "Regenerate title"
+    +   - button "Copy chat ID"
+    +   - button "Resume chat"
+    +   - button "Running processes (1)…"
+    +   - button "Kill branch processes (1)"
+    +   - button "Delete chat"
+
+## close it
+  screen:
+    - - menu:
+    -   - button "Rename"
+    -   - button "Regenerate title"
+    -   - button "Copy chat ID"
+    -   - button "Resume chat"
+    -   - button "Running processes (1)…"
+    -   - button "Kill branch processes (1)"
+    -   - button "Delete chat"
+
+## resume it
+  POST /api/pause/chats/chat_charlie/resume -> 200
+  focus:
+    nothing
+  rows:
+    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | tray out | titles: "42s of agent time — this chat and its subagents"
+    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+
+## delete: asks first
+  screen:
+    + - dialog:
+    +   - banner:
+    +     - heading "Delete chat" [level=2]
+    +     - paragraph: "**docs**: Golf nightly"
+    +     - button "Close"
+    +   - paragraph: This permanently removes the transcript and stops any running turn. This can’t be undone.
+    +   - contentinfo:
+    +     - button "Cancel"
+    +     - button "Delete chat"
+
+## cancel
+  screen:
+    - - dialog:
+    -   - banner:
+    -     - heading "Delete chat" [level=2]
+    -     - paragraph: "**docs**: Golf nightly"
+    -     - button "Close"
+    -   - paragraph: This permanently removes the transcript and stops any running turn. This can’t be undone.
+    -   - contentinfo:
+    -     - button "Cancel"
+    -     - button "Delete chat"
+
+## delete, and the server refuses
+  DELETE /api/chats/chat_golf -> 500
+  screen:
+    + - dialog:
+    +   - banner:
+    +     - heading "Delete chat" [level=2]
+    +     - paragraph: "**docs**: Golf nightly"
+    +     - button "Close"
+    +   - paragraph: This permanently removes the transcript and stops any running turn. This can’t be undone.
+    +   - contentinfo:
+    +     - text: the fixture refused this
+    +     - button "Cancel"
+    +     - button "Delete chat"
+
+## try again
+  DELETE /api/chats/chat_golf -> 200
+  rows:
+    - chat "docs" accent, ": Golf nightly" secondary, "Idle" faint, "15h" muted | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
+  screen:
+    -   - text: Chats 23 New
+    +   - text: Chats 22 New
+    -   - 'button "1 background shell docs: Golf nightly Idle · 15h"'
+    -   - button "End 1 processes"
+    -   - button "Chat options"
+    -   - button "3 older chats"
+    +   - button "4 older chats"
+    - - dialog:
+    -   - banner:
+    -     - heading "Delete chat" [level=2]
+    -     - paragraph: "**docs**: Golf nightly"
+    -     - button "Close"
+    -   - paragraph: This permanently removes the transcript and stops any running turn. This can’t be undone.
+    -   - contentinfo:
+    -     - text: the fixture refused this
+    -     - button "Cancel"
+    -     - button "Delete chat"
+
+## delete the open chat: the next one opens
+  DELETE /api/chats/chat_alpha -> 200
+  GET /api/chats/chat_alpha_r2/messages?limit=150 -> 200
+  in the main area:
+    review: #101 second round
+  selected:
+    review: #101 second round
+  focus:
+    elsewhere
+  rows:
+    - chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    + chat "review: #101 second round" primary, "Idle" faint, "2h" muted | 10px | messages-square faint, messages-square faint, square-terminal faint | titles: "Reviewing PR #101 in acme/app"
+    + chat "review: #101 first round" secondary, "Idle" faint, "3h" muted, "1m 35s" accent-2 | 10px | messages-square faint, messages-square faint, square-terminal faint | titles: "Reviewing PR #101 in acme/app", "1m 35s of agent time — this chat and its subagents"
+    + chat "fix" accent, ": Alpha helper" secondary, "Idle" faint, "4h" muted, "1h 2m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal info | titles: "1h 2m of agent time — this chat, its subagents, and 1 chat"
+    + chat "review: before PRs were named" secondary, "Idle" faint, "1d" muted | 10px | messages-square faint, messages-square faint, square-terminal faint | titles: "Reviewing a pull request"
+  screen:
+    -   - text: Chats 22 New
+    +   - text: Chats 21 New
+    -   - 'button "4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle 1 background shell, 5 session processes Alpha parent Idle · 1h · 1h 16m"'
+    -   - button "End 6 processes"
+    -   - 'button "Show 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat"'
+    +   - 'button "review: #101 second round Idle · 2h"'
+    +   - 'button "review: #101 first round Idle · 3h · 1m 35s"'
+    +   - button "Chat options"
+    +   - 'button "1 review of #102 — all idle 2 session processes fix: Alpha helper Idle · 4h · 1h 2m"'
+    +   - button "End 2 processes"
+    +   - 'button "Show 1 review of #102"'
+    +   - button "Chat options"
+    +   - 'button "review: before PRs were named Idle · 1d"'
+    +   - button "Chat options"
+    -   - button "4 older chats"
+    +   - button "5 older chats"

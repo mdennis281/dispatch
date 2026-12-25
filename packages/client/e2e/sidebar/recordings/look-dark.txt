@@ -1,0 +1,31 @@
+## at the end
+  in the main area:
+    (no chat open)
+  drawer:
+    (none)
+  selected:
+    Memory
+  focus:
+    nothing
+  tooltip:
+    (none)
+  toasts:
+    (none)
+  apps:
+    (none)
+  rows:
+    
+  screen:
+    - complementary:
+      - button "Empty repo C:/work/empty-repo"
+      - button "Memory 0"
+      - button "Source Control"
+      - button "CI/CD"
+      - button "Files"
+      - button "Metrics"
+      - text: Apps 0
+      - paragraph: No apps configured.
+      - text: Chats
+      - paragraph: No chats yet.
+      - button "New chat"
+      - paragraph: v2026.01.05.00000
