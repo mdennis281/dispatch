@@ -169,11 +169,6 @@
       "count": 4
     }
   },
-  "packages/server/src/routes/modes.ts": {
-    "no-restricted-syntax": {
-      "count": 12
-    }
-  },
   "packages/server/src/services/agent-tasks.test.ts": {
     "no-useless-escape": {
       "count": 2
