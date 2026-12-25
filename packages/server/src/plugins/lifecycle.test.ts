@@ -307,6 +307,7 @@ describe("an uninstall that cannot delete the folder", () => {
   it("says that the plugin is not running and why, and can be run again", async () => {
     const base = await paths();
     await writePlugin(base.configDir, "one");
+    await appendFile(join(base.configDir, "plugins", "one", "plugin.yaml"), "client: ./client/index.js\n");
     const one = recorder();
     const h = await host({ base, modules: { one: one.mod } });
     refuseOnce();
@@ -318,7 +319,8 @@ describe("an uninstall that cannot delete the folder", () => {
     expect(row).toMatchObject({ status: "disabled", enabled: true, needsRestart: true });
     expect(row.error).toMatch(/^Uninstall did not finish: could not remove .*EBUSY.*Uninstall it again to finish\.$/);
 
-    await h.svc.uninstall("one");
+    // It was running when the uninstall began, and open tabs keep its browser code.
+    expect(await h.svc.uninstall("one")).toMatchObject({ deactivated: true, needsRestart: true, note: expect.stringMatching(/until they reload/) });
     expect(h.svc.get("one")).toBeUndefined();
     expect(existsSync(join(base.configDir, "plugins", "one"))).toBe(false);
     // The hook that destroys what the plugin made has had its one call.

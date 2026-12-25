@@ -126,11 +126,12 @@ export class PluginUninstaller {
       );
     }
     const preview = await this.uninstallPreview(id);
-    const wasRunning = rec.phase === "active" || rec.phase === "error";
+    const running = rec.phase === "active" || rec.phase === "error";
+    const wasRunning = running || !!rec.uninstallFailed?.wasRunning;
     // Down BEFORE the files go: a process it started may hold its directory
     // open (Windows refuses to delete a process's cwd), and a `pending` record
     // must not be picked up by an `activateAll` still walking its snapshot.
-    const goesDown = wasRunning || rec.phase === "pending";
+    const goesDown = running || rec.phase === "pending";
     if (goesDown) await this.deps.stopper.deactivateOne(rec, "uninstall");
     // A blocked one was never up, and stays blocked if its files cannot be deleted.
     if (rec.phase !== "blocked") rec.phase = "inactive";
@@ -142,7 +143,7 @@ export class PluginUninstaller {
       // Still installed and no longer running, which is what a plugin switched on
       // since boot is too. Without this its row went on saying "active".
       if (goesDown) rec.needsRestart = rec.enabled;
-      rec.uninstallError = `Uninstall did not finish: ${why}. Uninstall it again to finish.`;
+      rec.uninstallFailed = { error: `Uninstall did not finish: ${why}. Uninstall it again to finish.`, wasRunning };
       throw new PluginLifecycleError(why, 500);
     }
     this.deps.records.delete(id);
