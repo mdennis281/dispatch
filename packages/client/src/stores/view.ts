@@ -107,7 +107,7 @@ export type AppOverlay = "workspace" | "mcp" | "agents" | "processes";
  * where the wall clock went, resources measures what is resident RIGHT NOW —
  * the only one of the four that is a live reading rather than a ledger — and
  * growth reads the repo's own history out of git rather than anything
- * Dispatch recorded.
+ * Dispatch recorded. Prs is how long each merged PR took, stage by stage.
  */
 export type MetricsSection =
   | "usage"
@@ -115,7 +115,8 @@ export type MetricsSection =
   | "limits"
   | "runtime"
   | "resources"
-  | "growth";
+  | "growth"
+  | "prs";
 
 interface ViewStore {
   view: AppView;

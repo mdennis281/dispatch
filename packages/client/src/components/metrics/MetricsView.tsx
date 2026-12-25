@@ -28,7 +28,7 @@
  * which is a second filter row on a page that already has one, and the thing
  * this layout avoids.
  */
-import { Activity, BarChart3, Coins, Gauge, RefreshCw, Timer, TrendingUp } from "lucide-react";
+import { Activity, BarChart3, Coins, Gauge, GitPullRequest, RefreshCw, Timer, TrendingUp } from "lucide-react";
 import { ScrollArea } from "../ui/ScrollArea.js";
 import { IconButton } from "../ui/IconButton.js";
 import { Tabs } from "../ui/Tabs.js";
@@ -38,6 +38,7 @@ import { useTokenMetrics } from "../../stores/metrics-tokens.js";
 import { useLimitMetrics } from "../../stores/metrics-limits.js";
 import { useResources } from "../../stores/resources.js";
 import { useGrowth } from "../../stores/growth.js";
+import { usePrFlow } from "../../stores/metrics-pr-flow.js";
 import { useView, type MetricsSection } from "../../stores/view.js";
 import { RuntimeMetrics } from "./RuntimeMetrics.js";
 import { UsageMetrics } from "./UsageMetrics.js";
@@ -45,6 +46,7 @@ import { TokenMetrics } from "./TokenMetrics.js";
 import { LimitMetrics } from "./LimitMetrics.js";
 import { ResourceMetrics } from "./ResourceMetrics.js";
 import { GrowthMetrics } from "./GrowthMetrics.js";
+import { PrFlowMetrics } from "./PrFlowMetrics.js";
 import { count } from "./chrome.js";
 import { cn } from "../../lib/cn.js";
 
@@ -82,12 +84,19 @@ export function MetricsView() {
   const growthBusy = useGrowth((s) => s.loading);
   const rewalk = useGrowth((s) => s.load);
 
+  const prCount = usePrFlow((s) => s.report?.measured ?? 0);
+  const prBusy = usePrFlow((s) => s.refetching);
+  const reloadPrs = usePrFlow((s) => s.load);
+
+  const prs = section === "prs";
   const runtime = section === "runtime";
   const tokens = section === "tokens";
   const resources = section === "resources";
   const growth = section === "growth";
   const limits = section === "limits";
-  const rows = limits
+  const rows = prs
+    ? prCount
+    : limits
     ? limitRows
     : growth
     ? growthCommits
@@ -98,7 +107,9 @@ export function MetricsView() {
         : tokens
           ? tokenRows
           : usageRows;
-  const busy = limits
+  const busy = prs
+    ? prBusy
+    : limits
     ? limitBusy
     : growth
     ? growthBusy
@@ -112,7 +123,9 @@ export function MetricsView() {
   // FORCED for the resource tab. Its snapshot is served off a 10 s table
   // cache, so a plain refetch inside that window returns a byte-identical
   // answer and the button reads as broken.
-  const reload = limits
+  const reload = prs
+    ? reloadPrs
+    : limits
     ? reloadLimits
     : growth
     ? rewalk
@@ -123,26 +136,31 @@ export function MetricsView() {
         : tokens
           ? reloadTokens
           : reloadUsage;
-  const unit = limits ? "readings" : growth ? "commits" : resources ? "chats" : runtime ? "spans" : "rows";
+  const unit = prs ? "pull requests" : limits ? "readings" : growth ? "commits" : resources ? "chats" : runtime ? "spans" : "rows";
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-app">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3 cm-hairline-b">
-        <BarChart3 className="size-4 text-muted" />
+        <BarChart3 className="size-4 shrink-0 text-muted" />
         <span className="text-base font-semibold text-primary">Metrics</span>
-        <Tabs
-          value={section}
-          onChange={(id) => setSection(id as MetricsSection)}
-          tabs={[
-            { id: "usage", label: "Usage", icon: <BarChart3 size={13} /> },
-            { id: "tokens", label: "Tokens", icon: <Coins size={13} /> },
-            { id: "limits", label: "Limits", icon: <Timer size={13} /> },
-            { id: "runtime", label: "Runtime", icon: <Activity size={13} /> },
-            { id: "resources", label: "Resources", icon: <Gauge size={13} /> },
-            { id: "growth", label: "Growth", icon: <TrendingUp size={13} /> },
-          ]}
-        />
-        <span className="cm-mono !text-2xs text-faint">
+        {/* Scrolls on its own. Seven tabs are wider than a phone, and in a plain
+            row the ones past the edge could not be reached at all. */}
+        <div className="flex h-full min-w-0 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <Tabs
+            value={section}
+            onChange={(id) => setSection(id as MetricsSection)}
+            tabs={[
+              { id: "usage", label: "Usage", icon: <BarChart3 size={13} /> },
+              { id: "tokens", label: "Tokens", icon: <Coins size={13} /> },
+              { id: "limits", label: "Limits", icon: <Timer size={13} /> },
+              { id: "runtime", label: "Runtime", icon: <Activity size={13} /> },
+              { id: "prs", label: "Pull requests", icon: <GitPullRequest size={13} /> },
+              { id: "resources", label: "Resources", icon: <Gauge size={13} /> },
+              { id: "growth", label: "Growth", icon: <TrendingUp size={13} /> },
+            ]}
+          />
+        </div>
+        <span className="cm-mono shrink-0 !text-2xs text-faint max-sm:hidden">
           {count(rows)} {unit}
         </span>
         <div className="flex-1" />
@@ -170,7 +188,9 @@ export function MetricsView() {
           Under 30 s old it is the same answer, so the ledger tabs skip it then
           (`loadIfStale`). */}
       <ScrollArea className="min-h-0 flex-1">
-        {limits ? (
+        {prs ? (
+          <PrFlowMetrics />
+        ) : limits ? (
           <LimitMetrics />
         ) : growth ? (
           <GrowthMetrics />

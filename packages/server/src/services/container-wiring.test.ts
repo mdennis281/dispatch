@@ -366,6 +366,8 @@ const CLASSES: Record<string, string[]> = {
   "./metrics.js": ["MetricsService"],
   "./notifier.js": ["Notifier"],
   "./pause.js": ["PauseService"],
+  "./pr-flow-ledger.js": ["PrFlowLedger"],
+  "./pr-flow.js": ["PrFlowCollector"],
   "./pr-registry.js": ["PrRegistry"],
   "./pr-review-watcher.js": ["PrReviewWatcher"],
   "./process-tracker.js": ["ProcessTracker"],
@@ -694,7 +696,8 @@ describe("overrides", () => {
     expect([...built].sort()).toEqual([
       "AccountLogins", "ArtifactService", "BrowserPreviewService", "ChannelChatService", "ChatSummaryService",
       "LimitLedger", "LimitSampler", "McpPlacementService", "MetricsReader", "PauseService", "PluginCleanupQueue",
-      "PluginSharedStore", "PluginToolRegistry", "SecretRefresher", "TerminalExitNotices", "TokenBackfill",
+      "PluginSharedStore", "PluginToolRegistry", "PrFlowCollector", "PrFlowLedger", "SecretRefresher",
+      "TerminalExitNotices", "TokenBackfill",
     ]);
   });
 });
@@ -792,6 +795,7 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^PauseService\[0\]\.killChat$/, [["c1"]]],
   [/^PauseService\[0\]\.send$/, [["c1", "text", { parts: [] }]]],
   [/^GitHubService\[0\]\.onMerged$/, [[{ chatId: "c1" }], [{}]]],
+  [/^PrFlowCollector\[0\]\.graphql$/, [["{viewer{login}}"]]],
   [/^PrRegistry\[0\]\.poll$/, [["o/r", 7]]],
   [/^SessionBroker\[0\]\.onPrSnapshot$/, [["c1", { pr: 7 }]]],
   [/^SessionBroker\[0\]\.prRegistry\.(snapshot|noteWatched|reviewAgent)$/, [["o/r", 7]]],

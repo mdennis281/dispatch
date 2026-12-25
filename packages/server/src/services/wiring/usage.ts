@@ -7,6 +7,7 @@ import { LimitLedger } from "../limit-ledger.js";
 import { LimitSampler } from "../limit-sampler.js";
 import { MetricsBackfill } from "../metrics-backfill.js";
 import { MetricsReader } from "../metrics-reader.js";
+import { PrFlowLedger } from "../pr-flow-ledger.js";
 import { TokenBackfill } from "../metrics-tokens-backfill.js";
 import { TokenLedger } from "../metrics-tokens.js";
 import { MetricsService } from "../metrics.js";
@@ -16,7 +17,7 @@ type Built = "metrics" | "metricsBackfill" | "tokens" | "limits" | "limitSampler
 
 export function wireUsage({ store, bus, harnesses, overrides }: Pick<Services, "store" | "bus" | "harnesses"> & {
   overrides: Pick<ServiceOverrides, "metrics" | "metricsBackfill" | "tokens" | "metricsWorker">;
-}): Pick<Services, Built> & { tokenBackfill: TokenBackfill } {
+}): Pick<Services, Built> & { tokenBackfill: TokenBackfill; prFlow: PrFlowLedger } {
   // The usage ledger. Constructed before the broker because the broker RECORDS
   // into it; per-instance (it lives in `.data`, never the shared `config/`) for
   // the same reason `runners.json` is — two processes writing one SQLite file
@@ -46,12 +47,14 @@ export function wireUsage({ store, bus, harnesses, overrides }: Pick<Services, "
     },
   });
   const tokenBackfill = new TokenBackfill({ store, metrics, tokens });
+  const prFlow = new PrFlowLedger(store.stateDb);
   const metricsReader = new MetricsReader({
     db: store.stateDb,
     metrics,
     tokens,
     limits,
+    prFlow,
     useWorker: overrides.metricsWorker ?? !process.env.VITEST,
   });
-  return { metrics, metricsBackfill, tokens, tokenBackfill, limits, limitSampler, metricsReader };
+  return { metrics, metricsBackfill, tokens, tokenBackfill, limits, limitSampler, metricsReader, prFlow };
 }

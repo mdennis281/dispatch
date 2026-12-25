@@ -27,6 +27,7 @@ import { StateDb } from "../store/db.js";
 import { MetricsService } from "./metrics.js";
 import { TokenLedger } from "./metrics-tokens.js";
 import { LimitLedger } from "./limit-ledger.js";
+import { PrFlowLedger } from "./pr-flow-ledger.js";
 import { createReadMethods, type MetricsReadMethod } from "./metrics-read-api.js";
 import { RollupBuilder } from "./metrics-rollup.js";
 
@@ -79,6 +80,7 @@ const methods = createReadMethods({
   metrics: new MetricsService({ db: reads, flushMs: 0 }),
   tokens: new TokenLedger(reads),
   limits: new LimitLedger(reads),
+  prFlow: new PrFlowLedger(reads),
 });
 
 const rollupDb = data.rollups ? new StateDb(data.root) : null;

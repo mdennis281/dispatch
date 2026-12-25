@@ -3,7 +3,7 @@ import type { MetricBucket } from "@dispatch/shared";
 import { Select } from "../ui/Select.js";
 import { CHART_KIND_LABELS, type ChartKind } from "../../stores/metrics.js";
 
-const BUCKET_OPTIONS = [
+export const BUCKET_OPTIONS = [
   { value: "auto", label: "Auto" },
   { value: "hour", label: "Hourly" },
   { value: "day", label: "Daily" },

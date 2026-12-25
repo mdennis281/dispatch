@@ -64,7 +64,9 @@ export interface ChartSeries {
   key: string;
   label: string;
   total: number;
-  values: number[];
+  /** Null = nothing to measure there. A line runs past it and a bar is absent;
+   *  0 would draw "it took no time". */
+  values: (number | null)[];
 }
 
 /** Everything a time form plots, with the measure's units left to `format`. */
@@ -188,7 +190,10 @@ export function Readout({
 function toRows(data: ChartTime): Record<string, number>[] {
   return data.buckets.map((ts, i) => {
     const row: Record<string, number> = { ts };
-    for (const s of data.series) row[s.key] = s.values[i] ?? 0;
+    for (const s of data.series) {
+      const v = s.values[i];
+      if (v !== null) row[s.key] = v ?? 0;
+    }
     return row;
   });
 }
@@ -270,7 +275,7 @@ const TimeChart = memo(function TimeChart({
         return (
           <Readout
             title={stampFor(data.bucket, Number(x))}
-            rows={payload.map((p) => {
+            rows={payload.filter((p) => p.value != null).map((p) => {
               const key = String(p.dataKey);
               const i = keys.findIndex((s) => s.key === key);
               return {
@@ -349,7 +354,7 @@ const TimeChart = memo(function TimeChart({
                 stackId={stacked ? "all" : undefined}
               />
             ) : (
-              <Line key={s.key} {...shape} type="linear" />
+              <Line key={s.key} {...shape} type="linear" connectNulls />
             );
           })}
         </Chart>

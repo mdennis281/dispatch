@@ -32,6 +32,10 @@
  *
  *   POST /api/metrics/limits → LimitReport
  *
+ * And how long merged PRs took, stage by stage:
+ *
+ *   POST /api/metrics/pr-flow → PrFlowReport
+ *
  * That one STREAMS. It walks the project's git history on every call — no
  * cache, by design (see `shared/growth.ts`) — and a long history takes long
  * enough that a bare pending request reads as a hung page. So the response is
@@ -72,6 +76,7 @@ import {
   MetricSpanFilterSchema,
   MetricSpanQuerySchema,
   LimitQuerySchema,
+  PrFlowQuerySchema,
   TokenQuerySchema,
   type LimitReport,
 } from "@dispatch/shared";
@@ -150,7 +155,7 @@ async function clientGone(req: FastifyRequest, reply: FastifyReply): Promise<boo
 const GONE = Symbol("client gone");
 
 export function registerMetricsRoutes(app: FastifyInstance): void {
-  const { metrics, growth, metricsReader, limits, limitSampler } = app.services;
+  const { metrics, growth, metricsReader, limits, limitSampler, prFlowCollector } = app.services;
   const { store } = app.cm;
 
   /**
@@ -229,6 +234,13 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
     // function, and a function can't cross to the worker.
     const settings = await store.settingsOrNull();
     return answer(req, reply, "tokens", { query, settings });
+  });
+
+  app.post("/api/metrics/pr-flow", async (req, reply) => {
+    const report = await read(req, reply, "prFlow", parseBody(req, PrFlowQuerySchema));
+    if (report === GONE) return reply;
+    const unanswered = Math.min(prFlowCollector.unansweredCount, report.pending);
+    return { ...report, pending: report.pending - unanswered, unanswered };
   });
 
   app.post("/api/metrics/series", async (req, reply) => {

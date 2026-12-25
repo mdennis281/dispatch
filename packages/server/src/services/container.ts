@@ -100,6 +100,7 @@ import { wireWorktrees } from "./wiring/worktrees.js";
 import { FileIndexService } from "./file-index.js";
 import type { MetricsService } from "./metrics.js";
 import type { MetricsBackfill } from "./metrics-backfill.js";
+import type { PrFlowCollector } from "./pr-flow.js";
 import type { TokenLedger } from "./metrics-tokens.js";
 import type { MetricsReader } from "./metrics-reader.js";
 import type { LimitLedger } from "./limit-ledger.js";
@@ -339,6 +340,8 @@ export interface Services extends ServiceBase {
   scheduleRunner: ScheduleRunner;
   /** The tracked-PR catalog — the Workspace view's third registry. */
   prRegistry: PrRegistry;
+  /** Times merged PRs for Metrics; the route asks it what GitHub would not answer. */
+  prFlowCollector: PrFlowCollector;
   /** Start background wiring (attention, notifier, auto-checkpoint). Bounded. */
   start(): Promise<void>;
   /**
@@ -389,7 +392,7 @@ export function createServices(
     git: () => git,
     plugins: () => plugins,
   });
-  const { metrics, metricsBackfill, tokens, tokenBackfill, limits, limitSampler, metricsReader } = wireUsage({
+  const { metrics, metricsBackfill, tokens, tokenBackfill, limits, limitSampler, metricsReader, prFlow } = wireUsage({
     store, bus, harnesses, overrides,
   });
   const {
@@ -501,8 +504,8 @@ export function createServices(
     store, bus, harnesses, logins, broker, chatProcesses, overrides,
     ensureSession: openSession,
   });
-  const { prReviewWatcher } = wirePullRequests({
-    store, bus, github, prRegistry, broker, overrides, launchTask,
+  const { prReviewWatcher, prFlowCollector } = wirePullRequests({
+    store, bus, github, prRegistry, broker, overrides, launchTask, prFlow,
     ensureSession: openSession,
   });
   const { issueWatcher, scheduleRunner } = wireUnattended({
@@ -558,7 +561,7 @@ export function createServices(
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
     limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, prRegistry, mcpPlacement,
     refreshKnownChats, procTableReader, tokenBackfill, pluginCleanups, pluginShared,
-    terminalExitNotices,
+    terminalExitNotices, prFlowCollector,
   });
 
   const services: Services = {
@@ -636,6 +639,7 @@ export function createServices(
     issueWatcher,
     scheduleRunner,
     prRegistry,
+    prFlowCollector,
     restartResume,
     pause,
 
