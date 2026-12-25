@@ -181,6 +181,10 @@ export class PluginService implements PluginContributionSource {
    */
   private readonly providersSettled: { promise: Promise<void>; resolve: () => void };
   private disposed = false;
+  /** The plugins are going down with the server, not switched off. True before the first of them is told. */
+  get goingDown(): boolean {
+    return this.disposed;
+  }
   /**
    * One switch of a plugin at a time. Switched on while its switch-off was still
    * running, it found the plugin "active" and asked for no restart, and the row

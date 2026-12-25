@@ -19,7 +19,7 @@
     "packages/server/src/services/metrics.ts": 2112,
     "packages/server/src/services/pr-review-watcher.ts": 1066,
     "packages/server/src/services/project-config.ts": 1459,
-    "packages/server/src/services/session-broker.ts": 3273,
+    "packages/server/src/services/session-broker.ts": 3268,
     "packages/server/src/services/terminal-backends.ts": 1018,
     "packages/server/src/services/worktree.ts": 1727,
     "packages/server/src/store/db.ts": 1200,

@@ -57,9 +57,11 @@ async function host() {
   await store.init();
   const registered: string[] = [];
   const unregistered: string[] = [];
+  /** Whether the server was going down, for each of those. */
+  const goingDown: boolean[] = [];
   const logs: string[] = [];
-  const make = () =>
-    new PluginService({
+  const make = (): PluginService => {
+    const svc: PluginService = new PluginService({
       configDir,
       shippedRoot,
       store,
@@ -72,13 +74,16 @@ async function host() {
           },
           unregister: async (kind) => {
             unregistered.push(kind);
+            goingDown.push(svc.goingDown);
           },
         },
       },
       log: (line) => logs.push(line),
       fault: () => {},
     });
-  return { configDir, shippedRoot, store, registered, unregistered, logs, make };
+    return svc;
+  };
+  return { configDir, shippedRoot, store, registered, unregistered, goingDown, logs, make };
 }
 
 describe("built-in plugins", () => {
@@ -123,6 +128,23 @@ describe("built-in plugins", () => {
     await svc.setEnabled("codexish", false);
     expect(h.unregistered).toEqual(["codexish"]);
     expect(svc.get("codexish")).toMatchObject({ builtin: true, enabled: false });
+    await svc.dispose();
+    h.store.close();
+  });
+
+  // A chat is ended with the reason when its provider is switched off, and left for the next boot to resume when the
+  // server goes down. This is all that tells the two apart.
+  it.each([
+    ["switched off", false, (svc: PluginService) => svc.setEnabled("codexish", false)],
+    ["taken down by a shutdown", true, (svc: PluginService) => svc.dispose()],
+  ])("know when their provider goes whether they were %s", async (_how, goingDown, take) => {
+    const h = await host();
+    await writeProviderPlugin(h.shippedRoot, "codexish");
+    const svc = h.make();
+    await svc.load();
+    await svc.activateShipped();
+    await take(svc);
+    expect(h.goingDown).toEqual([goingDown]);
     await svc.dispose();
     h.store.close();
   });

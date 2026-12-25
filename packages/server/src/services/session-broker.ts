@@ -120,7 +120,6 @@ import {
   DEFAULT_MODE_ID,
   providerFor,
   PROVIDER_UNAVAILABLE,
-  type ProviderUnavailable,
   isReservedServerName,
 } from "@dispatch/shared";
 import { logger } from "../log.js";
@@ -146,6 +145,7 @@ import {
 } from "./broker/cards.js";
 import { CardRequests } from "./broker/card-requests.js";
 import { beginOpening, dropOutbox, noteEvent, noteSent, runtimeEnded, stopStart, type StopStartDeps } from "./broker/cold-start.js";
+import { providerSwitchedOff, refuseTurn } from "./broker/provider-off.js";
 import { ContextControl } from "./broker/context-control.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { IncomingMessages } from "./broker/incoming-messages.js";
@@ -1550,7 +1550,7 @@ export class SessionBroker {
     // sat in the admission queue.
     const resolved = await this.resolveHarness(session);
     if (this.calledOff(session, start)) return;
-    if (!resolved.ok) return this.onProviderUnavailable(session, resolved.unavailable);
+    if (!resolved.ok) return refuseTurn(session, resolved.unavailable, this.coldStart(session), (err) => this.onError(session, err));
     await this.startHarnessSession(session, resolved.harness, start);
   }
 
@@ -1656,23 +1656,12 @@ export class SessionBroker {
     if (!resolved.ok) throw new ProviderUnavailableError(resolved.unavailable);
   }
 
-  /**
-   * A turn reached its start and the provider cannot run it.
-   *
-   * Settles like `onError` — status `error`, an error notice on the transcript,
-   * the `error` event tagged `provider-unavailable` — because that is what is
-   * PERSISTED and therefore what a reload shows. What it must never do is
-   * touch `chat.harness`: the chat stays on its provider, and the next send
-   * after the provider is back simply works.
-   */
-  private onProviderUnavailable(session: LiveSession, unavailable: ProviderUnavailable): void {
-    session.abortController = undefined;
-    // The message that asked for this turn is dropped, not kept for later.
-    // Delivering it whenever the provider happens to return — maybe tomorrow,
-    // into a conversation that has moved on — would be a turn nobody asked for
-    // at that moment. Its row stays in the transcript beside the notice.
-    dropOutbox(session, this.coldStart(session));
-    this.onError(session, new ProviderUnavailableError(unavailable));
+  /** A provider's plugin was switched off: end its chats' runtimes. See {@link providerSwitchedOff}. */
+  providerSwitchedOff(kind: HarnessKind): Promise<void> {
+    return providerSwitchedOff(kind, {
+      sessions: this.sessions, slots: this.slots, harnesses: this.harnesses,
+      stop: (chatId) => this.stop(chatId), stopKeepingQueued: (chatId) => this.stopKeepingQueued(chatId),
+    });
   }
 
   /** Start a chat's runtime through its provider's harness adapter. */
@@ -2112,7 +2101,7 @@ export class SessionBroker {
     if (!live) return;
     try {
       for await (const event of live.events) {
-        if (session.harnessSession !== live) break;
+        if (session.harnessSession !== live || session.endingWith) break;
         await this.handleHarnessEvent(session, event);
       }
       if (session.harnessSession === live) this.onDone(session);
@@ -2833,6 +2822,12 @@ export class SessionBroker {
   private onDone(session: LiveSession): void {
     // Idempotent: a session that already settled must not emit a second "done".
     if (!session.started && !session.harnessSession && !session.stopping) return;
+    if (session.endingWith) {
+      const why = session.endingWith;
+      session.endingWith = undefined;
+      session.stopping = false; // Or `onError` would settle it as a stop.
+      return this.onError(session, why);
+    }
     log.info("session ended", { chatId: session.chatId, ...(session.stopping ? { stopped: true } : {}) });
     session.started = false;
     runtimeEnded(session, this.coldStart(session));
