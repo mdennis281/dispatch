@@ -27,7 +27,6 @@ it("the connects that follow", () =>
         app.stores.layout.setState({ mode: "sm" });
         app.stores.projects.getState().setActiveProject("p2");
         app.stores.chats.getState().setActiveChat("c3");
-        await app.settle();
       },
       when: hello,
     },

@@ -180,14 +180,6 @@ Unlike "the first connect":
 
 Unlike "the first connect":
 
-  @ eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
-+ <- worktrees.list("p2")
-+ -> github.prs("p2", {state: "all", limit: 40})
-+ <- chats.messages("c3", {limit: 150})
-+ pendingSends.reconcile("c3", [<first of c3>, <second of c3>])
-+ messages.setForChat("c3", [<first of c3>, <second of c3>], {hasMore: false, load: "ready"})
-+ -> attention.pendingPermissions()
-+ -> chats.checkpoints("c3")
   @ <- prs.list()
 - projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
 + projects.hydrate({projects: [<project p1>], agents: [<agent>], modes: [<mode>]})
@@ -201,11 +193,6 @@ Unlike "the first connect":
   @ -> worktrees.list("p1")
 - messages.evictExcept(["c1"])
 + messages.evictExcept(["c1", "c3"])
-  @ connection.noteHydrating(false)
-+ <- github.prs("p2", {state: "all", limit: 40})
-+ <- attention.pendingPermissions()
-+ <- chats.checkpoints("c3")
-+ checkpoints.hydrate("c3", ["checkpoint-of-c3"])
 
 ## a phone's first connect opens the chat list and not a chat
 

@@ -115,10 +115,9 @@ it("what a chat or project shows beside its transcript", () =>
     { title: "a worktree's diff", when: (app) => app.step("loadWorktreeDiff", () => app.index.loadWorktreeDiff("/trees/p1/a")) },
     {
       title: "the panels of the project on screen, which keep the diffs already read",
-      given: async (app) => {
+      given: (app) => {
         app.stores.projects.getState().setActiveProject("p1");
         void app.index.loadWorktreeDiff("/trees/p1/a");
-        await app.settle();
       },
       when: (app) => app.step('loadProjectPanels("p1")', () => app.index.loadProjectPanels("p1")),
     },

@@ -299,6 +299,8 @@ export class App {
     // As `lib/live.ts` does, before the socket opens. The first connect's own loads then meet the ones these start.
     app.index.startLiveData();
     await scenario.given?.(app);
+    // What `given` started is done before the recording begins, or its answers would read as part of `when`.
+    await app.settle();
     app.recording = true;
     await scenario.when(app);
     await app.settle({ includingLate: true });
