@@ -6,7 +6,7 @@ boot: one of every kind
   get("alpha"): = alpha active
   get("nobody"): = undefined
   instance(): = {"id":"inst1","kind":"dev"}
-  dependencyNodes(): = 5 of them
+  dependencyNodes(): = [{"id":"alpha","name":"ALPHA","version":"1.0.0","valid":true,"enabled":true,"builtin":false},{"id":"bad","valid":false,"enabled":true,"builtin":false},{"id":"client-only","name":"CLIENT-ONLY","version":"1.0.0","valid":true,"enabled":true,"builtin":false},{"id":"future","name":"FUTURE","version":"1.0.0","valid":false,"enabled":true,"builtin":false},{"id":"off","name":"OFF","version":"1.0.0","valid":true,"enabled":false,"builtin":false}]
   whenReconciled("alpha"): = undefined
   activationSettled(): = undefined
   dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = undefined
@@ -60,6 +60,13 @@ boot: the host goes away while a plugin is coming up
   dispose(): = undefined
   alpha comes up answers undefined: clear bus.off backend.off:alpha/box stop:run1 = undefined (bus: 0)
   activateShipped(): = undefined
+  dispose(): = undefined
+
+boot: and while one that uses a running plugin is coming up
+  load(): read discover:shipped discover = undefined [alpha active] [base active] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,zeta@1.0.0)
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,dependencies) timer:30000 unref clear cleanups.retry
+  dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear timer:5000 unref base.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown abort:base.onShutdown alpha.deactivate timer:10000 unref clear timer:10000 unref log:info([plugin:zeta] lost base while coming up) clear base.deactivate timer:10000 unref clear = undefined
+  zeta comes up answers undefined: clear = undefined
   dispose(): = undefined
 
 boot: and while it is being imported
@@ -425,9 +432,11 @@ going down: the second wave gets what is left of the time
   activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:zeta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref zeta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
   shutdown("restart"): timer:3000 unref timer:3000 unref timer:3000 unref alpha.onShutdown(restart,3000ms) zeta.onShutdown(restart,3000ms) clear
   2000ms pass:
+  alpha asks for base while zeta is busy: = "object"
   zeta.onShutdown answers undefined: clear timer:1000 unref base.onShutdown(restart,1000ms)
+  alpha asks for base once its turn has come: = "undefined"
   1000ms pass: fires abort:alpha.onShutdown abort:zeta.onShutdown abort:base.onShutdown fires clear log:warn([dispatch] plugin "base" onShutdown(restart) overran its 3s budget — moving on without it) clear = undefined
-  dispose(): zeta.deactivate timer:500 unref clear alpha.deactivate timer:500 unref clear base.deactivate timer:500 unref clear = undefined
+  dispose(): zeta.deactivate timer:500 unref clear alpha.deactivate timer:500 unref clear abort:base's caller alpha base.deactivate timer:500 unref clear = undefined
 
 going down: nothing is running
   shutdown("stop"): = undefined host(not loaded)
@@ -439,6 +448,7 @@ switch: off, on, and off again
   load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0) client(alpha)
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,bus,routes) bus.on timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry (bus: 1)
+  setEnabled("alpha", true): read write = alpha active
   setEnabled("alpha", false): read write timer:5000 unref timer:5000 unref alpha.onShutdown(disable,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear bus.off = alpha disabled [alpha disabled] client() (bus: 0)
   GET alpha/x: = REJECTS HttpError 404 "no plugin "alpha" is enabled"
   setEnabled("alpha", true): read write = alpha disabled [alpha disabled needsRestart]
@@ -487,7 +497,7 @@ switch: on for one that cannot run
   dispose(): = undefined
 
 switch: off with everything that needs it, one of them already off and one failed
-  load(): read discover:shipped discover = undefined [base active] [failed active] [higher active] [off disabled] [up active] host(loaded) nodes(base@1.0.0,failed@1.0.0,higher@1.0.0,off@1.0.0,up@1.0.0)
+  load(): read discover:shipped discover = undefined [base active] [blocked blocked "needs nobody (x@1): nobody is not installed"] [failed active] [future incompatible "built for another host"] [higher active] [off disabled] [up active] host(loaded) nodes(base@1.0.0,blocked@1.0.0,failed@1.0.0,future@1.0.0,higher@1.0.0,off@1.0.0,up@1.0.0)
   activateShipped(): = undefined
   activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:failed/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 failed.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:error(plugin "failed" failed to activate) import:up/server/index.js timer:30000 unref clear up.activate(instance,dependencies,provides) timer:30000 unref clear log:info([plugin:up] active (v1.0.0)) timer:120000 unref chats import:higher/server/index.js timer:30000 unref timer:120000 unref up.reconcile(2 chats,120000ms) clear×2 higher.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:higher] active (v1.0.0)) timer:120000 unref chats timer:120000 unref higher.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry [failed error "no"]
   setEnabled("base", false): read write timer:5000 unref timer:5000 unref higher.onShutdown(disable,5000ms) clear×2 abort:higher.onShutdown higher.deactivate timer:10000 unref clear log:warn([dispatch] plugin "higher" stopped: needs a plugin that needs base, which was switched off) timer:5000 unref timer:5000 unref up.onShutdown(disable,5000ms) clear×2 abort:up.onShutdown up.deactivate timer:10000 unref clear log:warn([dispatch] plugin "up" stopped: needs base, which was switched off) log:warn([dispatch] plugin "failed" stopped: needs base, which was switched off) timer:5000 unref timer:5000 unref base.onShutdown(disable,5000ms) clear×2 abort:base.onShutdown base.deactivate timer:10000 unref clear = base disabled [base disabled] [failed blocked "needs base, which was switched off"] [higher blocked "needs a plugin that needs base, which was switched off"] [up blocked "needs base, which was switched off"]
@@ -555,7 +565,7 @@ a call fails: before an uninstall has begun
   load(): read discover:shipped discover = undefined
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,routes,secrets,oauth,processes) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined
-  uninstallPreview("alpha"): read db.get shared.count db.all secrets realpath FAILS = {"id":"alpha","name":"ALPHA","origin":"linked","dir":"<root>/config/plugins/alpha","removes":"link","active":true,"hasClient":true,"usedBy":[],"data":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_1"],"sharedSecrets":[{"name":"SHARED_KEY","alsoUsedBy":["beta"]}],"oauth":["mail"]}}
+  uninstallPreview("alpha"): read db.get shared.count db.all secrets realpath FAILS = {"id":"alpha","name":"ALPHA","origin":"linked","dir":"<root>/config/plugins/alpha","removes":"link","active":true,"hasClient":true,"usedBy":[],"data":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_2","ALPHA_HOST_1"],"sharedSecrets":[{"name":"SHARED_KEY","alsoUsedBy":["beta"]}],"oauth":["mail"]}}
   dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 = undefined
 
 a call fails: deleting its folder
@@ -563,14 +573,14 @@ a call fails: deleting its folder
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear start:worker@plugin:alpha alpha.activate(instance,routes,secrets,oauth,processes) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined [alpha active]
   uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 rm:alpha FAILS = REJECTS PluginLifecycleError 500 "could not remove <root>/config/plugins/alpha: EBUSY: resource busy or locked"
-  uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets rm:alpha ssh.removed cleanups.drop read write db.run×2 shared.purge secret.rm:ALPHA_KEY secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":false,"needsRestart":false,"purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_1"],"oauth":["mail"]}} [alpha gone] nodes(beta@1.0.0) client() oauth()
+  uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets rm:alpha ssh.removed cleanups.drop read write db.run×2 shared.purge secret.rm:ALPHA_KEY secret.rm:ALPHA_HOST_2 secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":false,"needsRestart":false,"purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_2","ALPHA_HOST_1"],"oauth":["mail"]}} [alpha gone] nodes(beta@1.0.0) client() oauth()
   dispose(): = undefined
 
 a call fails: what an uninstall can do without
   load(): read discover:shipped discover = undefined [alpha active pendingCleanups] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0) client(alpha) oauth(alpha)
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear start:worker@plugin:alpha alpha.activate(instance,routes,secrets,oauth,processes) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined [alpha active]
-  uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 FAILS rm:alpha ssh.removed FAILS log:error(plugin "alpha" uninstall: its SSH key grants were not removed) cleanups.drop read write db.run×2 shared.purge FAILS log:error(plugin "alpha" uninstall: its shared state was not deleted) secret.rm:ALPHA_KEY FAILS log:error(plugin "alpha" uninstall: secret ALPHA_KEY was not deleted) secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload.","purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_HOST_1"],"oauth":["mail"]}} [alpha gone] nodes(beta@1.0.0) client() oauth()
+  uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 FAILS rm:alpha ssh.removed FAILS log:error(plugin "alpha" uninstall: its SSH key grants were not removed) cleanups.drop read write db.run×2 shared.purge FAILS log:error(plugin "alpha" uninstall: its shared state was not deleted) secret.rm:ALPHA_KEY FAILS log:error(plugin "alpha" uninstall: secret ALPHA_KEY was not deleted) secret.rm:ALPHA_HOST_2 secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload.","purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_HOST_2","ALPHA_HOST_1"],"oauth":["mail"]}} [alpha gone] nodes(beta@1.0.0) client() oauth()
   dispose(): = undefined
 
 a call fails: what it cannot, once the folder is gone
@@ -621,9 +631,9 @@ settings: a schema refuses what a write changes, and puts up with the rest
   dispose(): = undefined
 
 settings: a schema nobody can read
-  load(): read discover:shipped discover = undefined [alpha active warnings] [beta active warnings] host(loaded) nodes(alpha@1.0.0,beta@1.0.0)
+  load(): read discover:shipped discover = undefined [alpha active warnings] [beta active warnings] [gamma active "settings schema ./settings.json could not be read"] host(loaded) nodes(alpha@1.0.0,beta@1.0.0,gamma@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry import:beta/server/index.js timer:30000 unref clear beta.activate(instance) timer:30000 unref clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry import:beta/server/index.js timer:30000 unref clear beta.activate(instance) timer:30000 unref clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry import:gamma/server/index.js timer:30000 unref clear gamma.activate(instance) timer:30000 unref clear log:info([plugin:gamma] active (v1.0.0)) cleanups.retry = undefined
   setSettings("alpha", {"anything":1}): read write <plugin-settings> = alpha active
   dispose(): = undefined
 
@@ -718,8 +728,8 @@ uninstall: with all it kept
   load(): read discover:shipped discover = undefined [alpha active pendingCleanups] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0) client(alpha) oauth(alpha)
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear start:worker@plugin:alpha alpha.activate(instance,routes,secrets,oauth,processes) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined [alpha active]
-  uninstallPreview("alpha"): read db.get shared.count db.all secrets = {"id":"alpha","name":"ALPHA","origin":"url","dir":"<root>/config/plugins/alpha","removes":"directory","active":true,"hasClient":true,"usedBy":[],"data":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_1"],"sharedSecrets":[{"name":"SHARED_KEY","alsoUsedBy":["beta"]}],"oauth":["mail"]}}
-  uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 rm:alpha ssh.removed cleanups.drop read write db.run×2 shared.purge secret.rm:ALPHA_KEY secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload.","purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_1"],"oauth":["mail"]}} [alpha gone] nodes(beta@1.0.0) client() oauth()
+  uninstallPreview("alpha"): read db.get shared.count db.all secrets = {"id":"alpha","name":"ALPHA","origin":"url","dir":"<root>/config/plugins/alpha","removes":"directory","active":true,"hasClient":true,"usedBy":[],"data":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_2","ALPHA_HOST_1"],"sharedSecrets":[{"name":"SHARED_KEY","alsoUsedBy":["beta"]}],"oauth":["mail"]}}
+  uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 rm:alpha ssh.removed cleanups.drop read write db.run×2 shared.purge secret.rm:ALPHA_KEY secret.rm:ALPHA_HOST_2 secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload.","purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_2","ALPHA_HOST_1"],"oauth":["mail"]}} [alpha gone] nodes(beta@1.0.0) client() oauth()
   list(): = [{"id":"beta","name":"BETA","version":"1.0.0","dir":"<root>/config/plugins/beta","status":"active","enabled":true,"capabilities":[],"hasServer":true,"tools":[],"settings":{},"secrets":["SHARED_KEY"],"origin":"local","source":{"type":"local","path":"/src/x","installedAt":2}}]
   uninstall("alpha"): = REJECTS PluginNotFound 404 "no plugin "alpha""
   dispose(): = undefined
@@ -737,7 +747,7 @@ uninstall: a link
   load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry = undefined
-  uninstallPreview("alpha"): read db.get shared.count db.all secrets realpath = {"id":"alpha","name":"ALPHA","origin":"linked","dir":"<root>/config/plugins/alpha","removes":"link","linkTarget":"<root>/work/linked","active":true,"hasClient":false,"usedBy":[],"data":{"settings":false,"kvKeys":0,"secrets":[],"sharedSecrets":[],"oauth":[]}}
+  uninstallPreview("alpha"): read db.get shared.count db.all secrets realpath = {"id":"alpha","name":"ALPHA","origin":"linked","dir":"<root>/config/plugins/alpha","removes":"link","linkTarget":"<root>/work/linked","active":true,"hasClient":false,"usedBy":[],"data":{"settings":true,"kvKeys":0,"secrets":[],"sharedSecrets":[],"oauth":[]}}
   uninstall("alpha", {}): read db.get shared.count db.all secrets realpath rm:alpha ssh.removed cleanups.drop read write = {"id":"alpha","removed":"link","deactivated":true,"needsRestart":false} [alpha gone] nodes()
   dispose(): = undefined
 
@@ -751,10 +761,11 @@ uninstall: what is refused
   uninstall("codex"): = REJECTS PluginLifecycleError 409 ""codex" is built into Dispatch — switch it off instead"
   uninstallPreview("base"): read db.get shared.count db.all secrets = {"id":"base","name":"BASE","origin":"unknown","dir":"<root>/config/plugins/base","removes":"directory","active":true,"hasClient":false,"usedBy":["one"],"data":{"settings":false,"kvKeys":0,"secrets":[],"sharedSecrets":[],"oauth":[]}}
   uninstall("base"): = REJECTS PluginLifecycleError 409 ""base" is used by "one" — uninstall it first, or switch "base" off instead"
-  noteInstalled("two"): read discover = two disabled [two disabled needsRestart] nodes(codex@1.0.0,bad@undefined,base@1.0.0,one@1.0.0,two@1.0.0)
-  uninstall("base"): = REJECTS PluginLifecycleError 409 ""base" is used by "one", "two" — uninstall them first, or switch "base" off instead"
-  uninstall("one"): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref one.onShutdown(uninstall,5000ms) clear×2 abort:one.onShutdown one.deactivate timer:10000 unref clear rm:one ssh.removed cleanups.drop read write = {"id":"one","removed":"directory","deactivated":true,"needsRestart":false} [one gone] nodes(codex@1.0.0,bad@undefined,base@1.0.0,two@1.0.0)
-  uninstall("two"): read db.get shared.count db.all secrets rm:two ssh.removed cleanups.drop read write = {"id":"two","removed":"directory","deactivated":false,"needsRestart":false} [two gone] nodes(codex@1.0.0,bad@undefined,base@1.0.0)
+  noteInstalled("another"): read discover = another disabled [another disabled needsRestart] nodes(codex@1.0.0,bad@undefined,base@1.0.0,one@1.0.0,another@1.0.0)
+  base asks who uses it: = [{"id":"another","installed":true,"status":"disabled","uses":["x@1"]},{"id":"bad","installed":true,"status":"invalid","uses":[]},{"id":"one","installed":true,"status":"active","uses":["x@1"]}]
+  uninstall("base"): = REJECTS PluginLifecycleError 409 ""base" is used by "another", "one" — uninstall them first, or switch "base" off instead"
+  uninstall("one"): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref one.onShutdown(uninstall,5000ms) clear×2 abort:one.onShutdown one.deactivate timer:10000 unref clear rm:one ssh.removed cleanups.drop read write = {"id":"one","removed":"directory","deactivated":true,"needsRestart":false} [one gone] nodes(codex@1.0.0,bad@undefined,base@1.0.0,another@1.0.0)
+  uninstall("another"): read db.get shared.count db.all secrets rm:another ssh.removed cleanups.drop read write = {"id":"another","removed":"directory","deactivated":false,"needsRestart":false} [another gone] nodes(codex@1.0.0,bad@undefined,base@1.0.0)
   uninstall("base"): read db.get shared.count db.all secrets rm:base ssh.removed cleanups.drop read write = {"id":"base","removed":"directory","deactivated":true,"needsRestart":false} [base gone] nodes(codex@1.0.0,bad@undefined)
   dispose(): = undefined
 
@@ -771,7 +782,7 @@ uninstall: one that does not go quietly
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear start:worker@plugin:alpha alpha.activate(instance,routes,secrets,oauth,processes) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined [alpha active]
   uninstall("alpha", {"purge":true}) + uninstall("alpha"): read×2 db.get shared.count db.all secrets db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) alpha.deactivate timer:10000 unref clear log:error(plugin "alpha" failed to deactivate) stop:run1 rm:alpha ssh.removed cleanups.drop read write = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload."} [alpha gone] nodes(beta@1.0.0) client() oauth()
-  5000ms pass: fires abort:alpha.onShutdown fires clear log:warn([dispatch] plugin "alpha" onShutdown(uninstall) overran its 5s budget — moving on without it) clear rm:alpha ssh.removed cleanups.drop read write db.run×2 shared.purge secret.rm:ALPHA_KEY secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload.","purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_1"],"oauth":["mail"]}}
+  5000ms pass: fires abort:alpha.onShutdown fires clear log:warn([dispatch] plugin "alpha" onShutdown(uninstall) overran its 5s budget — moving on without it) clear rm:alpha ssh.removed cleanups.drop read write db.run×2 shared.purge secret.rm:ALPHA_KEY secret.rm:ALPHA_HOST_2 secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload.","purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_2","ALPHA_HOST_1"],"oauth":["mail"]}}
   dispose(): = undefined
 
 routes: each answer, and each refusal
@@ -817,22 +828,22 @@ routes: a request under way when the plugin goes
   dispose(): = undefined
 
 contributions: what each plugin adds, in whatever state it is
-  load(): read discover:shipped discover = undefined [alpha active warnings] [beta active warnings] [blocked blocked warnings "needs nobody (x@1): nobody is not installed"] [future incompatible "built for another host"] [off disabled warnings] host(loaded) nodes(alpha@1.0.0,beta@1.0.0,blocked@1.0.0,future@1.0.0,off@1.0.0) client(alpha,beta) skills(alpha,beta) instructions(alpha,beta) personas(alpha,beta) modes(alpha/shared,alpha/alpha-own,beta/beta-own) mcp(alpha/alpha-server:on,beta/beta-server:on,blocked/blocked-server:off,off/off-server:off)
-  activateShipped(): = undefined
+  load(): read discover:shipped discover = undefined [alpha active warnings] [beta active warnings] [blocked blocked warnings "needs nobody (x@1): nobody is not installed"] [future incompatible "built for another host"] [off disabled warnings] [zulu active warnings] host(loaded) nodes(zulu@1.0.0,alpha@1.0.0,beta@1.0.0,blocked@1.0.0,future@1.0.0,off@1.0.0) client(alpha,beta,zulu) skills(alpha,beta,zulu) instructions(alpha,beta,zulu) personas(alpha,beta,zulu) modes(alpha/shared,alpha/alpha-own,beta/beta-own,zulu/zulu-own) mcp(alpha/alpha-server:on,beta/beta-server:on,blocked/blocked-server:off,off/off-server:off,zulu/zulu-server:on)
+  activateShipped(): there import:zulu/server/index.js timer:30000 unref clear zulu.activate(instance) timer:30000 unref clear log:info([plugin:zulu] active (v1.0.0)) cleanups.retry = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry import:beta/server/index.js timer:30000 unref clear beta.activate(instance) timer:30000 unref clear log:error(plugin "beta" failed to activate) = undefined [beta error warnings "no"]
-  skills(): = [{"pluginId":"alpha","skill":{"name":"alpha-skill"}},{"pluginId":"beta","skill":{"name":"beta-skill"}}]
-  instructions(): = [{"pluginId":"alpha","file":{"name":"alpha-rule","path":"/x","text":"do"}},{"pluginId":"beta","file":{"name":"beta-rule","path":"/x","text":"do"}}]
-  personas(): = [{"pluginId":"alpha","file":{"name":"alpha-persona","path":"/x","text":"be"}},{"pluginId":"beta","file":{"name":"beta-persona","path":"/x","text":"be"}}]
-  modes(): = [{"id":"shared","name":"alpha mode","pluginId":"alpha"},{"id":"alpha-own","name":"own","pluginId":"alpha"},{"id":"beta-own","name":"own","pluginId":"beta"}]
-  mcpServers(): = 4 of them
+  skills(): = [{"pluginId":"alpha","skill":{"name":"alpha-skill"}},{"pluginId":"beta","skill":{"name":"beta-skill"}},{"pluginId":"zulu","skill":{"name":"zulu-skill"}}]
+  instructions(): = [{"pluginId":"alpha","file":{"name":"alpha-rule","path":"/x","text":"do"}},{"pluginId":"beta","file":{"name":"beta-rule","path":"/x","text":"do"}},{"pluginId":"zulu","file":{"name":"zulu-rule","path":"/x","text":"do"}}]
+  personas(): = [{"pluginId":"alpha","file":{"name":"alpha-persona","path":"/x","text":"be"}},{"pluginId":"beta","file":{"name":"beta-persona","path":"/x","text":"be"}},{"pluginId":"zulu","file":{"name":"zulu-persona","path":"/x","text":"be"}}]
+  modes(): = [{"id":"shared","name":"alpha mode","pluginId":"alpha"},{"id":"alpha-own","name":"own","pluginId":"alpha"},{"id":"beta-own","name":"own","pluginId":"beta"},{"id":"zulu-own","name":"own","pluginId":"zulu"}]
+  mcpServers(): = 5 of them
   clientRoot("alpha"): = "<root>/config/plugins/alpha/client"
   clientRoot("beta"): = "<root>/config/plugins/beta/client"
   clientRoot("blocked"): = undefined
   clientRoot("future"): = undefined
   clientRoot("off"): = undefined
   clientRoot("nobody"): = undefined
-  setEnabled("alpha", false): read write = alpha disabled [alpha disabled warnings] client(beta) skills(beta) instructions(beta) personas(beta) modes(beta/shared,beta/beta-own) mcp(alpha/alpha-server:off,beta/beta-server:on,blocked/blocked-server:off,off/off-server:off)
-  setEnabled("off", true): read write = off disabled [off disabled needsRestart warnings] skills(beta,off) instructions(beta,off) personas(beta,off) modes(beta/shared,beta/beta-own,off/off-own) mcp(alpha/alpha-server:off,beta/beta-server:on,blocked/blocked-server:off,off/off-server:on)
+  setEnabled("alpha", false): read write = alpha disabled [alpha disabled warnings] client(beta,zulu) skills(beta,zulu) instructions(beta,zulu) personas(beta,zulu) modes(beta/shared,beta/beta-own,zulu/zulu-own) mcp(alpha/alpha-server:off,beta/beta-server:on,blocked/blocked-server:off,off/off-server:off,zulu/zulu-server:on)
+  setEnabled("off", true): read write = off disabled [off disabled needsRestart warnings] skills(beta,off,zulu) instructions(beta,off,zulu) personas(beta,off,zulu) modes(beta/shared,beta/beta-own,off/off-own,zulu/zulu-own) mcp(alpha/alpha-server:off,beta/beta-server:on,blocked/blocked-server:off,off/off-server:on,zulu/zulu-server:on)
   dispose(): = undefined [beta active warnings]
 
 contributions: sign-ins, capabilities it may do without, and tools
@@ -852,5 +863,6 @@ contributions: a client folder the manifest should not have got away with
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry = undefined
   its manifest now says ./index.js: = undefined client()
   its manifest now says ../other/index.js: = undefined
+  its manifest now says ../alpha-too/index.js: = undefined
   its manifest now says ./client/deep/index.js: = "<root>/config/plugins/alpha/client/deep" client(alpha)
   dispose(): = undefined

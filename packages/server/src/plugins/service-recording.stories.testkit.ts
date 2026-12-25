@@ -134,6 +134,17 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.answer("alpha comes up");
       await r.call("activateShipped");
     },
+    "and while one that uses a running plugin is coming up": async (r) => {
+      family(r, { zeta: { hooks: { ...quiet, activate: (ctx) => {
+        ctx.dependencies!.onLost("base", () => ctx.log.info("lost base while coming up"));
+        return r.hold("zeta comes up");
+      } } } });
+      r.open();
+      await r.call("load");
+      await r.call("activateAll");
+      await r.call("dispose");
+      await r.answer("zeta comes up");
+    },
     "and while it is being imported": async (r) => {
       r.plugin("alpha", { importing: HOLD });
       r.open();
@@ -557,7 +568,9 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.boot({ shutdownBudgetMs: 3000, deactivateBudgetMs: 500 });
       await r.call("shutdown", "restart");
       await r.wait(2000);
+      await r.does("alpha asks for base while zeta is busy", () => typeof r.ctx.alpha!.dependencies!.get("base", "machines", 1));
       await r.answer("zeta.onShutdown");
+      await r.does("alpha asks for base once its turn has come", () => typeof r.ctx.alpha!.dependencies!.get("base", "machines", 1));
       await r.wait(1000);
     },
     "nothing is running": async (r) => {

@@ -23,7 +23,7 @@ const OAUTH = { clients: { mail: { authorizationUrl: "https://a.example/auth", t
 function hoarder(r: Rig, hooks = {}): void {
   r.plugin("alpha", {
     caps: ["routes", "secrets", "oauth", "process", "mcp"],
-    manifest: { secrets: ["ALPHA_KEY", "SHARED_KEY", "NEVER_SET", "ALPHA_HOST_*"], client: "./client/index.js", oauth: OAUTH },
+    manifest: { secrets: ["ALPHA_KEY", "SHARED_KEY", "NEVER_SET", "ALPHA_HOST_*", "ALPHA_HOST_2"], client: "./client/index.js", oauth: OAUTH },
     contributes: { processes: [{ id: "worker", command: "node", autostart: true }] },
     hooks: { ...quiet, ...hooks },
   });
@@ -46,6 +46,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       } } });
       r.config_({ alpha: { settings: { a: 1 }, source: LOCAL }, other: { enabled: false } });
       await r.boot();
+      await r.call("setEnabled", "alpha", true);
       await r.call("setEnabled", "alpha", false);
       await r.request("GET", "alpha", "x");
       await r.call("setEnabled", "alpha", true);
@@ -102,6 +103,8 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       r.plugin("higher", { uses: { up: { uses: ["x@1"] } }, hooks: quiet });
       r.plugin("off", { uses: { base: { uses: ["x@1"] } } });
       r.plugin("failed", { uses: { base: { uses: ["x@1"] } }, hooks: { ...quiet, activate: new Error("no") } });
+      r.plugin("blocked", { uses: { base: { uses: ["x@1"] }, nobody: { uses: ["x@1"] } } });
+      r.plugin("future", { uses: { base: { uses: ["x@1"] } }, found: { incompatible: true, error: "built for another host" } });
       r.config_({ off: { enabled: false } });
       await r.boot();
       await r.call("setEnabled", "base", false);
@@ -222,6 +225,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
     "a schema nobody can read": async (r) => {
       r.plugin("alpha", { found: { settingsSchema: "a string" } });
       r.plugin("beta", { found: { settingsSchema: { type: "nonsense" } } });
+      r.plugin("gamma", { found: { error: "settings schema ./settings.json could not be read" } });
       await r.boot();
       await r.call("setSettings", "alpha", { anything: 1 });
     },
@@ -302,7 +306,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
     },
     "where it came from": async (r) => {
       r.plugin("alpha").plugin("linked", { found: { linked: true } }).plugin("codex", { builtin: true });
-      r.config_({ linked: { source: GIT } });
+      r.config_({ linked: { source: GIT }, codex: { source: GIT } });
       await r.boot();
       await r.call("recordSource", "alpha", LOCAL);
       await r.call("recordSource", "alpha", GIT);
@@ -329,6 +333,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
     },
     "a link": async (r) => {
       r.plugin("alpha", { found: { linked: true } });
+      r.config_({ alpha: { settings: { a: 1 } } });
       await r.boot();
       await r.call("uninstallPreview", "alpha");
       await r.call("uninstall", "alpha", {});
@@ -345,11 +350,13 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.call("uninstall", "codex");
       await r.call("uninstallPreview", "base");
       await r.call("uninstall", "base");
-      r.plugin("two", { uses: { base: { uses: ["x@1"] } } });
-      await r.call("noteInstalled", "two");
+      // Installed last and named first: whoever is listed is listed by name.
+      r.plugin("another", { uses: { base: { uses: ["x@1"] } } });
+      await r.call("noteInstalled", "another");
+      await r.does("base asks who uses it", () => r.ctx.base!.provides!.dependents());
       await r.call("uninstall", "base");
       await r.call("uninstall", "one");
-      await r.call("uninstall", "two");
+      await r.call("uninstall", "another");
       await r.call("uninstall", "base");
     },
     "before anything was started, after it failed, and one that is off": async (r) => {
@@ -438,6 +445,8 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       r.plugin("blocked", { ...gives("blocked"), uses: { nobody: { uses: ["x@1"] } } });
       r.plugin("future", { ...gives("future"), found: { incompatible: true, error: "built for another host" } });
       r.plugin("off", gives("off"));
+      // Found first and named last.
+      r.plugin("zulu", { ...gives("zulu"), builtin: true });
       r.config_({ off: { enabled: false } });
       await r.boot();
       for (const method of ["skills", "instructions", "personas", "modes", "mcpServers"] as const) await r.call(method);
@@ -462,7 +471,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       r.plugin("alpha", { manifest: { client: "./client/index.js" } });
       await r.boot();
       const manifest = r.found.get("alpha")!.manifest!;
-      for (const client of ["./index.js", "../other/index.js", "./client/deep/index.js"]) {
+      for (const client of ["./index.js", "../other/index.js", "../alpha-too/index.js", "./client/deep/index.js"]) {
         await r.does(`its manifest now says ${client}`, () => {
           manifest.client = client;
           return r.svc.clientRoot("alpha");

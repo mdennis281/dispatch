@@ -146,7 +146,7 @@ function gist(v: unknown): string {
   const row = v as { id?: unknown; status?: unknown };
   if (typeof row.status === "string") return `${String(row.id)} ${row.status}`;
   const whole = show(v);
-  if (whole.length <= 320) return whole;
+  if (whole.length <= 600) return whole;
   return Array.isArray(v) ? `${v.length} of them` : `{${Object.keys(v).join(",")}}`;
 }
 
@@ -335,8 +335,10 @@ export class Rig {
     { name: "ALPHA_KEY", scope: "global" },
     { name: "SHARED_KEY", scope: "global" },
     { name: "ALPHA_HOST_1", scope: "global" },
+    { name: "ALPHA_HOST_2", scope: "global" },
     { name: "OTHER", scope: "global" },
-    { name: "ALPHA_KEY_OF_P1", scope: "project" },
+    // Named like one of alpha's, but it is a project's.
+    { name: "ALPHA_HOST_OF_P1", scope: "project" },
   ];
   /** Rows a plugin has in the state database, by table. */
   readonly kv = new Map<string, number>();
