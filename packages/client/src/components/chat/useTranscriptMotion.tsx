@@ -20,11 +20,11 @@ import {
 /**
  * How long a loading transcript shows only its lines before it shows more.
  *
- * Most loads land inside this, so the loader never flashes and everything comes
- * in together. Past it, the loader fills in, along with any messages that beat
- * the page here.
+ * About as long as the old messages take to go and the lines to space out, so
+ * the loader follows straight on. A load quicker than that never shows it, and
+ * everything comes in together.
  */
-const LOADER_AFTER_MS = 450;
+const LOADER_AFTER_MS = 200;
 
 /**
  * Calls `capture` when `id` changes, while the old rows are still in the DOM.
