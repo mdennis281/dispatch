@@ -74,7 +74,7 @@ commands: quotes and several lines
   dispose(): clear append kill <exited> = undefined save
 
 commands: nothing injected
-  run "build": spawn save <live> started <live busy> interval:1000 unref $ timer:600000 command probe
+  run "build": spawn+env save <live> started <live busy> interval:1000 unref $ timer:600000 command probe
   shell1 prints "ok\n": $out
   shell1 finishes with 0: clear ended <live> = exit 0
   1000ms pass: fires append save
@@ -102,11 +102,26 @@ commands: more shells than a chat may have
   shell4 finishes with 0: clear ended <live> = exit 0
   run "back again" {"name":"a"}: = exit null error
   create("c1", "a", "/work"): = {…}
-  dispose(): clear append kill kill <exited> kill <exited> kill <exited> = undefined save
+  dispose(): clear append kill×2 <exited> kill <exited> kill <exited> = undefined save
+
+commands: limits that nobody set
+  create("c1", "shell 1", "/work"): spawn save <live> = {…}
+  create("c1", "shell 2", "/work"): spawn save <live> = {…}
+  create("c1", "shell 3", "/work"): spawn save <live> = {…}
+  create("c1", "shell 4", "/work"): spawn save <live> = {…}
+  create("c1", "shell 5", "/work"): spawn save <live> = {…}
+  create("c1", "shell 6", "/work"): spawn save <live> = {…}
+  create("c1", "shell 7", "/work"): spawn save <live> = {…}
+  create("c1", "shell 8", "/work"): spawn save <live> = {…}
+  create("c1", "shell 9", "/work"): = {…}
+  shell8 prints "line 0\nline 1\nline 2\nline 3\n…: interval:1000000000 unref $out×501
+  scrollback("c1::shell 8"): = 500 of them
+  sweep(): list prune delete <closed> prune×2 save prune×8 = {…}
+  dispose(): clear append kill <exited> kill <exited> kill <exited> kill <exited> kill <exited> kill <exited> kill <exited> kill <exited> = undefined save
 
 commands: limits that make no sense
   run "build" {"timeoutMs":-5}: spawn save <live> started <live busy> interval:100 unref $ timer:600000 command probe
-  shell1 prints "one\ntwo\n": $out $out
+  shell1 prints "one\ntwo\n": $out×2
   100ms pass: fires append save
   shell1 stalls undefined: $err clear timer:0 unref <live busy>
   0ms pass: fires timer:599900
@@ -128,7 +143,7 @@ commands: opened by a person
 how much output is kept: a command that prints more than a result keeps
   run "cat big": spawn save <live> started <live busy> interval:1000000000 unref $ timer:600000 command probe
   shell1 prints "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…: $out
-  shell1 prints "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…: $out $out
+  shell1 prints "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…: $out×2
   shell1 prints "the end\n": $out
   shell1 finishes with 0: clear ended <live> = exit 0
   dispose(): clear append kill <exited> = undefined save
@@ -145,7 +160,7 @@ how much output is kept: a line that never ends
 how much output is kept: a background command that prints for days
   run "serve" {"background":true}: spawn save <live> started <live busy> interval:1000000000 unref $ command probe <live busy bg> = exit null backgrounded
   shell1 prints "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww…: $out
-  shell1 prints "\nline 0\nline 1\nline 2\nline 3…: $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out $out
+  shell1 prints "\nline 0\nline 1\nline 2\nline 3…: $out×31
   tail("c1", "main", 100): = {…}
   scrollback("c1::main"): = 5 of them
   shell1 finishes with 0: ended <live> ended:finished
@@ -233,7 +248,7 @@ background commands: waiting for the end
   one of them gives up: = null (signal 1: 0)
   waitForBackground("c1", "main", "<aborted signal>"): = null
   shell1 prints "baked\n": $out
-  shell1 finishes with 0: ended <live> ended:finished:claimed = {…} = {…} (signal 2: 0)
+  shell1 finishes with 0: ended <live> ended:finished:claimed = {…}×2 (signal 2: 0)
   waitForBackground("c1", "main"): = null
   dispose(): clear append kill <exited> = undefined save
 
@@ -250,7 +265,7 @@ background commands: its terminal is closed
   kill("c1::main"): ended tree-kill <closed> = true
   run "bake again" {"background":true}: spawn save <live> started <live busy> $ command probe <live busy bg> = exit null backgrounded
   waitForBackground("c1", "main"):
-  killTree answers undefined: kill <exited> ended:closed:claimed <exited> append = {…} append save save
+  killTree answers undefined: kill <exited> ended:closed:claimed <exited> append = {…} append save×2
   shell2 finishes with 0: ended <live> ended:finished:claimed = {…}
   dispose(): clear tree-kill = undefined
 
@@ -282,15 +297,15 @@ a shell that ends: under a command
   run "exit 1": spawn save <live> started <live busy> interval:1000000000 unref $ timer:600000 command probe
   run "queued behind it":
   shell1 prints "bye\n": $out
-  shell1 exits: ended clear <exited> <exited> append save = exit null = exit null error
+  shell1 exits: ended clear <exited>×2 append save = exit null = exit null error
   dispose(): clear kill = undefined
 
 a shell that ends: with an error
   run "one": spawn save <live> started <live busy> interval:1000000000 unref $ timer:600000 command probe
-  shell1 error "ENOENT": ended clear <exited> <exited> append save = exit null
+  shell1 error "ENOENT": ended clear <exited>×2 append save = exit null
   shell1 exits:
   run "two": spawn save <live> started <live busy> $ timer:600000 command probe
-  shell2 stdin error "EPIPE": ended clear <exited> <exited> append save = exit null notice
+  shell2 stdin error "EPIPE": ended clear <exited>×2 append save = exit null notice
   shell2 prints to stderr "a last word\n": $err
   dispose(): clear append kill = undefined save
 
@@ -306,9 +321,9 @@ closing terminals: one of two
   run "a" {"name":"a"}: spawn save <live> started <live busy> interval:1000000000 unref $ timer:600000 command probe
   shell1 finishes with 0: clear ended <live> = exit 0
   run "b" {"name":"b"}: spawn save <live> started <live busy> $ timer:600000 command probe
-  kill("c1::a"): tree-kill <closed> = true kill <exited> append append save save
+  kill("c1::a"): tree-kill <closed> = true kill <exited> append×2 save×2
   kill("c1::a"): = false
-  killAndWait("c1::b"): ended tree-kill <closed> kill clear <exited> <exited> save = undefined = exit null
+  killAndWait("c1::b"): ended tree-kill <closed> kill clear <exited>×2 save = undefined = exit null
   killAndWait("nobody"): = undefined
   catalog({"scope":"all"}): = 2 of them
   flush(): = undefined
@@ -335,7 +350,7 @@ closing terminals: a whole chat
   create("c1", "a", "/work"): spawn save <live> = {…}
   create("c2", "a", "/work"): spawn save <live> = {…}
   create("c1", "b", "/work"): spawn save <live> = {…}
-  killChat("c1"): tree-kill <closed> tree-kill <closed> kill <exited> kill <exited> save save = undefined
+  killChat("c1"): tree-kill <closed> tree-kill <closed> kill <exited> kill <exited> save×2 = undefined
   killChat("c1"): = undefined
   list(): = 1 of them
   dispose(): tree-kill = undefined kill <exited>
@@ -347,7 +362,7 @@ closing terminals: the ones a filter shows
   create("c2", "a", "/work"): spawn save <live> = {…}
   killMatching({"scope":"chat"}): = {…}
   killMatching({"scope":"chat","chatId":"c1","active":true}): ended tree-kill <closed> = {…} kill <exited> ended:closed <exited> append save
-  killMatching({"scope":"all"}): tree-kill <closed> tree-kill <closed> = {…} kill <exited> kill <exited> save save
+  killMatching({"scope":"all"}): tree-kill <closed> tree-kill <closed> = {…} kill <exited> kill <exited> save×2
   dispose(): clear = undefined
 
 closing terminals: and forgetting it
@@ -376,13 +391,13 @@ closing terminals: everything, without waiting
   run "serve" {"background":true}: spawn save <live> started <live busy> interval:1000 unref $ command probe <live busy bg> = exit null backgrounded
   shell1 prints "listening\n": $out
   create("c2", "a", "/work"): spawn save <live> = {…}
-  dispose(): clear append tree-kill tree-kill = undefined kill ended <exited> ended:closed <exited> kill <exited> save
+  dispose(): clear append tree-kill×2 = undefined kill ended <exited> ended:closed <exited> kill <exited> save
   run "after the end": spawn save <live> started <live busy> interval:1000 unref $ timer:600000 command probe
-  dispose(): clear append tree-kill = undefined kill ended clear <exited> <exited> save = exit null
+  dispose(): clear append tree-kill = undefined kill ended clear <exited>×2 save = exit null
 
 rows and transcripts: written behind
   run "build": spawn save <live> started <live busy> interval:1000 unref $ timer:600000 command probe
-  shell1 prints "one\ntwo\n": $out $out
+  shell1 prints "one\ntwo\n": $out×2
   1000ms pass: fires append save
   shell1 prints "three\n": $out
   999ms pass:
@@ -419,12 +434,12 @@ rows and transcripts: the clean-up
   reconcile(): list = undefined
   sweep(): list prune delete <closed> prune save = {…}
   catalog({"scope":"all"}): = 2 of them
-  sweep(1800432000000): list prune prune = {…}
+  sweep(1800432000000): list prune×2 = {…}
   dispose(): = undefined
 
 rows and transcripts: the clean-up leaves a shell that is open
   run "build": spawn save <live> started <live busy> interval:1000000000 unref $ timer:600000 command probe
-  shell1 prints "one\ntwo\n": $out $out
+  shell1 prints "one\ntwo\n": $out×2
   shell1 finishes with 0: clear ended <live> = exit 0
   flush(): append save = undefined
   sweep(1800000060004): list prune = {…}
@@ -450,7 +465,7 @@ finding terminals: lists and filters
   catalog({"scope":"all","since":1800000000000}): = 3 of them
   catalog({"scope":"all","unmerged":true}): = 0 of them
   livePids(): = 3 of them
-  dispose(): clear append tree-kill tree-kill tree-kill = undefined kill ended <exited> ended:closed <exited> kill <exited> kill ended clear <exited> <exited> save = exit null
+  dispose(): clear append tree-kill×3 = undefined kill ended <exited> ended:closed <exited> kill <exited> kill ended clear <exited>×2 save = exit null
 
 finding terminals: shells with nothing to do
   create("c1", "idle", "/work"): spawn save <live> = {…}
@@ -462,11 +477,11 @@ finding terminals: shells with nothing to do
   shell1 exits: <exited> append save append save
   idleShells(1800086400000): = 1 of them
   livePids(): = 2 of them
-  dispose(): clear tree-kill tree-kill tree-kill = undefined kill kill <exited> kill ended <exited> ended:closed <exited>
+  dispose(): clear tree-kill×3 = undefined kill×2 <exited> kill ended <exited> ended:closed <exited>
 
 finding terminals: the end of what it printed
   run "build": spawn save <live> started <live busy> interval:1000000000 unref $ timer:600000 command probe
-  shell1 prints "one\ntwo Error\n": $out $out
+  shell1 prints "one\ntwo Error\n": $out×2
   shell1 prints to stderr "three error\n": $err
   shell1 prints "four\n": $out
   tail("c1", "main"): = {…}
@@ -476,7 +491,7 @@ finding terminals: the end of what it printed
   tail("c1", "main", 50, {"since":1800000000014}): = {…}
   scrollback("c1::main", {"tail":2}): = 2 of them
   scrollback("c1::main", {"tail":0,"q":"o"}): = 4 of them
-  dispose(): clear append kill ended clear <exited> <exited> = undefined save = exit null
+  dispose(): clear append kill ended clear <exited>×2 = undefined save = exit null
 
 a plugin's machine: a command that waits for it
   run "build" {"projectId":"p1"}: save resolve <live>
@@ -522,7 +537,7 @@ a plugin's machine: a location named by the agent
   run "elsewhere" {"name":"here","location":"box"}: = exit null error
   run "anywhere" {"name":"here","location":""}: started <live busy> $ timer:600000 command probe
   shell2 finishes with 0: clear ended <live> = exit 0 ranOn
-  dispose(): clear append kill <exited ready> append kill <exited> = undefined save save
+  dispose(): clear append kill <exited ready> append kill <exited> = undefined save×2
 
 a plugin's machine: a location that is only known once it has connected
   run "build": save resolve <live>
@@ -588,7 +603,7 @@ a plugin's machine: it is not installed
   run "build" {"name":"a"}: save resolve <live> interval:1000000000 unref $err notice spawn <live fallback> started <live busy fallback> $ timer:600000 command probe
   run "build" {"name":"b"}: save resolve <live> $err notice <exited failed> append save append = exit null error save
   run "build" {"name":"c"}: save resolve <live> $err notice <exited failed> append save = exit null error
-  dispose(): clear kill ended clear <exited fallback> <exited fallback> = undefined = exit null notice ranOn
+  dispose(): clear kill ended clear <exited fallback>×2 = undefined = exit null notice ranOn
 
 a plugin's machine: nobody can say where the chat runs
   run "rm -rf build": save resolve <live> log interval:1000000000 unref $err notice <exited> append save = exit null error
@@ -597,7 +612,7 @@ a plugin's machine: nobody can say where the chat runs
   shell1 finishes with 0: clear ended <live> = exit 0 ranOn
   run "rm -rf build": save resolve <live> spawn started <live busy> $ timer:600000 command probe
   shell2 finishes with 0: clear ended <live> = exit 0 ranOn
-  dispose(): clear append kill <exited> append kill <exited> = undefined save save
+  dispose(): clear append kill <exited> append kill <exited> = undefined save×2
 
 a plugin's machine: closed before it is known where it runs
   run "build": save resolve <live>
@@ -628,7 +643,7 @@ a plugin's machine: its plugin is switched off under a command
   run "idle" {"name":"idle"}: save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
   shell2 finishes with 0: clear ended <live ready> = exit 0 ranOn
   shell2 exits: <exited ready> append save append save
-  detachBackend("box", "the plugin was updated"): ended $err clear <exited ready> <exited ready> append kill = 1 save = exit null error shellExit ranOn
+  detachBackend("box", "the plugin was updated"): ended $err clear <exited ready>×2 append kill = 1 save = exit null error shellExit ranOn
   run "build": save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
   shell3 finishes with 0: clear ended <live ready> = exit 0 notice ranOn
   dispose(): clear append kill <exited ready> kill = undefined save
@@ -653,25 +668,25 @@ a plugin's machine: it is renamed, and goes offline under a shell
 
 a plugin's machine: it drops the connection under a command
   run "migrate": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
-  shell1 exits {"kind":"transport-lost","detail":" reset by peer "}: ended $err clear <exited ready> <exited ready> append save = exit null error shellExit ranOn
+  shell1 exits {"kind":"transport-lost","detail":" reset by peer "}: ended $err clear <exited ready>×2 append save = exit null error shellExit ranOn
   run "next": save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
   shell2 finishes with 0: clear ended <live ready> = exit 0 notice ranOn
   shell2 error "socket hang up": $err <exited ready> append save
   shell2 exits {"kind":"killed"}:
   run "next": save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
-  shell3 stdin error "": ended $err clear <exited ready> <exited ready> append save = exit null error shellExit notice ranOn
+  shell3 stdin error "": ended $err clear <exited ready>×2 append save = exit null error shellExit notice ranOn
   dispose(): clear kill = undefined
 
 a plugin's machine: it stops the shell under a command
   run "migrate" {"background":true}: save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ command probe <live busy bg ready> = exit null backgrounded ranOn
   shell1 exits {"kind":"killed","detail":"out of memory"}: ended $err <exited ready> ended:shell-exited <exited ready> append save
   run "exit 3": save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
-  shell2 exits {"kind":"exited","detail":"code 3"}: ended clear <exited ready> <exited ready> append save = exit null shellExit notice ranOn
+  shell2 exits {"kind":"exited","detail":"code 3"}: ended clear <exited ready>×2 append save = exit null shellExit notice ranOn
   run "odd": save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
-  shell3 exits {"kind":"something else"}: ended clear <exited ready> <exited ready> append save = exit null notice ranOn
+  shell3 exits {"kind":"something else"}: ended clear <exited ready>×2 append save = exit null notice ranOn
   shell3 exits {"kind":"killed","detail":7}: <exited ready>
   run "next": save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
-  dispose(): clear append kill ended clear <exited ready> <exited ready> = undefined save = exit null notice ranOn
+  dispose(): clear append kill ended clear <exited ready>×2 = undefined save = exit null notice ranOn
 
 a machine that stops answering: and answers again
   run "build" {"timeoutMs":10000}: save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:10000 command probe
@@ -736,7 +751,7 @@ a machine that prepares each command: and tidies up after it
   run "build" {"projectId":"p1","timeoutMs":1000}: save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 unref before
   5000ms pass:
   runs({"chatId":"c1","projectId":"p1","backend":"box"}): = 1 of them
-  beforeRun answers {"notices":["synced 3 files","",7,"  and one more \n"]}: clear $err $err timer:1000 command probe
+  beforeRun answers {"notices":["synced 3 files","",7,"  and one more \n"]}: clear $err×2 timer:1000 command probe
   shell1 prints "built\n": $out
   shell1 finishes with 2: clear <live busy ready> timer:600000 unref after
   runs(): = 1 of them
@@ -764,23 +779,22 @@ a machine that prepares each command: with nothing to do before
   dispose(): clear append kill <exited ready> = undefined save
 
 a machine that prepares each command: and refuses
-  run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 unref before clear $err $err ended <live ready> = exit null error refused notices ranOn
-  run "build" {"background":true}: started <live busy ready> $ timer:600000 unref before clear $err $err ended <live ready> = exit null error refused notices ranOn
+  run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:1000 unref before clear $err×2 ended <live ready> = exit null error refused notices ranOn
+  run "build" {"background":true}: started <live busy ready> $ timer:1000 unref before clear $err×2 ended <live ready> = exit null error refused notices ranOn
   run "build" {"name":"other"}: save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 unref before clear $err ended <live ready> = exit null error refused ranOn
-  dispose(): clear append kill <exited ready> append kill <exited ready> = undefined save save
+  dispose(): clear append kill <exited ready> append kill <exited ready> = undefined save×2
 
 a machine that prepares each command: and breaks
   run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 unref before clear $err ended <live ready> = exit null error refused ranOn
   run "build" {"name":"other"}: save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 command probe
   shell2 finishes with 0: clear <live busy ready> timer:600000 unref after clear $err ended <live ready> = exit 0 notices ranOn
-  dispose(): clear append kill <exited ready> append kill <exited ready> = undefined save save
+  dispose(): clear append kill <exited ready> append kill <exited ready> = undefined save×2
 
 a machine that prepares each command: and takes too long
   run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:5000 unref before
   5000ms pass: fires clear abort $err ended <live ready> = exit null error refused ranOn
   run "build": started <live busy ready> $ timer:5000 unref before
-  beforeRun answers undefined:
-  beforeRun answers undefined: clear timer:600000 command probe
+  beforeRun answers undefined:×2 clear timer:600000 command probe
   shell1 finishes with 0: clear <live busy ready> timer:5000 unref after
   5000ms pass: fires clear abort $err ended <live ready> = exit 0 notices ranOn
   afterRun answers {"notices":["too late"]}:
@@ -841,7 +855,7 @@ a machine that prepares each command: and the shell ends
   beforeRun answers undefined:
   run "build": save resolve <live> $err <live connecting> timer:120000 unref box.spawn clear <live ready> started <live busy ready> $ timer:600000 unref before
   beforeRun answers undefined: clear timer:600000 command probe
-  shell2 exits {"kind":"killed","detail":"rebooted"}: $err clear <exited ready> <exited ready> append timer:600000 unref after save
+  shell2 exits {"kind":"killed","detail":"rebooted"}: $err clear <exited ready>×2 append timer:600000 unref after save
   afterRun answers {"notices":["nothing came back"]}: clear $err ended = exit null error shellExit notice notices ranOn
   dispose(): clear append kill = undefined save
 

@@ -334,7 +334,8 @@ export const BACKEND_STORIES: Record<string, Record<string, Story>> = {
       await r.done(0);
     },
     "and refuses": async (r) => {
-      onBox(r, { before: { refuse: " the tree is dirty ", notices: ["looked at 2 files"] }, after: undefined });
+      // It also asks for less time than a hook gets at least.
+      onBox(r, { before: { refuse: " the tree is dirty ", notices: ["looked at 2 files"] }, after: undefined, runHookTimeoutMs: 1 });
       await r.run("build");
       await r.run("build", { background: true });
       r.resolution = { requested: "box", backend: r.backend({ before: { refuse: "  " } }) };

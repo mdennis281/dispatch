@@ -54,12 +54,23 @@ const everyStory = Object.entries({ ...STORIES, ...BACKEND_STORIES }).flatMap(([
   Object.entries(stories).map(([title, story]) => ({ title: `${group}: ${title}`, story })),
 );
 
+/** The words of an outline, with a word that comes several times in a row written once. */
+function inWords(entries: Array<{ short?: string }>): string {
+  const words: Array<{ word: string; times: number }> = [];
+  for (const { short: word } of entries) {
+    if (word === undefined) continue;
+    if (words.at(-1)?.word === word) words.at(-1)!.times += 1;
+    else words.push({ word, times: 1 });
+  }
+  return words.map(({ word, times }) => (times > 1 ? `${word}×${times}` : word)).join(" ").replace(/ \n/g, "\n");
+}
+
 describe("what the terminals do", () => {
   const outlines: string[] = [];
   beforeAll(async () => {
     for (const { title, story } of everyStory) {
       const { entries } = await record(make, story, NORMAL);
-      outlines.push(`${title}${entries.flatMap((e) => e.short ?? []).join(" ").replace(/ \n/g, "\n")}\n`);
+      outlines.push(`${title}${inWords(entries)}\n`);
     }
   });
 

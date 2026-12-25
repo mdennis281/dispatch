@@ -103,7 +103,7 @@ export function nextNanoid(): string {
 export function recordedNodeSpawn(file: string, args: string[], opts: { env?: NodeJS.ProcessEnv }): ShellProcess {
   const { env, ...rest } = opts;
   const extra = Object.fromEntries(Object.entries(env ?? {}).filter(([k, v]) => process.env[k] !== v));
-  note(`child_process.spawn(${show(file)}, ${show(args)}, ${show(rest)}) with env ${env === process.env ? "of this process" : `plus ${show(extra)}`}`, "spawn");
+  note(`child_process.spawn(${show(file)}, ${show(args)}, ${show(rest)}) with env ${env === process.env ? "of this process" : `plus ${show(extra)}`}`, Object.keys(extra).length ? "spawn+env" : "spawn");
   return current!.newShell("local", 4242);
 }
 

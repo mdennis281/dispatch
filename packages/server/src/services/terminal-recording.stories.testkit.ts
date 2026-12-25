@@ -137,6 +137,15 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.run("back again", { name: "a" });
       await r.call("create", "c1", "a", "/work");
     },
+    "limits that nobody set": async (r) => {
+      leaveRows(r);
+      r.rows.records.set("c1::week", { ...r.rows.records.get("c1::old")!, id: "c1::week", name: "week", lastActivityAt: T0 - 7 * DAY + 1000 });
+      r.open();
+      for (let i = 1; i <= 9; i++) await r.call("create", "c1", `shell ${i}`, "/work");
+      await r.out(`${Array.from({ length: 501 }, (_, i) => `line ${i}`).join("\n")}\n`);
+      await r.call("scrollback", "c1::shell 8");
+      await r.call("sweep");
+    },
     "limits that make no sense": async (r) => {
       r.open({ maxPerChat: 0, scrollbackCap: 0, retentionMs: 0, flushIntervalMs: 0, stallPauseMaxMs: -1 });
       await r.run("build", { timeoutMs: -5 });
