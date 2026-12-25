@@ -7,7 +7,7 @@
  * Modules are injected through `importModule`, so each test's plugin is a
  * plain object it can inspect — the manifests on disk are real.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -288,6 +288,60 @@ describe("reconcile", () => {
     expect(signal?.aborted).toBe(true);
     // Cut short by its own plugin going down is not a fault.
     expect(h.faults.filter((f) => f.includes("reconcile"))).toEqual([]);
+    await h.svc.dispose();
+  });
+});
+
+describe("switched on again while it is still going down", () => {
+  /** `one` stays in `deactivate` until `down()`. */
+  async function goingDown() {
+    const base = await paths();
+    for (const id of ["one", "two"]) await writePlugin(base.configDir, id);
+    let down: (() => void) | undefined;
+    const one = recorder((calls) => ({
+      deactivate: () => {
+        calls.push("deactivate");
+        return new Promise<void>((r) => (down = r));
+      },
+    }));
+    const h = await host({ base, modules: { one: one.mod, two: recorder().mod } });
+    const off = h.svc.setEnabled("one", false);
+    await vi.waitFor(() => expect(down).toBeDefined());
+    return { h, one, off, down: () => down!() };
+  }
+
+  it("ends up on and not loaded, and neither answer says that it is running", async () => {
+    const { h, one, off, down } = await goingDown();
+    const on = h.svc.setEnabled("one", true);
+    await tick(20);
+    down();
+    expect(await off).toMatchObject({ status: "disabled", enabled: false });
+    const wanted = { status: "disabled", enabled: true, needsRestart: true };
+    expect(await on).toMatchObject(wanted);
+    expect(h.svc.get("one")).toMatchObject(wanted);
+    expect((await h.store.getSettings()).plugins?.one?.enabled).toBe(true);
+    expect(one.calls.filter((c) => c === "deactivate")).toHaveLength(1);
+    await h.svc.dispose();
+  });
+
+  it("does what was asked last", async () => {
+    const { h, one, off, down } = await goingDown();
+    const rest = [h.svc.setEnabled("one", true), h.svc.setEnabled("one", false)];
+    await tick(20);
+    down();
+    await Promise.all([off, ...rest]);
+    expect(h.svc.get("one")).toMatchObject({ status: "disabled", enabled: false });
+    expect(h.svc.get("one")!.needsRestart).toBeUndefined();
+    expect((await h.store.getSettings()).plugins?.one?.enabled).toBe(false);
+    expect(one.calls.filter((c) => c === "deactivate")).toHaveLength(1);
+    await h.svc.dispose();
+  });
+
+  it("does not hold up another plugin's switch", async () => {
+    const { h, off, down } = await goingDown();
+    expect(await h.svc.setEnabled("two", false)).toMatchObject({ status: "disabled", enabled: false });
+    down();
+    await off;
     await h.svc.dispose();
   });
 });
