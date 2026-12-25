@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import type { ChatMessage } from "@dispatch/shared";
+import type { ChatMessage, PermissionRequest } from "@dispatch/shared";
 import {
   useMessages,
   selectContextTokens,
@@ -322,6 +322,24 @@ describe("messages store — reconnect re-reads the newest page", () => {
     useMessages.getState().setForChat(CHAT, all, { load: "ready" });
     expect(useMessages.getState().byChat[CHAT]!.map((m) => m.id)).toEqual(["a", "b", "c", "d"]);
     expect(useMessages.getState().pages[CHAT]!.loaded).toBe(true);
+  });
+
+  it("keeps them too when an open permission card is held above the live row", () => {
+    // The card is never in a page, so the first overlap isn't the first row held.
+    const all = ["a", "b", "c", "d"].map((id) => assistantRow(id, id));
+    useMessages.getState().upsertPermissionRequest(CHAT, {
+      id: "req1",
+      chatId: CHAT,
+      toolName: "Bash",
+      input: {},
+      createdAt: 1,
+    } as unknown as PermissionRequest);
+    useMessages.getState().append(CHAT, all[3]!);
+    useMessages.getState().setForChat(CHAT, all, { hasMore: true, load: "ready" });
+    const rows = useMessages.getState().byChat[CHAT]!;
+    expect(rows.slice(0, 4).map((m) => m.id)).toEqual(["a", "b", "c", "d"]);
+    expect(rows.slice(4).map((m) => m.kind)).toEqual(["permission"]);
+    expect(useMessages.getState().pages[CHAT]!.hasMore).toBe(true);
   });
 
   it("is a complete no-op when the snapshot brought nothing new", () => {

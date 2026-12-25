@@ -1,32 +1,68 @@
 /**
- * The movement of a chat switch: the old chat's messages lift out through the
- * top of the pane, the new one's come down into their places.
+ * How messages leave and arrive.
  *
- * Only the DOM half lives here. WHEN each half plays is `useTranscriptSwitch`,
- * and what the pane shows meanwhile is `transcriptView`.
+ * One idea, played in either direction: the LINES between messages are what
+ * lasts. Leaving, the lines turn solid, the messages fade off them one after
+ * another, and the bare lines slide to wherever the next thing has its edges.
+ * Arriving is the same thing backwards. The loader is a ruled grid with evenly
+ * spaced edges (TranscriptSkeleton), so "chat to loader", "loader to chat" and
+ * "chat to chat" are one movement with different ends, not three animations.
  *
- * Web Animations rather than CSS classes because both the set of rows and their
- * delays are only known at the moment of the switch, and because a finished
- * animation leaves nothing behind: a leftover `transform` on a row would be the
- * containing block for every `position: fixed` descendant.
+ * Only the DOM half lives here; WHEN it plays is `useTranscriptMotion`.
+ *
+ * Everything animates a message's children or its `::after`, never the message
+ * element. Its box therefore stays exactly where layout put it, and the scroll
+ * restore that measures it (pageAnchor.ts) can't be thrown off mid-animation.
  */
 
-/** One row's travel out, and how far apart neighbouring rows set off. */
-const LIFT_MS = 180;
-const DROP_MS = 320;
-const STAGGER_MS = 16;
-/** The stagger stops growing here, so thirty one-line rows aren't a slow reveal. */
-const MAX_STAGGER_MS = 80;
+const FADE_MS = 120;
+const STAGGER_MS = 20;
+/** The cascade stops growing here, so a screenful of one-liners isn't a slow reveal. */
+const MAX_STAGGER_MS = 100;
+const SLIDE_MS = 200;
+/** A line going from solid back to the ordinary faint divider. */
+const RELAX_MS = 260;
 
-/** With reduced motion nothing travels; the new messages just fade in. */
-const FADE_MS = 140;
+const SLIDE_EASE = "cubic-bezier(0.65, 0, 0.2, 1)";
 
-const LIFT_EASE = "cubic-bezier(0.5, 0, 0.85, 0.5)";
-const DROP_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+/** Children with this attribute are containers: their children are the items. */
+export const ITEMS_ATTR = "data-motion-items";
+/** A cell of the loader grid, which always gives way to messages. */
+export const CELL_ATTR = "data-motion-cell";
 
-/** When row `order` (0 = first to move) sets off, relative to the first. */
+/** When item `order` (0 = first) starts its fade, relative to the first. */
 export function staggerDelay(order: number): number {
   return Math.min(order * STAGGER_MS, MAX_STAGGER_MS);
+}
+
+/**
+ * Which old line becomes which new one, matched from the BOTTOM: a transcript
+ * is read from its newest message, so that is where a line should travel least.
+ * Returns, per target, the index of its source, or -1 for a line that is new.
+ */
+export function pairFromBottom(sources: number, targets: number): number[] {
+  return Array.from({ length: targets }, (_, i) => {
+    const source = sources - (targets - i);
+    return source >= 0 ? source : -1;
+  });
+}
+
+/**
+ * How long until every one of `running` is done.
+ *
+ * Asked of the animations, not worked out from when they were created: they
+ * start on the first frame after the commit, and committing a long transcript
+ * can take longer than a whole fade.
+ */
+export function timeLeft(running: Animation[]): number {
+  return Math.max(
+    0,
+    ...running.map((a) =>
+      a.playState === "finished"
+        ? 0
+        : Number(a.effect?.getComputedTiming().endTime ?? 0) - Number(a.currentTime ?? 0),
+    ),
+  );
 }
 
 export function prefersReducedMotion(): boolean {
@@ -35,16 +71,14 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
-/**
- * Everything in the pane that moves as one unit: each transcript row, plus
- * whatever sits beside the transcript in the column (a placeholder, the loading
- * skeleton, the failure banner, "Load earlier messages").
- */
-export function transcriptItems(column: HTMLElement, rows: HTMLElement | null): HTMLElement[] {
+/** Everything in the column that comes and goes as one unit, top to bottom. */
+export function motionItems(column: HTMLElement): HTMLElement[] {
   return (Array.from(column.children) as HTMLElement[]).flatMap((child) =>
-    child === rows ? (Array.from(child.children) as HTMLElement[]) : [child],
+    child.hasAttribute(ITEMS_ATTR) ? (Array.from(child.children) as HTMLElement[]) : [child],
   );
 }
+
+const contents = (item: Element) => Array.from(item.children) as HTMLElement[];
 
 function inView(items: HTMLElement[], scroller: HTMLElement): { el: HTMLElement; rect: DOMRect }[] {
   const pane = scroller.getBoundingClientRect();
@@ -53,102 +87,127 @@ function inView(items: HTMLElement[], scroller: HTMLElement): { el: HTMLElement;
     .filter(({ rect }) => rect.height > 0 && rect.bottom > pane.top && rect.top < pane.bottom);
 }
 
-/** A picture of one row, taken before React removed the row itself. */
-export interface Ghost {
-  node: HTMLElement;
+/**
+ * Whether an item has a line under it. Not every row does: two messages from
+ * one speaker read as one, with no divider between them (`undividedItemIndices`).
+ * The last row has none either, but its edge is still where the transcript ends.
+ */
+function hasLine(el: HTMLElement): boolean {
+  if (!el.parentElement?.hasAttribute(ITEMS_ATTR)) return false;
+  return !el.nextElementSibling || parseFloat(getComputedStyle(el).borderBottomWidth) > 0;
+}
+
+/* ------------------------------------------------------------------ leaving */
+
+/** One item on screen, recorded before React removed it. */
+export interface Leaver {
+  el: HTMLElement;
+  /** A copy to fade out, or null if its contents weren't showing yet. */
+  copy: HTMLElement | null;
   rect: DOMRect;
-  opacity: number;
+  /** Where its line is, in viewport px; null if it has none. */
+  line: { y: number; solid: boolean } | null;
 }
 
 /**
- * Copy the rows on screen. Must run BEFORE React commits the next chat.
+ * Record what is on screen. Must run BEFORE React commits the change.
  *
- * Copies, rather than keeping the old transcript mounted for the length of the
- * exit: that would leave another chat's live permission buttons under the new
- * chat's header, and delay the new transcript's render to pay for it.
+ * Copies, rather than keeping the old transcript mounted until it has faded:
+ * that would leave one chat's live permission buttons under another's header.
  */
-export function captureGhosts(items: HTMLElement[], scroller: HTMLElement): Ghost[] {
-  const ghosts: Ghost[] = [];
-  for (const { el, rect } of inView(items, scroller)) {
-    const style = getComputedStyle(el);
-    // Mid-switch already: a row still waiting for its turn was never seen, and
-    // must not flash up on its way out.
-    const opacity = Number(style.opacity);
-    if (style.visibility === "hidden" || opacity < 0.05) continue;
-    const node = el.cloneNode(true) as HTMLElement;
-    node.inert = true;
-    node.removeAttribute("data-row-id");
-    // A copied player would start fetching (and, with autoplay, playing) again.
-    for (const media of node.querySelectorAll("iframe, video, audio")) {
-      media.removeAttribute("src");
-      media.removeAttribute("srcdoc");
-      media.removeAttribute("autoplay");
+export function captureLeavers(items: HTMLElement[], scroller: HTMLElement): Leaver[] {
+  return inView(items, scroller).map(({ el, rect }) => {
+    let line: Leaver["line"] = null;
+    if (hasLine(el)) {
+      // Still sliding from the last change: carry on from where it has got to.
+      const moving = el.dataset.lined !== undefined;
+      const { transform } = getComputedStyle(el, "::after");
+      const offset = moving && transform !== "none" ? new DOMMatrix(transform).m42 : 0;
+      line = { y: rect.bottom + offset, solid: moving || el.hasAttribute(CELL_ATTR) };
     }
-    ghosts.push({ node, rect, opacity });
-  }
-  return ghosts;
-}
 
-/** Send the copies up out of the pane, topmost first so they never overlap. */
-export function liftOut(ghosts: Ghost[], layer: HTMLElement): Animation[] {
-  // Measured now, not at capture: the new chat's task strip can appear or go
-  // above the pane in the same commit, and the copies have to stay put on screen.
-  const pane = layer.getBoundingClientRect();
-  return ghosts.map(({ node, rect, opacity }, order) => {
-    Object.assign(node.style, {
-      position: "absolute",
-      boxSizing: "border-box",
-      margin: "0",
-      top: `${rect.top - pane.top}px`,
-      left: `${rect.left - pane.left}px`,
-      width: `${rect.width}px`,
-      height: `${rect.height}px`,
-      contentVisibility: "visible",
+    const shown = contents(el).map((child) => Number(getComputedStyle(child).opacity));
+    if (!shown.some((opacity) => opacity > 0.05)) return { el, copy: null, rect, line };
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.inert = true;
+    copy.removeAttribute("data-row-id");
+    delete copy.dataset.lined;
+    contents(copy).forEach((child, i) => (child.style.opacity = String(shown[i])));
+    // The loader's pulse stops in a copy; stop it where it was, not at full.
+    const pulsing = el.querySelectorAll(".cm-skeleton");
+    copy.querySelectorAll<HTMLElement>(".cm-skeleton").forEach((bars, i) => {
+      bars.style.opacity = getComputedStyle(pulsing[i]!).opacity;
     });
-    layer.append(node);
-    const travel = node.animate(
-      [
-        { transform: "translateY(0)", opacity },
-        { opacity, offset: 0.6 },
-        { transform: `translateY(${-pane.height}px)`, opacity: 0 },
-      ],
-      { duration: LIFT_MS, delay: staggerDelay(order), easing: LIFT_EASE, fill: "both" },
-    );
-    travel.onfinish = travel.oncancel = () => node.remove();
-    return travel;
+    // A copied player would start fetching (and, with autoplay, playing) again.
+    for (const media of copy.querySelectorAll("iframe, video, audio")) {
+      for (const attr of ["src", "srcdoc", "autoplay"]) media.removeAttribute(attr);
+    }
+    return { el, copy, rect, line };
   });
 }
 
-/**
- * How long until every one of `travels` is done.
- *
- * Asked of the animations, not worked out from when they were created: they
- * start on the first frame after the commit, and committing a long transcript
- * can take longer than the whole exit. Timed by the clock, the new messages
- * came down through the old ones.
- */
-export function timeLeft(travels: Animation[]): number {
-  return Math.max(
-    0,
-    ...travels.map((t) =>
-      t.playState === "finished"
-        ? 0
-        : Number(t.effect?.getComputedTiming().endTime ?? 0) - Number(t.currentTime ?? 0),
-    ),
+/** Fade the copies away where they stood, top to bottom. */
+export function fadeOut(leavers: Leaver[], layer: HTMLElement): Animation[] {
+  // Measured now, not at capture: the new chat's task strip can appear or go
+  // above the pane in the same commit, and the copies have to stay put on screen.
+  const pane = layer.getBoundingClientRect();
+  return leavers
+    .filter((l) => l.copy)
+    .map(({ copy, rect }, order) => {
+      const node = copy!;
+      Object.assign(node.style, {
+        position: "absolute",
+        boxSizing: "border-box",
+        margin: "0",
+        border: "0",
+        top: `${rect.top - pane.top}px`,
+        left: `${rect.left - pane.left}px`,
+        width: `${rect.width}px`,
+        height: `${rect.height}px`,
+        contentVisibility: "visible",
+      });
+      layer.append(node);
+      const fade = node.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: FADE_MS,
+        delay: staggerDelay(order),
+        easing: "ease-out",
+        fill: "both",
+      });
+      fade.onfinish = fade.oncancel = () => node.remove();
+      return fade;
+    });
+}
+
+/* ----------------------------------------------------------------- arriving */
+
+/** Animations still bringing an item in, so an interrupted one can be restarted. */
+const arriving = new WeakMap<Element, Animation[]>();
+
+/** Laid out, but its contents have not begun to show. */
+export function isWaiting(el: Element): boolean {
+  const fade = arriving.get(el)?.[0];
+  return (
+    !!fade &&
+    fade.playState === "running" &&
+    Number(fade.currentTime ?? 0) < Number(fade.effect?.getComputedTiming().delay ?? 0)
   );
 }
 
+/** Panes' worth of rows to measure: the one on screen, and the ones Chrome would
+ *  lay out a frame later because they are close above it. */
+const MEASURED_PANES = 2.5;
+
 /**
- * Give the newest screenful its real height.
+ * Give the rows on screen, and just above it, their real heights, ending at `last`.
  *
- * A row nobody has looked at is a 90px `content-visibility` guess (see
- * `.cm-row-cv`), and a row waiting above the pane still counts as off screen.
- * Left alone, rows swapped guess for truth halfway down and shoved each other.
+ * A row nobody has looked at is a 90px `content-visibility` guess (`.cm-row-cv`).
+ * Lines have to slide to where the edges ARE, and that rule's paint containment
+ * would also clip a line on its way in from outside its row.
  */
-function renderNewest(items: HTMLElement[], paneHeight: number): () => void {
+function measureRows(items: HTMLElement[], last: number, paneHeight: number): () => void {
   const forced: HTMLElement[] = [];
   let height = 0;
-  for (let i = items.length - 1; i >= 0 && height < paneHeight; i--) {
+  for (let i = last; i >= 0 && height < paneHeight * MEASURED_PANES; i--) {
     const el = items[i]!;
     el.style.contentVisibility = "visible";
     forced.push(el);
@@ -157,52 +216,115 @@ function renderNewest(items: HTMLElement[], paneHeight: number): () => void {
   return () => forced.forEach((el) => el.style.removeProperty("content-visibility"));
 }
 
-/**
- * Bring `fresh` down into place from above the pane, bottom row first: it has
- * the furthest to be read from and the others stack onto it.
- */
-export function dropIn(opts: {
+/** Slide lines from where the old edges were to `fresh` items' own, then fade the items in. */
+export function bringIn(opts: {
   items: HTMLElement[];
-  fresh: (el: HTMLElement) => boolean;
+  fresh: ReadonlySet<HTMLElement>;
+  /** Lines the old items left behind, top to bottom. */
+  lines: { y: number; solid: boolean }[];
+  /** Fades the lines wait for before they set off. */
+  leaving: Animation[];
+  /** Keep contents hidden at least this long (ms). */
+  holdFor: number;
   scroller: HTMLElement;
   column: HTMLElement;
-  delay: number;
-  /** Re-pin the scroll once heights are real, before anything is measured. */
+  layer: HTMLElement;
+  /** Follow the newest row, if the reader is at the bottom. */
   pin: () => void;
 }): void {
-  const { items, fresh, scroller, column, delay, pin } = opts;
-  const height = scroller.clientHeight;
-  const still = prefersReducedMotion();
-  const release = renderNewest(items, height);
+  const { items, fresh, lines, leaving, holdFor, scroller, column, layer, pin } = opts;
+  const lastFresh = items.findLastIndex((el) => fresh.has(el));
+  if (lastFresh < 0) return;
+
+  // Real heights above the reader push them down; put them back. At the bottom
+  // `pin` has the last word.
+  const reader = items[lastFresh + 1];
+  const readerTop = reader?.getBoundingClientRect().top;
+  const release = measureRows(items, lastFresh, scroller.clientHeight);
+  if (reader) scroller.scrollTop += reader.getBoundingClientRect().top - readerTop!;
   pin();
-  // Rows just ABOVE the pane also trade their guessed height for the real one,
-  // a frame or two from now, and with rows in transit the browser's own scroll
-  // anchoring doesn't absorb it. Unpinned, the chat opened short of its newest
-  // message and stopped following the stream.
-  const resized = new ResizeObserver(pin);
+  // Anything that still resizes (an image, a row further up) would leave the chat
+  // short of its newest message and no longer following the stream. But any write
+  // to scrollTop cancels a smooth scroll, and the attention queue starts one to a
+  // card right after switching: so only write when there is a gap to close, and
+  // stop for good once something else has scrolled up.
+  let rest = scroller.scrollTop;
+  const resized = new ResizeObserver(() => {
+    if (scroller.scrollTop < rest - 1) return resized.disconnect();
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1) pin();
+    rest = scroller.scrollTop;
+  });
   resized.observe(column);
-  const travels = inView(items, scroller)
-    .filter(({ el }) => fresh(el))
-    .reverse()
-    .map(({ el }, order) =>
-      el.animate(
-        still
-          ? [{ opacity: 0 }, { opacity: 1 }]
-          : [
-              { transform: `translateY(${-height}px)`, opacity: 0 },
-              { opacity: 1, offset: 0.4 },
-              { transform: "translateY(0)", opacity: 1 },
-            ],
-        {
-          duration: still ? FADE_MS : DROP_MS,
-          delay: still ? 0 : delay + staggerDelay(order),
-          easing: DROP_EASE,
-          // Hidden through the delay, and nothing kept once it has landed.
-          fill: "backwards",
-        },
-      ),
+
+  const still = prefersReducedMotion();
+  const arrivals = inView(items, scroller).filter(({ el }) => fresh.has(el));
+  const ruled = still ? [] : arrivals.filter(({ el }) => hasLine(el));
+  const pairs = pairFromBottom(lines.length, ruled.length);
+
+  // The lines set off while the last message is still fading, and the first
+  // message starts to show as they settle; end to end it all took too long.
+  const slideAt = timeLeft(leaving) * 0.6;
+  const showAt = Math.max(still ? 0 : slideAt + SLIDE_MS * 0.75, holdFor);
+
+  const animations: Animation[] = [];
+  // Newest first: the reverse of the way they leave.
+  [...arrivals].reverse().forEach(({ el }, order) => {
+    arriving.get(el)?.forEach((a) => a.cancel());
+    const fades = contents(el).map((child) =>
+      child.animate([{ opacity: 0 }, {}], {
+        duration: FADE_MS,
+        delay: showAt + (still ? 0 : staggerDelay(order)),
+        easing: "ease-out",
+        fill: "backwards",
+      }),
     );
-  void Promise.allSettled(travels.map((t) => t.finished)).then(() => {
+    arriving.set(el, fades);
+    animations.push(...fades);
+  });
+
+  const settledAt = showAt + staggerDelay(arrivals.length) + FADE_MS;
+  ruled.forEach(({ el, rect }, i) => {
+    const from = lines[pairs[i]!];
+    const total = settledAt + RELAX_MS;
+    const at = (ms: number) => ms / total;
+    const start = `translateY(${from ? from.y - rect.bottom : 0}px)`;
+    el.dataset.lined = "";
+    const line = el.animate(
+      [
+        { transform: start, opacity: from ? (from.solid ? 1 : 0.4) : 0 },
+        { transform: start, opacity: from ? 1 : 0, offset: at(slideAt), easing: SLIDE_EASE },
+        { transform: "none", opacity: 1, offset: at(slideAt + SLIDE_MS) },
+        { transform: "none", opacity: 1, offset: at(settledAt) },
+        { transform: "none", opacity: 0 },
+      ],
+      { duration: total, pseudoElement: "::after", fill: "backwards" },
+    );
+    // The row's own faint divider would give away where the line is heading.
+    const divider = el.animate([{ borderColor: "transparent" }, { borderColor: "transparent" }], {
+      duration: settledAt,
+    });
+    line.onfinish = () => delete el.dataset.lined;
+    arriving.get(el)!.push(line, divider);
+    animations.push(line, divider);
+  });
+
+  // More lines than the new screen has edges: the spare ones go with the messages.
+  if (!still) {
+    const pane = layer.getBoundingClientRect();
+    for (const spare of lines.slice(0, Math.max(0, lines.length - ruled.length))) {
+      const node = document.createElement("div");
+      node.className = "cm-motion-line";
+      node.style.top = `${spare.y - pane.top - 1}px`;
+      layer.append(node);
+      const fade = node.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: slideAt + SLIDE_MS * 0.6,
+        fill: "both",
+      });
+      fade.onfinish = fade.oncancel = () => node.remove();
+    }
+  }
+
+  void Promise.allSettled(animations.map((a) => a.finished)).then(() => {
     release();
     resized.disconnect();
   });

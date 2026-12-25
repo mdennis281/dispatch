@@ -1246,26 +1246,50 @@ html[data-cm-nav="back"]::view-transition-new(cm-surface) {
 }
 
 /*
- * CHAT SWITCH — the travel itself is components/chat/transcriptMotion.ts.
+ * MESSAGES LEAVING AND ARRIVING. The movement is components/chat/transcriptMotion.ts;
+ * this is what it moves.
  *
- * A copied row is new to the document, so any entrance or loop on something
- * inside it would start over while the row is on its way out.
+ * A row's line is its `::after`, drawn over the faint divider it already has, and
+ * exists only while `data-lined` is on the row. On the row, not in an overlay,
+ * so that it scrolls with the message it belongs to.
  */
-.cm-ghosts * {
-  animation: none !important;
+/* Well above the theme's strongest divider: these have to hold the pane on their
+   own once the messages are gone. */
+:root {
+  --cm-motion-line: color-mix(in srgb, var(--p-text-primary) 26%, transparent);
+}
+.cm-motion-cell {
+  border-color: var(--cm-motion-line);
+}
+[data-lined] {
+  position: relative;
+}
+[data-lined]::after,
+.cm-motion-line {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 1px;
+  background: var(--cm-motion-line);
+  pointer-events: none;
+}
+[data-lined]::after {
+  bottom: 0;
+}
+/* A copied row is new to the document, so any entrance or loop on something
+   inside it would start over while the row is on its way out. */
+.cm-motion-layer * {
+  animation: none;
   transition: none !important;
 }
 
-/* Messages still on their way (TranscriptSkeleton). Opacity on ONE box, so it
-   stays on the compositor however many bars it holds; the mask thins the far
-   end out, since how many messages are missing isn't known. */
+/* A bar in the loader grid. Opacity only, so it stays on the compositor. */
 .cm-skeleton {
-  animation: cm-skeleton 1.4s ease-in-out infinite alternate;
-  mask-image: linear-gradient(to bottom, transparent, black 70%);
+  animation: cm-skeleton 0.9s ease-in-out infinite alternate;
 }
 @keyframes cm-skeleton {
   from {
-    opacity: 0.45;
+    opacity: 0.35;
   }
 }
 @media (prefers-reduced-motion: reduce) {
