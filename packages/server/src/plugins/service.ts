@@ -702,6 +702,8 @@ export class PluginService implements PluginContributionSource {
     const entry = settings?.plugins?.[id];
     if (existing) {
       existing.filesReplaced = true;
+      // The files an uninstall could not delete have been replaced.
+      existing.uninstallFailed = undefined;
       const onDisk = (await discoverPlugins(this.configDir)).find((p) => p.id === id);
       existing.installedManifest = onDisk?.manifest;
       // An install replaces a link with a copy, and records where it came from.

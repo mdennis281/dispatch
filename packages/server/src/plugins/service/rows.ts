@@ -25,7 +25,9 @@ export class PluginRows {
 
   info(rec: PluginRecord): PluginInfo {
     const m = rec.manifest;
-    const error = rec.phase === "error" ? rec.activationError : rec.phase === "blocked" ? rec.blockedReason : rec.error;
+    const error =
+      rec.uninstallFailed?.error ??
+      (rec.phase === "error" ? rec.activationError : rec.phase === "blocked" ? rec.blockedReason : rec.error);
     const oauthView = m ? pluginOAuthManifestView(m) : undefined;
     const oauth = oauthView && this.deps.ctxDeps.pluginOAuth ? this.deps.ctxDeps.pluginOAuth.status(rec.id, oauthView) : undefined;
     const pendingCleanups = this.deps.cleanups?.summary(rec.id);

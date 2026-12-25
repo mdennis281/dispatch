@@ -8,7 +8,8 @@
  * plain object it can inspect — the manifests on disk are real.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -22,8 +23,15 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { TerminalBackendRegistry } from "../services/terminal-backends.js";
 import { PluginCleanupQueue } from "./cleanup.js";
+import { removePlugin } from "./manifest.js";
 import { PluginService } from "./service.js";
 import { removeTemp } from "../temp.testkit.js";
+
+// The real one, until a test says that a delete fails.
+vi.mock("./manifest.js", async (original) => {
+  const real = await original<typeof import("./manifest.js")>();
+  return { ...real, removePlugin: vi.fn(real.removePlugin) };
+});
 
 const dirs: string[] = [];
 const stores: Store[] = [];
@@ -288,6 +296,67 @@ describe("reconcile", () => {
     expect(signal?.aborted).toBe(true);
     // Cut short by its own plugin going down is not a fault.
     expect(h.faults.filter((f) => f.includes("reconcile"))).toEqual([]);
+    await h.svc.dispose();
+  });
+});
+
+describe("an uninstall that cannot delete the folder", () => {
+  /** As Windows refuses while something still has a file of the folder open. */
+  const refuseOnce = () => vi.mocked(removePlugin).mockRejectedValueOnce(Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }));
+
+  it("says that the plugin is not running and why, and can be run again", async () => {
+    const base = await paths();
+    await writePlugin(base.configDir, "one");
+    await appendFile(join(base.configDir, "plugins", "one", "plugin.yaml"), "client: ./client/index.js\n");
+    const one = recorder();
+    const h = await host({ base, modules: { one: one.mod } });
+    refuseOnce();
+    await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500, message: expect.stringMatching(/^could not remove .*EBUSY/) });
+
+    // It is down. Its files and its switch are as they were, so a restart loads it.
+    expect(one.calls.slice(-2)).toEqual(["onShutdown:uninstall", "deactivate"]);
+    const row = h.svc.get("one")!;
+    expect(row).toMatchObject({ status: "disabled", enabled: true, needsRestart: true });
+    expect(row.error).toMatch(/^Uninstall did not finish: could not remove .*EBUSY.*Uninstall it again to finish\.$/);
+
+    // It was running when the uninstall began, and open tabs keep its browser code.
+    expect(await h.svc.uninstall("one")).toMatchObject({ deactivated: true, needsRestart: true, note: expect.stringMatching(/until they reload/) });
+    expect(h.svc.get("one")).toBeUndefined();
+    expect(existsSync(join(base.configDir, "plugins", "one"))).toBe(false);
+    // The hook that destroys what the plugin made has had its one call.
+    expect(one.calls.filter((c) => c.startsWith("onShutdown"))).toEqual(["onShutdown:uninstall"]);
+    await h.svc.dispose();
+  });
+
+  it("leaves one that was not running as it was", async () => {
+    const base = await paths();
+    for (const id of ["off", "needy"]) await writePlugin(base.configDir, id);
+    const yaml = join(base.configDir, "plugins", "needy", "plugin.yaml");
+    await appendFile(yaml, "dependencies:\n  nobody:\n    uses: [x@1]\n");
+    const h = await host({ base, modules: { off: recorder().mod } });
+    await h.svc.setEnabled("off", false);
+    for (const [id, status] of [["off", "disabled"], ["needy", "blocked"]] as const) {
+      expect(h.svc.get(id)!.status).toBe(status);
+      refuseOnce();
+      await expect(h.svc.uninstall(id)).rejects.toMatchObject({ status: 500 });
+      const row = h.svc.get(id)!;
+      expect(row.status).toBe(status);
+      expect(row.needsRestart).toBeUndefined();
+      expect(row.error).toMatch(/^Uninstall did not finish/);
+    }
+    await h.svc.dispose();
+  });
+
+  it("is forgotten once the plugin is installed again", async () => {
+    const base = await paths();
+    await writePlugin(base.configDir, "one");
+    const h = await host({ base, modules: { one: recorder().mod } });
+    refuseOnce();
+    await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500 });
+    await h.svc.noteInstalled("one");
+    const row = h.svc.get("one")!;
+    expect(row).toMatchObject({ status: "disabled", needsRestart: true });
+    expect(row.error).toBeUndefined();
     await h.svc.dispose();
   });
 });
