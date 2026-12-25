@@ -143,7 +143,7 @@ export const modeEdit = (before: ModeConfig, patch: ModePatch): ModeEdit => ({
 
 /** Tools that can change files whatever else is blocked, as named in a sentence. */
 const SHELL_NAMES: Record<string, string> = {
-  Bash: "Bash", PowerShell: "PowerShell", "mcp__dispatch-workspace__terminal": "Dispatch's terminal",
+  Bash: "Bash", PowerShell: "PowerShell", Monitor: "Monitor", "mcp__dispatch-workspace__terminal": "Dispatch's terminal",
 };
 export const shellNames = (shells: string[]) => new Intl.ListFormat("en").format(shells.map((s) => SHELL_NAMES[s] ?? s));
 

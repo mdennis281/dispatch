@@ -117,6 +117,7 @@ export const NEVER_AUTO_ALLOW: readonly string[] = ["AskUserQuestion", "ExitPlan
 export const PLAN_MODE_WRITE_TOOLS: readonly string[] = [
   "Bash",
   "PowerShell",
+  "Monitor",
   "Edit",
   "Write",
   "MultiEdit",
@@ -198,6 +199,8 @@ export function isAutoAllowed(tool: string, layers: AutoAllowLayers): boolean {
 export const SHELL_TOOLS: readonly string[] = [
   "Bash",
   "PowerShell",
+  // Named for the watching, but what it watches is a shell command it runs.
+  "Monitor",
   "mcp__dispatch-workspace__terminal",
 ];
 

@@ -32,6 +32,7 @@ export const BUILTIN_TOOLS: readonly { name: string; label: string; kind: ToolKi
   { name: "NotebookEdit", label: "Edit a notebook", kind: "edit" },
   { name: "Bash", label: "Run a command (Bash)", kind: "shell" },
   { name: "PowerShell", label: "Run a command (PowerShell)", kind: "shell" },
+  { name: "Monitor", label: "Run a command and watch it (Monitor)", kind: "shell" },
   { name: "WebSearch", label: "Search the web", kind: "web" },
   { name: "WebFetch", label: "Open a web page", kind: "web" },
   { name: "Agent", label: "Start a subagent", kind: "internal" },

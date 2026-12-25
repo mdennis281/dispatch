@@ -102,7 +102,7 @@ it("sums a mode up without hiding a restriction", () => {
 
 it("warns when edits are blocked but a shell isn't", () => {
   expect(shellGap(mode("m"))).toEqual([]);
-  expect(shellGap(mode("m", { disallowedTools: ["Edit", "Bash"] }))).toEqual(["PowerShell", "mcp__dispatch-workspace__terminal"]);
+  expect(shellGap(mode("m", { disallowedTools: ["Edit", "Bash"] }))).toEqual(["PowerShell", "Monitor", "mcp__dispatch-workspace__terminal"]);
   expect(shellGap(mode("m", { disallowedTools: ["Edit"], allowedTools: ["Read"] }))).toEqual([]);
   // Through its whole server, too: closing it has to beat that entry.
   const only = { allowedTools: ["Read", "Bash", "mcp__dispatch-workspace"] };

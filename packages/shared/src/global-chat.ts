@@ -149,6 +149,7 @@ export const GLOBAL_MODE_DISALLOWED_TOOLS: readonly string[] = [
   // shells — the complete bypass of everything below
   "Bash",
   "PowerShell",
+  "Monitor",
   "mcp__dispatch-workspace__terminal",
   "mcp__dispatch-workspace__run_subapp",
   // `prewarm_mcp` is a shell too, which is not obvious from its name. It runs
