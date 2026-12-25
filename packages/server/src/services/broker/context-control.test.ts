@@ -2,7 +2,8 @@
  * Compacting a chat's context, clearing it, and holding a runtime to the limit in force. Driven through the broker,
  * with every step in order.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { captureLogs, type LogCapture } from "../../log.js";
 import type { AppSettings } from "../../store/index.js";
 import type { LiveSession } from "./live-session.js";
 import { scriptedBroker, type ScriptedBroker } from "./scripted-harness.testkit.js";
@@ -13,7 +14,10 @@ vi.setConfig({ expect: { poll: { timeout: 10_000 } } });
 
 let t: ScriptedBroker;
 let trace: Trace;
+let logs: LogCapture;
+beforeEach(() => void (logs = captureLogs({ level: "warn" })));
 afterEach(async () => {
+  logs.restore();
   vi.restoreAllMocks();
   await t.dispose();
 });
@@ -25,6 +29,7 @@ const live = (id = "c1") => (t.broker as unknown as { sessions: Map<string, Live
 const settings = (change: Record<string, unknown>) => t.store.updateSettings((s) => ({ ...s, ...change }) as AppSettings);
 const limitTo = (tokens: number | undefined, autoCompact: Record<string, unknown> = {}) =>
   settings({ harness: { contextLimits: { perChatTokens: tokens } }, autoCompact: { enabled: true, ...autoCompact } });
+const warned = () => logs.records.filter((r) => r.scope === "broker" && r.level === "warn").map((r) => [r.msg, r.chatId, (r.err as Error).message]);
 const notices = async () => (await t.rows("c1")).filter((r) => r.kind === "notice").map((r) => r.text);
 
 async function traced(capabilities: Record<string, boolean> = {}): Promise<void> {
@@ -110,6 +115,47 @@ describe("compact", () => {
     vi.spyOn(t.runtime(), "compact").mockRejectedValueOnce(new Error("too short"));
     await t.broker.compact("c1");
     expect(await trace.take()).toEqual(["status running", "error: compact failed (too short)"]);
+    expect(await notices()).toEqual(["Compacting context…", "compact failed: too short"]);
+    expect(warned()).toEqual([["compact failed", "c1", "too short"]]);
+  });
+
+  it("says so when a runtime that compacts on the side refuses, and the chat goes on", async () => {
+    await traced();
+    await idleChat();
+    vi.spyOn(t.runtime(), "compact").mockRejectedValueOnce(new Error("too short"));
+    await t.broker.compact("c1");
+    expect(await trace.take()).toEqual(["error: compact failed (too short)"]);
+    expect(await notices()).toEqual(["Compacting context…", "compact failed: too short"]);
+    expect(warned()).toEqual([["compact failed", "c1", "too short"]]);
+    expect(t.broker.getStatus("c1")).toBe("idle");
+    await t.broker.sendMessage("c1", "next");
+    expect(await trace.take()).toEqual(["runtime send next", "status running"]);
+  });
+
+  it("is not reported as failed when what cut it off was the end of the session", async () => {
+    await traced();
+    await idleChat();
+    let refuse!: (err: Error) => void;
+    vi.spyOn(t.runtime(), "compact").mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+    await t.broker.compact("c1");
+    await t.broker.stop("c1");
+    await trace.take();
+    refuse(new Error("connection disposed"));
+    expect(await trace.take()).toEqual([]);
+    expect(await notices()).toEqual(["Compacting context…"]);
+  });
+
+  // Codex can also take the request and fail while it compacts. That one is a turn of Codex's, and ends as a failed one.
+  it("shows the reason when the runtime took it and failed later, and the next message goes through", async () => {
+    await traced();
+    await idleChat();
+    await t.broker.compact("c1");
+    t.runtime().emit({ type: "turn-end", ok: false, subtype: "failed", result: "stream disconnected" });
+    await expect.poll(() => t.broker.getStatus("c1")).toBe("failed");
+    expect((await t.rows("c1")).at(-1)).toMatchObject({ kind: "result", isError: true, result: "stream disconnected" });
+    await trace.take();
+    await t.broker.sendMessage("c1", "next");
+    expect(await trace.take()).toEqual(["runtime send next", "status running"]);
   });
 });
 
@@ -255,6 +301,25 @@ describe("a turn that ends past the limit", () => {
     await trace.take();
     await endAt(100);
     expect(await trace.take()).toEqual(['runtime compact "decisions"', "status idle", "attention idle"]);
+  });
+
+  it("says so when that is refused, still ends the turn, and tries again once the reading has moved", async () => {
+    await traced();
+    await limitTo(100);
+    await t.start({ model: "m" });
+    const compact = vi.spyOn(t.runtime(), "compact").mockRejectedValue(new Error("too short"));
+    await trace.take();
+    await endAt(150);
+    expect((await trace.take()).sort()).toEqual(["attention idle", "error: compact failed (too short)", "status idle"]);
+    expect(await notices()).toEqual(["compact failed: too short"]);
+    expect(warned()).toEqual([["compact failed", "c1", "too short"]]);
+    // A turn that leaves the same reading has given it nothing new to compact.
+    await t.broker.sendMessage("c1", "more");
+    await endAt(150);
+    expect(compact).toHaveBeenCalledTimes(1);
+    await t.broker.sendMessage("c1", "more");
+    await endAt(160);
+    expect(compact).toHaveBeenCalledTimes(2);
   });
 
   it("chains the compaction onto the turn where it is one, and does not try the same reading twice", async () => {

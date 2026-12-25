@@ -10,14 +10,19 @@ import {
   type Chat,
   type ChatMessage,
 } from "@dispatch/shared";
+import type { EventBus } from "../../bus.js";
 import type { HarnessRegistry } from "../../harness/index.js";
+import { logger } from "../../log.js";
 import type { AppSettings, Store } from "../../store/index.js";
-import type { LiveSession } from "./live-session.js";
+import type { LiveSession, OutboxItem } from "./live-session.js";
 import { RETIRABLE_STATUS } from "./session-policy.js";
 import type { SlotRules } from "./slot-rules.js";
 import type { UsageLedger } from "./usage-ledger.js";
 
+const log = logger("broker");
+
 export interface ContextControlDeps {
+  bus: Pick<EventBus, "publish">;
   store: Pick<Store, "settingsOrNull">;
   slots: Pick<SlotRules, "pauseFor">;
   usage: Pick<UsageLedger, "resetBaseline">;
@@ -41,6 +46,7 @@ export interface ContextControlDeps {
 }
 
 export class ContextControl {
+  private readonly bus: ContextControlDeps["bus"];
   private readonly store: ContextControlDeps["store"];
   private readonly slots: ContextControlDeps["slots"];
   private readonly usage: ContextControlDeps["usage"];
@@ -57,6 +63,7 @@ export class ContextControl {
   private readonly patchChat: ContextControlDeps["patchChat"];
 
   constructor(deps: ContextControlDeps) {
+    this.bus = deps.bus;
     this.store = deps.store;
     this.slots = deps.slots;
     this.usage = deps.usage;
@@ -104,7 +111,7 @@ export class ContextControl {
     // live — handed to the adapter on the side, it was dropped by a session
     // that had not started and never showed the chat as busy.
     if (session.harnessSession && !this.controlTurns(session)) {
-      void session.harnessSession.compact(resolved);
+      this.reportRefusal(session, "compact", session.harnessSession.compact(resolved));
       return;
     }
     session.outbox.push({
@@ -115,6 +122,31 @@ export class ContextControl {
       priority: "next",
     });
     this.schedule(session);
+  }
+
+  /**
+   * Say so when the live runtime will not do what it was just asked to. No turn fails with it, so nothing else would:
+   * on Codex a refused `thread/compact/start` was an unhandled rejection, seen by the crash log alone, in a chat that
+   * went on saying "Compacting context…". A row as well as the toast, because nobody is watching an automatic one.
+   */
+  reportRefusal(session: LiveSession, kind: NonNullable<OutboxItem["command"]>["kind"], asked: Promise<unknown>): void {
+    const { chatId, harnessSession: runtime } = session;
+    asked.catch((err: unknown) => {
+      // The runtime is gone, and took the request with it. Whoever ended it has said so.
+      if (session.harnessSession !== runtime) return log.debug(`${kind} cut off by the session's end`, { chatId, err });
+      log.warn(`${kind} failed`, { chatId, harness: session.harnessKind, err });
+      const detail = err instanceof Error ? err.message : String(err);
+      this.bus.publish({ type: "error", chatId, message: `${kind} failed`, detail });
+      void this.emit(session, {
+        kind: "notice",
+        id: this.genId(),
+        chatId,
+        ts: this.now(),
+        sessionId: session.sessionId,
+        level: "error",
+        text: `${kind} failed: ${detail}`,
+      });
+    });
   }
 
   /** The standing compaction focus from settings, or undefined when none is set. */
@@ -217,7 +249,7 @@ export class ContextControl {
     session.autoCompactedAt = session.lastContextTokens;
     const focus = normalizeCompactFocus(settings?.autoCompact?.instructions);
     if (session.harnessSession && !this.controlTurns(session)) {
-      void session.harnessSession.compact(focus);
+      this.reportRefusal(session, "compact", session.harnessSession.compact(focus));
       return;
     }
     // Flushed now rather than scheduled: the caller is the turn end, which next

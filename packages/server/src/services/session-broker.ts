@@ -435,6 +435,7 @@ export class SessionBroker {
       chatPauses: () => this.chatPauses,
     });
     this.context = new ContextControl({
+      bus: this.bus,
       store: this.store,
       slots: this.slots,
       usage: this.usage,
@@ -1568,14 +1569,7 @@ export class SessionBroker {
               : live.clear
                 ? live.clear()
                 : Promise.resolve(live.send({ text: item.text, priority: item.priority }));
-          void run.catch((err: unknown) =>
-            this.bus.publish({
-              type: "error",
-              chatId: session.chatId,
-              message: `${item.command!.kind} failed`,
-              detail: err instanceof Error ? err.message : String(err),
-            }),
-          );
+          this.context.reportRefusal(session, item.command.kind, run);
           continue;
         }
         session.harnessSession.send({
