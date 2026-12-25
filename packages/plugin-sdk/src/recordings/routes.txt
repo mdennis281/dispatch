@@ -1,0 +1,42 @@
+# nothing registered
+- call
+t = createTestContext({ id: "me", capabilities: ["routes"] })
+    rejects Error: no GET / registered — have: (nothing) after 1 turns
+
+# some routes
+t = createTestContext({ id: "me", capabilities: ["routes"] })
+- define
+    router { get: fn (anonymous)/2, post: fn (anonymous)/2, put: fn (anonymous)/2, delete: fn (anonymous)/2 }
+    returns "what define returns"
+    t.routes.list() is now ["GET /", "GET /chats/:chatId/x", "GET /chats/fixed/x", "POST /items", "PUT /items/:id", "DELETE /items/:id", "GET /throws", "GET /rejects"]
+- root
+    calls root({ method: "GET", url: "/", params: {}, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
+    resolves { status: 200, headers: {}, body: "root" } after 2 turns
+- root, no path
+    calls root({ method: "GET", url: "", params: {}, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
+    resolves { status: 200, headers: {}, body: "root" } after 2 turns
+- a parameter, encoded
+    calls chat({ method: "GET", url: "/chats/a%20b/x/", params: { chatId: "a b" }, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
+    resolves { status: 200, headers: {}, body: { ok: true } } after 2 turns
+- a query in the path and beside it
+    calls chat({ method: "GET", url: "/chats/1/x?a=1&b=2&a=3", params: { chatId: "given", more: "1" }, query: { b: "2", c: ["x", "y"], a: "3" }, headers: { x-up: "1" }, body: { b: 1 } }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
+    resolves { status: 200, headers: {}, body: { ok: true } } after 2 turns
+- status and headers, value returned
+    calls items({ method: "POST", url: "/items", params: {}, query: {}, headers: {}, body: "b" }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
+    resolves { status: 201, headers: { x-one: "1", content-type: "text/plain" }, body: 201 } after 2 turns
+- sent wins over returned
+    calls put({ method: "PUT", url: "/items/7", params: { id: "7" }, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
+    resolves { status: 200, headers: {}, body: { sent: true } } after 2 turns
+- sent nothing
+    calls delete({ method: "DELETE", url: "/items/7", params: { id: "7" }, query: {}, headers: {}, body: undefined }, { get statusCode: 200, code: fn code/1, header: fn header/2, type: fn type/1, send: fn send/1 })
+    resolves { status: 200, headers: {}, body: undefined } after 2 turns
+- a throw
+    rejects Error: handler broke after 1 turns
+- a rejection
+    rejects Error: handler broke after 2 turns
+- a parameter that does not decode
+    rejects URIError: URI malformed after 1 turns
+- no such path
+    rejects Error: no GET /nope registered — have: GET /, GET /chats/:chatId/x, GET /chats/fixed/x, POST /items, PUT /items/:id, DELETE /items/:id, GET /throws, GET /rejects after 1 turns
+- no such method
+    rejects Error: no PATCH /items registered — have: GET /, GET /chats/:chatId/x, GET /chats/fixed/x, POST /items, PUT /items/:id, DELETE /items/:id, GET /throws, GET /rejects after 1 turns

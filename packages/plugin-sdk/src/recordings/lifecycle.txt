@@ -1,0 +1,34 @@
+t = createTestContext({ id: "me", capabilities: [] })
+- shutdown
+    calls onShutdown({ reason: "restart", deadline: 1700000005000, signal: signal })
+    calls deactivate()
+    resolves { overran: false, elapsedMs: 0 } after 6 turns
+- shutdown without hooks
+    resolves { overran: false, elapsedMs: 0 } after 6 turns
+- shutdown, the hook throws: deactivate still runs
+    calls deactivate()
+    resolves { overran: false, error: Error: hook broke, elapsedMs: 0 } after 6 turns
+- shutdown, deactivate throws
+    calls onShutdown({ reason: "stop", deadline: 1700000005000, signal: signal })
+    rejects Error: deactivate broke after 5 turns
+- shutdown over a given budget
+    aborted: signal(aborted: Error: budget of 25ms exceeded)
+    calls deactivate()
+    resolves { overran: true, elapsedMs: 25 } after 25 ms
+- shutdown over the host's budget
+    aborted: signal(aborted: Error: budget of 5000ms exceeded)
+    calls deactivate()
+    resolves { overran: true, elapsedMs: 5000 } after 5000 ms
+- reconcile
+    calls reconcile({ chats: [{ id: "c1" }], deadline: 1700000125025, signal: signal })
+    resolves { overran: false, elapsedMs: 0 } after 4 turns
+- reconcile without the hook
+    resolves { overran: false, elapsedMs: 0 } after 4 turns
+- reconcile, the hook fails
+    resolves { overran: false, error: Error: hook broke, elapsedMs: 0 } after 6 turns
+- reconcile over a given budget
+    aborted: signal(aborted: Error: budget of 25ms exceeded)
+    resolves { overran: true, elapsedMs: 25 } after 25 ms
+- reconcile over the host's budget
+    aborted: signal(aborted: Error: budget of 120000ms exceeded)
+    resolves { overran: true, elapsedMs: 120000 } after 120000 ms

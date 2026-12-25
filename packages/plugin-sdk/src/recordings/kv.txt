@@ -1,0 +1,29 @@
+t = createTestContext({ id: "me", capabilities: ["kv"], kv: { b: { x: 1 }, a: 1 } })
+- get
+    resolves { x: 1 } after 1 turns
+- get, not there
+    resolves undefined after 1 turns
+- a read is not a copy
+    resolves true after 2 turns
+- set stores what JSON keeps
+    resolves undefined after 1 turns
+    t.kv is now Map("b" => { x: 1 }, "a" => 1, "c" => { d: "1970-01-01T00:00:00.000Z", n: null })
+- set to undefined
+    resolves undefined after 1 turns
+    t.kv is now Map("b" => { x: 1 }, "c" => { d: "1970-01-01T00:00:00.000Z", n: null })
+- set to null
+    resolves undefined after 1 turns
+    t.kv is now Map("b" => { x: 1 }, "c" => { d: "1970-01-01T00:00:00.000Z", n: null }, "a" => null)
+- set to a function
+    rejects SyntaxError: "undefined" is not valid JSON after 1 turns
+- set to a loop
+    rejects Error: TypeError after 2 turns
+- list
+    resolves ["a", "b", "c"] after 1 turns
+- list a prefix
+    resolves ["b"] after 1 turns
+- delete
+    resolves undefined after 1 turns
+    t.kv is now Map("c" => { d: "1970-01-01T00:00:00.000Z", n: null }, "a" => null)
+- delete, not there
+    resolves undefined after 1 turns
