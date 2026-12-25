@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readdir, readFile, utimes, writeFile } from "node:fs/pr
 import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { launchUpdate } from "./update-install.js";
 import { removeTemp } from "../temp.testkit.js";
 
@@ -30,7 +30,10 @@ async function payload(): Promise<string> {
 function fakeSpawn() {
   const unref = vi.fn();
   const child = Object.assign(new EventEmitter(), { pid: 4321, unref });
-  const impl = vi.fn(() => child) as unknown as typeof spawn;
+  const impl = vi.fn(() => {
+    process.nextTick(() => child.emit("spawn"));
+    return child;
+  }) as unknown as typeof spawn;
   return { impl, unref, child, calls: () => (impl as unknown as ReturnType<typeof vi.fn>).mock.calls };
 }
 
@@ -279,6 +282,16 @@ describe("the folder launchUpdate runs the installer from", () => {
     }) as unknown as typeof spawn;
     const { run, left } = await launch({ spawnImpl });
     await expect(run()).rejects.toThrow("spawn EPERM");
+    expect(await left()).toEqual([]);
+  });
+
+  // The real spawn, of nothing: Node returns a child as usual and only then reports the failure. That
+  // was uncaught, and the update counted as launched, so Settings went on waiting for it.
+  it("goes, and the launch fails, when Node finds nothing to start", async () => {
+    const missing = join(tmpdir(), "no-such-folder", "node");
+    const spawnImpl = ((_file: string, args: string[], options: object) => spawn(missing, args, options)) as unknown as typeof spawn;
+    const { run, left } = await launch({ spawnImpl });
+    await expect(run()).rejects.toThrow(/ENOENT/);
     expect(await left()).toEqual([]);
   });
 

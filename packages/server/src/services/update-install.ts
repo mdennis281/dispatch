@@ -33,6 +33,7 @@
  * that survives us.
  */
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { copyFile, lstat, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -249,6 +250,9 @@ async function launchFrom(workDir: string, opts: LaunchUpdateOptions): Promise<L
     child.unref();
     // Only heard when the install failed before it stopped this server.
     child.once("exit", () => void discard(workDir));
+    // Rejects on "error", which is how Node reports that there was nothing to start: `spawn` itself
+    // had already returned. Unheard, the update counted as launched and Settings waited for it.
+    await once(child, "spawn");
     return { ...(child.pid ? { pid: child.pid } : {}), logFile, installerSource: source };
   } finally {
     // The child holds its own duplicated descriptor; ours has no further use and
