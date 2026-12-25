@@ -141,22 +141,26 @@ export function MetricsView() {
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-app">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3 cm-hairline-b">
-        <BarChart3 className="size-4 text-muted" />
+        <BarChart3 className="size-4 shrink-0 text-muted" />
         <span className="text-base font-semibold text-primary">Metrics</span>
-        <Tabs
-          value={section}
-          onChange={(id) => setSection(id as MetricsSection)}
-          tabs={[
-            { id: "usage", label: "Usage", icon: <BarChart3 size={13} /> },
-            { id: "tokens", label: "Tokens", icon: <Coins size={13} /> },
-            { id: "limits", label: "Limits", icon: <Timer size={13} /> },
-            { id: "runtime", label: "Runtime", icon: <Activity size={13} /> },
-            { id: "prs", label: "Pull requests", icon: <GitPullRequest size={13} /> },
-            { id: "resources", label: "Resources", icon: <Gauge size={13} /> },
-            { id: "growth", label: "Growth", icon: <TrendingUp size={13} /> },
-          ]}
-        />
-        <span className="cm-mono !text-2xs text-faint">
+        {/* Scrolls on its own. Seven tabs are wider than a phone, and in a plain
+            row the ones past the edge could not be reached at all. */}
+        <div className="flex h-full min-w-0 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <Tabs
+            value={section}
+            onChange={(id) => setSection(id as MetricsSection)}
+            tabs={[
+              { id: "usage", label: "Usage", icon: <BarChart3 size={13} /> },
+              { id: "tokens", label: "Tokens", icon: <Coins size={13} /> },
+              { id: "limits", label: "Limits", icon: <Timer size={13} /> },
+              { id: "runtime", label: "Runtime", icon: <Activity size={13} /> },
+              { id: "prs", label: "Pull requests", icon: <GitPullRequest size={13} /> },
+              { id: "resources", label: "Resources", icon: <Gauge size={13} /> },
+              { id: "growth", label: "Growth", icon: <TrendingUp size={13} /> },
+            ]}
+          />
+        </div>
+        <span className="cm-mono shrink-0 !text-2xs text-faint max-sm:hidden">
           {count(rows)} {unit}
         </span>
         <div className="flex-1" />
