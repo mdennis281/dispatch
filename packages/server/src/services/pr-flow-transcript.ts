@@ -176,9 +176,10 @@ export async function workStarts(
   prs: readonly FlowPr[],
 ): Promise<Map<string, WorkStart>> {
   const pause = breather();
+  const identities = prs.map((pr) => identify(rows, pr));
   const works: Work[] = [];
-  for (const pr of prs) {
-    works.push(findWork(rows, pr));
+  for (const identity of identities) {
+    works.push(findWork(rows, identity, identities));
     await pause();
   }
   return new Map(
@@ -186,33 +187,64 @@ export async function workStarts(
   );
 }
 
-/** Find one PR's work by its branch and worktree. */
-function findWork(rows: readonly FlowRow[], pr: FlowPr): Work {
-  const until = pr.openedAt + CLOCK_SLACK_MS;
-  const calls = rows.filter((r) => r.tool && r.ts <= until);
+/** What a PR's work is called in the transcript, and the call that opened it. */
+interface Identity {
+  pr: FlowPr;
+  createdTs: number | null;
+  /** Its worktree directory: an edit's path has to name one of these. */
+  dirs: string[];
+  /** Those and the branch: any call naming one is a sign of the PR. */
+  needles: string[];
+}
 
-  // The worktree directory: from the `create_pr` call that opened this PR when
-  // it named one, else the name the worktree tool derives from the branch.
-  const createCall = calls.findLast(
-    (r) => r.tool!.endsWith("create_pr") && r.ts >= pr.openedAt - CREATE_LEAD_MS,
-  );
+function identify(rows: readonly FlowRow[], pr: FlowPr): Identity {
+  // The NEAREST `create_pr`, not the last: two opened a minute apart would both
+  // take the second one's call, and its worktree with it.
+  let createCall: FlowRow | null = null;
+  for (const r of rows) {
+    if (!r.tool?.endsWith("create_pr")) continue;
+    if (r.ts < pr.openedAt - CREATE_LEAD_MS || r.ts > pr.openedAt + CLOCK_SLACK_MS) continue;
+    if (!createCall || Math.abs(r.ts - pr.openedAt) < Math.abs(createCall.ts - pr.openedAt)) createCall = r;
+  }
+  // From that call when it named a worktree, and the name the worktree tool
+  // derives from the branch.
   const cwd = typeof createCall?.input.cwd === "string" ? worktreeName(createCall.input.cwd) : null;
   // Names too short to be distinctive ("dev") would match half the transcript.
   const dirs = [...new Set([cwd ?? "", pr.branch.replace(/[\\/]+/g, "-")])].filter((d) => d.length > 3);
-  const needles = pr.branch.length > 3 ? [...dirs, pr.branch] : dirs;
+  const needles = pr.branch.length > 3 ? [...new Set([...dirs, pr.branch])] : dirs;
+  return { pr, createdTs: createCall?.ts ?? null, dirs, needles };
+}
 
-  const touch = calls.find((r) => needles.some((n) => names(r.text, n)));
+/** Find one PR's work by its branch and worktree. */
+function findWork(rows: readonly FlowRow[], me: Identity, all: readonly Identity[]): Work {
+  const { pr, createdTs, dirs, needles } = me;
+  const calls = rows.filter((r) => r.tool && r.ts <= pr.openedAt + CLOCK_SLACK_MS);
+
+  // A branch or worktree used again names the EARLIER PR until that one is done.
+  const usableFrom = new Map(needles.map((n) => [n, 0]));
+  for (const other of all) {
+    const { openedAt, mergedAt } = other.pr;
+    if (other === me || openedAt >= pr.openedAt) continue;
+    const done = mergedAt !== null && mergedAt < pr.openedAt ? mergedAt : openedAt;
+    for (const n of other.needles) {
+      const from = usableFrom.get(n);
+      if (from !== undefined) usableFrom.set(n, Math.max(from, done));
+    }
+  }
+  const signOf = (r: FlowRow, n: string) => r.ts >= usableFrom.get(n)! && names(r.text, n);
+
+  const touch = calls.find((r) => needles.some((n) => signOf(r, n)));
   // Failing an edit that names the worktree, the first one after the branch
   // appeared: a persistent shell names its directory once and never again.
   const edit =
-    calls.find((r) => edits(r) && dirs.some((d) => names(r.text, d))) ??
+    calls.find((r) => edits(r) && dirs.some((d) => signOf(r, d))) ??
     (touch && calls.find((r) => edits(r) && r.ts >= touch.ts));
 
   // No trace of the PR: it was attributed to this chat, not made in it.
-  if (!touch && !createCall) return { pr, anchor: null, editedAt: null };
+  if (!touch && createdTs === null) return { pr, anchor: null, editedAt: null };
   // Not the first commit: a cherry-picked or stacked one keeps the date it was
   // first written, which can be days before this chat existed.
-  const instants = [touch?.ts, edit?.ts, createCall?.ts].filter((t): t is number => t !== undefined);
+  const instants = [touch?.ts, edit?.ts, createdTs].filter((t): t is number => typeof t === "number");
   return { pr, anchor: Math.min(...instants), editedAt: edit?.ts ?? null };
 }
 

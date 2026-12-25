@@ -72,6 +72,30 @@ describe("work starts", () => {
     expect(await starts(rows, [pr("feat/one", 18), pr("feat/two", 120)])).toMatchObject({ "feat/two": [100, 108] });
   });
 
+  it("keeps two PRs opened a minute apart to their own worktrees", async () => {
+    const create = (min: number, name: string) =>
+      tool(min, "mcp__dispatch-github__create_pr", { cwd: `/r/.worktrees/repo/${name}` });
+    const rows = [user(0), edit(2, "tree-b"), user(600), edit(605, "tree-a"), create(619, "tree-a"), create(620.5, "tree-b")];
+    expect(await starts(rows, [pr("feat/a-side", 619.2), pr("feat/b-side", 620.7)])).toEqual({
+      // Its first sign, not the request at 600: B was unfinished, so the
+      // minutes before could be either's.
+      "feat/a-side": [605, 605],
+      "feat/b-side": [0, 2],
+    });
+  });
+
+  it("does not give a follow-up the work of the PR its branch or worktree came from", async () => {
+    const create = (min: number) =>
+      tool(min, "mcp__dispatch-github__create_pr", { cwd: "/r/.worktrees/repo/feat-one" });
+    const rows = [user(0), edit(2, "feat-one"), create(17), user(1440), edit(1445, "feat-one"), create(1459)];
+    const first = pr("feat/one", 18, 40);
+    // The same branch again, then a new branch in the same worktree.
+    for (const branch of ["feat/one", "feat/other"]) {
+      const next = { ...pr(branch, 1460), key: "next" };
+      expect(await starts(rows, [first, next])).toEqual({ "feat/one": [0, 2], next: [1440, 1445] });
+    }
+  });
+
   it("starts a PR stacked on an unopened one where it was first touched", async () => {
     expect(
       await starts(
