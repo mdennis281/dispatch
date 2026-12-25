@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { spawn } from "node:child_process";
@@ -28,8 +29,9 @@ async function payload(): Promise<string> {
 /** A spawn stand-in that records its call and hands back an unref-able child. */
 function fakeSpawn() {
   const unref = vi.fn();
-  const impl = vi.fn(() => ({ pid: 4321, unref })) as unknown as typeof spawn;
-  return { impl, unref, calls: () => (impl as unknown as ReturnType<typeof vi.fn>).mock.calls };
+  const child = Object.assign(new EventEmitter(), { pid: 4321, unref });
+  const impl = vi.fn(() => child) as unknown as typeof spawn;
+  return { impl, unref, child, calls: () => (impl as unknown as ReturnType<typeof vi.fn>).mock.calls };
 }
 
 const OK_INSTALLER = "export function desktopRoot() {}\n";
@@ -47,6 +49,7 @@ describe("launchUpdate", () => {
     const result = await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: {},
       fetchImpl: fetchImpl as unknown as typeof fetch,
       spawnImpl: spawnImpl.impl,
@@ -84,6 +87,7 @@ describe("launchUpdate", () => {
     await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: {},
       fetchImpl: vi.fn(async () => textResponse(OK_INSTALLER)) as unknown as typeof fetch,
       spawnImpl: spawnImpl.impl,
@@ -103,6 +107,7 @@ describe("launchUpdate", () => {
     await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       channel: "unstable",
       env: {},
       fetchImpl: vi.fn(async () => textResponse(OK_INSTALLER)) as unknown as typeof fetch,
@@ -125,6 +130,7 @@ describe("launchUpdate", () => {
     await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: { DISPATCH_INSTALL_PREFER_HEAD: "1", DISPATCH_INSTALL_CHANNEL: "unstable" },
       fetchImpl: vi.fn(async () => textResponse(OK_INSTALLER)) as unknown as typeof fetch,
       spawnImpl: spawnImpl.impl,
@@ -140,6 +146,7 @@ describe("launchUpdate", () => {
     const result = await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: {},
       fetchImpl: vi.fn(async () => textResponse(OK_INSTALLER)) as unknown as typeof fetch,
       spawnImpl: spawnImpl.impl,
@@ -159,6 +166,7 @@ describe("launchUpdate", () => {
     await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: {},
       fetchImpl: vi.fn(async () => textResponse(OK_INSTALLER)) as unknown as typeof fetch,
       spawnImpl: spawnImpl.impl,
@@ -177,6 +185,7 @@ describe("launchUpdate", () => {
     const result = await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: {},
       fetchImpl: vi.fn(async () => {
         throw new Error("offline");
@@ -195,6 +204,7 @@ describe("launchUpdate", () => {
     const result = await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: {},
       fetchImpl: vi.fn(async () =>
         textResponse("<!doctype html><title>Sign in to GitHub</title>"),
@@ -211,6 +221,7 @@ describe("launchUpdate", () => {
     await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: {},
       fetchImpl: vi.fn(async () => {
         throw new Error("offline");
@@ -230,6 +241,7 @@ describe("launchUpdate", () => {
     await launchUpdate({
       tag: "v2026.08.14.85068",
       appDir,
+      tempDir: dirname(appDir),
       env: { GITHUB_TOKEN: "ghp_secret" },
       fetchImpl: fetchImpl as unknown as typeof fetch,
       spawnImpl: spawnImpl.impl,
@@ -238,5 +250,51 @@ describe("launchUpdate", () => {
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain("/releases/download/v2026.08.14.85068/install.mjs");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer ghp_secret");
+  });
+});
+
+// It was never deleted: one was left in the temp folder by every update, and by every test above.
+describe("the folder launchUpdate runs the installer from", () => {
+  async function launch(over: Partial<Parameters<typeof launchUpdate>[0]> = {}) {
+    const appDir = await payload();
+    const tempDir = join(dirname(appDir), "temp");
+    await mkdir(tempDir);
+    const { impl: spawnImpl, child } = fakeSpawn();
+    const fetchImpl = vi.fn(async () => textResponse(OK_INSTALLER)) as unknown as typeof fetch;
+    const run = () => launchUpdate({ tag: "v1", appDir, tempDir, env: {}, fetchImpl, spawnImpl, ...over });
+    return { tempDir, child, run, left: () => readdir(tempDir) };
+  }
+
+  it("stays while the installer runs, and goes when it ends with this server still up", async () => {
+    const { run, child, left } = await launch();
+    await run();
+    expect(await left()).toEqual([expect.stringMatching(/^dispatch-update-/)]);
+    child.emit("exit", 1, null);
+    await vi.waitFor(async () => expect(await left()).toEqual([]));
+  });
+
+  it("goes at once when the installer never started", async () => {
+    const spawnImpl = (() => {
+      throw new Error("spawn EPERM");
+    }) as unknown as typeof spawn;
+    const { run, left } = await launch({ spawnImpl });
+    await expect(run()).rejects.toThrow("spawn EPERM");
+    expect(await left()).toEqual([]);
+  });
+
+  it("is removed by a later update, when this server was stopped before the installer ended", async () => {
+    const { run, tempDir, left } = await launch();
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60_000);
+    for (const name of ["dispatch-update-old", "dispatch-update-running", "dispatch-other"]) {
+      await mkdir(join(tempDir, name));
+      await writeFile(join(tempDir, name, "install.mjs"), OK_INSTALLER);
+      if (name !== "dispatch-update-running") await utimes(join(tempDir, name), twoDaysAgo, twoDaysAgo);
+    }
+    await run();
+    const names = await left();
+    expect(names).not.toContain("dispatch-update-old");
+    // Another install may still be working in the recent one.
+    expect(names).toEqual(expect.arrayContaining(["dispatch-update-running", "dispatch-other"]));
+    expect(names).toHaveLength(3);
   });
 });

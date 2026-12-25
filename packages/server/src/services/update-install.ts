@@ -33,7 +33,7 @@
  * that survives us.
  */
 import { spawn } from "node:child_process";
-import { copyFile, mkdtemp, open, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -42,6 +42,11 @@ const DEFAULT_REPO = "mdennis281/dispatch";
 
 /** A download that has not answered by now is not going to; the bundled copy is right there. */
 const DOWNLOAD_TIMEOUT_MS = 20_000;
+
+const WORK_DIR_PREFIX = "dispatch-update-";
+
+/** Far longer than any install takes: a younger folder may still have an installer working in it. */
+const WORK_DIR_STALE_MS = 24 * 60 * 60_000;
 
 export interface LaunchUpdateOptions {
   /** Release to install, e.g. `v2026.08.14.85068`. */
@@ -58,6 +63,8 @@ export interface LaunchUpdateOptions {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   spawnImpl?: typeof spawn;
+  /** Where the installer's folder is made, and old ones are removed from. The system's by default. */
+  tempDir?: string;
 }
 
 export interface LaunchUpdateResult {
@@ -112,6 +119,27 @@ async function stageInstaller(
   }
 }
 
+/** Best effort: a folder that will not go is tried again by the next update, and never stops this one. */
+async function discard(workDir: string): Promise<void> {
+  await rm(workDir, { recursive: true, force: true }).catch(() => {});
+}
+
+/**
+ * Remove the folders earlier updates ran from.
+ *
+ * An update that works cannot remove its own: the installer is still in it when it stops the
+ * server that made it. Every update used to leave one behind for good.
+ */
+async function discardStale(tempDir: string): Promise<void> {
+  const names = await readdir(tempDir).catch((): string[] => []);
+  for (const name of names) {
+    if (!name.startsWith(WORK_DIR_PREFIX)) continue;
+    const path = join(tempDir, name);
+    const info = await lstat(path).catch(() => undefined);
+    if (info?.isDirectory() && Date.now() - info.mtimeMs > WORK_DIR_STALE_MS) await discard(path);
+  }
+}
+
 /**
  * Start the installer for `tag` and return once it is safely detached.
  *
@@ -120,8 +148,19 @@ async function stageInstaller(
  * learns how it went by polling `/api/health` until the new build answers.
  */
 export async function launchUpdate(opts: LaunchUpdateOptions): Promise<LaunchUpdateResult> {
+  const tempDir = opts.tempDir ?? tmpdir();
+  await discardStale(tempDir);
+  const workDir = await mkdtemp(join(tempDir, WORK_DIR_PREFIX));
+  try {
+    return await launchFrom(workDir, opts);
+  } catch (err) {
+    await discard(workDir);
+    throw err;
+  }
+}
+
+async function launchFrom(workDir: string, opts: LaunchUpdateOptions): Promise<LaunchUpdateResult> {
   const root = resolve(opts.appDir, "..");
-  const workDir = await mkdtemp(join(tmpdir(), "dispatch-update-"));
   const { path: installer, source } = await stageInstaller(workDir, opts);
 
   const logFile = join(root, "update.log");
@@ -208,6 +247,8 @@ export async function launchUpdate(opts: LaunchUpdateOptions): Promise<LaunchUpd
       },
     );
     child.unref();
+    // Only heard when the install failed before it stopped this server.
+    child.once("exit", () => void discard(workDir));
     return { ...(child.pid ? { pid: child.pid } : {}), logFile, installerSource: source };
   } finally {
     // The child holds its own duplicated descriptor; ours has no further use and
