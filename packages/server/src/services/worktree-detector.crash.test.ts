@@ -118,10 +118,11 @@ beforeEach(async () => {
 
 afterEach(async () => {
   detector?.stop();
-  // Windows holds handles on freshly-created worktrees briefly; a failed cleanup
-  // of a temp dir must not fail the test that just passed.
+  // Before the close: a detector still at work reopens the store, and nothing
+  // closes it again. That kept state.db, and so this folder, for good.
+  await detector?.drain();
   store.close();
-  await removeTemp(root).catch(() => {});
+  await removeTemp(root);
 });
 
 describe("WorktreeDetector — two projects active at once", () => {
