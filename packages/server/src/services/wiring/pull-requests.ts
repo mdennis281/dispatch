@@ -20,7 +20,7 @@ export type PullRequestWiringDeps = Pick<Services, "store" | "bus" | "github" | 
 
 export function wirePullRequests(
   { store, bus, github, prRegistry, broker, overrides, ensureSession, launchTask, prFlow }: PullRequestWiringDeps,
-): Pick<Services, "prReviewWatcher"> & { prFlowCollector: PrFlowCollector } {
+): Pick<Services, "prReviewWatcher" | "prFlowCollector"> {
   // Review activity → the Attention Queue, and a nudge for the chat that OWNS the
   // PR. `watch_pr` only notices while an agent keeps calling it; the run that
   // motivated this stopped calling after one "no CI checks configured" reply and

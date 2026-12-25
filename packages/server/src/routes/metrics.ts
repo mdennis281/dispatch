@@ -155,7 +155,7 @@ async function clientGone(req: FastifyRequest, reply: FastifyReply): Promise<boo
 const GONE = Symbol("client gone");
 
 export function registerMetricsRoutes(app: FastifyInstance): void {
-  const { metrics, growth, metricsReader, limits, limitSampler } = app.services;
+  const { metrics, growth, metricsReader, limits, limitSampler, prFlowCollector } = app.services;
   const { store } = app.cm;
 
   /**
@@ -237,7 +237,10 @@ export function registerMetricsRoutes(app: FastifyInstance): void {
   });
 
   app.post("/api/metrics/pr-flow", async (req, reply) => {
-    return answer(req, reply, "prFlow", parseBody(req, PrFlowQuerySchema));
+    const report = await read(req, reply, "prFlow", parseBody(req, PrFlowQuerySchema));
+    if (report === GONE) return reply;
+    const unanswered = Math.min(prFlowCollector.unansweredCount, report.pending);
+    return { ...report, pending: report.pending - unanswered, unanswered };
   });
 
   app.post("/api/metrics/series", async (req, reply) => {

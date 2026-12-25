@@ -198,6 +198,8 @@ export class PrFlowLedger {
         .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)),
       measured: Number(ledger.n),
       pending: Number(pending.n),
+      // Only the collector knows; the route moves its share out of `pending`.
+      unanswered: 0,
       oldest: ledger.lo,
     };
   }

@@ -7,7 +7,6 @@
  * says why where it stands, and container-wiring.test.ts pins those pairs.
  */
 import { logger } from "../../log.js";
-import type { PrFlowCollector } from "../pr-flow.js";
 import type { Store } from "../../store/index.js";
 import type { PluginCleanupQueue } from "../../plugins/cleanup.js";
 import type { PluginSharedStore } from "../../plugins/shared-state.js";
@@ -30,7 +29,7 @@ export type LifecycleDeps = Pick<
   | "home" | "release" | "resume" | "restartResume" | "pause" | "chatMessenger"
   | "chatCompletionNotices" | "browserPreview" | "plugins" | "pluginUpdates" | "pluginCatalogs"
   | "metrics" | "metricsBackfill" | "metricsReader" | "limitSampler" | "prReviewWatcher"
-  | "issueWatcher" | "scheduleRunner" | "prRegistry"
+  | "issueWatcher" | "scheduleRunner" | "prRegistry" | "prFlowCollector"
 > & {
   mcpPlacement: McpPlacementService;
   /** Re-read which chats this instance has; the process tracker asks. */
@@ -41,7 +40,6 @@ export type LifecycleDeps = Pick<
   /** Absent when the config has no directory to keep it in. */
   pluginShared: PluginSharedStore | undefined;
   terminalExitNotices: TerminalExitNotices;
-  prFlowCollector: PrFlowCollector;
 };
 
 /**

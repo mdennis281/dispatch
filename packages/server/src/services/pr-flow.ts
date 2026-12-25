@@ -24,6 +24,9 @@ const log = logger("pr-flow");
 const START_DELAY_MS = 90_000;
 /** Lets a burst of merges become one request, and the chat finish writing. */
 const SETTLE_MS = 20_000;
+/** PRs GitHub gave no answer for are asked about again, less and less often. */
+const RETRY_MS = 10 * 60_000;
+const RETRY_MAX_MS = 6 * 60 * 60_000;
 
 export interface PrFlowCollectorDeps {
   store: Pick<Store, "getPrRecord" | "chatOrNull" | "chatTranscriptPath">;
@@ -34,6 +37,10 @@ export interface PrFlowCollectorDeps {
 
 export class PrFlowCollector {
   private readonly queued = new Set<string>();
+  /** Asked for and not answered: signed out, rate limited, or a repo that is gone. */
+  private readonly unanswered = new Set<string>();
+  private retryMs = RETRY_MS;
+  private retry: ReturnType<typeof setTimeout> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<number> | null = null;
   private off: (() => void) | null = null;
@@ -64,6 +71,23 @@ export class PrFlowCollector {
     this.stopped = true;
     this.off?.();
     if (this.timer) clearTimeout(this.timer);
+    if (this.retry) clearTimeout(this.retry);
+  }
+
+  /** How many PRs are waiting on a retry rather than on their turn. */
+  get unansweredCount(): number {
+    return this.unanswered.size;
+  }
+
+  private armRetry(): void {
+    if (this.retry || this.stopped || !this.unanswered.size) return;
+    this.retry = setTimeout(() => {
+      this.retry = null;
+      for (const key of this.unanswered) this.queued.add(key);
+      this.arm(0);
+    }, this.retryMs);
+    this.retry.unref?.();
+    this.retryMs = Math.min(this.retryMs * 2, RETRY_MAX_MS);
   }
 
   private arm(ms: number): void {
@@ -78,13 +102,15 @@ export class PrFlowCollector {
           return n;
         })
         .catch((err: unknown) => {
-          // Still unmeasured, so the next start picks them up again.
+          for (const key of keys) if (!this.deps.ledger.has(key)) this.unanswered.add(key);
           log.warn("measuring merged PRs failed", { prs: keys.length, err });
           return 0;
         })
         .finally(() => {
           this.running = null;
           this.arm(SETTLE_MS);
+          if (this.unanswered.size) this.armRetry();
+          else this.retryMs = RETRY_MS;
         });
     }, ms);
     this.timer.unref?.();
@@ -104,7 +130,17 @@ export class PrFlowCollector {
     for (const [repo, prs] of byRepo) {
       for (let i = 0; i < prs.length && !this.stopped; i += PR_FLOW_BATCH) {
         const batch = prs.slice(i, i + PR_FLOW_BATCH);
-        const found = await fetchMilestones(this.deps.graphql, repo, batch.map((p) => p.number));
+        // Per batch: one bad response must not cost every repo after it.
+        const found = await fetchMilestones(this.deps.graphql, repo, batch.map((p) => p.number)).catch(
+          (err: unknown) => {
+            log.warn("GitHub did not answer for some merged PRs", { repo, prs: batch.length, err });
+            return new Map<number, GithubMilestones | null>();
+          },
+        );
+        for (const pr of batch) {
+          if (found.has(pr.number)) this.unanswered.delete(pr.key);
+          else this.unanswered.add(pr.key);
+        }
         const records = await this.records(batch, found);
         if (this.stopped) return written;
         this.deps.ledger.write(records);
@@ -144,7 +180,10 @@ export class PrFlowCollector {
         chatId: pr.chatId ?? null,
         startedAt: start?.startedAt ?? null,
         editedAt: start?.editedAt ?? null,
-        committedAt: gh?.committedAt ?? null,
+        // Written before this work began (see `findWork`), so it says nothing
+        // about when editing ended.
+        committedAt:
+          gh?.committedAt && gh.committedAt >= (start?.startedAt ?? 0) ? gh.committedAt : null,
         openedAt: gh?.openedAt ?? null,
         reviewedAt: gh ? firstReview(pr, gh) : null,
         readyAt: gh?.readyAt ?? null,
@@ -166,7 +205,7 @@ export class PrFlowCollector {
       if (!ref.repo) continue;
       const pr = await this.deps.store.getPrRecord(prRecordKey(ref.repo, ref.number));
       const openedAt = Date.parse(pr?.createdAt ?? "");
-      if (pr && openedAt > 0) flow.set(pr.key, { key: pr.key, branch: pr.branch, openedAt, committedAt: null });
+      if (pr && openedAt > 0) flow.set(pr.key, { key: pr.key, branch: pr.branch, openedAt });
     }
     for (const pr of prs) {
       const gh = found.get(pr.number)!;
@@ -174,7 +213,6 @@ export class PrFlowCollector {
         key: pr.key,
         branch: pr.branch,
         openedAt: gh.openedAt,
-        committedAt: gh.committedAt,
       });
     }
     return workStarts(await readFlowRows(path), [...flow.values()]);
@@ -192,6 +230,6 @@ function firstReview(pr: PrRecord, gh: GithubMilestones): number | null {
     gh.reviewedAt,
     agent?.postedAt ?? null,
     ...(agent?.pastRounds ?? []).map((r) => r.postedAt),
-  ].filter((t): t is number => t !== null);
+  ].filter((t): t is number => t !== null && t <= gh.mergedAt);
   return times.length ? Math.min(...times) : null;
 }

@@ -22,9 +22,7 @@ const cut = (min: number, branch: string) =>
   tool(min, "mcp__dispatch-workspace__worktree", { action: "create", branch });
 const edit = (min: number, dir: string) => tool(min, "Edit", { file_path: `C:\\w\\${dir}\\a.ts` });
 const transcript = (rows: object[]) => Buffer.from(rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-const pr = (branch: string, opened: number, committed: number | null = null): FlowPr => ({
-  key: branch, branch, openedAt: at(opened), committedAt: committed === null ? null : at(committed),
-});
+const pr = (branch: string, opened: number): FlowPr => ({ key: branch, branch, openedAt: at(opened) });
 const starts = async (rows: object[], prs: FlowPr[]) => {
   const found = await workStarts(await flowRows(transcript(rows)), prs);
   return Object.fromEntries(
@@ -40,7 +38,7 @@ describe("work starts", () => {
     expect(
       await starts(
         [user(0), tool(1, "Read"), tool(2, "Write", { file_path: "C:\\Temp\\notes.md" }), cut(5, "feat/one"), edit(9, "feat-one")],
-        [pr("feat/one", 20, 15)],
+        [pr("feat/one", 20)],
       ),
     ).toEqual({ "feat/one": [0, 9] });
   });
@@ -73,6 +71,23 @@ describe("work starts", () => {
     expect(
       await starts([user(0), cut(2, "fix/a-thing-2"), edit(3, "fix-a-thing-2"), cut(8, "fix/a-thing"), edit(9, "fix-a-thing")], [pr("fix/a-thing", 20)]),
     ).toEqual({ "fix/a-thing": [0, 9] });
+  });
+
+  it("takes a worktree's name from create_pr, but never a plain folder's", async () => {
+    const rows = (cwd: string) => [
+      user(0), tool(1, "Edit", { file_path: "C:\\p\\myrepo\\client\\a.ts" }), user(600),
+      cut(601, "feat/two"), edit(605, "feat-two"), tool(619, "mcp__dispatch-github__create_pr", { cwd }),
+    ];
+    for (const cwd of ["C:\\p\\myrepo", "C:\\w\\.worktrees\\myrepo\\feat-two\\packages\\client"]) {
+      expect(await starts(rows(cwd), [pr("feat/two", 620)])).toEqual({ "feat/two": [600, 605] });
+    }
+    // Named differently from its branch.
+    expect(
+      await starts(
+        [user(0), edit(3, "odd-name"), tool(19, "mcp__dispatch-github__create_pr", { cwd: "/r/.claude/worktrees/odd-name" })],
+        [pr("feat/two", 20)],
+      ),
+    ).toEqual({ "feat/two": [0, 3] });
   });
 
   it("counts a file written from a shell as an edit", async () => {
@@ -129,6 +144,12 @@ describe("GitHub milestones", () => {
     expect(got.get(7)).toEqual({
       openedAt: at(20), mergedAt: at(60), committedAt: at(18), reviewedAt: at(30), readyAt: at(42),
     });
+  });
+
+  it("does not count a review that came after the merge", async () => {
+    const late = { ...RAW, reviews: { nodes: [{ author: { login: "reviewer" }, submittedAt: iso(61) }] } };
+    const got = await fetchMilestones(answering({ data: { repository: { p7: late } } }), "o/r", [7]);
+    expect(got.get(7)?.reviewedAt).toBeNull();
   });
 
   it("remembers a missing PR but not one GitHub failed to answer for", async () => {
@@ -199,7 +220,7 @@ describe("ledger and collector", () => {
     await writeFile(path, transcript([user(0), cut(5, "feat/one"), edit(9, "feat-one")]));
     expect(ledger.unmeasured()).toEqual(["o/r#7"]);
 
-    const make = (answer: FlowAnswer | null) =>
+    const make = (graphql: () => Promise<FlowAnswer | null>) =>
       new PrFlowCollector({
         store: {
           getPrRecord: async () => record,
@@ -208,13 +229,31 @@ describe("ledger and collector", () => {
         },
         bus: { subscribe: () => () => {} },
         ledger,
-        graphql: answering(answer),
+        graphql,
       });
-    // Unreachable GitHub writes nothing, so the PR is tried again later.
-    expect(await make(null).measure(["o/r#7"])).toBe(0);
-    expect(ledger.unmeasured()).toEqual(["o/r#7"]);
+    // No answer writes nothing and keeps the PR to try again, however it failed.
+    const failures = [answering(null), async () => Promise.reject(new Error("not JSON"))];
+    let answers: () => Promise<FlowAnswer | null> = failures[0]!;
+    const collector = make(() => answers());
+    for (const failure of failures) {
+      answers = failure;
+      expect(await collector.measure(["o/r#7"])).toBe(0);
+      expect(collector.unansweredCount).toBe(1);
+      expect(ledger.unmeasured()).toEqual(["o/r#7"]);
+    }
 
-    expect(await make({ data: { repository: { p7: RAW } } }).measure(["o/r#7"])).toBe(1);
+    // A first commit written long before this work says nothing about the work.
+    const old = { ...RAW, first: { nodes: [{ commit: { authoredDate: iso(-14_400) } }] } };
+    answers = answering({ data: { repository: { p7: old } } });
+    expect(await collector.measure(["o/r#7"])).toBe(1);
+    expect(collector.unansweredCount).toBe(0);
+    expect(ledger.report({}).slowest[0]).toMatchObject({
+      totalMs: 60 * MIN,
+      stages: { explore: 9 * MIN, edit: null, submit: 11 * MIN },
+    });
+
+    answers = answering({ data: { repository: { p7: RAW } } });
+    expect(await collector.measure(["o/r#7"])).toBe(1);
     expect(ledger.unmeasured()).toEqual([]);
     expect(ledger.has("o/r#7")).toBe(true);
     expect(ledger.report({}).slowest[0]).toMatchObject({

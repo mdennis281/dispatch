@@ -317,6 +317,12 @@ export function PrFlowMetrics() {
           come in.
         </p>
       )}
+      {!!report?.unanswered && (
+        <p className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-muted">
+          GitHub gave no answer for {count(report.unanswered)} pull requests, so they are missing
+          here. Dispatch keeps trying.
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <Hero
           label="Median time from start to merge"

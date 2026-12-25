@@ -157,8 +157,11 @@ export interface PrFlowReport {
   slowest: PrFlowRow[];
   /** Projects with a merged PR in the window (ignoring the project filter). */
   projects: { value: string; count: number }[];
-  /** Merged PRs measured so far, and how many the import has yet to reach. */
+  /** Merged PRs measured so far, and how many are still to come. */
   measured: number;
   pending: number;
+  /** PRs GitHub gave no answer for. Not in `pending`: they are retried later,
+   *  and may never be readable (a deleted repo). */
+  unanswered: number;
   oldest: number | null;
 }

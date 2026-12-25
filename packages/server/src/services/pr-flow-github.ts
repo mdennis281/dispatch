@@ -81,7 +81,9 @@ export function githubMilestones(pr: RawPr): GithubMilestones | null {
       (pr.reviews?.nodes ?? [])
         // Replying to a thread posts a review by the PR's own author.
         .filter((r) => r.author?.login !== author && !NOT_REVIEWERS.has(r.author?.login ?? ""))
-        .map((r) => at(r.submittedAt)),
+        .map((r) => at(r.submittedAt))
+        // Nobody waited for a review that came after the merge.
+        .filter((t) => t !== null && t <= mergedAt),
     ),
     readyAt: pushed === null && !checks.length ? null : Math.max(pushed ?? 0, ...checks),
   };

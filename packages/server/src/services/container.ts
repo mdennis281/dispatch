@@ -100,6 +100,7 @@ import { wireWorktrees } from "./wiring/worktrees.js";
 import { FileIndexService } from "./file-index.js";
 import type { MetricsService } from "./metrics.js";
 import type { MetricsBackfill } from "./metrics-backfill.js";
+import type { PrFlowCollector } from "./pr-flow.js";
 import type { TokenLedger } from "./metrics-tokens.js";
 import type { MetricsReader } from "./metrics-reader.js";
 import type { LimitLedger } from "./limit-ledger.js";
@@ -338,6 +339,8 @@ export interface Services extends ServiceBase {
   scheduleRunner: ScheduleRunner;
   /** The tracked-PR catalog — the Workspace view's third registry. */
   prRegistry: PrRegistry;
+  /** Times merged PRs for Metrics; the route asks it what GitHub would not answer. */
+  prFlowCollector: PrFlowCollector;
   /** Start background wiring (attention, notifier, auto-checkpoint). Bounded. */
   start(): Promise<void>;
   /**
@@ -635,6 +638,7 @@ export function createServices(
     issueWatcher,
     scheduleRunner,
     prRegistry,
+    prFlowCollector,
     restartResume,
     pause,
 

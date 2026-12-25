@@ -24,7 +24,6 @@ export interface FlowPr {
   key: string;
   branch: string;
   openedAt: number;
-  committedAt: number | null;
 }
 
 export interface WorkStart {
@@ -125,7 +124,20 @@ export async function readFlowRows(path: string): Promise<FlowRow[]> {
   return flowRows(await readFile(path));
 }
 
-const lastSegment = (path: string): string => path.split(/[\\/]+/).filter(Boolean).pop() ?? "";
+/**
+ * The worktree directory a path is in, or null when it is not in one.
+ *
+ * Only a worktree's own name identifies a PR. `create_pr` may be given the
+ * project root or a folder inside the worktree, and "client" or the repo's name
+ * is in nearly every call of the chat, so it would match its earliest work.
+ * The two layouts are `.worktrees/<repo>/<name>` and `.claude/worktrees/<name>`.
+ */
+function worktreeName(path: string): string | null {
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  const at = parts.findIndex((p) => p === ".worktrees" || p === "worktrees");
+  if (at === -1) return null;
+  return parts[parts[at] === ".worktrees" ? at + 2 : at + 1] ?? null;
+}
 
 /** Whether `text` names `needle` as a whole — `fix-a` is not in `fix-a-2`. */
 function names(text: string, needle: string): boolean {
@@ -182,9 +194,9 @@ function findWork(rows: readonly FlowRow[], pr: FlowPr): Work {
   const createCall = calls.findLast(
     (r) => r.tool!.endsWith("create_pr") && r.ts >= pr.openedAt - CREATE_LEAD_MS,
   );
-  const cwd = typeof createCall?.input.cwd === "string" ? lastSegment(createCall.input.cwd) : "";
+  const cwd = typeof createCall?.input.cwd === "string" ? worktreeName(createCall.input.cwd) : null;
   // Names too short to be distinctive ("dev") would match half the transcript.
-  const dirs = [...new Set([cwd, pr.branch.replace(/[\\/]+/g, "-")])].filter((d) => d.length > 3);
+  const dirs = [...new Set([cwd ?? "", pr.branch.replace(/[\\/]+/g, "-")])].filter((d) => d.length > 3);
   const needles = pr.branch.length > 3 ? [...dirs, pr.branch] : dirs;
 
   const touch = calls.find((r) => needles.some((n) => names(r.text, n)));
@@ -196,9 +208,9 @@ function findWork(rows: readonly FlowRow[], pr: FlowPr): Work {
 
   // No trace of the PR: it was attributed to this chat, not made in it.
   if (!touch && !createCall) return { pr, anchor: null, editedAt: null };
-  const instants = [touch?.ts, edit?.ts, createCall?.ts, pr.committedAt].filter(
-    (t): t is number => typeof t === "number",
-  );
+  // Not the first commit: a cherry-picked or stacked one keeps the date it was
+  // first written, which can be days before this chat existed.
+  const instants = [touch?.ts, edit?.ts, createCall?.ts].filter((t): t is number => t !== undefined);
   return { pr, anchor: Math.min(...instants), editedAt: edit?.ts ?? null };
 }
 
