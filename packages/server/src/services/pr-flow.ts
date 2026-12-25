@@ -30,7 +30,7 @@ const RETRY_MAX_MS = 6 * 60 * 60_000;
 
 export interface PrFlowCollectorDeps {
   store: Pick<Store, "getPrRecord" | "chatOrNull" | "chatTranscriptPath">;
-  bus: Pick<EventBus, "subscribe">;
+  bus: Pick<EventBus, "on">;
   ledger: PrFlowLedger;
   graphql: FlowGraphql;
 }
@@ -49,8 +49,8 @@ export class PrFlowCollector {
   constructor(private readonly deps: PrFlowCollectorDeps) {}
 
   start(): void {
-    this.off = this.deps.bus.subscribe((evt) => {
-      if (evt.type !== "pr-record-update" || evt.record.state !== "merged") return;
+    this.off = this.deps.bus.on("pr-record-update", (evt) => {
+      if (evt.record.state !== "merged") return;
       if (this.deps.ledger.has(evt.record.key)) return;
       this.queued.add(evt.record.key);
       this.arm(SETTLE_MS);

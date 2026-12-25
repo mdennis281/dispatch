@@ -284,7 +284,7 @@ describe("ledger and collector", () => {
           chatOrNull: async () => null,
           chatTranscriptPath: () => path,
         },
-        bus: { subscribe: () => () => {} },
+        bus: { on: () => () => {} },
         ledger,
         graphql,
       });
