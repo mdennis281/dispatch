@@ -1,0 +1,226 @@
+## focus the project switcher
+  in the main area:
+    Alpha parent
+  drawer:
+    (none)
+  selected:
+    Alpha parent
+  focus:
+    sidebar: Sidebar fixtureC:/work/sidebar-fixture
+  tooltip:
+    (none)
+  toasts:
+    (none)
+  rows:
+    chat "India unstarted" | 10px | ring faint, messages-square faint, square-terminal faint
+    chat "Echo question" | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    chat "Foxtrot failed" | 10px | dot danger, messages-square faint, square-terminal faint
+    chat "Juliet asked below" | 10px | dot faint, messages-square warn, square-terminal faint
+    spawn "Juliet asker" | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
+    chat "Hotel writes a skill" | 10px | wand-sparkles accent, messages-square faint, square-terminal faint | titles: "Writing a skill"
+    chat "Charlie running" | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    chat "Bravo busy below" | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    spawn "Bravo worker" | 28px | messages-square accent live | fold: chevron-right muted half open | titles: "Bravo worker", "11m 1s of agent time"
+    review "Waiting" | 48px | git-pull-request-arrow info live | titles: "Pull request 103", "1m 1s reviewing"
+    chat "Alpha parent" | 10px | dot faint, messages-square secondary, square-terminal accent-2 | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    chat "Delta landed" | 10px | dot success, messages-square faint, square-terminal faint
+    chat "docs: Golf nightly" | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
+    chat "Kilo with a title that is far too long to fit in a column this narrow" | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    chat "Lima unknown purpose" | 10px | dot success, messages-square faint, square-terminal faint
+  screen:
+    - complementary:
+      - button "Sidebar fixture C:/work/sidebar-fixture"
+      - button "Memory 2"
+      - button "Source Control 3"
+      - button "CI/CD"
+      - button "Files"
+      - button "Metrics"
+      - text: Apps 4
+      - button "main"
+      - text: Game client :4321
+      - button "Current and recent runs"
+      - button "Stop"
+      - text: Metrics exit 1
+      - button "Current and recent runs"
+      - button "Run"
+      - text: Studio SIGKILL
+      - button "Current and recent runs"
+      - button "Run"
+      - text: Docs site
+      - button "Current and recent runs"
+      - button "Run"
+      - text: Chats 23 New
+      - button "India unstarted New · 17h"
+      - button "Chat options"
+      - text: Needs input
+      - button "Echo question Awaiting input · 13h"
+      - button "Chat options"
+      - button "Foxtrot failed Failed · 14h"
+      - button "Chat options"
+      - button "2 chats — needs an answer Juliet asked below Idle · 18h"
+      - button "Show all — 2 chats"
+      - button "Chat options"
+      - button "Juliet asker Awaiting input"
+      - text: Working
+      - button "Hotel writes a skill Queued · 16h"
+      - button "Chat options"
+      - button "1 session process Charlie running Running · 11h · 42s"
+      - button "Chat options"
+      - 'button "1 review of #103 and 3 chats — 2 working Bravo busy below Idle · 6h · 11m 1s"'
+      - 'button "Show all — 1 review of #103 and 3 chats"'
+      - button "Chat options"
+      - 'button "Show all — 1 review of #103"'
+      - button "Bravo worker Running 11m 1s 7h"
+      - button "#103 Waiting 1m 1s 8h"
+      - text: Idle
+      - 'button "4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle 1 background shell, 5 session processes Alpha parent Idle · 1h · 1h 16m"'
+      - button "End 6 processes"
+      - 'button "Show 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat"'
+      - button "Chat options"
+      - button "Delta landed PR done · 12h"
+      - button "Chat options"
+      - 'button "1 background shell docs: Golf nightly Idle · 15h"'
+      - button "End 1 processes"
+      - button "Chat options"
+      - button "Kilo with a title that is far too long to fit in a column this narrow Idle · 2d · 2h"
+      - button "Chat options"
+      - button "Lima unknown purpose Done · 1w"
+      - button "Chat options"
+      - button "3 older chats"
+      - button "New chat"
+      - paragraph: v2026.01.05.00000
+
+## Tab, all the way down
+  
+  button: Memory2
+  button: Source Control3
+  button: CI/CD
+  button: Files
+  button: Metrics
+  button: main
+  button: Current and recent runs
+  button: Stop
+  button: Current and recent runs
+  button: Run
+  button: Current and recent runs
+  button: Run
+  button: Current and recent runs
+  button: Run
+  chat-row: India unstartedNew · 17h
+  button: Chat options  (tray out)
+  chat-row: Echo questionAwaiting input · 13h
+  button: Chat options  (tray out)
+  chat-row: Foxtrot failedFailed · 14h
+  button: Chat options  (tray out)
+  chat-row: 2 chats — needs an answerJuliet asked belowIdle · 18h
+  button: Show all — 2 chats  (tray out)
+  button: Chat options  (tray out)
+  spawn-row: Juliet askerAwaiting input
+  chat-row: Hotel writes a skillQueued · 16h
+  button: Chat options  (tray out)
+  chat-row: 1 session processCharlie runningRunning · 11h · 42s
+  button: Chat options  (tray out)
+  chat-row: 1 review of #103 and 3 chats — 2 workingBravo busy belowIdle · 6h · 11m 1s
+  button: Show all — 1 review of #103 and 3 chats  (tray out)
+  button: Chat options  (tray out)
+  button: Show all — 1 review of #103
+  spawn-row: Bravo workerRunning11m 1s7h
+  review-row: #103Waiting1m 1s8h
+  chat-row: 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle1 background shell, 5 session processesAlpha parentIdle · 1h · 1h 16m
+  button: End 6 processes  (tray out)
+  button: Show 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat  (tray out)
+  button: Chat options  (tray out)
+  chat-row: Delta landedPR done · 12h
+  button: Chat options  (tray out)
+  chat-row: 1 background shelldocs: Golf nightlyIdle · 15h
+  button: End 1 processes  (tray out)
+  button: Chat options  (tray out)
+  chat-row: Kilo with a title that is far too long to fit in a column this narrowIdle · 2d · 2h
+  button: Chat options  (tray out)
+  chat-row: Lima unknown purposeDone · 1w
+  button: Chat options  (tray out)
+  button: 3 older chats
+  button: New chat
+  (out of the sidebar)
+
+## unfold a branch, then Tab on from its row
+  focus:
+    sidebar: 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat 
+  rows:
+    + review "no comments" | 28px | git-pull-request-arrow faint | titles: "Pull request 101"
+    + review "3 comments" | 28px | git-pull-request-arrow faint | titles: "Pull request 101", "1m 35s reviewing"
+    + spawn "fix: Alpha helper" | 28px | messages-square faint | fold: chevron-right muted | titles: "**fix**: Alpha helper", "1h 2m of agent time"
+    + review "Idle" | 28px | git-pull-request-arrow faint | titles: "Reviewing a pull request"
+  screen:
+    -   - 'button "Show 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat"'
+    +   - 'button "Hide 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat" [expanded]'
+    +   - button "#101 no comments 2h"
+    +   - button "#101 3 comments 1m 35s 3h"
+    +   - 'button "Show 1 review of #102"'
+    +   - 'button "fix: Alpha helper Idle 1h 2m 4h"'
+    +   - button "PR Idle 1d"
+
+## Tab, fourteen times
+  
+  button: End 6 processes  (tray out)
+  button: Hide 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat  (tray out)
+  button: Chat options  (tray out)
+  review-row: #101no comments2h
+  review-row: #1013 comments1m 35s3h
+  button: Show 1 review of #102
+  spawn-row: fix: Alpha helperIdle1h 2m4h
+  review-row: PRIdle1d
+  chat-row: Delta landedPR done · 12h
+  button: Chat options  (tray out)
+  chat-row: 1 background shelldocs: Golf nightlyIdle · 15h
+  button: End 1 processes  (tray out)
+  button: Chat options  (tray out)
+  chat-row: Kilo with a title that is far too long to fit in a column this narrowIdle · 2d · 2h
+
+## Enter opens the row that has the focus
+  GET /api/chats/chat_golf/messages?limit=150 -> 200
+  in the main area:
+    docs: Golf nightly
+  selected:
+    docs: Golf nightly
+  focus:
+    elsewhere
+
+## Space does too
+  GET /api/chats/chat_alpha_helper/messages?limit=150 -> 200
+  in the main area:
+    fix: Alpha helper
+  selected:
+    fix: Alpha helper
+  screen:
+    -   - 'button "Hide 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat" [expanded]'
+    +   - button "Show live chats only" [expanded]
+
+## the menu by keyboard
+  focus:
+    sidebar: Chat options
+  tooltip:
+    Chat options
+  rows:
+    - chat "docs: Golf nightly" | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
+    + chat "docs: Golf nightly" | 10px | calendar-clock faint, messages-square faint, square-terminal success | tray out | titles: "Nightly docs"
+  screen:
+    + - menu:
+    +   - button "Rename"
+    +   - button "Regenerate title"
+    +   - button "Copy chat ID"
+    +   - button "Pause chat"
+    +   - button "Running processes (1)…"
+    +   - button "Kill branch processes (1)"
+    +   - button "Delete chat"
+
+## and out again
+  screen:
+    - - menu:
+    -   - button "Rename"
+    -   - button "Regenerate title"
+    -   - button "Copy chat ID"
+    -   - button "Pause chat"
+    -   - button "Running processes (1)…"
+    -   - button "Kill branch processes (1)"
+    -   - button "Delete chat"
