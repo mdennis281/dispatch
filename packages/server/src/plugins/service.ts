@@ -1831,9 +1831,9 @@ export class PluginService implements PluginContributionSource {
       throw new HttpError(404, `no plugin "${id}" is enabled`);
     }
     if (rec.phase === "pending" || rec.phase === "activating") {
-      // Still coming up: the client should retry, not conclude the route is gone.
-      reply.header("retry-after", "2");
-      throw new HttpError(503, `plugin "${id}" is activating`);
+      // Still coming up: the client should retry, not conclude the route is gone. Sent and not
+      // thrown: a thrown 5xx is logged as a fault, with a stack, and this is every start-up.
+      return reply.code(503).header("retry-after", "2").send({ error: `plugin "${id}" is activating` });
     }
     if (rec.phase === "blocked") {
       throw new HttpError(404, `plugin "${id}" is blocked: ${rec.blockedReason ?? "a dependency is missing"}`);

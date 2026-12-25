@@ -11,6 +11,7 @@ import type { FastifyInstance, InjectOptions } from "fastify";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { QuietRegistry } from "../harness/registry.testkit.js";
+import { captureLogs } from "../log.js";
 import { Store } from "../store/index.js";
 
 let dir: string;
@@ -76,6 +77,20 @@ it("says a plugin is still starting, and when to ask again", async () => {
     404 GET future/hello | {"error":"no plugin \\"future\\" is enabled","requestId":"<id>"} | content-type: application/json; charset=utf-8
     404 GET nope/hello | {"error":"no plugin \\"nope\\" is enabled","requestId":"<id>"} | content-type: application/json; charset=utf-8"
   `);
+});
+
+it("does not log a plugin that is still starting as a fault", async () => {
+  const { records, restore } = captureLogs({ level: "debug" });
+  try {
+    await wire("GET up/hello");
+  } finally {
+    restore();
+  }
+  const [line, ...more] = records.filter((r) => r.scope === "http");
+  expect(more).toEqual([]);
+  expect(line).toMatchObject({ msg: "request failed", status: 503 });
+  // A thrown 5xx carries `err`, and its stack points here as if this had crashed.
+  expect(line).not.toHaveProperty("err");
 });
 
 it("says why there is nothing to run once every plugin had its turn", async () => {
