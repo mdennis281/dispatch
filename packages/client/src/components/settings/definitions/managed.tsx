@@ -18,7 +18,10 @@ import { AccountsSection } from "../sections/AccountsSection.js";
 import { GlobalAuthoredSection } from "../sections/GlobalAuthoredSection.js";
 import { TokensBlock } from "../sections/IntegrationsSection.js";
 import { OAuthGrantsBlock } from "../sections/OAuthGrantsBlock.js";
-import { PermissionsSection } from "../sections/PermissionsSection.js";
+import { CheckTool } from "../permissions/CheckTool.js";
+import { HowItWorks } from "../permissions/HowItWorks.js";
+import { ModesList } from "../permissions/ModesList.js";
+import { NeverAskList } from "../permissions/NeverAskList.js";
 import { PluginsSection } from "../sections/PluginsSection.js";
 import { LogsSection } from "../sections/LogsSection.js";
 import { SshKeysSection } from "../sections/SshKeysSection.js";
@@ -29,17 +32,39 @@ export const permissionsSettings = (): SectionSettings => ({
   section: "permissions",
   groups: [
     group(undefined, [
-      // Saves on every change rather than through the draft: the permission
-      // card's "Always allow" appends to this same list from any chat at any
-      // moment, so a draft loaded before that click and saved after it would
-      // silently put the prompt back.
+      custom({
+        id: "permissions.how",
+        label: "What happens when an agent uses a tool",
+        description: "Three questions, in this order.",
+        keywords: "explain permission permissions blocked ask card order why did it ask",
+        viewerEditable: true,
+        Component: HowItWorks,
+      }),
+      custom({
+        id: "permissions.check",
+        label: "Check a tool",
+        description: "Pick a mode and a tool to see what would happen, and which rule decides.",
+        keywords: "why did it ask why didn't it ask test permission bash shell mcp blocked refused",
+        viewerEditable: true,
+        Component: CheckTool,
+      }),
+      custom({
+        id: "permissions.modes",
+        label: "Modes",
+        description: "A mode controls two things: which tools an agent can use at all, and when it asks you first.",
+        keywords:
+          "mode permission level plan auto edit bypass yolo don't ask accept edits block blocked disallowed allowed tools only restrict restriction create new delete copy mcp server servers turn off project",
+        // To look: the editor locks itself for a viewer, and says why.
+        viewerEditable: true,
+        Component: ModesList,
+      }),
       custom({
         id: "permissions.autoAllowTools",
-        label: "Tools that never ask",
-        description: "Tools every chat may use without a permission card.",
+        label: "Never ask, in every chat",
+        description: "Tools that run without a card in any mode that would have asked. What a mode has turned off stays off.",
         keywords: "allow always auto-allow approve prompt bash shell mcp tool permission",
         scope: "instant",
-        Component: PermissionsSection,
+        Component: NeverAskList,
       }),
     ]),
   ],

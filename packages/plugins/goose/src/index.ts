@@ -88,11 +88,11 @@ export const ACP_CAPABILITIES: HarnessCapabilities = {
   // The permission request BLOCKS the agent until answered, so a host-side
   // veto really does stop the call before it runs.
   preToolGuard: true,
-  // FALSE, and this is the one runtime where it matters. A permission request
-  // carries no extension/server — only a title like `worktree · …` — so the
-  // most this adapter can recover is `worktree`, never
-  // `mcp__dispatch-workspace__worktree`. Shells and edits are named the same
-  // everywhere and ARE guarded; the namespaced half of any denylist is not.
+  // Out of date, and kept on purpose. A permission request's only name is its
+  // title, `dispatch-workspace: worktree · …`, and since #559 the adapter turns
+  // that back into the full name, so a block on one MCP tool does hold here (run
+  // against goose 1.51.0). But this flag also keeps Global mode off goose, and
+  // letting it on is a decision of its own.
   guardsMcpToolNames: false,
   // `mcpCapabilities.http` is what lets Dispatch's own tools be served from
   // services/mcp/manager-http.ts — the same bridge the Codex adapter uses.

@@ -12,6 +12,7 @@ import {
   GLOBAL_MODE,
   enforceGlobalPosture,
   isProtectedMode,
+  isServerAllowed,
   isToolAllowed,
   GLOBAL_MODE_DISALLOWED_TOOLS,
   GLOBAL_MODE_ID,
@@ -200,6 +201,47 @@ describe("a mode's tool policy", () => {
     expect(isToolAllowed("Read", { allowedTools: [] })).toBe(false);
     expect(isToolAllowed("Read", { allowedTools: ["Read"] })).toBe(true);
     expect(isToolAllowed("Write", { allowedTools: ["Read"] })).toBe(false);
+  });
+
+  it("takes a whole MCP server, including tools it adds later, and nothing beside it", () => {
+    for (const entry of ["mcp__pve", "mcp__pve__*"]) {
+      expect(isToolAllowed("mcp__pve__anything_new", { disallowedTools: [entry] })).toBe(false);
+      expect(isToolAllowed("mcp__pve__anything_new", { allowedTools: [entry] })).toBe(true);
+      expect(isToolAllowed("mcp__pve2__guests", { disallowedTools: [entry] })).toBe(true);
+      expect(isToolAllowed("mcp__pve2__guests", { allowedTools: [entry] })).toBe(false);
+    }
+    // One tool of an allowed server can still be refused.
+    expect(isToolAllowed("mcp__pve__delete", { allowedTools: ["mcp__pve"], disallowedTools: ["mcp__pve__delete"] })).toBe(false);
+  });
+
+  // Claude is given the same list and honours these, so Dispatch has to agree.
+  it("takes any pattern as a block, and none as permission", () => {
+    const blocks = (entry: string) => ["Bash", "mcp__pve__delete", "mcp__pve__guests", "mcp__other__delete"].filter((t) => !isToolAllowed(t, { disallowedTools: [entry] }));
+    expect(blocks("*")).toHaveLength(4);
+    expect(blocks("mcp__*")).toEqual(["mcp__pve__delete", "mcp__pve__guests", "mcp__other__delete"]);
+    expect(blocks("mcp__pve__del*")).toEqual(["mcp__pve__delete"]);
+    expect(blocks("mcp__*__delete")).toEqual(["mcp__pve__delete", "mcp__other__delete"]);
+    expect(blocks("Ba*")).toEqual(["Bash"]);
+    // Nothing in an entry but the star is special.
+    expect(blocks("B.sh")).toEqual([]);
+    expect(blocks("mcp__pve__(delete|guests)*")).toEqual([]);
+    // Some uses only. Dispatch can't tell which, so it must not claim the whole tool.
+    expect(blocks("Bash(rm:*)")).toEqual([]);
+    for (const entry of ["*", "mcp__*", "Ba*", "Bash(ls)"]) expect(isToolAllowed("Bash", { allowedTools: [entry] })).toBe(false);
+  });
+
+  it("knows which MCP servers a chat has any use for", () => {
+    expect(isServerAllowed("pve", {})).toBe(true);
+    expect(isServerAllowed("my.pve", { disallowedTools: ["mcp__my.pve"] })).toBe(false);
+    expect(isServerAllowed("my.pve", { allowedTools: ["mcp__my.pve__guests"] })).toBe(true);
+    expect(isServerAllowed("my.pve", { allowedTools: ["mcp__my.pve"] })).toBe(true);
+    expect(isServerAllowed("pve", { disallowedTools: ["mcp__pve"] })).toBe(false);
+    expect(isServerAllowed("pve", { disallowedTools: ["mcp__pve__delete"] })).toBe(true);
+    expect(isServerAllowed("pve", { disallowedTools: ["mcp__*"] })).toBe(false);
+    expect(isServerAllowed("pve", { disallowedTools: ["mcp__pve__del*", "mcp__*__delete"] })).toBe(true);
+    expect(isServerAllowed("pve", { allowedTools: ["Read"] })).toBe(false);
+    expect(isServerAllowed("pve", { allowedTools: ["mcp__pve__guests"] })).toBe(true);
+    expect(isServerAllowed("pve", { allowedTools: ["mcp__pve"], disallowedTools: ["mcp__pve__*"] })).toBe(false);
   });
 
   it("lets the denylist win over the allowlist", () => {

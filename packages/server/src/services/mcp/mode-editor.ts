@@ -31,7 +31,7 @@
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { isScalar, isSeq, parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
 import { loadManifest, type ProjectPaths } from "@dispatch/cli/core";
 import {
   migrateToolList,
@@ -40,6 +40,7 @@ import {
   DEFAULT_MODES_DIR,
   PermissionModeSchema,
   type ModeConfig,
+  type ModePatch,
   type PermissionMode,
 } from "@dispatch/shared";
 import { slugifyConfigName } from "../project-config.js";
@@ -233,8 +234,14 @@ export function createModeEditor(deps: ModeEditorDeps): ManagerMcpModes {
         // id is a `duplicate mode id` config error on every reload, with the
         // alphabetical loser silently ignored.
         const yml = join(dir, `${id}.yml`);
-        const path = existsSync(yml) && !existsSync(join(dir, `${id}.yaml`)) ? yml : join(dir, `${id}.yaml`);
-        if (path !== yml && existsSync(yml)) await rm(yml, { force: true });
+        // The id comes from the `name:` inside, so a mode's file can be called
+        // anything. Writing `<id>.yaml` beside a hand-named one is the same two
+        // files for one id, and which one is enforced is then alphabetical. And
+        // an `<id>.yaml` can be some OTHER mode's: writing there erased it, and
+        // chats on it went on with nothing blocked.
+        const own = await modeFilesFor(dir, id);
+        const path = own[0] ?? freeModeFile(dir, id);
+        if (path !== yml && own.includes(yml)) await rm(yml, { force: true });
         // Key order is the order a human reads the file in: what it's called,
         // when to use it, what it permits, then the overlay.
         const doc: Record<string, unknown> = { name };
@@ -278,14 +285,12 @@ export function createModeEditor(deps: ModeEditorDeps): ManagerMcpModes {
         if (!configPaths) throw new Error("this session has no project to delete a mode from");
         const dir = await modesDir(configPaths);
         // Either extension: the loader accepts both, so a hand-authored `.yml`
-        // is a real mode this must be able to remove.
-        let removed = false;
-        for (const path of [join(dir, `${id}.yaml`), join(dir, `${id}.yml`)]) {
-          if (!existsSync(path)) continue;
-          await rm(path, { force: true });
-          removed = true;
-        }
-        return removed;
+        // is a real mode this must be able to remove. And whatever file holds
+        // the id, which need not be named after it.
+        const own = await modeFilesFor(dir, id);
+        const byName = [join(dir, `${id}.yaml`), join(dir, `${id}.yml`)];
+        for (const path of own.filter((p, i) => i === 0 || byName.includes(p))) await rm(path, { force: true });
+        return own.length > 0;
       }
       const existing = await store.getMode(id).catch(readFault("mode", { modeId: id }));
       if (!existing || existing.scope === "project") return false;
@@ -311,11 +316,91 @@ function fromStore(m: ModeConfig): ModeRecord {
   };
 }
 
+/** The file the loader takes this id from, or undefined. */
+async function modeFile(dir: string, id: string): Promise<string | undefined> {
+  return (await readModesDir(dir)).find((m) => m.id === id)?.path;
+}
+
+/**
+ * Every file that is this id's, the one the loader takes first. Includes files
+ * the loader skips (a typo in `permissionMode`), which are still someone's
+ * rules. One that can't be parsed says nothing, so it goes by its filename.
+ */
+async function modeFilesFor(dir: string, id: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const file of await yamlFiles(dir)) {
+    let name: unknown;
+    try {
+      name = (parseYaml(await readFile(join(dir, file), "utf8")) as Record<string, unknown> | null)?.name;
+    } catch {
+      /* by its filename */
+    }
+    if (slugifyConfigName(typeof name === "string" && name.trim() ? name : file.replace(/\.ya?ml$/i, "")) === id) {
+      out.push(join(dir, file));
+    }
+  }
+  const loaded = await modeFile(dir, id);
+  return loaded ? [loaded, ...out.filter((p) => p !== loaded)] : out;
+}
+
+/** {@link modeFilesFor} for a project's config: whether an id is free to create. */
+export async function projectModeFiles(paths: ProjectPaths, id: string): Promise<string[]> {
+  return modeFilesFor(await modesDir(paths), id);
+}
+
+function freeModeFile(dir: string, id: string): string {
+  let path = join(dir, `${id}.yaml`);
+  for (let n = 2; existsSync(path); n++) path = join(dir, `${id}-${n}.yaml`);
+  return path;
+}
+
+/**
+ * Change some fields of one project mode, in place. False when there is no such
+ * mode.
+ *
+ * Not `write`, which replaces the file: a person's edit to one list has no
+ * business dropping the comments explaining the others, or a key this version
+ * doesn't know. Only what the patch names is touched, and within a list only
+ * the entries that came or went.
+ */
+export async function updateModeFile(paths: ProjectPaths, id: string, patch: ModePatch): Promise<boolean> {
+  const path = await modeFile(await modesDir(paths), id);
+  if (!path) return false;
+  const raw = await readFile(path, "utf8");
+  const doc = parseDocument(raw.replace(/\r\n/g, "\n"));
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    const current = doc.get(key, true);
+    if (value === null) doc.delete(key);
+    else if (Array.isArray(value) && isSeq(current) && value.length > 0) {
+      const nameOf = (item: unknown) => String(isScalar(item) ? item.value : item);
+      current.items = current.items.filter((item) => value.includes(nameOf(item)));
+      const kept = current.items.map(nameOf);
+      for (const tool of value) if (!kept.includes(tool)) current.items.push(doc.createNode(tool));
+    } else doc.set(key, value);
+  }
+  const text = doc.toString({ lineWidth: 0 });
+  await writeFile(path, raw.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text, "utf8");
+  return true;
+}
+
 /** `<configDir>/<modes:>` — honouring the manifest's dir override. */
 async function modesDir(paths: ProjectPaths): Promise<string> {
   const loaded = await loadManifest(paths);
   const v = loaded.doc.get("modes");
   return join(paths.configDir, typeof v === "string" && v.trim() ? v.trim() : DEFAULT_MODES_DIR);
+}
+
+async function yamlFiles(dir: string): Promise<string[]> {
+  if (!existsSync(dir)) return [];
+  try {
+    return (await readdir(dir, { withFileTypes: true }))
+      .filter((e) => e.isFile() && /\.ya?ml$/i.test(e.name))
+      .map((e) => e.name)
+      .sort();
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -325,19 +410,9 @@ async function modesDir(paths: ProjectPaths): Promise<string> {
  * project's config-errors list. Here a bad file is one fewer mode.
  */
 export async function readModesDir(dir: string): Promise<ModeRecord[]> {
-  if (!existsSync(dir)) return [];
-  let files: string[];
-  try {
-    files = (await readdir(dir, { withFileTypes: true }))
-      .filter((e) => e.isFile() && /\.ya?ml$/i.test(e.name))
-      .map((e) => e.name)
-      .sort();
-  } catch {
-    return [];
-  }
   const out: ModeRecord[] = [];
   const seen = new Set<string>();
-  for (const file of files) {
+  for (const file of await yamlFiles(dir)) {
     try {
       const data = (parseYaml(await readFile(join(dir, file), "utf8")) ?? {}) as Record<
         string,

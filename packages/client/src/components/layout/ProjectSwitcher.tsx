@@ -553,7 +553,7 @@ function SwitcherMenu({
             onManageConfig();
           }}
         >
-          Agents &amp; modes…
+          Agents…
         </MenuItem>
       </div>
     </>

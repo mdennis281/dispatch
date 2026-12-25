@@ -219,6 +219,20 @@ describe("ClaudeSession parity with the broker's direct loop", () => {
     await s.dispose();
   });
 
+  it("names a mode's MCP tools the way the runtime does in a call", async () => {
+    const { fn, q } = fakeQuery();
+    const s = new ClaudeSession({
+      spec: { ...SPEC, allowedTools: ["Read", "mcp__my.server"], disallowedTools: ["mcp__my.server__delete", "Bash(git push:*)"] },
+      query: fn,
+      genId: () => "g",
+    });
+    s.send({ text: "go" });
+    await settle();
+    expect(q().options.allowedTools).toEqual(["Read", "mcp__my_server"]);
+    expect(q().options.disallowedTools).toEqual(["mcp__my_server__delete", "Bash(git push:*)"]);
+    await s.dispose();
+  });
+
   it("changes effort live through the flag settings first", async () => {
     const { fn, q } = fakeQuery();
     const s = new ClaudeSession({ spec: SPEC, query: fn, genId: () => "g" });

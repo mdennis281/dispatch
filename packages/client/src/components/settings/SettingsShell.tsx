@@ -113,12 +113,15 @@ export function SettingsShell<Id extends string>({
   useEffect(() => {
     if (compact) setShowIndex(true);
   }, [compact]);
+  const [query, setQuery] = useState("");
   // After the effect above, which also runs on arrival and would put the index back.
+  // A live search goes too: it shows its matches in place of the page being opened.
   useEffect(() => {
-    if (landing) setShowIndex(false);
+    if (!landing) return;
+    setShowIndex(false);
+    setQuery("");
   }, [landing]);
 
-  const [query, setQuery] = useState("");
   const searching = !!search && query.trim() !== "";
   const hits = useMemo(() => (search && query.trim() ? search.hits(query) : null), [search, query]);
   const shown = useMemo(() => {

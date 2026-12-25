@@ -80,7 +80,8 @@ export interface BrokerProjectConfig {
   /** A config-sourced agent by id, or null when none is authored. */
   getAgent(id: string): AgentConfig | null;
   /** A config-sourced mode by id (mapped to the store shape), or null. */
-  getMode(id: string): ModeConfig | null;
+  /** `only` names one project; without it, the first match across all of them. */
+  getMode(id: string, only?: string): ModeConfig | null;
   /** A project's whole loaded config, for the `config_*` tools' project-scope
    *  listing (which needs `instructions` + `skills` + the resolved dirs together).
    *  Optional so older fakes stay valid — absent just means an empty listing. */

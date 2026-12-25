@@ -46,7 +46,7 @@ import type {
   HarnessSessionSpec,
 } from "@dispatch/shared";
 import { HarnessEventQueue } from "@dispatch/shared";
-import { catchToolGuard, compactCommand } from "@dispatch/shared";
+import { catchToolGuard, compactCommand, runtimeToolRule } from "@dispatch/shared";
 import { claudeCompactWindow } from "./compact.js";
 import { ClaudeStreamDecoder, QUESTION_TOOL } from "./stream.js";
 
@@ -575,9 +575,9 @@ export class ClaudeSession implements HarnessSession {
     // tool out of the catalogue entirely; `toolGuard` above is what enforces it.
     // `!== undefined`, not `.length` — see the broker's `stampModeGate`: a
     // defined-but-empty allowlist permits nothing and must survive the trip.
-    if (this.spec.allowedTools !== undefined) options.allowedTools = this.spec.allowedTools;
+    if (this.spec.allowedTools !== undefined) options.allowedTools = this.spec.allowedTools.map(runtimeToolRule);
     if (this.spec.disallowedTools !== undefined) {
-      options.disallowedTools = this.spec.disallowedTools;
+      options.disallowedTools = this.spec.disallowedTools.map(runtimeToolRule);
     }
 
     return options;

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { levelElsewhere, PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS } from "@dispatch/shared";
 import {
   toAcpMode,
   pickPermissionOption,
@@ -254,4 +255,26 @@ describe("gooseAutoCompactThreshold", () => {
     expect(gooseAutoCompactThreshold(16_384, 32_768, false)).toBe("0");
     expect(gooseAutoCompactThreshold(undefined, undefined, false)).toBe("0");
   });
+});
+
+// As in the Codex plugin: the Permissions page's words, held to this mapping.
+it("does what the Permissions page says each level does on goose", () => {
+  const says = (level: keyof typeof PERMISSION_LEVELS) => PERMISSION_LEVELS[level].elsewhere.goose;
+  for (const level of ["default", "acceptEdits", "auto"] as const) {
+    expect(says(level)).toMatch(/judges sensitive/);
+    expect(toAcpMode(level)).toBe("smart_approve");
+  }
+  expect(says("plan")).toMatch(/only chat/);
+  expect(toAcpMode("plan")).toBe("chat");
+  // The one level that means the reverse of what it does on Claude.
+  expect(says("dontAsk")).toMatch(/opposite: it runs everything without asking/);
+  expect(says("bypassPermissions")).toBeUndefined();
+  for (const level of ["dontAsk", "bypassPermissions"] as const) expect(toAcpMode(level)).toBe("auto");
+});
+
+it("asks about every call in a mode that limits tools, as the Permissions page says", () => {
+  for (const level of PERMISSION_LEVEL_ORDER) for (const lists of [{ allowedTools: [] }, { disallowedTools: ["Bash"] }]) {
+    expect([level, /every call/.test(levelElsewhere(level, lists).goose ?? "")]).toEqual([level, toAcpMode(level, true) === "approve"]);
+  }
+  expect(levelElsewhere("default", { disallowedTools: [] })).toEqual(PERMISSION_LEVELS.default.elsewhere);
 });

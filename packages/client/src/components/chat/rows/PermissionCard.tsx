@@ -23,7 +23,9 @@ import { cn } from "../../../lib/cn.js";
 import { safeJson } from "../../../lib/format.js";
 import { actions } from "../../../lib/actions.js";
 import { attentionCardId } from "../../attention/focus.js";
+import { useChatPosture } from "../../../lib/chatPosture.js";
 import { useChats } from "../../../stores/chats.js";
+import { openPermissions } from "../../../stores/permissions.js";
 import { rowHarnessLabel } from "../../../lib/harness.js";
 import { ReadOnlyDisabled } from "../../ui/ReadOnly.js";
 
@@ -51,6 +53,8 @@ function parseDraft(draft: string): Record<string, unknown> | null {
 /** A permission decision card — the key "needs input" surface, inline in chat. */
 export function PermissionCard({ row }: PermissionCardProps) {
   const provider = rowHarnessLabel(row.harness, useChats((s) => s.byId[row.chatId]?.harness));
+  const modeId = useChatPosture(row.chatId).modeId.effective;
+  const projectId = useChats((s) => s.byId[row.chatId]?.projectId);
   // Hooks first (unconditionally) — the AskUserQuestion branch below returns early.
   const [refine, setRefine] = useState(false);
   const [draft, setDraft] = useState("");
@@ -247,6 +251,13 @@ export function PermissionCard({ row }: PermissionCardProps) {
             </Button>
           </div>
           </ReadOnlyDisabled>
+        )}
+        {pending && (
+          <div className="border-t border-line-soft px-2 py-1">
+            <Button variant="link" onClick={() => openPermissions({ kind: "check", modeId, projectId, tool: row.toolName })}>
+              Why am I being asked?
+            </Button>
+          </div>
         )}
 
         {!pending && row.message && (

@@ -15,6 +15,7 @@ import {
   type McpServerConfig,
   type Project,
   type SentContextMcpServer,
+  isServerAllowed,
 } from "@dispatch/shared";
 import { logger } from "../../log.js";
 import { mergeDeclaredMcpServers, selectPluginMcpServers } from "../../plugins/contributions.js";
@@ -57,6 +58,17 @@ export interface SessionMcp {
   takeoverServers: BrowserMcpServer[];
   /** The servers running on another machine. */
   placed: PlacedMcpServer[];
+}
+
+/**
+ * The servers this chat's mode leaves it any use for. The rest are never handed
+ * over, at start or on a refresh, so they aren't spawned or described either.
+ * Switching to a mode with other tool rules restarts the runtime, which brings
+ * them back.
+ */
+export function serversForMode<T>(session: Pick<LiveSession, "allowedTools" | "deniedTools">, servers: Record<string, T>): Record<string, T> {
+  const policy = { allowedTools: session.allowedTools, disallowedTools: session.deniedTools };
+  return Object.fromEntries(Object.entries(servers).filter(([name]) => isServerAllowed(name, policy)));
 }
 
 /** Also stamps `session.contextWindow`, when the provider can say what it will serve. */
@@ -165,7 +177,7 @@ export async function assembleMcpServers(input: SessionMcpInput): Promise<Sessio
   const bundledMcp = new Set(Object.keys(browserMcp).filter((n) => mergedMcp[n] === browserMcp[n]));
   const pluginMcp = new Set(Object.keys(pluginServers).filter((n) => mergedMcp[n] === pluginServers[n]));
   const declaredMcp = expandSecretsInMcpServers(
-    applyMcpEnablement(mergedMcp, mcpEnablement),
+    serversForMode(session, applyMcpEnablement(mergedMcp, mcpEnablement)),
     // Filled in HERE, at the hand-off to the runtime, and nowhere upstream:
     // the config and project record carry the placeholder because they are
     // persisted and broadcast.

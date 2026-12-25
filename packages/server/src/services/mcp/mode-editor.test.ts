@@ -138,6 +138,18 @@ describe("mode-editor", () => {
     expect((await readModesDir(dir)).map((m) => [m.id, m.permissionMode])).toEqual([["audit", "auto"]]);
   });
 
+  it("gives a new mode a free file when its own name is taken by another mode's", async () => {
+    const editor = createModeEditor({ store: fakeStore(), configPaths: resolveProjectPaths(root), builtin: BUILTIN });
+    const dir = join(root, ".dispatch", "modes");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "audit.yaml"), "name: Strict audit\npermissionMode: plan\ndisallowedTools: [Bash]\n", "utf8");
+    await editor.write({ scope: "project", name: "Audit", permissionMode: "auto" });
+    const ids = async () => (await readModesDir(dir)).map((m) => [m.id, m.disallowedTools]).sort();
+    expect(await ids()).toEqual([["audit", undefined], ["strict-audit", ["Bash"]]]);
+    expect(await editor.remove("audit", "project")).toBe(true);
+    expect(await ids()).toEqual([["strict-audit", ["Bash"]]]);
+  });
+
   it("readModesDir skips a file with no usable posture rather than failing the listing", async () => {
     const dir = join(root, "modes");
     await mkdir(dir);

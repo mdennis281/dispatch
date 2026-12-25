@@ -18,6 +18,8 @@
 import { Container, Cpu, MessagesSquare, Monitor, TerminalSquare, Unplug } from "lucide-react";
 import {
   listProviders,
+  modesForProject,
+  permissionLevelLabel,
   projectHarnessOf,
   providerFor,
   resolveChatPosture,
@@ -54,11 +56,13 @@ import { LayeredField } from "./LayeredField.js";
 import { TerminalLocationsPicker, offerTerminalLocations } from "./TerminalLocationsPicker.js";
 
 export function ChatDefaultsSection({
+  projectId,
   value,
   onChange,
   hasDir,
   disabled,
 }: {
+  projectId: string;
   value: ChatDefaultsDraft;
   onChange: (next: ChatDefaultsDraft) => void;
   /** False when the project has no config dir — nothing here can be saved. */
@@ -67,7 +71,7 @@ export function ChatDefaultsSection({
 }) {
   const app = useSettings((s) => s.app);
   const terminalBackends = useTerminals((s) => s.backends);
-  const modes = useProjects((s) => s.modes);
+  const modes = modesForProject(useProjects((s) => s.modes), projectId, value.mode);
   const { harnesses, catalogs } = useProviderCatalogs();
   const off = disabled || !hasDir;
 
@@ -123,7 +127,7 @@ export function ChatDefaultsSection({
   const modeOptions: SelectOption<string>[] = modes.map((m) => ({
     value: m.id,
     label: m.name,
-    hint: m.permissionMode,
+    hint: permissionLevelLabel(m.permissionMode),
   }));
   // A mode the list doesn't carry (a built-in posture like `auto`, or an id
   // from a hand-edited manifest) is still the answer — render it rather than a
@@ -244,12 +248,12 @@ export function ChatDefaultsSection({
 
       <div className="rounded-md border border-line bg-panel-2/40 px-3 py-2.5">
         <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-secondary [&_svg]:size-3.5">
-          <MessagesSquare /> Posture
+          <MessagesSquare /> How chats start
         </div>
         <div className="space-y-3">
           <LayeredField
             label="Mode"
-            description="The mode and permission posture a new chat opens in."
+            description="The mode a new chat opens in. It decides what the agent may do and when it asks."
             pinned={value.mode !== undefined}
             source={layerOf(posture.modeId.source)}
             inheritedLabel={modeLabel(modes, beneath.modeId.effective)}

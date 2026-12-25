@@ -33,6 +33,7 @@
  * Dispatch's modes use for the opposite one collided, which is why this field
  * is called something else.
  */
+import { mcpSpelling } from "./mcp-spelling.js";
 
 /**
  * Prompt-free out of the box: Dispatch's own tools that only READ, plus the
@@ -116,6 +117,7 @@ export const NEVER_AUTO_ALLOW: readonly string[] = ["AskUserQuestion", "ExitPlan
 export const PLAN_MODE_WRITE_TOOLS: readonly string[] = [
   "Bash",
   "PowerShell",
+  "Monitor",
   "Edit",
   "Write",
   "MultiEdit",
@@ -135,10 +137,11 @@ export const PLAN_MODE_WRITE_TOOLS: readonly string[] = [
 export function autoAllowEntryMatches(entry: string, tool: string): boolean {
   const rule = entry.trim();
   if (!rule) return false;
-  if (rule === tool) return true;
-  if (rule.endsWith("*")) return tool.startsWith(rule.slice(0, -1));
+  const [wanted, called] = tool.startsWith("mcp__") ? [mcpSpelling(rule), mcpSpelling(tool)] : [rule, tool];
+  if (wanted === called) return true;
+  if (wanted.endsWith("*")) return called.startsWith(wanted.slice(0, -1));
   if (rule.startsWith("mcp__") && !rule.slice("mcp__".length).includes("__")) {
-    return tool.startsWith(`${rule}__`);
+    return called.startsWith(`${wanted}__`);
   }
   return false;
 }
@@ -157,12 +160,31 @@ export interface AutoAllowLayers {
   planning?: boolean;
 }
 
+/** Which entry answers for a tool, and on which list. */
+export interface AutoAllowRule {
+  layer: "app" | "mode";
+  /** As written on the list: a name, a `prefix*` or an MCP server. */
+  entry: string;
+}
+
+/**
+ * The entry that lets this tool run without a prompt, or null when none does.
+ * {@link isAutoAllowed} is this function's yes/no, so the Permissions page's
+ * "check a tool" names the rule the broker actually applied.
+ */
+export function autoAllowRule(tool: string, layers: AutoAllowLayers): AutoAllowRule | null {
+  if (NEVER_AUTO_ALLOW.includes(tool)) return null;
+  if (layers.planning && PLAN_MODE_WRITE_TOOLS.includes(tool)) return null;
+  const covers = (entry: string) => autoAllowEntryMatches(entry, tool);
+  const app = appAutoAllowTools(layers.app).find(covers);
+  if (app !== undefined) return { layer: "app", entry: app };
+  const mode = layers.mode?.find(covers);
+  return mode === undefined ? null : { layer: "mode", entry: mode };
+}
+
 /** May this tool run without a prompt? */
 export function isAutoAllowed(tool: string, layers: AutoAllowLayers): boolean {
-  if (NEVER_AUTO_ALLOW.includes(tool)) return false;
-  if (layers.planning && PLAN_MODE_WRITE_TOOLS.includes(tool)) return false;
-  const entries = [...appAutoAllowTools(layers.app), ...(layers.mode ?? [])];
-  return entries.some((entry) => autoAllowEntryMatches(entry, tool));
+  return autoAllowRule(tool, layers) !== null;
 }
 
 /**
@@ -177,6 +199,8 @@ export function isAutoAllowed(tool: string, layers: AutoAllowLayers): boolean {
 export const SHELL_TOOLS: readonly string[] = [
   "Bash",
   "PowerShell",
+  // Named for the watching, but what it watches is a shell command it runs.
+  "Monitor",
   "mcp__dispatch-workspace__terminal",
 ];
 

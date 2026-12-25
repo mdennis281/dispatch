@@ -651,6 +651,8 @@ export const PluginInfoSchema = z.object({
   /** Which of `capabilities` came from `optionalCapabilities`, so the details can mark them. */
   optionalCapabilities: z.array(PluginCapabilitySchema).optional(),
   hasServer: z.boolean(),
+  /** The agent tools it has registered right now, by bare name (`pluginToolQualifiedName` makes the full one). */
+  tools: z.array(z.string()).optional(),
   /** The client entry module's URL (`/plugins/<id>/<file>`), when the manifest has one. The SPA imports it as-is. */
   clientUrl: z.string().optional(),
   /** The parsed `settings` JSON Schema, when the manifest names one. */

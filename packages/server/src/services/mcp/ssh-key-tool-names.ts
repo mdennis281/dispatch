@@ -28,5 +28,4 @@ export const sshToolsBound = (ctx: { ssh?: unknown }): Record<SshToolName, boole
   ssh_key_create: Boolean(ctx.ssh),
 });
 
-/** Each call IS its card (which offers "deny"), so no tool-call prompt goes in front of it. */
-export const SSH_SELF_GATED_TOOLS = ["ssh_key_request", "ssh_key_create"] as const;
+export { SSH_SELF_GATED_TOOLS } from "@dispatch/shared";

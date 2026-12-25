@@ -19,6 +19,7 @@ import {
   SlidersHorizontal,
   ScrollText,
 } from "lucide-react";
+import { modesForProject } from "@dispatch/shared";
 import type {
   AgentActivity,
   Chat,
@@ -41,6 +42,7 @@ import { PauseChatMenuItem } from "./PauseChatMenuItem.js";
 import { chatPrRefs, chatWorktreeRefs } from "./chatHeaderRefs.js";
 import { MessageList } from "./MessageList.js";
 import { StreamingTail } from "./StreamingTail.js";
+import { useChatPosture } from "../../lib/chatPosture.js";
 import { clampSelectionToMessage } from "../../lib/transcriptCopy.js";
 import { measurePageAnchor, restoredScrollTop, type PageAnchor } from "./pageAnchor.js";
 import { tracePage } from "../../lib/interactionTrace.js";
@@ -234,7 +236,9 @@ export function ChatView({ chat }: { chat: Chat }) {
   const prSettled = useChats((s) => s.prSettled[chat.id] ?? false);
   const exemptions = useChats((s) => s.exemptions[chat.id] ?? EMPTY_EXEMPTIONS);
   const agents = useProjects((s) => s.agents);
-  const modes = useProjects((s) => s.modes);
+  const allModes = useProjects((s) => s.modes);
+  const modeId = useChatPosture(chat.id).modeId.effective;
+  const modes = useMemo(() => modesForProject(allModes, chat.projectId, modeId), [allModes, chat.projectId, modeId]);
   const worktrees = usePanels((s) => s.worktrees);
   const prs = usePanels((s) => s.prs);
   // The chat's OWN project, not the active one: a chat is bound to the project

@@ -32,6 +32,7 @@
  */
 import type { ModeConfig, Project } from "./domain.js";
 import type { PostureLayers, PostureProject } from "./chat-posture.js";
+import { mcpSpelling } from "./mcp-spelling.js";
 
 /* ----------------------------------------------------------- the pseudo-project */
 
@@ -148,6 +149,7 @@ export const GLOBAL_MODE_DISALLOWED_TOOLS: readonly string[] = [
   // shells — the complete bypass of everything below
   "Bash",
   "PowerShell",
+  "Monitor",
   "mcp__dispatch-workspace__terminal",
   "mcp__dispatch-workspace__run_subapp",
   // `prewarm_mcp` is a shell too, which is not obvious from its name. It runs
@@ -343,14 +345,47 @@ export function buildGlobalProjectIndex(projects: readonly GlobalIndexEntry[]): 
 }
 
 /**
- * Is `tool` denied by this list?
+ * The whole MCP server a tool-list entry names (`mcp__proxmox`, or
+ * `mcp__proxmox__*`), or null when it names one tool.
  *
- * Exact names only — no globbing. A pattern language here would be a second
- * place to get a security rule subtly wrong, and every entry Dispatch needs to
- * deny is a name it already knows in full.
+ * "This mode can't touch that server" has to hold for the tools the server adds
+ * next month, and no list of names can say that.
  */
+export function wholeServerEntry(entry: string): string | null {
+  const name = entry.trim().replace(/__\*$/, "");
+  const server = name.startsWith("mcp__") ? name.slice("mcp__".length) : "";
+  return server && !server.includes("__") && !server.includes("*") ? server : null;
+}
+
+const covers = (list: readonly string[], tool: string): boolean => {
+  const called = mcpSpelling(tool);
+  return list.some((entry) => {
+    if (entry === tool) return true;
+    const server = wholeServerEntry(entry);
+    if (server !== null) return called.startsWith(mcpSpelling(`mcp__${server}__`));
+    return entry.startsWith("mcp__") && mcpSpelling(entry) === called;
+  });
+};
+
+/**
+ * A blocked-list entry with a `*` that isn't one whole server: `mcp__*`,
+ * `mcp__github__delete_*`. Only a BLOCK may be a pattern. Claude is handed the
+ * same list and honours these there, so reading one as a name that matches
+ * nothing told people a working block was dead, and left Codex and goose without
+ * it. An "only these" pattern would widen what a mode allows by a guess.
+ */
+export const isBlockPattern = (entry: string): boolean => entry.includes("*") && !entry.includes("(") && wholeServerEntry(entry) === null;
+
+/** `Bash(git push:*)`: a rule about some uses of a tool, which only Claude can check. The tool's name, or null. */
+export const partialRuleTool = (entry: string): string | null => /^([^()]+)\(.*\)$/.exec(entry.trim())?.[1] ?? null;
+
+const matchesPattern = (pattern: string, tool: string): boolean =>
+  new RegExp(`^${pattern.trim().split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "s").test(tool);
+
+/** Is `tool` denied by this list: by name, with its whole MCP server, or by a pattern? */
 export function isToolDenied(tool: string, disallowed: readonly string[] | undefined): boolean {
-  return Boolean(disallowed?.includes(tool));
+  const matches = (e: string) => matchesPattern(e, tool) || (tool.startsWith("mcp__") && matchesPattern(mcpSpelling(e), mcpSpelling(tool)));
+  return !!disallowed && (covers(disallowed, tool) || disallowed.some((e) => isBlockPattern(e) && matches(e)));
 }
 
 /**
@@ -379,8 +414,11 @@ export function deniedToolRefusal(tool: string, modeName: string, modeId?: strin
   );
 }
 
+/** Why a mode's tool policy refuses a tool. */
+export type ToolGateRule = "blocked" | "not-on-only-list";
+
 /**
- * The tool policy a mode imposes, resolved to a yes/no for one tool name.
+ * The tool policy a mode imposes on one tool name: why it is refused, or null.
  *
  * An allowlist is "only these", a denylist is "not these", and the denylist
  * wins — the same precedence `AgentConfig` has always had. An allowlist that
@@ -388,13 +426,43 @@ export function deniedToolRefusal(tool: string, modeName: string, modeId?: strin
  * and must not be confused with an absent one; `[]` and `undefined` differ
  * here on purpose, so neither this nor its callers may test it with `.length`.
  */
+export function toolGateRule(
+  tool: string,
+  policy: { allowedTools?: readonly string[]; disallowedTools?: readonly string[] } | undefined,
+): ToolGateRule | null {
+  if (!policy) return null;
+  if (isToolDenied(tool, policy.disallowedTools)) return "blocked";
+  if (policy.allowedTools !== undefined && !covers(policy.allowedTools, tool)) return "not-on-only-list";
+  return null;
+}
+
+/** Whether "only these tools" names this tool, by name or with its server. */
+export const isOnOnlyList = (tool: string, allowed: readonly string[] | undefined): boolean => !!allowed && covers(allowed, tool);
+
+/**
+ * Could a chat under this policy use ANY tool of this MCP server? When not, the
+ * server is never handed to the runtime. That is the only form of "can't reach
+ * it" that holds on a runtime whose guard hears of a call after it has started.
+ */
+export function isServerAllowed(
+  server: string,
+  policy: { allowedTools?: readonly string[]; disallowedTools?: readonly string[] },
+): boolean {
+  // A tool no server has: blocked only by something that blocks whatever it adds.
+  if (isToolDenied(`mcp__${server}__\0`, policy.disallowedTools)) return false;
+  const prefix = mcpSpelling(`mcp__${server}__`);
+  return policy.allowedTools?.some((e) => {
+    const whole = wholeServerEntry(e);
+    return mcpSpelling(whole === null ? e : `mcp__${whole}__`).startsWith(prefix);
+  }) ?? true;
+}
+
+/** {@link toolGateRule} as a yes/no: may the mode's chats call this tool at all? */
 export function isToolAllowed(
   tool: string,
   policy: { allowedTools?: readonly string[]; disallowedTools?: readonly string[] } | undefined,
 ): boolean {
-  if (!policy) return true;
-  if (policy.allowedTools !== undefined && !policy.allowedTools.includes(tool)) return false;
-  return !isToolDenied(tool, policy.disallowedTools);
+  return toolGateRule(tool, policy) === null;
 }
 
 /**

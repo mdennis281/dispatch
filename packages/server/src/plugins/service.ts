@@ -1263,7 +1263,7 @@ export class PluginService implements PluginContributionSource {
       ...(rec.needsRestart ? { needsRestart: true } : {}),
       capabilities: grantedPluginCapabilities(m),
       ...(optional.granted.length ? { optionalCapabilities: optional.granted } : {}),
-      hasServer: !!m?.server,
+      hasServer: !!m?.server, tools: this.ctxDeps.tools?.list(rec.id),
       // The ENTRY MODULE's URL, not the directory's: the SPA `import()`s this
       // string as-is, and the file's name is the manifest's to choose
       // (`client/main.js` is as valid as `client/index.js`).

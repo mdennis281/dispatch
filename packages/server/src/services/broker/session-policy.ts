@@ -3,13 +3,11 @@
  * permission posture, a tool policy's comparable key, the status and target a
  * tool call shows, and how an MCP config connects.
  */
-import type { PermissionMode, ChatStatus } from "@dispatch/shared";
-import { GLOBAL_MODE, GLOBAL_MODE_ID } from "@dispatch/shared";
+import type { ChatStatus } from "@dispatch/shared";
 import { chatStatusForActivity, classifyActivity } from "../metrics-activity.js";
 
 /* -------------------------------------------------------- mode / effort maps */
 
-/** Built-in mode-id → SDK permissionMode fallback (used when no ModeConfig). */
 /**
  * A comparable stand-in for a session's tool policy, so `setMode` can tell
  * whether a switch actually moved it and only pay for a runtime restart when
@@ -24,22 +22,8 @@ export function toolPolicyKey(s: { allowedTools?: string[]; deniedTools?: string
   return JSON.stringify([s.allowedTools ?? null, s.deniedTools ?? null]);
 }
 
-export const BUILTIN_MODE_PERMISSION: Record<string, PermissionMode> = {
-  default: "default",
-  ask: "default",
-  plan: "plan",
-  edit: "acceptEdits",
-  acceptEdits: "acceptEdits",
-  auto: "auto",
-  yolo: "bypassPermissions",
-  bypass: "bypassPermissions",
-  bypassPermissions: "bypassPermissions",
-  dontAsk: "dontAsk",
-  // The global chat's posture. Listed here as well as in `BUILTIN_MODE_CONFIGS`
-  // so it shows up wherever built-in mode IDS are enumerated (`mode_list`, the
-  // mode picker) rather than only where full records are resolved.
-  [GLOBAL_MODE_ID]: GLOBAL_MODE.permissionMode,
-};
+/** Built-in mode-id → SDK permissionMode fallback (used when no ModeConfig). */
+export { BUILTIN_MODE_PERMISSION } from "@dispatch/shared";
 
 /**
  * Tools whose call blocks the main agent on work happening elsewhere. Keeping

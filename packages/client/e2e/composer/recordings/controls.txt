@@ -25,21 +25,26 @@
       - button "Use default · Auto built-in"
         - text: Use default · Auto built-in
       - text: Mode
-      - button "Default"
-        - text: Default
-      - button "Plan"
-        - text: Plan
-      - button "Auto"
-        - text: Auto
-      - button "Edit"
+      - button "Default Ask first"
+        - text: Default Ask first
+      - button "Plan Plan first"
+        - text: Plan Plan first
+      - button "Auto Edit without asking"
+        - text: Auto Edit without asking
+      - button "Edit Ask first"
         - text: Edit
-      - text: Permission posture
-      - button "Careful reviewer plan"
-        - text: Careful reviewer plan
-      - button "Don't ask no prompts"
-        - text: Don't ask no prompts
-      - button "Bypass yolo"
-        - text: Bypass yolo
+        - text: Ask first
+      - text: More modes
+      - button "Careful reviewer Plan first"
+        - text: Careful reviewer Plan first
+      - button "Don't ask Refuse instead of asking"
+        - text: Don't ask Refuse instead of asking
+      - button "Bypass Run everything"
+        - text: Bypass Run everything
+      - button "What each mode allows…"
+        - text: What each mode allows…
+      - button "New mode…"
+        - text: New mode…
 
 ## pick Plan
   ws {"type":"set-mode","chatId":"chat_alpha","modeId":"plan"}
@@ -54,21 +59,26 @@
     -   - button "Use default · Auto built-in"
     -     - text: Use default · Auto built-in
     -   - text: Mode
-    -   - button "Default"
-    -     - text: Default
-    -   - button "Plan"
-    -     - text: Plan
-    -   - button "Auto"
-    -     - text: Auto
-    -   - button "Edit"
+    -   - button "Default Ask first"
+    -     - text: Default Ask first
+    -   - button "Plan Plan first"
+    -     - text: Plan Plan first
+    -   - button "Auto Edit without asking"
+    -     - text: Auto Edit without asking
+    -   - button "Edit Ask first"
     -     - text: Edit
-    -   - text: Permission posture
-    -   - button "Careful reviewer plan"
-    -     - text: Careful reviewer plan
-    -   - button "Don't ask no prompts"
-    -     - text: Don't ask no prompts
-    -   - button "Bypass yolo"
-    -     - text: Bypass yolo
+    -     - text: Ask first
+    -   - text: More modes
+    -   - button "Careful reviewer Plan first"
+    -     - text: Careful reviewer Plan first
+    -   - button "Don't ask Refuse instead of asking"
+    -     - text: Don't ask Refuse instead of asking
+    -   - button "Bypass Run everything"
+    -     - text: Bypass Run everything
+    -   - button "What each mode allows…"
+    -     - text: What each mode allows…
+    -   - button "New mode…"
+    -     - text: New mode…
 
 ## pick a posture
   ws {"type":"set-mode","chatId":"chat_alpha","modeId":"bypass"}
@@ -565,18 +575,22 @@
     +     - text: Inherit · Auto
     +     - text: built-in
     +   - text: Mode
-    +   - button "Default"
-    +     - text: Default
-    +   - button "Plan"
-    +     - text: Plan
-    +   - button "Auto"
-    +     - text: Auto
-    +   - button "Edit"
-    +     - text: Edit
-    +   - text: Permission posture
-    +   - button "Careful reviewer plan"
-    +     - text: Careful reviewer plan
-    +   - button "Don't ask no prompts"
-    +     - text: Don't ask no prompts
-    +   - button "Bypass yolo"
-    +     - text: Bypass yolo
+    +   - button "Default Ask first"
+    +     - text: Default Ask first
+    +   - button "Plan Plan first"
+    +     - text: Plan Plan first
+    +   - button "Auto Edit without asking"
+    +     - text: Auto Edit without asking
+    +   - button "Edit Ask first"
+    +     - text: Edit Ask first
+    +   - text: More modes
+    +   - button "Careful reviewer Plan first"
+    +     - text: Careful reviewer Plan first
+    +   - button "Don't ask Refuse instead of asking"
+    +     - text: Don't ask Refuse instead of asking
+    +   - button "Bypass Run everything"
+    +     - text: Bypass Run everything
+    +   - button "What each mode allows…"
+    +     - text: What each mode allows…
+    +   - button "New mode…"
+    +     - text: New mode…

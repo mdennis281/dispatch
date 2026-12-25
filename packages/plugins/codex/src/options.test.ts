@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { explainElsewhere, PERMISSION_LEVELS } from "@dispatch/shared";
+import { CODEX_CAPABILITIES } from "./index.js";
 import { toCodexPosture, clampEffort, toDeveloperInstructions } from "./options.js";
 import { compareCodexVersions, resolveCodexRuntime } from "./runtime.js";
 
@@ -141,4 +143,26 @@ describe("resolveCodexRuntime", () => {
     const rt = resolveCodexRuntime({} as NodeJS.ProcessEnv, deps({}));
     expect(rt).toEqual({ kind: "codex", source: "missing", available: false });
   });
+});
+
+// Settings → Permissions tells a person what each level does on Codex. The
+// words are in shared and the mapping is here, so this holds one to the other.
+it("does what the Permissions page says each level does on Codex", () => {
+  const says = (level: keyof typeof PERMISSION_LEVELS) => PERMISSION_LEVELS[level].elsewhere.codex;
+  for (const level of ["default", "acceptEdits", "auto"] as const) {
+    expect(says(level)).toMatch(/inside the project folder without asking, and asks to go beyond/);
+    expect(toCodexPosture(level)).toEqual({ approvalPolicy: "on-request", sandbox: "workspace-write" });
+  }
+  expect(says("plan")).toMatch(/read but not write/);
+  expect(toCodexPosture("plan").sandbox).toBe("read-only");
+  expect(says("dontAsk")).toMatch(/Never asks.*only write inside/);
+  expect(toCodexPosture("dontAsk")).toEqual({ approvalPolicy: "never", sandbox: "workspace-write" });
+  // Nothing to add to "Run everything": no questions, and no sandbox either.
+  expect(says("bypassPermissions")).toBeUndefined();
+  expect(toCodexPosture("bypassPermissions")).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access" });
+});
+
+it("is warned about on the Permissions page for as long as it can't refuse a call beforehand", () => {
+  const warned = explainElsewhere("Bash", { permissionMode: "default", disallowedTools: ["Bash"] }).codex !== undefined;
+  expect(warned).toBe(!CODEX_CAPABILITIES.preToolGuard);
 });

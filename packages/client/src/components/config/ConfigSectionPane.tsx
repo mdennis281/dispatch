@@ -22,7 +22,7 @@ import { SecretsPane } from "./SecretsPane.js";
 import { IssuesPane } from "./IssuesPane.js";
 import { SchedulesPane } from "./SchedulesPane.js";
 import { useState } from "react";
-import { FileCog, Plus, SquarePen, Trash2 } from "lucide-react";
+import { FileCog, Plus, ShieldQuestion, SquarePen, Trash2 } from "lucide-react";
 import {
   AGENT_TASKS,
   configTaskId,
@@ -32,9 +32,11 @@ import {
 import { Button } from "../ui/Button.js";
 import { TaskLauncherDialog } from "../tasks/TaskLauncherDialog.js";
 import { taskIcon } from "../../lib/taskIcons.js";
+import { openPermissions } from "../../stores/permissions.js";
 import type { SectionDef } from "./sections.js";
 import { deleteTarget, sectionItems } from "./configItems.js";
 import { SectionHeader } from "./SectionHeader.js";
+import { cn } from "../../lib/cn.js";
 
 export function ConfigSectionPane({
   section,
@@ -68,6 +70,13 @@ export function ConfigSectionPane({
   // The TASK's icon, not the section's: they agree today, and when they don't
   // it's the task icon that the spawned chat will wear.
   const TaskIcon = task ? taskIcon(AGENT_TASKS[task].icon) : Icon;
+  // A mode is a form, and the only section here with one. Without a config there
+  // is no modes folder for it to be saved in.
+  const newMode = section.id === "modes" && projectId && config && (
+    <Button leftIcon={<Plus />} disabled={busy} onClick={() => openPermissions({ kind: "new", projectId })}>
+      New mode
+    </Button>
+  );
 
   // These own state the header's actions need (a poll, a new-schedule form, a
   // live count), so they render the shared SectionHeader themselves.
@@ -107,14 +116,17 @@ export function ConfigSectionPane({
           // state instead: two identical buttons in one pane read as two
           // different actions.
           task && items.length > 0 ? (
-            <Button
-              variant="subtle"
-              leftIcon={<TaskIcon />}
-              disabled={busy || !projectId}
-              onClick={() => setLaunching(true)}
-            >
-              Create with AI
-            </Button>
+            <>
+              {newMode}
+              <Button
+                variant="subtle"
+                leftIcon={<TaskIcon />}
+                disabled={busy || !projectId}
+                onClick={() => setLaunching(true)}
+              >
+                Create with AI
+              </Button>
+            </>
           ) : undefined
         }
       />
@@ -156,14 +168,29 @@ export function ConfigSectionPane({
                     </Button>
                   </>
                 ) : (
-                  <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                  <div
+                    className={cn(
+                      "flex shrink-0 items-center gap-1",
+                      // What a mode permits is the reason to open one, and a
+                      // phone has no hover to find it with.
+                      section.id !== "modes" && "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100",
+                    )}
+                  >
+                    {section.id === "modes" && projectId && (
+                      <Button
+                        leftIcon={<ShieldQuestion />}
+                        onClick={() => openPermissions({ kind: "mode", modeId: item.key, projectId })}
+                      >
+                        Permissions
+                      </Button>
+                    )}
                     {item.rel && (
                       <Button
                         variant="ghost"
                         leftIcon={<SquarePen />}
                         onClick={() => onOpenFile(item.rel!)}
                       >
-                        Edit
+                        {section.id === "modes" ? "File" : "Edit"}
                       </Button>
                     )}
                     {target && (
@@ -191,6 +218,7 @@ export function ConfigSectionPane({
             <p className="text-xs text-secondary">
               No {section.noun}s in this project yet.
             </p>
+            {newMode && <div className="mt-2.5 flex justify-center">{newMode}</div>}
             {/* The empty state is where the affordance matters most — this is
                 the moment someone is looking for "how do I get one". */}
             {task && (

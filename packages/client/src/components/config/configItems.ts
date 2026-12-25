@@ -11,6 +11,7 @@
  * loader reported rather than reconstructed from a naming convention.
  */
 import type { ConfigSection, ProjectConfig, ProjectMemory } from "@dispatch/shared";
+import { modeSummary } from "../settings/permissions/modesModel.js";
 
 /** One listed config item, resolved to the file that defines it. */
 export interface SectionItem {
@@ -66,7 +67,7 @@ export function sectionItems(
       return config.modes.map((m) => ({
         key: m.id,
         title: m.name,
-        sub: [m.permissionMode, m.description].filter(Boolean).join(" · "),
+        sub: [modeSummary({ ...m, scope: "project" }), m.description].filter(Boolean).join(" · "),
         rel: m.file ? `${dirName(config.modesDir, "modes")}/${m.file}` : undefined,
         deletable: !!m.file,
       }));
