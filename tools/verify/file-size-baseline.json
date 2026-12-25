@@ -10,7 +10,7 @@
     "packages/plugin-sdk/src/testing.ts": 2027,
     "packages/plugins/claude/src/session.ts": 1024,
     "packages/plugins/codex/src/session.ts": 1055,
-    "packages/server/src/plugins/service.ts": 1881,
+    "packages/server/src/plugins/service.ts": 1880,
     "packages/server/src/services/agent-tasks.ts": 1778,
     "packages/server/src/services/auth.ts": 1347,
     "packages/server/src/services/fs-explorer.ts": 1315,
