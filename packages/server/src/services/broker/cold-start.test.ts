@@ -638,6 +638,13 @@ describe("Stop while the runtime is still opening its conversation", () => {
     await expect.poll(sent).toEqual(["one", "two"]);
   });
 
+  it("a pause leaves no skill folders behind, also with a message queued for after the turn", async () => {
+    await opening();
+    await t.broker.sendMessage("c1", "after", { sendMode: "queue" });
+    await t.broker.pauseAll();
+    await expect.poll(skills).toEqual([]);
+  });
+
   it("a message that cuts in waits for the turn, as it does during a start", async () => {
     const { runtime, disposed, interrupted } = await opening();
     await t.broker.sendMessage("c1", "two", { sendMode: "interrupt" });

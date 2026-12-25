@@ -299,9 +299,11 @@ export class CodexSession implements HarnessSession {
       result = await this.conn.call("thread/start", base);
     }
 
-    if (this.disposed) return; // Listening now would run the guard a second time on the chat's next session.
     const id = result.thread?.id;
     if (!id) throw new Error("codex returned a thread with no id");
+    // Ended meanwhile. Listening would run this guard on the next session's calls; a new thread is ours to let go.
+    if (this.disposed && id !== this.spec.resumeSessionId) await this.conn.call("thread/unsubscribe", { threadId: id });
+    if (this.disposed) return;
     this.threadId = id;
     this.model = result.model ?? this.model;
 
@@ -1041,9 +1043,7 @@ export class CodexSession implements HarnessSession {
       // shared app-server is alive but no longer answering JSON-RPC.
       await settleForDisposal((signal) => this.interrupt(signal));
       if (this.threadId) {
-        await settleForDisposal(
-          (signal) => this.conn.call("thread/unsubscribe", { threadId: this.threadId }, signal),
-        );
+        await settleForDisposal((signal) => this.conn.call("thread/unsubscribe", { threadId: this.threadId }, signal));
       }
     } finally {
       // These are local ownership operations and must run even when both RPCs

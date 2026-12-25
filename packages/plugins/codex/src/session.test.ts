@@ -1171,9 +1171,14 @@ describe("CodexSession control", () => {
   });
 
   // Its guard would have ruled on every call the chat's next session made on the same thread.
-  it("does not listen to a thread that opens after it was disposed", async () => {
-    const { session, fake } = makeSession();
-    const open = hold(fake, "thread/start", { thread: { id: "thread-1" } });
+  // A new thread nobody else knows of is let go. A resumed one may be in use by that next session already.
+  it.each([
+    ["thread/start", {}, "thread-1", ["thread-1"]],
+    ["thread/fork", { resumeSessionId: "old", fork: true }, "thread-1", ["thread-1"]],
+    ["thread/resume", { resumeSessionId: "old" }, "old", []],
+  ])("does not listen to a thread that opens by %s after it was disposed", async (method, spec, id, released) => {
+    const { session, fake } = makeSession(spec);
+    const open = hold(fake, method, { thread: { id } });
     const listening = vi.spyOn(fake.conn, "onThread");
     session.send({ text: "one" });
     await fake.tick();
@@ -1181,7 +1186,8 @@ describe("CodexSession control", () => {
     open();
     await fake.tick();
     expect(listening).not.toHaveBeenCalled();
-    expect(fake.calls.map((c) => c.method)).toEqual(["thread/start"]);
+    expect(fake.calls.map((c) => c.method)).toEqual([method, ...released.map(() => "thread/unsubscribe")]);
+    expect(fake.calls.slice(1).map((c) => c.params.threadId)).toEqual(released);
   });
 
   it("does nothing when there is no turn to interrupt", async () => {

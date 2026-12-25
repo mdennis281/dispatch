@@ -93,12 +93,12 @@ export function stopStart(session: LiveSession, deps: StopStartDeps): true {
   });
   session.turn += 1;
   if (cleared) forgetConversation(session, deps);
-  // It sends whatever was queued for after the turn. That start takes over the skills copied for this one:
-  // removed behind its back, they were gone from under a start that had found them in place.
+  // It sends whatever was queued for after the turn. Unless a pause holds that back, it starts at once and takes
+  // over the skills copied for this one: removed now, they went from under a start that had found them in place.
   const following = session.pendingSends.length > 0;
   deps.onTurnEnd();
   if (held) deps.parkForPause();
-  if (!following) cleanupSkills(session);
+  if (held || !following) cleanupSkills(session);
   return true;
 }
 
