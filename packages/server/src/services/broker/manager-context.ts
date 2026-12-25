@@ -430,6 +430,7 @@ function prApprovalFor(input: ManagerContextInput): ManagerMcpContext["prApprova
     broker.prRegistry
       ? (repo, n) => broker.prRegistry!.reviewAgent(repo, n)
       : undefined,
+    session.projectId,
   );
 }
 

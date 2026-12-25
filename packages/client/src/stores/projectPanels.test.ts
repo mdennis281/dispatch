@@ -51,7 +51,7 @@ function deferred<T>() {
 /** The rows a project's requests answer with, each named after the project. */
 const rowsOf = (projectId: string) => ({
   worktrees: [{ path: `/repos/${projectId}`, branch: `${projectId}-branch` }],
-  prs: [{ number: 7, title: `${projectId} PR` }],
+  prs: [{ number: 7, url: `https://gh/${projectId}/pull/7`, title: `${projectId} PR` }],
   workflowRuns: [{ id: `${projectId}-run` }],
 });
 
@@ -140,7 +140,7 @@ describe("a row refreshed after a project switch", () => {
     await refreshPr("old", 7);
     runs.mockResolvedValue([{ id: "later-run" }]);
     await refreshRuns("old");
-    expect(shown().prs).toEqual([{ number: 7, title: "old PR", checks: ["old"] }]);
+    expect(shown().prs).toEqual([{ ...rowsOf("old").prs[0], checks: ["old"] }]);
     expect(shown().workflowRuns).toEqual([{ id: "later-run" }, { id: "old-run" }]);
   });
 
@@ -165,5 +165,58 @@ describe("a row refreshed after a project switch", () => {
     slow.resolve(rowsOf("old").workflowRuns);
     await refresh;
     expect(shown()).toEqual(rowsOf("new"));
+  });
+});
+
+/**
+ * Every window hears every project's events. A PR somebody refreshed in another
+ * project, on another device, used to take the place of the one with the same
+ * number here.
+ */
+describe("a live update from another project", () => {
+  const pr = (projectId: string, number = 7) =>
+    ({ type: "pr-update", projectId, pr: { number, url: `https://gh/${projectId}/pull/${number}`, title: `${projectId} PR` } }) as never;
+  const run = (projectId: string, id = "old-run") => ({ type: "workflow-update", projectId, run: { id, name: projectId } }) as never;
+  const tree = (path: string, more: object = {}) => ({ type: "worktree-update", worktree: { path, branch: "b", ...more } }) as never;
+
+  beforeEach(async () => {
+    await loadProjectPanels("old");
+  });
+
+  it.each([
+    ["a PR with the number of one shown", pr("other")],
+    ["a PR not shown yet", pr("other", 8)],
+    ["a run", run("other", "other-run")],
+    ["a worktree", tree("/repos/other", { projectId: "other" })],
+    ["a PR of no project here", { type: "pr-update", chatId: "c1", pr: { number: 7, url: "https://gh/fork/pull/7", title: "a fork's PR" } } as never],
+  ])("leaves the rows on screen alone: %s", (_, evt) => {
+    applyServerEvent(evt);
+    expect(shown()).toEqual(rowsOf("old"));
+  });
+
+  it("lets the open project's own updates through", () => {
+    applyServerEvent(pr("old", 8));
+    applyServerEvent(run("old", "new-run"));
+    applyServerEvent(tree("/repos/old/new", { projectId: "old" }));
+    expect(shown()).toEqual({
+      worktrees: [...rowsOf("old").worktrees, { path: "/repos/old/new", branch: "b", projectId: "old" }],
+      prs: [{ number: 8, url: "https://gh/old/pull/8", title: "old PR" }, ...rowsOf("old").prs],
+      workflowRuns: [{ id: "new-run", name: "old" }, ...rowsOf("old").workflowRuns],
+    });
+  });
+
+  // Two projects can be two folders of one repo, and then they show the same PRs and runs.
+  it("updates a row on screen, whichever project says so", () => {
+    const merged = { ...rowsOf("old").prs[0], title: "merged" };
+    applyServerEvent({ type: "pr-update", projectId: "other", pr: merged } as never);
+    applyServerEvent(run("other"));
+    expect(shown()).toEqual({ ...rowsOf("old"), prs: [merged], workflowRuns: [{ id: "old-run", name: "other" }] });
+  });
+
+  // A detach says only which path lost its chat.
+  it("updates a worktree on screen that names no project, and adds none", () => {
+    applyServerEvent(tree("/repos/old"));
+    applyServerEvent(tree("/repos/other"));
+    expect(shown().worktrees).toEqual([{ path: "/repos/old", branch: "b" }]);
   });
 });

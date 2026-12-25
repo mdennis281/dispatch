@@ -60,7 +60,8 @@ export function registerGithubRoutes(app: FastifyInstance): void {
 
   app.get("/api/github/pr/:number", async (req) => {
     const { number } = parseParams(req, PrParams);
-    return found(await github.refreshPr(await repoOf(parseQuery(req, RepoQuery)), number));
+    const of = parseQuery(req, RepoQuery);
+    return found(await github.refreshPr(await repoOf(of), number, of));
   });
 
   // Rich detail for one PR (checks rollup + review decision + threads + counts).

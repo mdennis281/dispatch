@@ -491,7 +491,7 @@ describe("ACT methods — argv + bus events", () => {
     expect(calls.some((c) => c.file === "gh" && c.args[0] === "pr" && c.args[1] === "create")).toBe(false);
     expect(pr).toMatchObject({ number: 42 });
     const prUpdate = events.find((e) => e.type === "pr-update");
-    expect(prUpdate).toMatchObject({ type: "pr-update", chatId: "c1", pr: { number: 42 } });
+    expect(prUpdate).toMatchObject({ type: "pr-update", chatId: "c1", projectId: project().id, pr: { number: 42 } });
   });
 
   it("ship without shipCmd runs gh pr create then requests Copilot review", async () => {
@@ -814,10 +814,10 @@ describe("ACT methods — argv + bus events", () => {
     const events = collect(bus);
     const gh = new GitHubService({ bus, exec });
 
-    const pr = await gh.merge(REPO, 42, "squash", { chatId: "c9" });
+    const pr = await gh.merge(REPO, 42, "squash", { chatId: "c9", projectId: "p9" });
     expect(calls[0].args).toEqual(["pr", "merge", "42", "--repo", REPO, "--squash", "--delete-branch"]);
     expect(pr).toMatchObject({ state: "merged" });
-    expect(events.find((e) => e.type === "pr-update")).toMatchObject({ chatId: "c9", pr: { state: "merged" } });
+    expect(events.find((e) => e.type === "pr-update")).toMatchObject({ chatId: "c9", projectId: "p9", pr: { state: "merged" } });
   });
 
   it("merge honours method + deleteBranch:false", async () => {
@@ -914,12 +914,12 @@ describe("Actions — workflows + runs", () => {
     json({ databaseId: 900, name: "CI", status: "completed", conclusion: "success", url: "u" });
     const events = collect(bus);
     const gh = new GitHubService({ bus, exec });
-    const run = await gh.getRun(REPO, 900, { chatId: "c4" });
+    const run = await gh.getRun(REPO, 900, { chatId: "c4", projectId: "p4" });
     expect(calls[0].args).toEqual([
       "run", "view", "900", "--repo", REPO, "--json", RUN_JSON_FIELDS_EXPECTED,
     ]);
     expect(run).toMatchObject({ id: 900, status: "completed", conclusion: "success" });
-    expect(events.find((e) => e.type === "workflow-update")).toMatchObject({ chatId: "c4", run: { id: 900 } });
+    expect(events.find((e) => e.type === "workflow-update")).toMatchObject({ chatId: "c4", projectId: "p4", run: { id: 900 } });
   });
 });
 

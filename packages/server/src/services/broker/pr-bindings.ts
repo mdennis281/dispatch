@@ -623,6 +623,8 @@ export function makePrApprovalBinding(
    * catalog lands on GitHub's evidence alone, which is where this started.
    */
   reviewRounds?: (repo: string, prNumber: number) => Promise<PrReviewAgentState | null>,
+  /** The chat's project, named in the update a merge sends to every window. */
+  projectId?: string,
 ): ManagerMcpPrApproval {
   const repoFor = makeRepoResolver(github, dirs);
   const requireRepo = async (override?: string): Promise<string> => {
@@ -693,7 +695,10 @@ export function makePrApprovalBinding(
       // GitHubService.merge already emits the notice, refreshes the PR and fires
       // notePrMerged → the trunk sync, so a manager merge and an observed one
       // land the manager in exactly the same state.
-      await github.merge(await requireRepo(repo), n, method, { chatId });
+      const target = await requireRepo(repo);
+      // An agent may name another repo, whose PR is not one of this project's.
+      const ours = !repo || target.toLowerCase() === (await repoFor())?.toLowerCase();
+      await github.merge(target, n, method, { chatId, projectId: ours ? projectId : undefined });
     },
   };
 }

@@ -141,10 +141,19 @@ const PROJECTS = {
   ],
   "memory-update": [on("memory-update", { type: "memory-update", projectId: "p1", memory: fx.memory })],
   "memory-deleted": [on("memory-deleted", { type: "memory-deleted", projectId: "p1", name: "m1" })],
-  "worktree-update": [on("worktree-update", { type: "worktree-update", chatId: "c1", worktree: fx.worktree })],
-  "pr-update": [on("pr-update", { type: "pr-update", chatId: "c1", pr: fx.pr })],
+  "worktree-update": [
+    on("worktree-update", { type: "worktree-update", chatId: "c1", worktree: fx.worktree }),
+    on("worktree-update: a new one in a project that is not open", { type: "worktree-update", worktree: fx.worktreeElsewhere }),
+  ],
+  "pr-update": [
+    on("pr-update", { type: "pr-update", chatId: "c1", projectId: "p1", pr: fx.pr }),
+    on("pr-update: in a project that is not open", { type: "pr-update", projectId: "p2", pr: fx.prElsewhere }),
+  ],
   "pr-record-update": [on("pr-record-update", { type: "pr-record-update", record: fx.prRecord })],
-  "workflow-update": [on("workflow-update", { type: "workflow-update", chatId: "c1", run: fx.run })],
+  "workflow-update": [
+    on("workflow-update", { type: "workflow-update", chatId: "c1", projectId: "p1", run: fx.run }),
+    on("workflow-update: in a project that is not open", { type: "workflow-update", projectId: "p2", run: fx.runElsewhere }),
+  ],
 } satisfies Scenarios;
 
 const PROCESSES = {
