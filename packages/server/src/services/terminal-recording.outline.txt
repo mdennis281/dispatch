@@ -547,12 +547,12 @@ a plugin's machine: a location that is only known once it has connected
   dispose(): clear append kill <exited ready> = undefined save
 
 a plugin's machine: it hands back no shell
-  run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear $err notice spawn <live fallback> started <live busy fallback> $ timer:600000 command probe
+  run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear spawn $err notice <live fallback> started <live busy fallback> $ timer:600000 command probe
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   dispose(): clear append kill <exited fallback> = undefined save
 
 a plugin's machine: it fails, and the shell runs here instead
-  run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear abort $err notice spawn+env <live fallback> started <live busy fallback> $ timer:600000 command probe
+  run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear abort spawn+env $err notice <live fallback> started <live busy fallback> $ timer:600000 command probe
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   run "again" {"location":"box"}: started <live busy fallback> $ timer:600000 command probe
   shell1 finishes with 0: clear ended <live fallback> = exit 0 ranOn
@@ -574,7 +574,7 @@ a plugin's machine: it fails, and what is decided elsewhere wins
 
 a plugin's machine: it takes too long
   run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:5000 unref box.spawn (box.spawn's signal: 1)
-  5000ms pass: fires clear abort $err notice spawn <live fallback> started <live busy fallback> $ timer:600000 command probe (box.spawn's signal: 0)
+  5000ms pass: fires clear abort spawn $err notice <live fallback> started <live busy fallback> $ timer:600000 command probe (box.spawn's signal: 0)
   spawn answers shell2: kill
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   shell2 finishes with 0:
@@ -595,12 +595,12 @@ a plugin's machine: the longest it may ask for
 
 a plugin's machine: it is offline
   run "build": save resolve <live> interval:1000000000 unref $err notice <exited failed> append save = exit null error
-  run "build": save resolve <live> $err notice spawn <live fallback> started <live busy fallback> $ timer:600000 command probe
+  run "build": save resolve <live> spawn $err notice <live fallback> started <live busy fallback> $ timer:600000 command probe
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   dispose(): clear append kill <exited fallback> = undefined save
 
 a plugin's machine: it is not installed
-  run "build" {"name":"a"}: save resolve <live> interval:1000000000 unref $err notice spawn <live fallback> started <live busy fallback> $ timer:600000 command probe
+  run "build" {"name":"a"}: save resolve <live> spawn interval:1000000000 unref $err notice <live fallback> started <live busy fallback> $ timer:600000 command probe
   run "build" {"name":"b"}: save resolve <live> $err notice <exited failed> append save append = exit null error save
   run "build" {"name":"c"}: save resolve <live> $err notice <exited failed> append save = exit null error
   dispose(): clear kill ended clear <exited fallback>×2 = undefined = exit null notice ranOn
@@ -650,7 +650,7 @@ a plugin's machine: its plugin is switched off under a command
 
 a plugin's machine: it goes offline while it starts
   run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn (box.spawn's signal: 1)
-  backendChanged("box", {"label":"Renamed box","status":{"state":"offline","detail":"no route"}}): <live connecting> clear abort = undefined $err notice spawn <live fallback> started <live busy fallback> $ timer:600000 command probe (box.spawn's signal: 0)
+  backendChanged("box", {"label":"Renamed box","status":{"state":"offline","detail":"no route"}}): <live connecting> clear abort = undefined spawn $err notice <live fallback> started <live busy fallback> $ timer:600000 command probe (box.spawn's signal: 0)
   spawn answers shell2: kill
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   dispose(): clear append kill <exited fallback> = undefined save
@@ -860,7 +860,7 @@ a machine that prepares each command: and the shell ends
   dispose(): clear append kill = undefined save
 
 a machine that prepares each command: but not for a shell that runs here instead
-  run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear abort $err notice spawn <live fallback> started <live busy fallback> $ timer:600000 command probe
+  run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn clear abort spawn $err notice <live fallback> started <live busy fallback> $ timer:600000 command probe
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   dispose(): clear append kill <exited fallback> = undefined save
 
