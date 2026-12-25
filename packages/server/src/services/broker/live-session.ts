@@ -546,6 +546,8 @@ export interface LiveSession {
   resumeSessionId?: string;
   forkAtUuid?: string;
   fork: boolean;
+  /** A `/clear` was handed to the runtime, and no turn has ended since: it has not run it yet, or not finished. */
+  clearing?: boolean;
   /** Set while the runtime opens its conversation: what a Stop takes back from it. See `broker/cold-start.ts`. */
   opening?: Pick<LiveSession, "resumeSessionId" | "forkAtUuid" | "fork"> & { sent: OutboxItem[] };
   /** Skill dirs materialized into `<cwd>/.claude/skills/` for this query (the
