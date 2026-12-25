@@ -26,7 +26,7 @@ name: Failure issue
 on:
   workflow_run:
     # `workflow_run` matches on the workflow's `name:`, not its filename.
-    workflows: [CI, Release, Promote, Retention, CodeQL]
+    workflows: [CI, Nightly tests, Release, Promote, Retention, CodeQL]
     types: [completed]
 
 permissions:

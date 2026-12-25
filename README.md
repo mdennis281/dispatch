@@ -73,6 +73,9 @@ pnpm test
 pnpm dev
 ```
 
+`pnpm test` leaves out the long-running tests (`*.long.test.ts`). CI runs those
+nightly and before a promotion; `pnpm test:long` runs them here.
+
 The dev server uses `http://127.0.0.1:4319`, so it runs beside an installed
 release on 4318. See [RUNNING.md](./RUNNING.md) for the full developer guide.
 

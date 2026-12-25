@@ -1,0 +1,60 @@
+# The long-running tests, once a night against main.
+#
+# WHY THEY ARE NOT ON PRS. They are slow because they are exhaustive, and every
+# PR waited for them. `packages/server/vitest.long.config.ts` says which tests
+# belong here. `promote.yml` runs them too, so none is skipped on the way to
+# the stable channel.
+#
+# A FAILURE BECOMES AN ISSUE through `failure-issue.yml`, which lists this
+# workflow by its `name:`. Renaming one without the other makes this silent.
+name: Nightly tests
+
+on:
+  schedule:
+    # 08:23 UTC, the middle of the night in US Central. Off the hour, when
+    # GitHub's scheduler is least likely to delay or drop the run.
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-tests
+  cancel-in-progress: false
+
+jobs:
+  long:
+    name: long-running tests (linux, self-hosted)
+    # Never add a `pull_request` trigger to this file: this is a box on the LAN
+    # and the repo is public. See the fork guard in ci.yml.
+    runs-on: [self-hosted, Linux, X64, dispatch]
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          # No `cache: pnpm`: this runner's store is persistent local disk.
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # What the server tests import from `dist/`; the SPA is not needed.
+      - name: Build (shared + cli + built-in plugins)
+        run: pnpm --filter @dispatch/shared --filter @dispatch/cli --filter "./packages/plugins/**" build
+
+      # The limit is on the STEP. A job that hits its own limit ends as
+      # cancelled, not failed, and failure-issue.yml only reports failures, so a
+      # hung test would go unnoticed.
+      - name: Test (long-running)
+        timeout-minutes: 30
+        run: pnpm test:long

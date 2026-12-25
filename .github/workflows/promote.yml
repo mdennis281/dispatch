@@ -175,6 +175,12 @@ jobs:
       - name: Test (client)
         run: pnpm --filter @dispatch/client exec vitest run
 
+      # Not in ci.yml: the long tests run nightly and here. `--if-present`
+      # because a tag cut before the split has no such script, and on that tag
+      # the same files already ran in the step above.
+      - name: Test (long-running)
+        run: pnpm --filter @dispatch/server run --if-present test:long
+
   # ---------------------------------------------------------------------------
   # THE WINDOWS LEG, AND THE ONLY PLACE IT RUNS. Dispatch runs on Windows; a
   # stable gate that skips the platform the app actually lives on is not a gate.
