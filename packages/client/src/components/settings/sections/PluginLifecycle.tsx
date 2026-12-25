@@ -399,11 +399,14 @@ export function PluginUninstallDialog({
   plugin,
   open,
   onClose,
+  onFailed,
   onRemoved,
 }: {
   plugin: PluginInfo;
   open: boolean;
   onClose: () => void;
+  /** The plugin may be stopped by now, so its row is worth reading again. */
+  onFailed: () => void;
   onRemoved: (result: PluginUninstallResult) => void;
 }) {
   const [preview, setPreview] = useState<PluginUninstallPreview | null>(null);
@@ -437,6 +440,7 @@ export function PluginUninstallDialog({
       onRemoved(await api.plugins.uninstall(plugin.id, purge));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      onFailed();
     } finally {
       setBusy(false);
     }

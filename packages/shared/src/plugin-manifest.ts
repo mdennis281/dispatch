@@ -637,7 +637,10 @@ export const PluginInfoSchema = z.object({
    */
   builtin: z.boolean().optional(),
   status: PluginStatusSchema,
-  /** The message behind an `error` / `invalid` / `incompatible` status. */
+  /**
+   * The message behind an `error` / `invalid` / `incompatible` / `blocked` status,
+   * or, whatever the status, why an uninstall did not finish.
+   */
   error: z.string().optional(),
   /** The stored toggle (default true). Distinct from `status`: an enabled plugin may be `error`. */
   enabled: z.boolean(),
