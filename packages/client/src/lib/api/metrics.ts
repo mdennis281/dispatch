@@ -115,7 +115,7 @@ export const metrics = {
   prune: (before: number) => post<{ deleted: number }>("/api/metrics/prune", { before }),
   /** How long merged PRs took, by stage — the Pull requests tab, in one read. */
   prFlow: (query: PrFlowQueryInput, signal?: AbortSignal) =>
-    post<PrFlowReport>("/api/metrics/pr-flow", query, signal),
+    post<PrFlowReport>("/api/metrics/pr-flow", query, undefined, signal),
   /** Tokens and cost by account × model — the Tokens tab, in one read. */
   tokens: (query: TokenQueryInput, signal?: AbortSignal) =>
     post<TokenReport>("/api/metrics/tokens", query, undefined, signal),
