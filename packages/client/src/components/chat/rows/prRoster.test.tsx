@@ -54,6 +54,27 @@ it.each([
   const full = record(more);
   const row = prRosterRow(full);
   expect(JSON.stringify(row).length).toBeLessThan(JSON.stringify(full).length * 0.8);
-  expect(everywhere(row)).toBe(everywhere(full));
-  expect(everywhere(row)).toContain("why?");
+  // A settled PR's checks arrive when its card is opened.
+  const opened = { ...row, checks: row.checks ?? full.checks };
+  expect(everywhere(opened)).toBe(everywhere(full));
+  expect(everywhere(opened)).toContain("why?");
+});
+
+const NONE = "No checks are reporting";
+
+it.each(["merged", "closed"])("a %s PR says its checks are loading, not that it has none", (state) => {
+  const row = prRosterRow(record({ state }));
+  const panel = (failed: boolean) =>
+    renderToStaticMarkup(<PrStatePanel pr={row} live checksLoad={{ failed, retry: () => {} }} />);
+
+  expect(row).not.toHaveProperty("checks");
+  expect(panel(false)).toContain("Loading checks…");
+  expect(panel(false)).not.toContain(NONE);
+  expect(panel(true)).toContain("Couldn&#x27;t load the checks");
+  expect(panel(true)).not.toContain(NONE);
+});
+
+it("a settled PR that has no checks says so without asking", () => {
+  const row = prRosterRow(record({ state: "merged", checks: [] }));
+  expect(renderToStaticMarkup(<PrStatePanel pr={row} live />)).toContain(NONE);
 });

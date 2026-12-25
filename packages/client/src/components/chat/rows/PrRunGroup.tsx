@@ -29,14 +29,13 @@ import {
   WATCH_PR_POLL_INTERVAL_MS,
   WATCH_PR_TIMEOUT_CAP_SECONDS,
   type PrRosterRow,
-  type PrSnapshot,
   type PrToolPayload,
   type TaskStatusRow,
   type ToolResultRow,
   type ToolUseRow,
 } from "@dispatch/shared";
 import { RunGroupCard } from "./RunGroupCard.js";
-import { PrStatePanel, PrStateStrip } from "./PrStateView.js";
+import { PrStatePanel, PrStateStrip, type ShownPr } from "./PrStateView.js";
 import { DetailLines, OutcomeCard, RawExchange, StateMark } from "./ToolCardBits.js";
 import { Modal } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
@@ -45,7 +44,7 @@ import { cn } from "../../../lib/cn.js";
 import { dur, parseMcpName, relTime, untilShort } from "../../../lib/format.js";
 import { hydrateToolCall } from "../../../stores/index.js";
 import { useNowTick } from "../../../stores/agentRun.js";
-import { usePrs } from "../../../stores/prs.js";
+import { usePrChecks, usePrs } from "../../../stores/prs.js";
 import { useChats } from "../../../stores/chats.js";
 import { displayResultText } from "../../../lib/toolPresentations.js";
 import { toolCallState } from "../../../lib/toolState.js";
@@ -119,7 +118,7 @@ function useCardPr(
   entry: PrRunEntry,
   tool: string,
   payload: PrToolPayload | null,
-): { pr: PrSnapshot | null; record?: PrRosterRow; live: boolean } {
+): { pr: ShownPr | null; record?: PrRosterRow; live: boolean } {
   const frozen = payload?.pr ?? null;
   const target =
     tool !== "watch_pr"
@@ -142,6 +141,7 @@ function PrToolCard({ entry }: { entry: PrRunEntry }) {
   const raw = entry.result ? displayResultText(entry.result.content) : "";
   const { payload, text } = useMemo(() => decodePrToolPayload(raw), [raw]);
   const { pr, record, live } = useCardPr(entry, tool, payload);
+  const checksLoad = usePrChecks(record, open);
 
   const summary =
     payload?.outcome.summary ??
@@ -213,7 +213,7 @@ function PrToolCard({ entry }: { entry: PrRunEntry }) {
             payload && <OutcomeCard outcome={payload.outcome} elapsed={elapsed} />
           )}
           {pr ? (
-            <PrStatePanel pr={pr} reviewAgent={record?.reviewAgent} live={live} />
+            <PrStatePanel pr={pr} reviewAgent={record?.reviewAgent} live={live} checksLoad={checksLoad} />
           ) : (
             <p className="text-xs text-muted">
               {state === "running"
@@ -238,7 +238,7 @@ function modalTitle(
   tool: string,
   state: ToolDetailState,
   payload: PrToolPayload | null,
-  pr: PrSnapshot | null,
+  pr: ShownPr | null,
   input: Record<string, unknown>,
 ): string {
   if (payload) return payload.outcome.summary;

@@ -460,6 +460,8 @@ describe("the PR catalog", () => {
       "GET /api/prs?limit=0",
       "GET /api/prs?limit=abc",
       "GET /api/prs?sort=height",
+      "GET /api/prs/checks",
+      "GET /api/prs/checks?key=acme/widgets%235",
       ["POST /api/prs/refresh"],
       ["POST /api/prs/refresh", { key: "" }],
       ["POST /api/prs/refresh", { key: 5 }],
@@ -475,6 +477,8 @@ describe("the PR catalog", () => {
         400 GET /api/prs?limit=0 | invalid query: limit Too small: expected number to be >0
         200 GET /api/prs?limit=abc | ok
         400 GET /api/prs?sort=height | invalid query: sort Invalid option: expected one of "recent"|"created"|"name"
+        400 GET /api/prs/checks | key required
+        404 GET /api/prs/checks?key=acme/widgets%235 | PR not tracked
         400 POST /api/prs/refresh | key required
         400 POST /api/prs/refresh {"key":""} | key required
         400 POST /api/prs/refresh {"key":5} | key must be text

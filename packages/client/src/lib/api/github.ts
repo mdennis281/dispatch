@@ -1,5 +1,6 @@
 /** GitHub: pull requests, Actions, issues, and the account that reviews. */
 import type {
+  CheckRun,
   RegistryQuery,
   PRInfo,
   PrRecord,
@@ -27,6 +28,7 @@ import type {
   ReviewerVerify,
 } from "@dispatch/shared";
 import {
+  CheckRunSchema,
   CiArtifactSchema,
   CiDispatchInfoSchema,
   CiJobLogSchema,
@@ -57,6 +59,8 @@ export const prs = {
   list: (query: Partial<RegistryQuery> = {}) =>
     // Unchecked for its cost: see check.ts.
     get<PrRosterRow[]>(`/api/prs${qs({ ...query })}`),
+  /** The checks of a settled PR, which `list` leaves out. Read from the catalog, not from GitHub. */
+  checks: (key: string) => get<CheckRun[]>(`/api/prs/checks${qs({ key })}`, CheckRunSchema.array()),
   /** Poll one PR now, rather than waiting out its adaptive cadence. */
   refresh: (key: string) => post<PrRecord>("/api/prs/refresh", { key }, PrRecordSchema),
 };
