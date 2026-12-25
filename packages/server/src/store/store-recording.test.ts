@@ -399,13 +399,13 @@ async function record(on: WorldName, steps: Step[], fault?: Fault): Promise<{ li
   resetTape(Reflect.get(store, "mutex") as KeyedMutex, fault);
   // The store's calls to its own public methods. Tests replace `store.getChat` and expect
   // `chatOrNull` and the lists to notice, so which of these happen is part of the behaviour.
-  for (const name of METHODS) {
-    if (isPath(name) || name === "stateDb") continue;
-    const own = Reflect.get(store, name) as (...a: unknown[]) => unknown;
+  const own = new Map(METHODS.map((name) => [name, Reflect.get(store, name) as unknown]));
+  for (const [name, method] of own) {
+    if (isPath(name) || typeof method !== "function") continue;
     Object.defineProperty(store, name, {
       value: (...args: unknown[]) => {
         note(`through ${name}(${args.map(show).join(", ")})`);
-        return own.apply(store, args);
+        return (method as (...a: unknown[]) => unknown).apply(store, args);
       },
     });
   }
@@ -416,8 +416,8 @@ async function record(on: WorldName, steps: Step[], fault?: Fault): Promise<{ li
     note(`> ${method}(${args.map(show).join(", ")})`);
     const slot = returned.push(undefined) - 1;
     try {
-      const own = Object.getOwnPropertyDescriptor(Store.prototype, method)!;
-      const result: unknown = own.get ? own.get.call(store) : (own.value as (...a: unknown[]) => unknown).apply(store, real);
+      const it = own.get(method);
+      const result: unknown = typeof it === "function" ? (it as (...a: unknown[]) => unknown).apply(store, real) : it;
       const how = result instanceof Promise ? "resolves" : "returns";
       try {
         returned[slot] = await result;
@@ -495,13 +495,22 @@ afterAll(async () => {
 
 /* ---------------------------------------------------------------- outline */
 
-/** Locks, writes and calls to itself, in order; reads left out. One line of the table below. */
+/**
+ * Locks, writes and calls to itself, in order. One line of the table below.
+ *
+ * Reads only where a lock or a transaction is held: one that moves out from under
+ * it lets two writers start from the same record, and the second erases the first.
+ */
 function outline(lines: string[]): string {
   const out: string[] = [];
   const booting = lines[0]!.startsWith("> init");
+  let held = 0;
   for (const line of lines) {
+    if (/^(lock.*|tx) \{$/.test(line)) held++;
+    else if (/^\} (lock|commit|rollback)/.test(line)) held--;
     const op = /^(\w+)\((.*)\)$/.exec(line);
     const sql = /^run (INSERT INTO|DELETE FROM|UPDATE) (\w+)/.exec(line);
+    const select = /^(?:get|all) SELECT .* FROM (\w+)/.exec(line);
     const [path, to] = (op?.[2] ?? "").replaceAll("<root>/", "").replace(".<tmp>", "").split(", ");
     let said: string | undefined;
     if (line === "tx {" || /^lock.* \{$/.test(line)) said = line;
@@ -516,6 +525,8 @@ function outline(lines: string[]): string {
     // A replaced file is written beside itself and renamed over: one write, at the rename.
     else if (op?.[1] === "rename") said = `replace ${path}`;
     else if (op && ["mkdir", "rm", "appendFile", "writeFile"].includes(op[1]!) && !line.includes(".<tmp>")) said = `${op[1]} ${path}`;
+    else if (held && select) said = `read ${select[1]}`;
+    else if (held && op && ["readFile", "readdir", "stat", "existsSync"].includes(op[1]!)) said = `read ${path}`;
     if (said && out.at(-1) !== said) out.push(said);
   }
   return out.join(" ");
@@ -538,8 +549,8 @@ const READ_ONLY = [
 ] as const satisfies readonly Method[];
 
 /**
- * Which locks every other method takes, and what it writes inside and outside
- * them, in order. A new public method does not compile until it is here or in the
+ * Which locks every other method takes, what it reads and writes while it holds
+ * them, and what it writes outside, in order. A new public method does not compile until it is here or in the
  * list above, and it needs a call in CALLS.
  *
  * A changed line is a changed promise: a folder made before the row that names
@@ -564,15 +575,15 @@ const OUTLINE: Record<Exclude<Method, (typeof READ_ONLY)[number]>, string> = {
     "this.chatOrNull this.getChat this.chatOrNull this.getChat this.chatOrNull this.getChat this.chatOrNull this.getChat",
   chatOrNull: "this.getChat",
   saveChat: "mkdir data/chats/c9 lock chat:c9 { mkdir data/chats/c9 replace data/chats/c9/chat.json }",
-  patchChat: "lock chat:c1 { mkdir data/chats/c1 replace data/chats/c1/chat.json }",
-  patchChatExt: "lock chat:c1 { mkdir data/chats/c1 replace data/chats/c1/chat.json }",
+  patchChat: "lock chat:c1 { read data/chats/c1/chat.json mkdir data/chats/c1 replace data/chats/c1/chat.json }",
+  patchChatExt: "lock chat:c1 { read data/chats/c1/chat.json mkdir data/chats/c1 replace data/chats/c1/chat.json }",
   deleteChat: "lock chat:c1 { rm data/chats/c1 } this.deleteCheckpoints DELETE checkpoint",
   appendMessage: "mkdir data/chats/c1 lock messages:c1 { mkdir data/chats/c1 appendFile data/chats/c1/messages.jsonl }",
   writeChatAsset: "mkdir data/chats/c1/assets lock asset:c1:new.png { writeFile data/chats/c1/assets/new.png }",
   copyChatAsset:
     "mkdir data/chats/c1/assets lock asset:c1:copy.bin { copyFile upload.bin to data/chats/c1/assets/copy.bin }",
   expireChatAssets:
-    "lock assets-expired:c1 { lock asset:c1:pic.png { rm data/chats/c1/assets/pic.png } lock asset:c1:clip.mp4 { rm data/chats/c1/assets/clip.mp4 } lock asset:c1:gone.png { rm data/chats/c1/assets/gone.png } mkdir data/chats/c1 replace data/chats/c1/assets-expired.json }",
+    "lock assets-expired:c1 { read data/chats/c1 read data/chats/c1/assets-expired.json lock asset:c1:pic.png { rm data/chats/c1/assets/pic.png } lock asset:c1:clip.mp4 { rm data/chats/c1/assets/clip.mp4 } lock asset:c1:gone.png { rm data/chats/c1/assets/gone.png } mkdir data/chats/c1 replace data/chats/c1/assets-expired.json }",
   saveRunner: "INSERT runner",
   appendRunnerLog: "tx { INSERT runner_line DELETE runner_line } commit",
   deleteRunner: "tx { DELETE runner_line DELETE runner } commit",
@@ -580,20 +591,21 @@ const OUTLINE: Record<Exclude<Method, (typeof READ_ONLY)[number]>, string> = {
   deleteWebhookSubscription: "tx { DELETE webhook_delivery DELETE webhook_subscription } commit",
   saveWebhookDelivery: "tx { INSERT webhook_delivery DELETE webhook_delivery } commit",
   sweepWebhookDeliveries: "DELETE webhook_delivery",
-  updateMcpPortLeases: "lock mcp-ports { this.listMcpPortLeases tx { DELETE mcp_port_lease INSERT mcp_port_lease } commit }",
+  updateMcpPortLeases:
+    "lock mcp-ports { this.listMcpPortLeases read mcp_port_lease tx { DELETE mcp_port_lease INSERT mcp_port_lease } commit }",
   saveWorktreeRecord: "INSERT worktree",
   deleteWorktreeRecord: "DELETE worktree",
   syncWorktreeRecords: "tx { INSERT worktree DELETE worktree } commit",
-  upsertWorktreeRecord: "tx { INSERT worktree } commit",
+  upsertWorktreeRecord: "tx { read worktree INSERT worktree } commit",
   saveTerminalRecord: "INSERT terminal",
-  deleteTerminalRecord: "tx { DELETE terminal DELETE terminal_line } commit",
+  deleteTerminalRecord: "tx { read terminal DELETE terminal DELETE terminal_line } commit",
   appendTerminalLines: "tx { INSERT terminal_line } commit",
-  pruneTerminalLog: "tx { DELETE terminal_line } commit",
+  pruneTerminalLog: "tx { DELETE terminal_line read terminal_line } commit",
   deleteTerminalLog: "DELETE terminal_line",
-  upsertPrRecord: "tx { INSERT pr } commit",
+  upsertPrRecord: "tx { read pr INSERT pr } commit",
   deletePrRecord: "DELETE pr",
-  claimIssues: "tx { INSERT issue } commit",
-  updateIssueClaim: "tx { UPDATE issue } commit",
+  claimIssues: "tx { read issue INSERT issue read issue INSERT issue } commit",
+  updateIssueClaim: "tx { read issue UPDATE issue } commit",
   deleteIssueClaim: "DELETE issue",
   saveIssueWatch: "INSERT issue_watch",
   deleteIssueWatch: "DELETE issue_watch",
@@ -606,7 +618,7 @@ const OUTLINE: Record<Exclude<Method, (typeof READ_ONLY)[number]>, string> = {
   deleteCheckpointsIn: "DELETE checkpoint",
   settingsOrNull: "this.getSettings",
   saveSettings: "lock settings { mkdir config replace config/config.json }",
-  updateSettings: "lock settings { mkdir config replace config/config.json }",
+  updateSettings: "lock settings { read config/config.json mkdir config replace config/config.json }",
   saveReviewer: "lock reviewer { mkdir config replace config/reviewer.json }",
   clearReviewer: "lock reviewer { rm config/reviewer.json }",
 };
@@ -624,6 +636,7 @@ describe("what the store does", () => {
 
   it.each(METHODS)("%s", async (method) => {
     const { lines } = await record("healthy", [firstCalls.get(method)!]);
+    expect(lines.filter((l) => /^= \w+ (throws|rejects) /.test(l))).toEqual([]);
     expect(outline(lines)).toBe((OUTLINE as Partial<Record<Method, string>>)[method] ?? "");
   });
 });
