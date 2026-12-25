@@ -15,15 +15,15 @@
  * restore that measures it (pageAnchor.ts) can't be thrown off mid-animation.
  */
 
-const FADE_MS = 120;
-const STAGGER_MS = 20;
+const FADE_MS = 90;
+const STAGGER_MS = 12;
 /** The cascade stops growing here, so a screenful of one-liners isn't a slow reveal. */
-const MAX_STAGGER_MS = 100;
+const MAX_STAGGER_MS = 50;
 /** Old edges to even spacing, and even spacing to the new edges. */
-const GATHER_MS = 160;
-const SLIDE_MS = 200;
+const GATHER_MS = 110;
+const SLIDE_MS = 140;
 /** A line going from solid back to the ordinary faint divider. */
-const RELAX_MS = 260;
+const RELAX_MS = 200;
 
 const SLIDE_EASE = "cubic-bezier(0.65, 0, 0.2, 1)";
 
@@ -137,6 +137,7 @@ export interface Leaver {
  * that would leave one chat's live permission buttons under another's header.
  */
 export function captureLeavers(items: HTMLElement[], scroller: HTMLElement): Leaver[] {
+  const pane = scroller.getBoundingClientRect();
   return inView(items, scroller).map(({ el, rect }) => {
     let line: Leaver["line"] = null;
     if (hasLine(el)) {
@@ -145,11 +146,14 @@ export function captureLeavers(items: HTMLElement[], scroller: HTMLElement): Lea
       const { transform } = getComputedStyle(el, "::after");
       const offset = moving && transform !== "none" ? new DOMMatrix(transform).m42 : 0;
       const cell = el.hasAttribute(CELL_ATTR);
-      line = {
-        y: rect.bottom + offset,
-        solid: moving || cell,
-        even: cell && Math.abs(offset) < 1,
-      };
+      const y = rect.bottom + offset;
+      // Only a line that can be seen. Scrolled up, the last message on screen is
+      // cut off and its line is below the pane; starting one down there made the
+      // next chat taller than it is, so the pane followed it down and every other
+      // line jumped up off the divider it was meant to start on.
+      if (y >= pane.top && y <= pane.bottom) {
+        line = { y, solid: moving || cell, even: cell && Math.abs(offset) < 1 };
+      }
     }
 
     const shown = contents(el).map((child) => Number(getComputedStyle(child).opacity));
