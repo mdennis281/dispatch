@@ -4,9 +4,9 @@
  * what the client stores already hold.
  *
  * NOTHING HERE FETCHES, and that is the point of the module existing at all.
- * Both lists are already resident and already LIVE: every chat in the install
- * is in `stores/chats` and follows `chat-update`, every tracked PR is in
- * `stores/prs` and follows `pr-record-update`. Adding them to `GET /api/home`
+ * Both lists are already resident and already LIVE: the listed chats are in
+ * `stores/chats` and follow `chat-update`, their PRs, the open ones and those with
+ * no chat are in `stores/prs` and follow `pr-record-update`. Adding them to `GET /api/home`
  * would have bought a second copy of facts the page is already subscribed to —
  * one that goes stale behind a TTL and cannot show a worktree appearing while
  * you look at it. So the server side of this rework is unchanged, and the rows
@@ -125,31 +125,39 @@ export function worktreesByChat(rows: readonly HomeWorktreeRow[]): Map<string, H
 }
 
 /**
- * The pull requests that belong to NO chat on this page — open first.
+ * The pull requests that no chat row on this page can carry — open first.
  *
- * Two populations end up here and they want the same treatment. A PR Dispatch
- * never opened (dependabot's, a human's, anything pushed from a terminal) has no
- * `chatId` at all. A PR whose chat has since been deleted has one that resolves
- * to nothing. Either way there is no row on this page that could carry it, and
- * the homepage's whole premise after this rework is that a worktree and a pull
- * request BELONG to a chat and ride on its row.
+ * `noChat`: the ones Dispatch never opened (dependabot's, a human's, anything pushed
+ * from a terminal), which have no `chatId` at all.
  *
- * They are not dropped, because the list would then be quietly narrower than
- * the registry it counts in its own header — and an open PR nobody in Dispatch
- * is driving is exactly the one worth noticing. They get the same treatment as
- * the never-started chats: one muted line at the foot of the list, which opens.
+ * `elsewhere`: the OPEN ones whose chat is not on the page, because it is past the
+ * load cap, archived or deleted. The header counts them, and an open PR nobody is
+ * driving is exactly the one worth noticing. The settled ones of such chats are as
+ * much history as the chats are, and the Workspace view has them.
  *
- * `known` is the chat ids actually on the page, so the "deleted chat" case is
- * decided by what can be RENDERED rather than by whether a field is set.
+ * They were one list, "with no chat", and on the install with 3,650 PRs that said
+ * 2,793 where 28 had none: the rest had a chat this page had not loaded.
+ *
+ * They get the same treatment as the never-started chats: one muted line at the
+ * foot of the list, which opens.
  */
 export function orphanPrs(
   prs: readonly PrRosterRow[],
-  known: ReadonlySet<string>,
-): PrRosterRow[] {
+  onPage: ReadonlySet<string>,
+): { noChat: PrRosterRow[]; elsewhere: PrRosterRow[] } {
   const rank = (p: PrRosterRow) => (p.state === "open" ? 0 : 1);
-  return prs
-    .filter((pr) => !pr.chatId || !known.has(pr.chatId))
-    .sort((a, b) => rank(a) - rank(b) || b.lastChangedAt - a.lastChangedAt);
+  const sorted = [...prs].sort((a, b) => rank(a) - rank(b) || b.lastChangedAt - a.lastChangedAt);
+  return {
+    noChat: sorted.filter((pr) => !pr.chatId),
+    elsewhere: sorted.filter((pr) => pr.chatId && !onPage.has(pr.chatId) && pr.state === "open"),
+  };
+}
+
+/** The line those fold into. */
+export function orphanLabel(noChat: number, elsewhere: number): string {
+  const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  if (noChat === 0) return `${count(elsewhere, "open pull request")} in chats not listed here`;
+  return `${count(noChat, "pull request")} with no chat${elsewhere > 0 ? ` · ${elsewhere} open in chats not listed here` : ""}`;
 }
 
 /**

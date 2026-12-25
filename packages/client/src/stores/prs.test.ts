@@ -2,9 +2,12 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { CheckRun, PrRecord, PrRosterRow } from "@dispatch/shared";
 
 const checks = vi.fn<(key: string) => Promise<CheckRun[]>>();
-vi.mock("../lib/api.js", () => ({ api: { prs: { checks } } }));
+const rows = vi.fn<(keys: string[]) => Promise<PrRosterRow[]>>();
+const list = vi.fn<(query?: object) => Promise<PrRosterRow[]>>();
+const listed = vi.fn<(query?: object) => Promise<PrRosterRow[]>>();
+vi.mock("../lib/api.js", () => ({ api: { prs: { checks, rows, list, listed } } }));
 
-const { usePrs, selectPrs, loadPrChecks } = await import("./prs.js");
+const { usePrs, selectPrs, loadPrChecks, loadAllPrs, askForPrs, findPr, numberedPrs } = await import("./prs.js");
 
 function rec(over: Partial<PrRecord> & Pick<PrRecord, "key">): PrRecord {
   return {
@@ -34,7 +37,8 @@ function rec(over: Partial<PrRecord> & Pick<PrRecord, "key">): PrRecord {
 }
 
 beforeEach(() => {
-  usePrs.setState({ byKey: {} });
+  for (const request of [checks, rows, list, listed]) request.mockReset();
+  usePrs.getState().hydrate([]);
 });
 
 describe("PR catalog store", () => {
@@ -120,5 +124,92 @@ describe("the checks of a settled PR, which the roster leaves out", () => {
     checks.mockRejectedValueOnce(new Error("503"));
     await expect(loadPrChecks(KEY)).rejects.toThrow("503");
     expect(shown()).toBeUndefined();
+  });
+});
+
+describe("the PRs a connect leaves out", () => {
+  const pr = (number: number, more: Partial<PrRecord> = {}) => rec({ key: `o/r#${number}`, repo: "o/r", number, state: "merged", ...more });
+  const here = () => selectPrs(usePrs.getState()).map((row) => row.key).sort();
+
+  it("are asked for together, once, and not again when the server has none", async () => {
+    rows.mockResolvedValueOnce([pr(1), pr(2)]);
+    await Promise.all(["o/r#1", "o/r#2", "o/r#3", "o/r#1"].map(askForPrs));
+    expect(rows.mock.calls).toEqual([[["o/r#1", "o/r#2", "o/r#3"]]]);
+    expect(here()).toEqual(["o/r#1", "o/r#2"]);
+    expect([...usePrs.getState().answered].sort()).toEqual(["o/r#1", "o/r#2", "o/r#3"]);
+  });
+
+  it("are asked for in as many requests as the server allows rows in one", async () => {
+    rows.mockResolvedValue([]);
+    await Promise.all(Array.from({ length: 51 }, (_, n) => askForPrs(`o/r#${n}`)));
+    expect(rows.mock.calls.map(([keys]) => keys.length)).toEqual([50, 1]);
+  });
+
+  it("can be asked for again after a failure", async () => {
+    rows.mockRejectedValueOnce(new Error("503")).mockResolvedValueOnce([pr(1)]);
+    await expect(askForPrs("o/r#1")).rejects.toThrow("503");
+    expect(usePrs.getState().answered.size).toBe(0);
+    await askForPrs("o/r#1");
+    expect(here()).toEqual(["o/r#1"]);
+  });
+
+  it("do not replace what an event said while they were on their way", async () => {
+    usePrs.getState().hydrate([pr(1, { state: "open" }), pr(2, { title: "before" })]);
+    list.mockImplementationOnce(async () => {
+      usePrs.getState().upsert(pr(1, { state: "merged" }));
+      usePrs.getState().upsert(pr(3, { state: "merged" }));
+      return [pr(1, { state: "open" }), pr(2, { title: "after" }), pr(3, { state: "open" })];
+    });
+    await loadAllPrs();
+    const { byKey } = usePrs.getState();
+    expect([byKey["o/r#1"]!.state, byKey["o/r#2"]!.title, byKey["o/r#3"]!.state]).toEqual(["merged", "after", "merged"]);
+  });
+
+  it("are read again when a reconnect came first: that answer is from before the gap", async () => {
+    list
+      .mockImplementationOnce(async () => {
+        usePrs.getState().hydrate([]);
+        return [pr(1, { state: "open" })];
+      })
+      .mockResolvedValueOnce([pr(1, { state: "merged" })]);
+    await loadAllPrs();
+    expect(usePrs.getState().byKey["o/r#1"]!.state).toBe("merged");
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("are all here after the whole list, until the next connect", async () => {
+    list.mockResolvedValue([pr(1)]);
+    expect(usePrs.getState().complete).toBe(false);
+    await Promise.all([loadAllPrs(), loadAllPrs()]);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(usePrs.getState().complete).toBe(true);
+    usePrs.getState().hydrate([]);
+    expect(usePrs.getState()).toMatchObject({ byKey: {}, complete: false });
+  });
+
+  describe("found by a bare number", () => {
+    const find = (chatId = "watcher") => findPr(usePrs.getState(), { number: 12 }, chatId, "p1")?.key;
+
+    it("are the chat's own first", () => {
+      usePrs.getState().hydrate([pr(12, { chatId: "watcher" }), rec({ key: "o/x#12", number: 12, projectId: "p1" })]);
+      expect(find()).toBe("o/r#12");
+    });
+
+    it("are not guessed while another repo's PR with that number may be missing", async () => {
+      usePrs.getState().hydrate([pr(12, { projectId: "p1" })]);
+      expect(find()).toBeUndefined();
+
+      list.mockResolvedValueOnce([rec({ key: "o/x#12", number: 12, projectId: "p1", state: "merged" })]);
+      await askForPrs(numberedPrs("p1", 12));
+      expect(list).toHaveBeenCalledWith({ scope: "project", projectId: "p1", q: "#12" });
+      expect(find()).toBeUndefined();
+    });
+
+    it("are the project's only one, once the server has said so", async () => {
+      usePrs.getState().hydrate([pr(12, { projectId: "p1" }), pr(12, { key: "o/elsewhere#12", projectId: "p2" })]);
+      list.mockResolvedValueOnce([pr(12, { projectId: "p1" }), pr(121, { projectId: "p1" })]);
+      await askForPrs(numberedPrs("p1", 12));
+      expect(find()).toBe("o/r#12");
+    });
   });
 });

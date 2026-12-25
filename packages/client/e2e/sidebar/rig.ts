@@ -187,8 +187,10 @@ export class SidebarRig extends RecordingRig {
         return fx.ATTENTION;
       case "/api/runners":
         return fx.RUNNERS;
-      case "/api/prs":
+      case "/api/prs/listed":
         return fx.PRS;
+      case "/api/prs/rows":
+        return fx.PRS.filter((pr) => url.searchParams.get("keys")!.split(",").includes(pr.key));
       case "/api/branches":
         return fx.BRANCHES[url.searchParams.get("projectId") ?? ""] ?? [];
       case "/api/git/status":

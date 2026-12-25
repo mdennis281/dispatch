@@ -3,7 +3,7 @@ import { parsePrRecordKey, reviewTargetKey, type Chat, type PrRosterRow } from "
 import { StatusDot, statusMeta, toneText } from "../ui/StatusDot.js";
 import { formatDuration } from "../metrics/duration.js";
 import { useChats, isUnstartedChat } from "../../stores/chats.js";
-import { usePrs } from "../../stores/prs.js";
+import { usePrRow } from "../../stores/prs.js";
 import { useDisplayStatus } from "../../stores/scheduler.js";
 import { cn } from "../../lib/cn.js";
 import { relTimeShort } from "../../lib/format.js";
@@ -37,7 +37,7 @@ export function ReviewRow({
   onClick,
 }: ChildRowProps) {
   const key = reviewTargetKey(chat);
-  const record = usePrs((s) => (key ? s.byKey[key] : undefined));
+  const record = usePrRow(key);
   const activityAt = useChats(
     (s) => s.lastActivity[chat.id] ?? chat.updatedAt ?? chat.createdAt,
   );

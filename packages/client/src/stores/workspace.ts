@@ -26,7 +26,7 @@ import type {
   WorktreeInfo,
 } from "@dispatch/shared";
 import { api } from "../lib/api.js";
-import { usePrs } from "./prs.js";
+import { loadAllPrs, usePrs } from "./prs.js";
 import { openOverlay } from "./view.js";
 
 /** Which catalog is on screen. */
@@ -117,8 +117,11 @@ interface WorkspaceStore {
   setSort: (sort: RegistrySort) => void;
   toggleFilter: (key: keyof WorkspaceFilters) => void;
   setQ: (q: string) => void;
-  /** Fetch the current kind for the given ids. Safe to call repeatedly. */
-  load: (ids: { projectId?: string; chatId?: string }) => Promise<void>;
+  /**
+   * Fetch the current kind for the given ids. Safe to call repeatedly. `again` is a
+   * person asking for a fresh read, which reads the PRs too when all of them are here.
+   */
+  load: (ids: { projectId?: string; chatId?: string }, opts?: { again?: boolean }) => Promise<void>;
   /**
    * Close every live shell the CURRENT question selects, then refetch. Returns
    * how many went, so the caller can say so.
@@ -151,19 +154,23 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   },
   setQ: (q) => set({ q }),
 
-  load: async ({ projectId, chatId }) => {
+  load: async ({ projectId, chatId }, { again = false } = {}) => {
     const { kind } = get();
+    // They arrive over the socket from here on, and are 3.6 MB to read again.
+    if (kind === "prs" && usePrs.getState().complete && !again) {
+      set({ loading: false, error: undefined });
+      return;
+    }
     const query = buildQuery(get(), { projectId, chatId });
     set({ loading: true, error: undefined });
     try {
       if (kind === "worktrees") {
         set({ worktrees: await api.worktrees.list(query), loading: false });
       } else if (kind === "prs") {
-        // PRs live in their own STANDING store, fed by `pr-record-update`, so
-        // this is a resync of the roster rather than the fetch the tab depends
-        // on to render — it renders from what it already has. Deliberately
-        // unscoped: the store holds every tracked PR and the view narrows.
-        usePrs.getState().hydrate(await api.prs.list());
+        // PRs live in their own STANDING store, fed by `pr-record-update`, so the
+        // tab renders from what is there and this adds what a connect left out.
+        // Deliberately unscoped: the store holds every tracked PR and the view narrows.
+        await loadAllPrs();
         set({ loading: false });
       } else {
         set({ terminals: await api.terminals.list(query), loading: false });

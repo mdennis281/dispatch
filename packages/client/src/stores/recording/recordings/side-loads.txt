@@ -40,6 +40,39 @@
   browserPreview.syncControlRequests([<card ask-1>], 1000000)
   returned
 
+## the older chats of a project
+
+* loadOlderChats("p1")
+  -> chats.list("p1", {all: true})
+  -> prs.listed({projectId: "p1", all: true})
+  <- chats.list("p1", {all: true})
+  <- prs.listed({projectId: "p1", all: true})
+  chats.mergeChats([<chat c1>, <chat c2>, <chat c3>], {fullyLoadedProject: "p1"})
+  returned 3
+
+### when it fails: chats.list("p1", {all: true})
+
+  @ -> prs.listed({projectId: "p1", all: true})
+- <- chats.list("p1", {all: true})
++ <- chats.list("p1", {all: true}) FAILS 503
++ threw ApiError: chats.list failed
+  @ <- prs.listed({projectId: "p1", all: true})
+- chats.mergeChats([<chat c1>, <chat c2>, <chat c3>], {fullyLoadedProject: "p1"})
+- returned 3
+
+### when it answers last: chats.list("p1", {all: true})
+
+  @ -> prs.listed({projectId: "p1", all: true})
+- <- chats.list("p1", {all: true})
+  @ <- prs.listed({projectId: "p1", all: true})
++ <- chats.list("p1", {all: true})
+
+### when it fails: prs.listed({projectId: "p1", all: true})
+
+  @ <- chats.list("p1", {all: true})
+- <- prs.listed({projectId: "p1", all: true})
++ <- prs.listed({projectId: "p1", all: true}) FAILS 503
+
 ## a project's memories
 
 * loadProjectMemory

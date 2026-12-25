@@ -17,10 +17,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const worktreesList = vi.fn();
 const terminalsList = vi.fn();
 const killAll = vi.fn();
+const prsList = vi.fn();
 vi.mock("../lib/api.js", () => ({
   api: {
     worktrees: { list: (q: unknown) => worktreesList(q) },
     terminals: { list: (q: unknown) => terminalsList(q), killAll: (q: unknown) => killAll(q) },
+    prs: { list: () => prsList() },
   },
 }));
 
@@ -41,6 +43,7 @@ function memoryStorage(): Storage {
 
 globalThis.localStorage = memoryStorage();
 const { useWorkspace } = await import("./workspace.js");
+const { usePrs } = await import("./prs.js");
 
 const IDS = { projectId: "p1", chatId: "c1" };
 
@@ -48,6 +51,8 @@ beforeEach(() => {
   worktreesList.mockReset().mockResolvedValue([]);
   terminalsList.mockReset().mockResolvedValue([]);
   killAll.mockReset().mockResolvedValue({ killed: 0, ids: [] });
+  prsList.mockReset().mockResolvedValue([]);
+  usePrs.getState().hydrate([]);
   localStorage.clear();
   useWorkspace.setState({
     kind: "worktrees",
@@ -108,9 +113,18 @@ describe("workspace store — the query it sends", () => {
     expect(worktreesList.mock.calls[0]![0]).not.toHaveProperty("q");
   });
 
-  it("never fetches for the PRs tab", async () => {
-    useWorkspace.getState().setKind("prs");
-    await useWorkspace.getState().load(IDS);
+  it("reads the PRs a connect left out once, and again after a reconnect or when asked to", async () => {
+    const { setKind, load } = useWorkspace.getState();
+    setKind("prs");
+    await load(IDS);
+    // A change of scope or sort asks for a load too, and every PR is here by then.
+    await load(IDS);
+    expect(prsList).toHaveBeenCalledTimes(1);
+    await load(IDS, { again: true });
+    expect(prsList).toHaveBeenCalledTimes(2);
+    usePrs.getState().hydrate([]);
+    await load(IDS);
+    expect(prsList).toHaveBeenCalledTimes(3);
     expect(worktreesList).not.toHaveBeenCalled();
     expect(terminalsList).not.toHaveBeenCalled();
   });

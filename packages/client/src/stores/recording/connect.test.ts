@@ -146,7 +146,7 @@ it("a connect that does not land", () =>
     {
       title: "the PR list is asked for again on its own, and the rest of the app does not wait",
       when: async (app) => {
-        app.down.set("prs.list", 503);
+        app.down.set("prs.listed", 503);
         await app.start("hello, with the PR list failing", () => app.hello());
         await app.settle({ forMs: 24_000 });
         app.down.clear();
@@ -156,7 +156,7 @@ it("a connect that does not land", () =>
     {
       title: "the PR list too: at most the retry already armed, once the socket is gone",
       when: async (app) => {
-        app.down.set("prs.list", 503);
+        app.down.set("prs.listed", 503);
         await app.start("hello", () => app.hello());
         await app.settle({ timers: false });
         await app.step("the socket closes", () => app.stores.connection.getState().setState("reconnecting"));
@@ -165,20 +165,20 @@ it("a connect that does not land", () =>
     {
       title: "an answer to the PR list's retry is dropped once a newer connect began",
       when: async (app) => {
-        app.down.set("prs.list", 503);
+        app.down.set("prs.listed", 503);
         await app.start("hello", () => app.hello());
         await app.settle({ timers: false });
         app.down.clear();
-        app.replies["prs.list"] = () => [prRecord, { ...prRecord, key: "from the older connect" }];
+        app.replies["prs.listed"] = () => [prRecord, { ...prRecord, key: "from the older connect" }];
         await app.wait(1_000);
-        delete app.replies["prs.list"];
+        delete app.replies["prs.listed"];
         await hello(app);
       },
     },
     {
       title: "a new connect takes over from the PR list's own retry",
       when: async (app) => {
-        app.down.set("prs.list", 503);
+        app.down.set("prs.listed", 503);
         await app.start("hello", () => app.hello());
         await app.settle({ timers: false });
         app.down.clear();

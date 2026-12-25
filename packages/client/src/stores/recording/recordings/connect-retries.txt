@@ -16,7 +16,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -27,7 +27,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list() FAILS 503
 + attention.abortSync({start: 0})
 + connection.noteHydrateFailed("projects.list failed")
@@ -38,7 +38,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 2000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -49,7 +49,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list() FAILS 503
 + attention.abortSync({start: 0})
 + connection.noteHydrateFailed("projects.list failed")
@@ -60,7 +60,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 4000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -71,7 +71,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list() FAILS 503
 + attention.abortSync({start: 0})
 + connection.noteHydrateFailed("projects.list failed")
@@ -82,7 +82,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 8000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -93,7 +93,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list() FAILS 503
 + attention.abortSync({start: 0})
 + connection.noteHydrateFailed("projects.list failed")
@@ -104,7 +104,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 10000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -115,7 +115,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list() FAILS 503
 + attention.abortSync({start: 0})
 + connection.noteHydrateFailed("projects.list failed")
@@ -126,7 +126,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + * the server recovers
 + .. 10000 ms
 + connection.noteHydrating(true)
@@ -138,7 +138,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
   @ messages.upsertPermissionRequest("c1", <card ask-1>)
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)
 + browserPreview.syncControlRequests([<card ask-1>], 1035000)
@@ -153,7 +153,7 @@ Unlike "the first connect":
 + attention.abortSync({start: 0})
 + connection.noteHydrateFailed("projects.list failed")
 + connection.noteHydrating(false)
-  @ <- prs.list()
+  @ <- prs.listed()
 - projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
 - -> worktrees.list("p1")
 - -> chats.totals()
@@ -201,7 +201,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list() FAILS 503
 + attention.abortSync({start: 0})
 + connection.noteHydrateFailed("projects.list failed")
@@ -252,7 +252,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 
 ## a new connect takes over from the one still waiting to retry
 
@@ -269,7 +269,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + * hello
 + connection.setState("open")
 + connection.onHello(1000000, "1.0.0")
@@ -283,7 +283,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
 
 ## a second connect before the first has landed: both land, and only the first opens the chat list
@@ -304,7 +304,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
   @ connection.noteHydrating(false)
 + <- projects.list()
@@ -314,7 +314,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
 + -> chats.totals()
 + -> harnesses.list()
@@ -414,7 +414,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
 + <- projects.list() FAILS 503
 + attention.abortSync({start: 0})
@@ -427,7 +427,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 
 ## the PR list is asked for again on its own, and the rest of the app does not wait
 
@@ -437,30 +437,30 @@ Unlike "the first connect":
 - * hello
 + * hello, with the PR list failing
   @ <- terminals.list()
-- <- prs.list()
-+ <- prs.list() FAILS 503
+- <- prs.listed()
++ <- prs.listed() FAILS 503
   @ -> terminals.backends()
 - prs.hydrate([<PR record 7>])
   @ memory.setForProject("p1", [<memory m1>])
 + .. 1000 ms
-+ -> prs.list()
-+ <- prs.list() FAILS 503
++ -> prs.listed()
++ <- prs.listed() FAILS 503
 + .. 2000 ms
-+ -> prs.list()
-+ <- prs.list() FAILS 503
++ -> prs.listed()
++ <- prs.listed() FAILS 503
 + .. 4000 ms
-+ -> prs.list()
-+ <- prs.list() FAILS 503
++ -> prs.listed()
++ <- prs.listed() FAILS 503
 + .. 8000 ms
-+ -> prs.list()
-+ <- prs.list() FAILS 503
++ -> prs.listed()
++ <- prs.listed() FAILS 503
 + .. 10000 ms
-+ -> prs.list()
-+ <- prs.list() FAILS 503
++ -> prs.listed()
++ <- prs.listed() FAILS 503
 + * the server recovers
 + .. 10000 ms
-+ -> prs.list()
-+ <- prs.list()
++ -> prs.listed()
++ <- prs.listed()
 + prs.hydrate([<PR record 7>])
 
 ## the PR list too: at most the retry already armed, once the socket is gone
@@ -468,29 +468,29 @@ Unlike "the first connect":
 Unlike "the first connect":
 
   @ <- terminals.list()
-- <- prs.list()
-+ <- prs.list() FAILS 503
+- <- prs.listed()
++ <- prs.listed() FAILS 503
   @ -> terminals.backends()
 - prs.hydrate([<PR record 7>])
   @ memory.setForProject("p1", [<memory m1>])
 + * the socket closes
 + connection.setState("reconnecting")
 + .. 1000 ms
-+ -> prs.list()
-+ <- prs.list() FAILS 503
++ -> prs.listed()
++ <- prs.listed() FAILS 503
 
 ## an answer to the PR list's retry is dropped once a newer connect began
 
 Unlike "the first connect":
 
   @ <- terminals.list()
-- <- prs.list()
-+ <- prs.list() FAILS 503
+- <- prs.listed()
++ <- prs.listed() FAILS 503
   @ -> terminals.backends()
 - prs.hydrate([<PR record 7>])
   @ memory.setForProject("p1", [<memory m1>])
 + .. 1000 ms
-+ -> prs.list()
++ -> prs.listed()
 + * hello
 + connection.setState("open")
 + connection.onHello(1000000, "1.0.0")
@@ -504,9 +504,9 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
-+ <- prs.list()
++ <- prs.listed()
 + <- projects.list()
 + <- agents.list()
 + <- modes.list()
@@ -514,7 +514,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
 + -> chats.totals()
 + -> harnesses.list()
@@ -597,8 +597,8 @@ Unlike "the first connect":
 Unlike "the first connect":
 
   @ <- terminals.list()
-- <- prs.list()
-+ <- prs.list() FAILS 503
+- <- prs.listed()
++ <- prs.listed() FAILS 503
   @ -> terminals.backends()
 - prs.hydrate([<PR record 7>])
   @ memory.setForProject("p1", [<memory m1>])
@@ -615,7 +615,7 @@ Unlike "the first connect":
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
 + <- projects.list()
 + <- agents.list()
@@ -624,7 +624,7 @@ Unlike "the first connect":
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
 + -> chats.totals()
 + -> harnesses.list()

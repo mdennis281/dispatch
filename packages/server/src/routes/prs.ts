@@ -1,13 +1,16 @@
 /**
  * REST for the tracked-PR catalog.
  *   GET  /api/prs?scope=&projectId=&chatId=&q=&since=&limit= → PrRosterRow[]
+ *   GET  /api/prs/listed?projectId=&all=                     → PrRosterRow[]
+ *   GET  /api/prs/rows?keys=a,b                              → PrRosterRow[]
  *   GET  /api/prs/checks?key=                                → CheckRun[]
  *   POST /api/prs/refresh {key}                              → PrRecord (poll now)
  *
- * The GET is a pure read of `.data/prs.json` — no GitHub call, ever. That is the
- * point of the catalog: the old project overlay ran `gh pr list` on every open
- * and so could not render until the network answered. Clients hydrate from this
- * ONCE and then follow `pr-record-update` on the socket.
+ * Every GET is a pure read of the server's own table — no GitHub call, ever. That
+ * is the point of the catalog: the old project overlay ran `gh pr list` on every
+ * open and so could not render until the network answered. A client reads `listed`
+ * on each connect, follows `pr-record-update` on the socket, and reads what
+ * `listed` leaves out when something shows it.
  *
  * Filtering goes through the same `RegistryQuery` predicate as `/api/worktrees`
  * and `/api/terminals`, so what a human filters for in the Workspace view and
@@ -15,10 +18,18 @@
  */
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { HttpError, parseRegistryQuery, prRosterRow } from "@dispatch/shared";
+import { HttpError, parseRegistryQuery, PR_ROWS_MAX, prRosterRow } from "@dispatch/shared";
 import { parseBody, parseQuery, requiredText } from "../http/validate.js";
+import { listCappedChats, loadCapDeps } from "../services/chat-load-cap.js";
+import { prsBesideChats } from "../services/listed-prs.js";
+import { ChatListQuery } from "./chats.js";
 
 const OnePr = z.object({ key: requiredText });
+const SomePrs = z.object({
+  keys: requiredText
+    .transform((raw) => raw.split(","))
+    .refine((keys) => keys.length <= PR_ROWS_MAX, { error: `must name at most ${PR_ROWS_MAX} PRs` }),
+});
 
 export function registerPrRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
@@ -27,6 +38,23 @@ export function registerPrRoutes(app: FastifyInstance): void {
   app.get("/api/prs", async (req) =>
     (await prRegistry.list(parseRegistryQuery(req.query as Record<string, unknown>))).map(prRosterRow),
   );
+
+  // The PRs that go with `GET /api/chats` asked the same way.
+  const capDeps = loadCapDeps(app.services);
+  app.get("/api/prs/listed", async (req) => {
+    const [records, chats] = await Promise.all([
+      prRegistry.list(),
+      listCappedChats(store, capDeps, parseQuery(req, ChatListQuery)),
+    ]);
+    return prsBesideChats(records, chats).map(prRosterRow);
+  });
+
+  // By key, for what a screen shows and `listed` left out. One the catalog does not
+  // have is absent from the answer, which is how a client learns that.
+  app.get("/api/prs/rows", async (req) => {
+    const records = await Promise.all(parseQuery(req, SomePrs).keys.map((key) => store.getPrRecord(key)));
+    return records.flatMap((record) => (record ? [prRosterRow(record)] : []));
+  });
 
   // What the roster leaves out of a settled PR: see pr-roster.ts.
   app.get("/api/prs/checks", async (req) => {

@@ -111,7 +111,7 @@ export class Rig extends RecordingRig {
         return ok(fx.fsListing(url.searchParams.get("path") || fx.FS_ROOTS.home));
       case "/api/runners":
       case "/api/terminals":
-      case "/api/prs":
+      case "/api/prs/listed":
       case "/api/worktrees":
       case "/api/plugins":
         return ok([]);

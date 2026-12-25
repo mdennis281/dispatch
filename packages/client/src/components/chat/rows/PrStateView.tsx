@@ -27,15 +27,14 @@ import {
   type PrReviewer,
   type PrSnapshot,
 } from "@dispatch/shared";
-import { Button } from "../../ui/Button.js";
 import { Chip, type Tone } from "../../ui/Chip.js";
-import { Spinner } from "../../ui/Spinner.js";
+import { LoadNote } from "../../pr/LoadNote.js";
 import { ReviewAgentChip } from "../../pr/ReviewAgentChip.js";
 import { checkIsFailing, summarizeChecks } from "../../pr/checks.js";
 import { cn } from "../../../lib/cn.js";
 import { dur } from "../../../lib/format.js";
 import { useNowTick } from "../../../stores/agentRun.js";
-import type { PrChecksLoad } from "../../../stores/prs.js";
+import type { PrLoad } from "../../../stores/prs.js";
 
 /** A snapshot, or a roster row whose checks have not been read yet. */
 export type ShownPr = Omit<PrSnapshot, "checks"> & { checks?: CheckRun[] };
@@ -147,7 +146,7 @@ export function ReviewerChip({ reviewer }: { reviewer: PrReviewer }) {
  * The dense one-line state of a PR. Everything here fits on a transcript row;
  * anything that would not is in {@link PrStatePanel}.
  */
-export function PrStateStrip({ pr, live }: { pr: ShownPr; live?: boolean }) {
+export function PrStateStrip({ pr, live, saved }: { pr: ShownPr; live?: boolean; saved?: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <span className="cm-mono !text-2xs text-muted">#{pr.number}</span>
@@ -161,6 +160,8 @@ export function PrStateStrip({ pr, live }: { pr: ShownPr; live?: boolean }) {
           <Circle className="size-1.5 fill-success text-success" /> live
         </span>
       )}
+      {/* On a card that would be live if the PR's row were here. */}
+      {saved && <span className="ml-auto cm-mono !text-2xs text-faint">as of this call</span>}
     </div>
   );
 }
@@ -362,26 +363,6 @@ function ChecksSection({ checks, now }: { checks: CheckRun[]; now: number | null
   );
 }
 
-/** An empty list here would say the PR has no checks, which nobody knows yet. */
-function ChecksNotHere({ load }: { load?: PrChecksLoad }) {
-  if (!load?.failed) {
-    return (
-      <p role="status" className="flex items-center gap-2 px-1.5 py-1 text-xs text-muted">
-        <Spinner size={12} /> Loading checks…
-      </p>
-    );
-  }
-  return (
-    <div role="alert" className="flex items-center gap-2 px-1.5 text-xs text-secondary">
-      <AlertTriangle className="size-3.5 shrink-0 text-warn" />
-      <span className="min-w-0 flex-1">Couldn't load the checks.</span>
-      <Button variant="subtle" size="sm" onClick={load.retry}>
-        Try again
-      </Button>
-    </div>
-  );
-}
-
 function Section({
   title,
   aside,
@@ -420,7 +401,7 @@ export function PrStatePanel({
   /** Whether `pr` is the registry's current row, which lets running jobs tick. */
   live?: boolean;
   /** How reading the checks is going, for a `pr` that came without them. */
-  checksLoad?: PrChecksLoad;
+  checksLoad?: PrLoad;
 }) {
   const checks = pr.checks ?? [];
   const unresolved = unresolvedThreads(pr.threads);
@@ -481,7 +462,11 @@ export function PrStatePanel({
           )
         }
       >
-        {pr.checks ? <ChecksSection checks={pr.checks} now={now} /> : <ChecksNotHere load={checksLoad} />}
+        {pr.checks ? (
+          <ChecksSection checks={pr.checks} now={now} />
+        ) : (
+          <LoadNote load={checksLoad} loading="Loading checks…" failed="Couldn't load the checks." />
+        )}
       </Section>
 
       <Section title="Reviewers">

@@ -24,6 +24,7 @@ import {
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { AttentionQueue } from "./attention.js";
+import type { Services } from "./container.js";
 
 /** What a chat's rank is measured by: last activity, falling back to creation. */
 export function chatActivityAt(chat: Chat): number {
@@ -41,6 +42,20 @@ export interface LoadCapDeps {
    * path at all.
    */
   projectRetention?: (projectId: string) => ProjectRetention | undefined;
+}
+
+/**
+ * Those dependencies in the running app. One spelling of them: a route that saw
+ * other chats as live would send the PRs of a different list than the chats' own.
+ */
+export function loadCapDeps(
+  { broker, attention, projectConfig }: Pick<Services, "broker" | "attention" | "projectConfig">,
+): LoadCapDeps {
+  return {
+    getStatus: (chatId) => broker.getStatus(chatId),
+    attention,
+    projectRetention: (projectId) => projectConfig.getConfig(projectId)?.retention,
+  };
 }
 
 /**
