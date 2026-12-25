@@ -56,7 +56,6 @@
  * open SQLite handle blocks `rm -r` of the directory containing it.
  */
 import { join, resolve, relative, isAbsolute, basename } from "node:path";
-import { integrationTokensPath } from "@dispatch/cli/core";
 import {
   readdir,
   mkdir,
@@ -68,15 +67,13 @@ import {
 } from "node:fs/promises";
 import { existsSync, createReadStream, type Dirent } from "node:fs";
 import type { Readable } from "node:stream";
-import * as z from "zod";
 import {
-  ProjectSchema, type Project, ChatSchema, type Chat, AgentConfigSchema, type AgentConfig, ModeConfigSchema,
-  type ModeConfig, ChatMessageSchema, type ChatMessage, type RunnerInstance, type RunnerLogLine,
-  type Checkpoint, type WorktreeRecord, type TerminalRecord, type TerminalLineRecord, type PrRecord,
-  type IssueClaim, type IssueWatch, type ScheduleState, type McpPortLease, type WebhookSubscription,
-  type WebhookDelivery, GLOBAL_PROJECT_ID, globalProject, isGlobalProject, LEGACY_HARNESS,
+  type Project, ChatSchema, type Chat, type AgentConfig, type ModeConfig, ChatMessageSchema, type ChatMessage,
+  type RunnerInstance, type RunnerLogLine, type Checkpoint, type WorktreeRecord, type TerminalRecord,
+  type TerminalLineRecord, type PrRecord, type IssueClaim, type IssueWatch, type ScheduleState,
+  type McpPortLease, type WebhookSubscription, type WebhookDelivery, GLOBAL_PROJECT_ID, LEGACY_HARNESS,
 } from "@dispatch/shared";
-import { ReviewerCredentialSchema, type ReviewerCredential } from "@dispatch/shared";
+import type { ReviewerCredential } from "@dispatch/shared";
 import {
   KeyedMutex,
   readJson,
@@ -87,17 +84,22 @@ import {
   isMissing,
 } from "./fsq.js";
 import { StateDb, assertStateMigrated } from "./db.js";
-import { assertEntityId, isEntityId, ReservedProjectError, ReservedProjectIdError } from "./entity-id.js";
+import { assertEntityId, isEntityId, ReservedProjectIdError } from "./entity-id.js";
 import { readFault } from "./read-fault.js";
 import { logger } from "../log.js";
-import { AppSettingsSchema, DEFAULT_SETTINGS, type AppSettings } from "./app-settings.js";
+import type { AppSettings } from "./app-settings.js";
 import { ApprovalAuditTable, type ApprovalAuditRow } from "./approvals.js";
 import { CheckpointTable } from "./checkpoints.js";
+import { ConfigEntities } from "./config-entities.js";
+import { EntityFiles } from "./entity-files.js";
 import { IssueTable } from "./issues.js";
 import { McpPortTable } from "./mcp-ports.js";
+import { StorePaths } from "./paths.js";
 import { PrTable } from "./prs.js";
+import { ReviewerFile } from "./reviewer.js";
 import { RunnerTable } from "./runners.js";
 import { ScheduleTable } from "./schedules.js";
+import { SettingsFile } from "./settings.js";
 import { TerminalTable } from "./terminals.js";
 import { WebhookTable } from "./webhooks.js";
 import { WorktreeTable } from "./worktrees.js";
@@ -151,10 +153,18 @@ export class Store {
    * why an in-memory copy is authoritative here and what still isn't cached.
    */
   private readonly chatCache = new Map<string, Chat>();
-  private readonly configDir: string;
   private readonly db: StateDb;
   private freshInstall = true;
-  /* One module per domain. Each public method below that belongs to one only passes the call on. */
+  /*
+   * One module per domain. Each public method below that belongs to one only
+   * passes the call on, and hands back the module's own promise. Those methods
+   * are `async`, so a bad id REJECTS and never throws into the caller's frame.
+   */
+  private readonly paths: StorePaths;
+  private readonly files = new EntityFiles(this.mutex);
+  private readonly entities: ConfigEntities;
+  private readonly settings: SettingsFile;
+  private readonly reviewer: ReviewerFile;
   private readonly runners: RunnerTable;
   private readonly webhooks: WebhookTable;
   private readonly mcpPorts: McpPortTable;
@@ -172,11 +182,15 @@ export class Store {
    *                  between instances. Defaults to `dataDir` for a single-root
    *                  layout, which is what every existing caller and test uses.
    */
-  constructor(
-    private readonly dataDir: string,
-    configDir?: string,
-  ) {
-    this.configDir = configDir ?? dataDir;
+  constructor(dataDir: string, configDir?: string) {
+    this.paths = new StorePaths(dataDir, configDir ?? dataDir);
+    this.entities = new ConfigEntities(this.paths, this.files, this.mutex, {
+      getProject: (id) => this.getProject(id),
+      getAgent: (id) => this.getAgent(id),
+      getMode: (id) => this.getMode(id),
+    });
+    this.settings = new SettingsFile(this.paths, this.mutex);
+    this.reviewer = new ReviewerFile(this.paths, this.mutex);
     this.db = new StateDb(dataDir, { optimizeOnClose: true });
     this.runners = new RunnerTable(this.db);
     this.webhooks = new WebhookTable(this.db);
@@ -222,156 +236,65 @@ export class Store {
 
   /* ------------------------------------------------------------ paths */
 
-  private projectsDir() {
-    return join(this.configDir, "projects");
+  /** A project's agent-memory folder. Owned by the MemoryService, which creates it on demand. */
+  projectMemoryDir(projectId: string): string {
+    return this.paths.projectMemoryDir(projectId);
   }
-  /**
-   * Absolute path to a project's agent-memory dir — one markdown file per memory
-   * plus a generated `MEMORY.md` index. Lives beside the `projects/<id>.json`
-   * entity (a `<id>` DIRECTORY next to the `<id>.json` FILE; no collision, and
-   * `listProjects` only reads `.json` files). Owned by the MemoryService, which
-   * creates it on demand.
-   */
-  projectMemoryDir(projectId: string) {
-    return join(this.projectsDir(), assertEntityId("project", projectId), "memory");
+  /** The `.dispatch/` of a project that keeps its config out of its repo. */
+  projectConfigDir(projectId: string): string {
+    return this.paths.projectConfigDir(projectId);
   }
-  /**
-   * Absolute path to a project's EXTERNAL config dir — the `.dispatch/` for a
-   * project that keeps its config out of the repo (see
-   * {@link ProjectConfigLocationSchema}). Holds the same tree a committed
-   * `.dispatch/` would: `project.yaml`, `instructions/`, `skills/`, `memory/`.
-   *
-   * Deliberately the project's own entity dir and NOT a `dispatch/` child of it,
-   * so `<dir>/memory` is exactly {@link projectMemoryDir} — the dir memories have
-   * always lived in for projects without a config dir. Adopting external config
-   * therefore moves no memory files and needs no migration; the loader simply
-   * starts resolving `memoryDir` onto the pile that was already there.
-   *
-   * It follows that this is the CONFIG root, not the state root: shared between
-   * the stable install and a `pnpm dev` instance, which is what keeps one set of
-   * house rules and one set of memories rather than two that quietly diverge.
-   */
-  projectConfigDir(projectId: string) {
-    return join(this.projectsDir(), assertEntityId("project", projectId));
+  /** How often each of a project's memories is recalled. Never inside the repo. */
+  projectMemoryStatsFile(projectId: string): string {
+    return this.paths.projectMemoryStatsFile(projectId);
   }
-  /**
-   * Sidecar ACCESS-telemetry file for a project's memories (how often each is
-   * recalled/surfaced). Deliberately in the manager's own store — NEVER the
-   * committable `.dispatch/memory/` dir — so it's runtime signal that can't
-   * churn the repo. Owned by {@link MemoryStatsStore}; created on demand.
-   */
-  projectMemoryStatsFile(projectId: string) {
-    return join(
-      this.projectsDir(),
-      assertEntityId("project", projectId),
-      "memory-stats.json",
-    );
+  /** A chat's transcript file, for a reader that streams it instead of taking it whole. */
+  chatTranscriptPath(chatId: string): string {
+    return this.paths.chatTranscriptPath(chatId);
   }
-  private agentsDir() {
-    return join(this.configDir, "agents");
+  /** Absolute path to a chat's asset dir (images). */
+  chatAssetsDir(chatId: string): string {
+    return this.paths.chatAssetsDir(chatId);
   }
-  private modesDir() {
-    return join(this.configDir, "modes");
+  /** A chat's artifacts folder: a SIBLING of `assets/`, never inside it. */
+  chatArtifactsDir(chatId: string): string {
+    return this.paths.chatArtifactsDir(chatId);
   }
-  private chatsDir() {
-    return join(this.dataDir, "chats");
-  }
-  /**
-   * Guarding HERE covers the whole chat namespace: `chatFile`, `messagesFile`,
-   * `chatTranscriptPath` and `chatAssetsDir` are all built from this one.
-   */
-  private chatDir(chatId: string) {
-    return join(this.chatsDir(), assertEntityId("chat", chatId));
-  }
-  private chatFile(chatId: string) {
-    return join(this.chatDir(chatId), "chat.json");
-  }
-  private messagesFile(chatId: string) {
-    return join(this.chatDir(chatId), "messages.jsonl");
-  }
-  /**
-   * Absolute path to a chat's TRANSCRIPT file, for readers that must stream it
-   * rather than take it whole. `readMessages` slurps the file to window it —
-   * correct for one chat, ruinous for the InspectService's sweep across every
-   * transcript in the store, which streams line-by-line under a byte budget.
-   */
-  chatTranscriptPath(chatId: string) {
-    return this.messagesFile(chatId);
-  }
-  /** Absolute path to a chat's asset dir (images). Created on demand. */
-  chatAssetsDir(chatId: string) {
-    return join(this.chatDir(chatId), "assets");
-  }
-  /**
-   * Absolute path to a chat's artifacts dir. A SIBLING of `assets/`, never
-   * inside it: the asset route serves anything under `assets/` by name, and an
-   * artifact's HTML must only ever reach a browser through the sandboxed viewer.
-   */
-  chatArtifactsDir(chatId: string) {
-    return join(this.chatDir(chatId), "artifacts");
-  }
-  /**
-   * A chat's artifact asset bytes, one file per content hash, shared by every
-   * artifact and version in the chat. Its own sibling rather than inside
-   * `artifacts/`, where every directory name is read as an artifact id.
-   */
-  chatArtifactBlobsDir(chatId: string) {
-    return join(this.chatDir(chatId), "artifact-blobs");
-  }
-  private settingsFile() {
-    return join(this.configDir, "config.json");
+  /** A chat's artifact asset bytes, one file per content hash, shared by its artifacts. */
+  chatArtifactBlobsDir(chatId: string): string {
+    return this.paths.chatArtifactBlobsDir(chatId);
   }
   /** `<configDir>/config.json` — for a watcher that must see the OTHER instance's writes. */
   settingsFilePath(): string {
-    return this.settingsFile();
+    return this.paths.settingsFilePath();
   }
-  /**
-   * Root for the operator's OWN global skills + instructions — the guidance that
-   * applies to every project on this machine.
-   *
-   * In the CONFIG root for the two reasons that dir exists: it is shared between
-   * the stable and dev instances (author a skill once, both get it), and
-   * install/upgrade never replace it — which is precisely the lifetime this
-   * scope is for. Dispatch's OWN shipped guidance lives in the payload instead
-   * and IS replaced by an upgrade; see `authored-config.ts`.
-   */
-  globalConfigDir() {
-    return join(this.configDir, "global");
+  /** Root for the operator's OWN global skills and instructions, which apply to every project here. */
+  globalConfigDir(): string {
+    return this.paths.globalConfigDir();
   }
   /** Stable auth identities and their provider credentials share the config root. */
-  authFile() {
-    return join(this.configDir, "auth.json");
+  authFile(): string {
+    return this.paths.authFile();
   }
-  /**
-   * The PR reviewer's machine account and its token.
-   *
-   * In the CONFIG root, beside `auth.json`, for the two reasons that dir exists:
-   * it is shared between the stable and dev instances (one account, set up once),
-   * and install/upgrade never replace it. Emphatically NOT in the repo — the
-   * project manifest is committed, so a token authored there is a published one.
-   */
-  reviewerFile() {
-    return join(this.configDir, "reviewer.json");
+  /** The PR reviewer's machine account and its token. Never inside a repo. */
+  reviewerFile(): string {
+    return this.paths.reviewerFile();
   }
   /** Refresh families are high-write and must never be shared by two processes. */
-  authSessionsFile() {
-    return join(this.dataDir, "auth-sessions.json");
+  authSessionsFile(): string {
+    return this.paths.authSessionsFile();
   }
-  /**
-   * Integration tokens — beside the sessions, per instance, so turning auth off
-   * revokes them under the rule sessions already follow. Written by the server
-   * AND by `dispatch token`; see `services/integration-tokens.ts` for the lock.
-   */
-  integrationTokensFile() {
-    return integrationTokensPath(this.dataDir);
+  /** Integration tokens, beside the sessions and per instance. */
+  integrationTokensFile(): string {
+    return this.paths.integrationTokensFile();
   }
-  /** The global pause, if one is in force. Per-instance — see services/pause.ts. */
-  pauseFile() {
-    return join(this.dataDir, "pause.json");
+  /** The global pause, if one is in force. Per instance: see services/pause.ts. */
+  pauseFile(): string {
+    return this.paths.pauseFile();
   }
   /** Live-process marker used to make offline owner recovery fail closed. */
-  authRecoveryLockFile() {
-    return join(this.dataDir, "auth-recovery.lock");
+  authRecoveryLockFile(): string {
+    return this.paths.authRecoveryLockFile();
   }
 
   /**
@@ -386,7 +309,7 @@ export class Store {
     // BEFORE the database is opened. Opening it creates `state.db`, and an empty
     // one sitting next to un-migrated JSON is indistinguishable from a migrated
     // store — the check would never fire again.
-    assertStateMigrated(this.dataDir);
+    assertStateMigrated(this.paths.dataDir);
     // Capture this before seedDefaultsIfEmpty creates the standard project and
     // modes. Auth uses it to show first-run setup only to genuinely new data,
     // never as a surprise blocker after upgrading an existing installation.
@@ -396,18 +319,18 @@ export class Store {
     // Any legacy file at either exact root proves this is an upgrade. Looking
     // only in today's entity directories misclassified old roots containing
     // just runners.json/checkpoints.json and showed them a first-run overlay.
-    const dataHadContent = await existing(this.dataDir);
-    const sameRoot = resolve(this.dataDir) === resolve(this.configDir);
-    const configHadContent = sameRoot ? dataHadContent : await existing(this.configDir);
+    const dataHadContent = await existing(this.paths.dataDir);
+    const sameRoot = resolve(this.paths.dataDir) === resolve(this.paths.configDir);
+    const configHadContent = sameRoot ? dataHadContent : await existing(this.paths.configDir);
     this.freshInstall = !dataHadContent && !configHadContent;
-    await mkdir(this.dataDir, { recursive: true });
-    await mkdir(this.configDir, { recursive: true });
+    await mkdir(this.paths.dataDir, { recursive: true });
+    await mkdir(this.paths.configDir, { recursive: true });
     await Promise.all([
-      mkdir(this.projectsDir(), { recursive: true }),
-      mkdir(this.agentsDir(), { recursive: true }),
-      mkdir(this.modesDir(), { recursive: true }),
-      mkdir(this.chatsDir(), { recursive: true }),
-      mkdir(this.globalProjectDir(), { recursive: true }),
+      mkdir(this.paths.projectsDir(), { recursive: true }),
+      mkdir(this.paths.agentsDir(), { recursive: true }),
+      mkdir(this.paths.modesDir(), { recursive: true }),
+      mkdir(this.paths.chatsDir(), { recursive: true }),
+      mkdir(this.paths.globalProjectDir(), { recursive: true }),
     ]);
     // Before `freeReservedProjectId`, which lists (and so caches) every chat:
     // run after it, the cache kept serving the rows this pass rewrote.
@@ -440,17 +363,17 @@ export class Store {
    * retries rather than silently stranding that chat with no provider.
    */
   private async backfillLegacyHarness(): Promise<void> {
-    const chatsMarker = join(this.dataDir, ".legacy-harness-chats");
-    const settingsMarker = join(this.configDir, ".legacy-harness-settings");
+    const chatsMarker = join(this.paths.dataDir, ".legacy-harness-chats");
+    const settingsMarker = join(this.paths.configDir, ".legacy-harness-settings");
     const note = `Rows written before provider selection were given "${LEGACY_HARNESS}" once. Do not delete.\n`;
 
     if (!existsSync(chatsMarker)) {
       let failed = 0;
       if (!this.freshInstall) {
-        const entries = await readdir(this.chatsDir(), { withFileTypes: true }).catch(() => []);
+        const entries = await readdir(this.paths.chatsDir(), { withFileTypes: true }).catch(() => []);
         for (const entry of entries) {
           if (!entry.isDirectory() || !isEntityId(entry.name)) continue;
-          const file = join(this.chatsDir(), entry.name, "chat.json");
+          const file = join(this.paths.chatsDir(), entry.name, "chat.json");
           try {
             const raw = (await readJson(file)) as Record<string, unknown> | undefined;
             if (!raw || typeof raw !== "object" || raw.harness) continue;
@@ -470,11 +393,11 @@ export class Store {
 
     if (!existsSync(settingsMarker)) {
       if (!this.freshInstall) {
-        const raw = (await readJson(this.settingsFile())) as Record<string, unknown> | undefined;
+        const raw = (await readJson(this.paths.settingsFile())) as Record<string, unknown> | undefined;
         const harness = raw?.harness as Record<string, unknown> | undefined;
         if (raw && !harness?.defaultHarness) {
           await this.mutex.run("settings", () =>
-            writeJsonAtomic(this.settingsFile(), {
+            writeJsonAtomic(this.paths.settingsFile(), {
               ...raw,
               harness: { ...harness, defaultHarness: LEGACY_HARNESS },
             }),
@@ -491,56 +414,6 @@ export class Store {
   }
 
   /* -------------------------------------------------- generic helpers */
-
-  private async listDir(dir: string): Promise<string[]> {
-    if (!existsSync(dir)) return [];
-    const entries = await readdir(dir, { withFileTypes: true });
-    return entries
-      .filter((e) => e.isFile() && e.name.endsWith(".json"))
-      .map((e) => e.name.slice(0, -".json".length))
-      // A file on disk whose name isn't a legal id can't be one of our entities,
-      // and must not be handed back: `getX` would throw on it and take the whole
-      // listing down with it.
-      .filter(isEntityId);
-  }
-
-  /**
-   * `<dir>/<id>.json` for one of the flat entity namespaces, id checked.
-   * The kind in the error comes off the directory, de-pluralised so it reads the
-   * same as the chat one: `projects` → "invalid project id".
-   */
-  private entityFile(dir: string, id: string): string {
-    return join(dir, `${assertEntityId(basename(dir).replace(/s$/, ""), id)}.json`);
-  }
-
-  private async readEntity<T>(
-    path: string,
-    schema: z.ZodType<T>,
-  ): Promise<T | null> {
-    const raw = await readJson(path);
-    if (raw === undefined) return null;
-    return schema.parse(raw);
-  }
-
-  private async writeEntity<T>(
-    key: string,
-    path: string,
-    schema: z.ZodType<T>,
-    value: T,
-  ): Promise<T> {
-    const validated = schema.parse(value);
-    await this.mutex.run(key, () => writeJsonAtomic(path, validated));
-    return validated;
-  }
-
-  /*
-   * WHY EVERY ID-TAKING ACCESSOR BELOW IS `async`, even the ones whose body is a
-   * single `return <promise>`: `assertEntityId` THROWS, and a Promise-returning
-   * method that throws synchronously breaks every `store.getX(id).catch(…)`
-   * caller — the catch never runs and the throw escapes into the caller's frame
-   * instead. `session-broker.ts` resolving an agent id is exactly that shape.
-   * `async` turns the throw into the rejection those callers already handle.
-   */
 
   /* ---------------------------------------------------------- projects */
 
@@ -586,7 +459,7 @@ export class Store {
    * Costs one `existsSync` per boot once established.
    */
   private async freeReservedProjectId(): Promise<void> {
-    const legacy = this.entityFile(this.projectsDir(), GLOBAL_PROJECT_ID);
+    const legacy = this.files.entityFile(this.paths.projectsDir(), GLOBAL_PROJECT_ID);
 
     // The ROW is checked on EVERY boot, ahead of the marker, because the two
     // live in different stores: the marker is per-instance under `dataDir`,
@@ -687,10 +560,10 @@ export class Store {
     const SHOWN = 5;
     const found: string[] = [];
     if (hasRow) found.push(`  project record    ${legacy}`);
-    const dir = this.projectConfigDir(GLOBAL_PROJECT_ID);
+    const dir = this.paths.projectConfigDir(GLOBAL_PROJECT_ID);
     if (existsSync(dir)) found.push(`  directory         ${dir}`);
     for (const c of chats.slice(0, SHOWN)) {
-      found.push(`  chat              ${this.chatFile(c.id)}`);
+      found.push(`  chat              ${this.paths.chatFile(c.id)}`);
     }
     if (chats.length > SHOWN) {
       found.push(`                    …and ${chats.length - SHOWN} more`);
@@ -715,11 +588,11 @@ export class Store {
    * project's orphans. See `freeReservedProjectId`.
    */
   private globalReservationMarker(): string {
-    return join(this.globalProjectDir(), ".reserved");
+    return join(this.paths.globalProjectDir(), ".reserved");
   }
 
   private async markGlobalIdReserved(): Promise<void> {
-    await mkdir(this.globalProjectDir(), { recursive: true });
+    await mkdir(this.paths.globalProjectDir(), { recursive: true });
     await fsWriteFile(
       this.globalReservationMarker(),
       "The global chat owns the reserved project id. Do not delete: without this, " +
@@ -728,114 +601,57 @@ export class Store {
     );
   }
 
-  /**
-   * The global chat's working directory — a real directory that is NOT a git
-   * repo. See `globalProject` in shared for why both halves of that matter.
-   */
+  /** The global chat's working directory — a real directory that is NOT a git repo. */
   globalProjectDir(): string {
-    return join(this.dataDir, "global");
+    return this.paths.globalProjectDir();
   }
 
-  /**
-   * Every project, with the reserved pseudo-project appended.
-   *
-   * It is in the list rather than bolted on by the HTTP route because every
-   * reader of this method — the broker, the MCP spawner, `GET /api/projects` —
-   * needs the record to exist for a global chat to resolve at all. The places
-   * that want REAL repos filter with `realProjects`; it is last in the list so
-   * nothing that takes `[0]` lands on it.
-   */
-  async listProjects(): Promise<Project[]> {
-    const ids = await this.listDir(this.projectsDir());
-    const all = await Promise.all(ids.map((id) => this.getProject(id)));
-    return [...all.filter((p): p is Project => p !== null), this.globalProjectRecord()];
+  /** Every project, with the reserved pseudo-project appended. */
+  listProjects(): Promise<Project[]> {
+    return this.entities.listProjects();
   }
-  async getProject(id: string): Promise<Project | null> {
-    if (isGlobalProject(id)) return this.globalProjectRecord();
-    return this.readEntity(this.entityFile(this.projectsDir(), id), ProjectSchema);
+  getProject(id: string): Promise<Project | null> {
+    return this.entities.getProject(id);
   }
   /** {@link getProject}, with a read fault logged and answered `null`. Which to call: read-fault.ts. */
   projectOrNull(id: string): Promise<Project | null> {
     return this.getProject(id).catch(readFault("project", { projectId: id }));
   }
-  /** Synthesized, never read from disk — nothing persists the pseudo-project. */
-  private globalProjectRecord(): Project {
-    return globalProject(this.globalProjectDir());
+  saveProject(project: Project): Promise<Project> {
+    return this.entities.saveProject(project);
   }
-  async saveProject(project: Project): Promise<Project> {
-    // The pseudo-project grants a chat its cross-project posture. A row on disk
-    // would be editable into a record pointing at a real checkout, which is a
-    // project-less chat holding a repo — so there is no row, and the write that
-    // would create one fails loudly rather than being silently dropped.
-    if (isGlobalProject(project.id)) {
-      throw new ReservedProjectError();
-    }
-    return this.writeEntity(
-      `project:${project.id}`,
-      this.entityFile(this.projectsDir(), project.id),
-      ProjectSchema,
-      project,
-    );
-  }
-  async deleteProject(id: string): Promise<void> {
-    if (isGlobalProject(id)) throw new ReservedProjectError();
-    // Resolve (and so VALIDATE) before taking the lock: `mutex.run` interns its
-    // key forever, so validating inside the task would let a caller mint an
-    // unbounded number of dead map entries with ids that were never legal.
-    const path = this.entityFile(this.projectsDir(), id);
-    await this.mutex.run(`project:${id}`, () => rm(path, { force: true }));
+  deleteProject(id: string): Promise<void> {
+    return this.entities.deleteProject(id);
   }
 
   /* ------------------------------------------------------------ agents */
 
-  async listAgents(): Promise<AgentConfig[]> {
-    const ids = await this.listDir(this.agentsDir());
-    const all = await Promise.all(ids.map((id) => this.getAgent(id)));
-    return all.filter((a): a is AgentConfig => a !== null);
+  listAgents(): Promise<AgentConfig[]> {
+    return this.entities.listAgents();
   }
-  async getAgent(id: string): Promise<AgentConfig | null> {
-    return this.readEntity(this.entityFile(this.agentsDir(), id), AgentConfigSchema);
+  getAgent(id: string): Promise<AgentConfig | null> {
+    return this.entities.getAgent(id);
   }
-  async saveAgent(agent: AgentConfig): Promise<AgentConfig> {
-    return this.writeEntity(
-      `agent:${agent.id}`,
-      this.entityFile(this.agentsDir(), agent.id),
-      AgentConfigSchema,
-      agent,
-    );
+  saveAgent(agent: AgentConfig): Promise<AgentConfig> {
+    return this.entities.saveAgent(agent);
   }
-  async deleteAgent(id: string): Promise<void> {
-    // Resolve (and so VALIDATE) before taking the lock: `mutex.run` interns its
-    // key forever, so validating inside the task would let a caller mint an
-    // unbounded number of dead map entries with ids that were never legal.
-    const path = this.entityFile(this.agentsDir(), id);
-    await this.mutex.run(`agent:${id}`, () => rm(path, { force: true }));
+  deleteAgent(id: string): Promise<void> {
+    return this.entities.deleteAgent(id);
   }
 
   /* ------------------------------------------------------------- modes */
 
-  async listModes(): Promise<ModeConfig[]> {
-    const ids = await this.listDir(this.modesDir());
-    const all = await Promise.all(ids.map((id) => this.getMode(id)));
-    return all.filter((m): m is ModeConfig => m !== null);
+  listModes(): Promise<ModeConfig[]> {
+    return this.entities.listModes();
   }
-  async getMode(id: string): Promise<ModeConfig | null> {
-    return this.readEntity(this.entityFile(this.modesDir(), id), ModeConfigSchema);
+  getMode(id: string): Promise<ModeConfig | null> {
+    return this.entities.getMode(id);
   }
-  async saveMode(mode: ModeConfig): Promise<ModeConfig> {
-    return this.writeEntity(
-      `mode:${mode.id}`,
-      this.entityFile(this.modesDir(), mode.id),
-      ModeConfigSchema,
-      mode,
-    );
+  saveMode(mode: ModeConfig): Promise<ModeConfig> {
+    return this.entities.saveMode(mode);
   }
-  async deleteMode(id: string): Promise<void> {
-    // Resolve (and so VALIDATE) before taking the lock: `mutex.run` interns its
-    // key forever, so validating inside the task would let a caller mint an
-    // unbounded number of dead map entries with ids that were never legal.
-    const path = this.entityFile(this.modesDir(), id);
-    await this.mutex.run(`mode:${id}`, () => rm(path, { force: true }));
+  deleteMode(id: string): Promise<void> {
+    return this.entities.deleteMode(id);
   }
 
   /* ------------------------------------------------------------- chats */
@@ -875,7 +691,7 @@ export class Store {
     // dir added or removed underneath us is seen on the very next call.
     let entries: Dirent[];
     try {
-      entries = await readdir(this.chatsDir(), { withFileTypes: true });
+      entries = await readdir(this.paths.chatsDir(), { withFileTypes: true });
     } catch (err) {
       // ONLY "the directory isn't there" means "no chats" — that is the state a
       // fresh install is in. An EACCES or an IO error means we cannot see the
@@ -934,7 +750,7 @@ export class Store {
   private async readChatRecord(id: string): Promise<Chat | null> {
     const hit = this.chatCache.get(id);
     if (hit) return hit;
-    const chat = await this.readEntity(this.chatFile(id), ChatSchema);
+    const chat = await this.files.readEntity(this.paths.chatFile(id), ChatSchema);
     if (chat) this.cacheChat(chat);
     return chat;
   }
@@ -974,7 +790,7 @@ export class Store {
    */
   private async lastActivityAt(chat: Chat): Promise<number> {
     try {
-      const { mtimeMs } = await stat(this.messagesFile(chat.id));
+      const { mtimeMs } = await stat(this.paths.messagesFile(chat.id));
       return Math.max(chat.updatedAt ?? 0, Math.round(mtimeMs));
     } catch {
       return chat.updatedAt ?? chat.createdAt; // no transcript yet
@@ -982,9 +798,9 @@ export class Store {
   }
   async saveChat(chat: Chat): Promise<Chat> {
     const validated = ChatSchema.parse(chat);
-    await mkdir(this.chatDir(chat.id), { recursive: true });
+    await mkdir(this.paths.chatDir(chat.id), { recursive: true });
     await this.mutex.run(`chat:${chat.id}`, () =>
-      writeJsonAtomic(this.chatFile(chat.id), validated),
+      writeJsonAtomic(this.paths.chatFile(chat.id), validated),
     );
     // Write through AFTER the write lands, never before: a rejected write must
     // not leave the cache asserting a state that isn't on disk.
@@ -1003,7 +819,7 @@ export class Store {
       const current = await this.readChatRecord(id);
       if (!current) return null;
       const validated = ChatSchema.parse({ ...current, ...patch, id });
-      await writeJsonAtomic(this.chatFile(id), validated);
+      await writeJsonAtomic(this.paths.chatFile(id), validated);
       this.cacheChat(validated);
       return validated;
     });
@@ -1031,14 +847,14 @@ export class Store {
         id,
         updatedAt: Date.now(),
       });
-      await writeJsonAtomic(this.chatFile(id), validated);
+      await writeJsonAtomic(this.paths.chatFile(id), validated);
       this.cacheChat(validated);
       return validated;
     });
   }
 
   async deleteChat(id: string): Promise<void> {
-    const dir = this.chatDir(id); // validates before the lock — see deleteProject
+    const dir = this.paths.chatDir(id); // validates before the lock — see deleteProject
     await this.mutex.run(`chat:${id}`, () =>
       rm(dir, { recursive: true, force: true }),
     );
@@ -1050,9 +866,9 @@ export class Store {
 
   async appendMessage(msg: ChatMessage): Promise<ChatMessage> {
     const validated = ChatMessageSchema.parse(msg);
-    await mkdir(this.chatDir(validated.chatId), { recursive: true });
+    await mkdir(this.paths.chatDir(validated.chatId), { recursive: true });
     await this.mutex.run(`messages:${validated.chatId}`, () =>
-      appendJsonl(this.messagesFile(validated.chatId), validated),
+      appendJsonl(this.paths.messagesFile(validated.chatId), validated),
     );
     return validated;
   }
@@ -1091,10 +907,10 @@ export class Store {
       opts.beforeId === undefined
     ) {
       return parseMessageLines(
-        await readJsonlTail(this.messagesFile(chatId), opts.limit),
+        await readJsonlTail(this.paths.messagesFile(chatId), opts.limit),
       );
     }
-    let lines = await readJsonlLines(this.messagesFile(chatId));
+    let lines = await readJsonlLines(this.paths.messagesFile(chatId));
     if (opts.afterId) {
       const idx = lines.findIndex((l) => lineHasId(l, opts.afterId!));
       if (idx >= 0) lines = lines.slice(idx + 1);
@@ -1132,14 +948,14 @@ export class Store {
    * rows that mention an asset is the cost `scanMessages` already exists to cut.
    */
   async readMessageLines(chatId: string): Promise<string[]> {
-    return readJsonlLines(this.messagesFile(chatId));
+    return readJsonlLines(this.paths.messagesFile(chatId));
   }
 
   async scanMessages(
     chatId: string,
     visit: (row: Record<string, unknown>) => void,
   ): Promise<void> {
-    for (const line of await readJsonlLines(this.messagesFile(chatId))) {
+    for (const line of await readJsonlLines(this.paths.messagesFile(chatId))) {
       let row: unknown;
       try {
         row = JSON.parse(line);
@@ -1158,7 +974,7 @@ export class Store {
   async readMessagesByIds(chatId: string, ids: string[]): Promise<ChatMessage[]> {
     if (ids.length === 0) return [];
     const wanted = new Set(ids);
-    const lines = await readJsonlLines(this.messagesFile(chatId));
+    const lines = await readJsonlLines(this.paths.messagesFile(chatId));
     const hits = lines.filter((l) => {
       for (const id of wanted) if (lineHasId(l, id)) return true;
       return false;
@@ -1176,7 +992,7 @@ export class Store {
   private safeAssetPath(chatId: string, name: string): string | null {
     const base = basename(String(name));
     if (!base || base === "." || base === "..") return null;
-    const dir = this.chatAssetsDir(chatId);
+    const dir = this.paths.chatAssetsDir(chatId);
     const abs = resolve(dir, base);
     const rel = relative(dir, abs);
     if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
@@ -1187,7 +1003,7 @@ export class Store {
   async writeChatAsset(chatId: string, name: string, data: Buffer): Promise<string> {
     const abs = this.safeAssetPath(chatId, name);
     if (!abs) throw new Error(`invalid asset name: ${name}`);
-    await mkdir(this.chatAssetsDir(chatId), { recursive: true });
+    await mkdir(this.paths.chatAssetsDir(chatId), { recursive: true });
     await this.mutex.run(`asset:${chatId}:${basename(name)}`, () =>
       fsWriteFile(abs, data),
     );
@@ -1212,7 +1028,7 @@ export class Store {
   async copyChatAsset(chatId: string, name: string, srcPath: string): Promise<string> {
     const abs = this.safeAssetPath(chatId, name);
     if (!abs) throw new Error(`invalid asset name: ${name}`);
-    await mkdir(this.chatAssetsDir(chatId), { recursive: true });
+    await mkdir(this.paths.chatAssetsDir(chatId), { recursive: true });
     await this.mutex.run(`asset:${chatId}:${basename(name)}`, () => copyFile(srcPath, abs));
     return `assets/${basename(name)}`;
   }
@@ -1260,21 +1076,21 @@ export class Store {
    * this record the UI could only show a broken image and guess why.
    */
   private expiredAssetsFile(chatId: string) {
-    return join(this.chatDir(chatId), "assets-expired.json");
+    return join(this.paths.chatDir(chatId), "assets-expired.json");
   }
 
   /** Files in a chat's assets dir, with sizes. `[]` when the chat has none. */
   async listChatAssets(chatId: string): Promise<Array<{ name: string; size: number }>> {
     let entries: Dirent[];
     try {
-      entries = await readdir(this.chatAssetsDir(chatId), { withFileTypes: true });
+      entries = await readdir(this.paths.chatAssetsDir(chatId), { withFileTypes: true });
     } catch {
       return [];
     }
     const out: Array<{ name: string; size: number }> = [];
     for (const e of entries) {
       if (!e.isFile()) continue;
-      const s = await stat(join(this.chatAssetsDir(chatId), e.name)).catch(() => null);
+      const s = await stat(join(this.paths.chatAssetsDir(chatId), e.name)).catch(() => null);
       if (s) out.push({ name: e.name, size: s.size });
     }
     return out;
@@ -1291,7 +1107,7 @@ export class Store {
     return this.mutex.run(`assets-expired:${chatId}`, async () => {
       // A chat deleted mid-sweep: recording into it would `writeJsonAtomic` a
       // lone tombstone file into a directory `deleteChat` just removed.
-      if (!existsSync(this.chatDir(chatId))) return [];
+      if (!existsSync(this.paths.chatDir(chatId))) return [];
       // Before anything is deleted: read as empty after a fault, this record was rewritten
       // without its earlier entries, and those images went from "expired" to "not found".
       const record = await this.readExpiredAssets(chatId);
@@ -1577,76 +1393,38 @@ export class Store {
 
   /* ---------------------------------------------------------- settings */
 
-  async getSettings(): Promise<AppSettings> {
-    const raw = await readJson(this.settingsFile());
-    if (raw === undefined) return { ...DEFAULT_SETTINGS };
-    return AppSettingsSchema.parse(raw);
+  getSettings(): Promise<AppSettings> {
+    return this.settings.getSettings();
   }
   /** {@link getSettings}, with a read fault logged and answered `null`. Which to call: read-fault.ts. */
   settingsOrNull(): Promise<AppSettings | null> {
     return this.getSettings().catch(readFault("settings"));
   }
-  async saveSettings(settings: AppSettings): Promise<AppSettings> {
-    const validated = AppSettingsSchema.parse(settings);
-    await this.mutex.run("settings", () =>
-      writeJsonAtomic(this.settingsFile(), validated),
-    );
-    return validated;
+  saveSettings(settings: AppSettings): Promise<AppSettings> {
+    return this.settings.saveSettings(settings);
   }
 
-  /**
-   * Read-modify-write under the settings lock.
-   *
-   * `getSettings` + `saveSettings` holds the lock only for the write, so two
-   * writers that each read first both write what they read plus their own
-   * change — and the second erases the first. Harmless for a human saving a
-   * form; not for "Always allow", where clicking down a column of cards fires
-   * several in the same second and every one but the last was lost.
-   * `fn` returning `null` means "nothing to change" and skips the write.
-   */
-  async updateSettings(fn: (current: AppSettings) => AppSettings | null): Promise<AppSettings> {
-    return this.mutex.run("settings", async () => {
-      const raw = await readJson(this.settingsFile());
-      const current = raw === undefined ? { ...DEFAULT_SETTINGS } : AppSettingsSchema.parse(raw);
-      const next = fn(current);
-      if (!next) return current;
-      const validated = AppSettingsSchema.parse(next);
-      await writeJsonAtomic(this.settingsFile(), validated);
-      return validated;
-    });
+  /** Read-modify-write under the settings lock. `fn` returning `null` writes nothing. */
+  updateSettings(fn: (current: AppSettings) => AppSettings | null): Promise<AppSettings> {
+    return this.settings.updateSettings(fn);
   }
 
   /* ---------------------------------------------------------- reviewer */
 
   /**
-   * The reviewer's machine account, token included. **Server-side only** — every
-   * route that answers with this must redact it through `reviewerStatus()`.
-   *
-   * A malformed file reads as "not configured" rather than throwing. The
-   * alternative is an unparseable credential taking the whole config view down,
-   * and the recovery from "not configured" is the same setup panel you would
-   * need anyway.
+   * The reviewer's machine account, token included. **Server-side only**: a route
+   * that answers with it must redact it through `reviewerStatus()`.
    */
-  async getReviewer(): Promise<ReviewerCredential | null> {
-    const raw = await readJson(this.reviewerFile());
-    if (raw === undefined) return null;
-    const parsed = ReviewerCredentialSchema.safeParse(raw);
-    return parsed.success ? parsed.data : null;
+  getReviewer(): Promise<ReviewerCredential | null> {
+    return this.reviewer.getReviewer();
   }
 
-  async saveReviewer(cred: ReviewerCredential): Promise<ReviewerCredential> {
-    const validated = ReviewerCredentialSchema.parse(cred);
-    await this.mutex.run("reviewer", () =>
-      writeJsonAtomic(this.reviewerFile(), validated),
-    );
-    return validated;
+  saveReviewer(cred: ReviewerCredential): Promise<ReviewerCredential> {
+    return this.reviewer.saveReviewer(cred);
   }
 
-  /** Forget the account. Removing the file, not blanking it — a file holding an
-   *  empty token is indistinguishable from a corrupt one on the next read. */
-  async clearReviewer(): Promise<void> {
-    await this.mutex.run("reviewer", async () => {
-      await rm(this.reviewerFile(), { force: true });
-    });
+  /** Forget the account. */
+  clearReviewer(): Promise<void> {
+    return this.reviewer.clearReviewer();
   }
 }
