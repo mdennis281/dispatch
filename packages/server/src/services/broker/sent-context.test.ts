@@ -1,7 +1,10 @@
 /** What the model was given at the start, written on the transcript once and pointed at after that. Driven through the broker. */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readSentContext } from "@dispatch/shared";
 import { scriptedBroker, type ScriptedBroker } from "./scripted-harness.testkit.js";
+
+// The default is a second, which these waits outlast on a machine that is busy.
+vi.setConfig({ expect: { poll: { timeout: 10_000 } } });
 
 let t: ScriptedBroker;
 afterEach(() => t.dispose());

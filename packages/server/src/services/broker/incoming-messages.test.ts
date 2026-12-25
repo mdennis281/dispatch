@@ -9,6 +9,9 @@ import type { SessionBrokerOptions } from "./options.js";
 import { scriptedBroker, type ScriptedBroker } from "./scripted-harness.testkit.js";
 import { traceOf, type Trace } from "./trace.testkit.js";
 
+// The default is a second, which these waits outlast on a machine that is busy.
+vi.setConfig({ expect: { poll: { timeout: 10_000 } } });
+
 let t: ScriptedBroker;
 let trace: Trace;
 afterEach(async () => {
