@@ -282,13 +282,6 @@ export class ShellConnector {
   }
 
   /**
-   * End every shell a backend is serving — its plugin is going away, and with
-   * it whatever was carrying the stdio. Each says so in its transcript and ends
-   * as an exited shell, so the next command on that name re-resolves (local,
-   * or wherever the chat points now) instead of writing into a dead channel.
-   * Returns how many it ended.
-   */
-  /**
    * A registered backend's label or status changed. Its shells' rows take the
    * new label — a renamed machine is the same machine, so nothing is
    * restarted. And a spawn still waiting on a backend that just went OFFLINE
@@ -310,6 +303,13 @@ export class ShellConnector {
     }
   }
 
+  /**
+   * End every shell a backend is serving — its plugin is going away, and with
+   * it whatever was carrying the stdio. Each says so in its transcript and ends
+   * as an exited shell, so the next command on that name re-resolves (local,
+   * or wherever the chat points now) instead of writing into a dead channel.
+   * Returns how many it ended.
+   */
   detachBackend(backendId: string, reason = "its plugin was switched off"): number {
     let n = 0;
     for (const term of [...this.deps.terminals.values()]) {
