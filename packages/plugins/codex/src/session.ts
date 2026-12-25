@@ -161,6 +161,8 @@ export class CodexSession implements HarnessSession {
   private outbox: HarnessInput[] = [];
   /** Messages in a `turn/steer` / `turn/start` call that hasn't answered yet. */
   private inflight = 0;
+  /** That call. Until a `turn/start` answers, its turn has no id to stop it by. */
+  private submitting?: Promise<boolean>;
   /**
    * The active (or just-requested) turn is a compaction, which Codex will
    * neither steer nor start a turn beside. Both RPCs refuse it with
@@ -299,6 +301,9 @@ export class CodexSession implements HarnessSession {
 
     const id = result.thread?.id;
     if (!id) throw new Error("codex returned a thread with no id");
+    // Ended meanwhile. Listening would run this guard on the next session's calls; a new thread is ours to let go.
+    if (this.disposed && id !== this.spec.resumeSessionId) await this.conn.call("thread/unsubscribe", { threadId: id });
+    if (this.disposed) return;
     this.threadId = id;
     this.model = result.model ?? this.model;
 
@@ -334,7 +339,7 @@ export class CodexSession implements HarnessSession {
     this.inflight = batch.length;
     let sent: boolean;
     try {
-      sent = await this.submit(input);
+      sent = await (this.submitting = this.submit(input));
     } catch (err) {
       this.inflight = 0;
       this.releaseHeld();
@@ -878,13 +883,10 @@ export class CodexSession implements HarnessSession {
   /* --------------------------------------------------------- control */
 
   async interrupt(signal?: AbortSignal): Promise<void> {
+    if (!this.turnId) await this.submitting?.catch(() => {});
     if (!this.threadId || !this.turnId) return;
     try {
-      await this.conn.call(
-        "turn/interrupt",
-        { threadId: this.threadId, turnId: this.turnId },
-        signal,
-      );
+      await this.conn.call("turn/interrupt", { threadId: this.threadId, turnId: this.turnId }, signal);
     } catch {
       // Already finished — nothing to interrupt.
     }
@@ -1041,9 +1043,7 @@ export class CodexSession implements HarnessSession {
       // shared app-server is alive but no longer answering JSON-RPC.
       await settleForDisposal((signal) => this.interrupt(signal));
       if (this.threadId) {
-        await settleForDisposal(
-          (signal) => this.conn.call("thread/unsubscribe", { threadId: this.threadId }, signal),
-        );
+        await settleForDisposal((signal) => this.conn.call("thread/unsubscribe", { threadId: this.threadId }, signal));
       }
     } finally {
       // These are local ownership operations and must run even when both RPCs

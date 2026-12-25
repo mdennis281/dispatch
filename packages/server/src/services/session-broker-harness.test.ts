@@ -1053,16 +1053,15 @@ describe("SessionBroker neutral harness path", () => {
     broker.create(chat);
     await broker.sendMessage(chat.id, "ship it");
     await waitUntil(() => session.sent.length === 1);
-    session.emit(
-      { type: "init", sessionId: "thread-user-stop", model: "gpt-test" },
-      {
-        type: "guard-blocked",
-        toolName: "Bash",
-        input: { command: "git push origin main" },
-        reason: "use create_pr",
-        continuation: "restart-turn",
-      },
-    );
+    session.emit({ type: "init", sessionId: "thread-user-stop", model: "gpt-test" });
+    await expect.poll(async () => (await store.readMessages(chat.id)).map((r) => r.kind)).toContain("system");
+    session.emit({
+      type: "guard-blocked",
+      toolName: "Bash",
+      input: { command: "git push origin main" },
+      reason: "use create_pr",
+      continuation: "restart-turn",
+    });
 
     expect(await broker.interrupt(chat.id)).toBe(true);
     session.emit({ type: "turn-end", ok: false, subtype: "interrupted", result: "interrupted" });
@@ -1094,6 +1093,7 @@ describe("SessionBroker neutral harness path", () => {
     await broker.sendMessage(chat.id, "long job");
     await waitUntil(() => session.sent.length === 1);
     session.emit({ type: "init", sessionId: "thread-stop", model: "gpt-test" });
+    await expect.poll(async () => (await store.readMessages(chat.id)).map((r) => r.kind)).toContain("system");
 
     expect(await broker.interrupt(chat.id)).toBe(true);
     // What the Claude harness actually reports for a Stop: a failed turn with

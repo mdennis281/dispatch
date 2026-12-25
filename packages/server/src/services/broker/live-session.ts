@@ -546,6 +546,8 @@ export interface LiveSession {
   resumeSessionId?: string;
   forkAtUuid?: string;
   fork: boolean;
+  /** Set while the runtime opens its conversation: what a Stop takes back from it. See `broker/cold-start.ts`. */
+  opening?: Pick<LiveSession, "resumeSessionId" | "forkAtUuid" | "fork"> & { sent: OutboxItem[] };
   /** Skill dirs materialized into `<cwd>/.claude/skills/` for this query (the
    *  ones WE created), removed on teardown so a repo-owned skill is never touched. */
   materializedSkillDirs?: string[];

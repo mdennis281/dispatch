@@ -157,7 +157,7 @@ import {
   SELF_GATED_TOOLS,
 } from "./broker/cards.js";
 import { CardRequests } from "./broker/card-requests.js";
-import { stopStart } from "./broker/cold-start.js";
+import { beginOpening, stopStart } from "./broker/cold-start.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
@@ -602,7 +602,7 @@ export class SessionBroker {
       // either way. So an interrupt the provider can't honour (no streaming input,
       // a turn that ended in the same tick) degrades to a queue, and so does one of
       // a turn still starting: a stop there drops messages nobody asked to drop.
-      if (sendMode === "interrupt" && session.harnessSession) await this.interrupt(chatId);
+      if (sendMode === "interrupt" && session.harnessSession && !session.opening) await this.interrupt(chatId);
       // Re-publish so the composer's "N waiting" chip appears now rather than at
       // this session's next status change of its own — same reason `schedule`
       // re-publishes for the steering chip.
@@ -866,11 +866,11 @@ export class SessionBroker {
     return { sentContext: { ...pending, mcpServers } };
   }
 
-  /** Interrupt the running turn (streaming-input only), or one whose process is still starting. False: nothing to stop. */
+  /** Interrupt the running turn (streaming-input only), or end one that is still starting. False: nothing to stop. */
   async interrupt(chatId: string): Promise<boolean> {
     const session = this.sessions.get(chatId);
     if (!session?.turnOpen) return false;
-    if (!session.harnessSession) {
+    if (!session.harnessSession || session.opening) {
       return session.started && stopStart(session, {
         bus: this.bus, cards: this.cards, slots: this.slots, usage: this.usage, genId: this.genId, now: this.now,
         emit: (row) => this.emit(session, row), patchChat: (patch) => this.patchChat(chatId, patch),
@@ -2408,6 +2408,7 @@ export class SessionBroker {
           effort: session.effort,
         });
       }
+      session.opening?.sent.push(...session.outbox);
       session.outbox = [];
     }
   }
@@ -2667,9 +2668,7 @@ export class SessionBroker {
       session.harnessSession = harness.createSession(spec);
       log.info("session started", { chatId: session.chatId, harness: harness.kind,
         resumed: session.resumeSessionId ? true : undefined, fork: session.fork || undefined });
-      session.resumeSessionId = undefined;
-      session.forkAtUuid = undefined;
-      session.fork = false;
+      beginOpening(session);
       this.flushOutbox(session);
       session.runLoop = this.consumeHarness(session);
     } catch (err) {
@@ -2953,6 +2952,7 @@ export class SessionBroker {
 
   /** Neutral provider events → Dispatch's persisted transcript and live wire. */
   private async handleHarnessEvent(session: LiveSession, event: HarnessEvent): Promise<void> {
+    if (event.type !== "usage") session.opening = undefined; // Goose reports usage while it reloads a conversation.
     const base = {
       id: this.genId(),
       chatId: session.chatId,

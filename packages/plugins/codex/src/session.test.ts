@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { CodexSession, MANAGER_TOOL_TIMEOUT_SEC, isNotSteerable } from "./session.js";
 import {
   ASK_USER_TIMEOUT_CAP_SECONDS,
@@ -1113,6 +1113,81 @@ describe("CodexSession control", () => {
       method: "turn/interrupt",
       params: { threadId: "thread-1", turnId: "turn-1" },
     });
+  });
+
+  /** Holds the answer to `method` until it is called. */
+  function hold(fake: ReturnType<typeof fakeConn>, method: string, answer: unknown): () => void {
+    let release!: () => void;
+    fake.reply(method, new Promise((resolve) => (release = () => resolve(answer))));
+    return release;
+  }
+  const stopTurn1 = { method: "turn/interrupt", params: { threadId: "thread-1", turnId: "turn-1" } };
+
+  // The turn had no id yet, so Stop did nothing and the message was answered.
+  it("interrupts a turn stopped while it was being started, with everything sent to it, once it has an id", async () => {
+    const { session, fake } = makeSession();
+    const answer = hold(fake, "turn/start", { turn: { id: "turn-1" } });
+    session.send({ text: "one" });
+    await fake.tick();
+    session.send({ text: "two" });
+    const stopped = session.interrupt();
+    await fake.tick();
+    expect(fake.calls.at(-1)!.method).toBe("turn/start");
+    answer();
+    await stopped;
+    // "two" is in the turn that is stopped. Held back, it would have opened the next one.
+    expect(fake.calls.slice(-2).map((c) => c.method)).toEqual(["turn/steer", "turn/interrupt"]);
+    expect(fake.calls.at(-1)).toEqual(stopTurn1);
+  });
+
+  it("does not leave a turn running when it is disposed while that turn was being started", async () => {
+    const { session, fake } = makeSession();
+    const answer = hold(fake, "turn/start", { turn: { id: "turn-1" } });
+    session.send({ text: "one" });
+    await fake.tick();
+    const gone = session.dispose();
+    answer();
+    await gone;
+    expect(fake.calls).toContainEqual(stopTurn1);
+  });
+
+  it("does not wait to stop a turn it can name, nor fail when the turn never started", async () => {
+    const { session, fake } = makeSession();
+    session.send({ text: "one" });
+    await fake.tick();
+    hold(fake, "turn/steer", {});
+    session.send({ text: "two" });
+    await session.interrupt();
+    expect(fake.calls.at(-1)).toEqual(stopTurn1);
+
+    const other = makeSession();
+    let refuse!: (err: Error) => void;
+    other.fake.reply("turn/start", new Promise((_resolve, reject) => (refuse = reject)));
+    other.session.send({ text: "one" });
+    await other.fake.tick();
+    const stopped = other.session.interrupt();
+    refuse(new Error("no"));
+    await expect(stopped).resolves.toBeUndefined();
+  });
+
+  // Its guard would have ruled on every call the chat's next session made on the same thread.
+  // A new thread nobody else knows of is let go. A resumed one may be in use by that next session already.
+  it.each([
+    ["thread/start", {}, "thread-1", ["thread-1"]],
+    ["thread/fork", { resumeSessionId: "old", fork: true }, "thread-1", ["thread-1"]],
+    ["thread/resume", { resumeSessionId: "old" }, "old", []],
+  ])("does not listen to a thread that opens by %s after it was disposed", async (method, spec, id, released) => {
+    const { session, fake } = makeSession(spec);
+    const open = hold(fake, method, { thread: { id } });
+    const listening = vi.spyOn(fake.conn, "onThread");
+    session.send({ text: "one" });
+    await fake.tick();
+    await session.dispose();
+    open();
+    await fake.tick();
+    expect(listening).not.toHaveBeenCalled();
+    expect(fake.calls.map((c) => c.method)).toEqual([method, ...released.map(() => "thread/unsubscribe")]);
+    expect(fake.calls.slice(1).map((c) => c.params.threadId)).toEqual(released);
   });
 
   it("does nothing when there is no turn to interrupt", async () => {

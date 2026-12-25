@@ -1,10 +1,14 @@
-/** Stopping a turn whose process is still being started. */
+/** Stopping a turn whose process is still being started, or is still opening its conversation. */
 import type { Chat, ChatMessage } from "@dispatch/shared";
 import type { EventBus } from "../../bus.js";
+import { logger } from "../../log.js";
 import type { LiveSession } from "./live-session.js";
 import type { OpenCards } from "./open-cards.js";
+import { cleanupSkills } from "./session-skills.js";
 import type { SlotRules } from "./slot-rules.js";
 import type { UsageLedger } from "./usage-ledger.js";
+
+const log = logger("broker");
 
 export interface StopStartDeps {
   bus: Pick<EventBus, "publish">;
@@ -20,7 +24,36 @@ export interface StopStartDeps {
 }
 
 /**
- * Stop, pressed before there is a runtime to interrupt. No turn-end event will
+ * The runtime has what it needs to open its conversation, so the next start is
+ * not to use it again. Kept until the runtime says it has: see {@link stopStart}.
+ */
+export function beginOpening(session: LiveSession): void {
+  const { resumeSessionId, forkAtUuid, fork } = session;
+  session.opening = { resumeSessionId, forkAtUuid, fork, sent: [] };
+  session.resumeSessionId = undefined;
+  session.forkAtUuid = undefined;
+  session.fork = false;
+}
+
+/**
+ * End a runtime that is still opening its conversation, and take back what it was
+ * given. There is no turn to interrupt yet: Codex and Goose ignored a Stop here
+ * and answered the message under a transcript that said "Interrupted."
+ */
+function retireOpening(session: LiveSession): void {
+  const live = session.harnessSession;
+  if (!live || !session.opening) return;
+  const { sent, ...from } = session.opening;
+  Object.assign(session, from);
+  session.outbox = [...sent, ...session.outbox];
+  // First, so nothing it still has to say reaches the transcript.
+  session.harnessSession = undefined;
+  void live.dispose().catch(log.swallow("stopped runtime not disposed", { chatId: session.chatId }));
+  session.abortController?.abort();
+}
+
+/**
+ * Stop, pressed before there is a turn to interrupt. No turn-end event will
  * ever come for this turn, so it is settled here, as that event settles one that
  * was stopped: the same notice, transcript row, status and queue.
  *
@@ -33,6 +66,7 @@ export interface StopStartDeps {
  * turn, and the settling below would then end that one.
  */
 export function stopStart(session: LiveSession, deps: StopStartDeps): true {
+  retireOpening(session);
   // The start sees this after its current wait, and removes the skills it copied.
   session.startToken = undefined;
   session.started = false;
@@ -59,8 +93,12 @@ export function stopStart(session: LiveSession, deps: StopStartDeps): true {
   });
   session.turn += 1;
   if (cleared) forgetConversation(session, deps);
+  // It sends whatever was queued for after the turn. Unless a pause holds that back, it starts at once and takes
+  // over the skills copied for this one: removed now, they went from under a start that had found them in place.
+  const following = session.pendingSends.length > 0;
   deps.onTurnEnd();
   if (held) deps.parkForPause();
+  if (held || !following) cleanupSkills(session);
   return true;
 }
 
