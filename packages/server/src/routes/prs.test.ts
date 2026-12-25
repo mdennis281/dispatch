@@ -57,3 +57,18 @@ it("sends the threads still open and none of the poll's bookkeeping, and keeps a
   }]);
   expect(await store.getPrRecord(key)).toEqual(stored);
 });
+
+it("leaves the checks of a settled PR to a request of their own", async () => {
+  const checks = [{ name: "ci", status: "completed", conclusion: "failure" }];
+  for (const [number, state, own] of [[6, "merged", checks], [7, "closed", checks], [8, "merged", []]] as const) {
+    const { key, ...row } = PrRecordSchema.parse({ key: `o/r#${number}`, repo: "o/r", number, url: "u", state, checks: own, firstSeenAt: 1, lastChangedAt: 1 });
+    await store.upsertPrRecord(key, row);
+  }
+  const get = async (url: string) => (await app.inject({ method: "GET", url })).json();
+
+  const sent = new Map((await get("/api/prs")).map((row: { key: string; checks?: unknown }) => [row.key, row.checks]));
+  // Absent says "ask", so a PR that has none must not read as absent.
+  expect([sent.get("o/r#6"), sent.get("o/r#7"), sent.get("o/r#8")]).toEqual([undefined, undefined, []]);
+  expect(await get("/api/prs/checks?key=o/r%236")).toEqual(checks);
+  expect(await get("/api/prs/checks?key=o/r%238")).toEqual([]);
+});

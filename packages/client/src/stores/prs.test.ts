@@ -1,6 +1,10 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import type { PrRecord } from "@dispatch/shared";
-import { usePrs, selectPrs } from "./prs.js";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import type { CheckRun, PrRecord, PrRosterRow } from "@dispatch/shared";
+
+const checks = vi.fn<(key: string) => Promise<CheckRun[]>>();
+vi.mock("../lib/api.js", () => ({ api: { prs: { checks } } }));
+
+const { usePrs, selectPrs, loadPrChecks } = await import("./prs.js");
 
 function rec(over: Partial<PrRecord> & Pick<PrRecord, "key">): PrRecord {
   return {
@@ -74,5 +78,47 @@ describe("PR catalog store", () => {
     usePrs.getState().hydrate([rec({ key: "octo/repo#42" })]);
     usePrs.getState().hydrate([rec({ key: "octo/repo#43", number: 43 })]);
     expect(Object.keys(usePrs.getState().byKey)).toEqual(["octo/repo#43"]);
+  });
+});
+
+describe("the checks of a settled PR, which the roster leaves out", () => {
+  const KEY = "octo/repo#42";
+  const ci = (conclusion: "success" | "failure"): CheckRun[] => [{ name: "ci", status: "completed", conclusion }];
+  const unsent: PrRosterRow = { ...rec({ key: KEY, state: "merged" }), checks: undefined };
+  const shown = () => usePrs.getState().byKey[KEY]?.checks;
+
+  it("are filled in when they are asked for", async () => {
+    usePrs.getState().hydrate([unsent]);
+    checks.mockResolvedValueOnce(ci("failure"));
+    await loadPrChecks(KEY);
+    expect(checks).toHaveBeenCalledWith(KEY);
+    expect(usePrs.getState().byKey[KEY]).toEqual({ ...unsent, checks: ci("failure") });
+  });
+
+  it("do not replace newer ones an event brought meanwhile", async () => {
+    usePrs.getState().hydrate([unsent]);
+    checks.mockImplementationOnce(async () => {
+      usePrs.getState().upsert(rec({ key: KEY, state: "merged", checks: ci("success") }));
+      return ci("failure");
+    });
+    await loadPrChecks(KEY);
+    expect(shown()).toEqual(ci("success"));
+  });
+
+  it("do not bring back a PR a reconnect dropped meanwhile", async () => {
+    usePrs.getState().hydrate([unsent]);
+    checks.mockImplementationOnce(async () => {
+      usePrs.getState().hydrate([]);
+      return ci("failure");
+    });
+    await loadPrChecks(KEY);
+    expect(usePrs.getState().byKey).toEqual({});
+  });
+
+  it("say so when they cannot be read", async () => {
+    usePrs.getState().hydrate([unsent]);
+    checks.mockRejectedValueOnce(new Error("503"));
+    await expect(loadPrChecks(KEY)).rejects.toThrow("503");
+    expect(shown()).toBeUndefined();
   });
 });

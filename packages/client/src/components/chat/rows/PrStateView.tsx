@@ -27,17 +27,23 @@ import {
   type PrReviewer,
   type PrSnapshot,
 } from "@dispatch/shared";
+import { Button } from "../../ui/Button.js";
 import { Chip, type Tone } from "../../ui/Chip.js";
+import { Spinner } from "../../ui/Spinner.js";
 import { ReviewAgentChip } from "../../pr/ReviewAgentChip.js";
 import { checkIsFailing, summarizeChecks } from "../../pr/checks.js";
 import { cn } from "../../../lib/cn.js";
 import { dur } from "../../../lib/format.js";
 import { useNowTick } from "../../../stores/agentRun.js";
+import type { PrChecksLoad } from "../../../stores/prs.js";
+
+/** A snapshot, or a roster row whose checks have not been read yet. */
+export type ShownPr = Omit<PrSnapshot, "checks"> & { checks?: CheckRun[] };
 
 /* ------------------------------------------------------------------ pieces */
 
 /** `+128 −40` — the size of the change, which is most of "should I look?". */
-export function DiffSize({ pr, className }: { pr: PrSnapshot; className?: string }) {
+export function DiffSize({ pr, className }: { pr: ShownPr; className?: string }) {
   if (pr.additions === undefined && pr.deletions === undefined) return null;
   return (
     <span className={cn("cm-mono !text-2xs tabular-nums", className)}>
@@ -141,7 +147,7 @@ export function ReviewerChip({ reviewer }: { reviewer: PrReviewer }) {
  * The dense one-line state of a PR. Everything here fits on a transcript row;
  * anything that would not is in {@link PrStatePanel}.
  */
-export function PrStateStrip({ pr, live }: { pr: PrSnapshot; live?: boolean }) {
+export function PrStateStrip({ pr, live }: { pr: ShownPr; live?: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <span className="cm-mono !text-2xs text-muted">#{pr.number}</span>
@@ -165,7 +171,7 @@ export function PrStateStrip({ pr, live }: { pr: PrSnapshot; live?: boolean }) {
  * Workspace roster, which had drifted into two check chips that read the same
  * CI differently.
  */
-export function PrStatusChips({ pr }: { pr: PrSnapshot }) {
+export function PrStatusChips({ pr }: { pr: ShownPr }) {
   const open = pr.state === "open";
   const unresolved = unresolvedThreads(pr.threads).length;
   return (
@@ -181,7 +187,7 @@ export function PrStatusChips({ pr }: { pr: PrSnapshot }) {
           conflicts
         </Chip>
       )}
-      {open && <ChecksChip checks={pr.checks} />}
+      {open && <ChecksChip checks={pr.checks ?? []} />}
       {pr.reviewDecision === "approved" && (
         <Chip tone="success" icon={<Check />}>
           approved
@@ -356,6 +362,26 @@ function ChecksSection({ checks, now }: { checks: CheckRun[]; now: number | null
   );
 }
 
+/** An empty list here would say the PR has no checks, which nobody knows yet. */
+function ChecksNotHere({ load }: { load?: PrChecksLoad }) {
+  if (!load?.failed) {
+    return (
+      <p role="status" className="flex items-center gap-2 px-1.5 py-1 text-xs text-muted">
+        <Spinner size={12} /> Loading checks…
+      </p>
+    );
+  }
+  return (
+    <div role="alert" className="flex items-center gap-2 px-1.5 text-xs text-secondary">
+      <AlertTriangle className="size-3.5 shrink-0 text-warn" />
+      <span className="min-w-0 flex-1">Couldn't load the checks.</span>
+      <Button variant="subtle" size="sm" onClick={load.retry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 function Section({
   title,
   aside,
@@ -387,20 +413,24 @@ export function PrStatePanel({
   pr,
   reviewAgent,
   live = false,
+  checksLoad,
 }: {
-  pr: PrSnapshot;
+  pr: ShownPr;
   reviewAgent?: PrReviewAgentState;
   /** Whether `pr` is the registry's current row, which lets running jobs tick. */
   live?: boolean;
+  /** How reading the checks is going, for a `pr` that came without them. */
+  checksLoad?: PrChecksLoad;
 }) {
+  const checks = pr.checks ?? [];
   const unresolved = unresolvedThreads(pr.threads);
   const link = pr.url && pr.url !== "#" ? pr.url : undefined;
-  const { fail: failing, running } = foldChecks(pr.checks);
+  const { fail: failing, running } = foldChecks(checks);
   // Ticks only while something is running on a live row, so a settled panel
   // does not re-render every second for a number that can no longer change.
   const tick = useNowTick(live && running > 0);
   const now = live ? tick : null;
-  const ciTotal = checksRuntime(pr.checks, now);
+  const ciTotal = checksRuntime(checks, now);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
@@ -439,7 +469,7 @@ export function PrStatePanel({
       </div>
 
       <Section
-        title={`Checks${pr.checks.length ? ` (${pr.checks.length}${failing ? `, ${failing} failing` : ""})` : ""}`}
+        title={`Checks${checks.length ? ` (${checks.length}${failing ? `, ${failing} failing` : ""})` : ""}`}
         aside={
           ciTotal !== undefined && (
             <span
@@ -451,7 +481,7 @@ export function PrStatePanel({
           )
         }
       >
-        <ChecksSection checks={pr.checks} now={now} />
+        {pr.checks ? <ChecksSection checks={pr.checks} now={now} /> : <ChecksNotHere load={checksLoad} />}
       </Section>
 
       <Section title="Reviewers">

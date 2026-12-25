@@ -176,7 +176,7 @@ export function prMark(pr: PrRosterRow): { tone: DotTone; label: string } {
   // it `danger`, which is exactly the drift `pr/reviewDecision.ts` was extracted
   // to prevent. Only the PRECEDENCE below is this surface's own.
   const review = reviewVerdict(pr.reviewDecision, true);
-  const checks = summarizeChecks(pr.checks);
+  const checks = summarizeChecks(pr.checks ?? []);
 
   // THE PRECEDENCE, stated once. Requested changes outranks a red run: both are
   // work somebody has to do, and the human one is the one that stalls — CI

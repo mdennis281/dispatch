@@ -13,9 +13,11 @@
  * per repository, and a store keyed on the bare number is what stopped the old
  * project overlay from folding live events in at all.
  */
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { PrRosterRow } from "@dispatch/shared";
+import { api } from "../lib/api.js";
 
 interface PrsStore {
   byKey: Record<string, PrRosterRow>;
@@ -62,6 +64,44 @@ export function selectPrs(s: PrsStore): PrRosterRow[] {
  */
 export function useAllPrs(): PrRosterRow[] {
   return usePrs(useShallow(selectPrs));
+}
+
+/** Fill in the checks the roster leaves out of a settled PR. Rejects when they cannot be read. */
+export async function loadPrChecks(key: string): Promise<void> {
+  const checks = await api.prs.checks(key);
+  usePrs.setState((s) => {
+    const row = s.byKey[key];
+    // Gone, or a `pr-record-update` brought newer ones while this was on its way.
+    if (!row || row.checks) return s;
+    return { byKey: { ...s.byKey, [key]: { ...row, checks } } };
+  });
+}
+
+export interface PrChecksLoad {
+  failed: boolean;
+  retry: () => void;
+}
+
+/**
+ * Reads a PR's checks while something shows them and they are not here. That can
+ * be a second time: a reconnect replaces the roster, and its rows come without.
+ */
+export function usePrChecks(row: PrRosterRow | undefined, shown: boolean): PrChecksLoad {
+  const missing = shown && row && !row.checks ? row.key : null;
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!missing) return;
+    let left = false;
+    setFailed(false);
+    loadPrChecks(missing).catch(() => {
+      if (!left) setFailed(true);
+    });
+    return () => {
+      left = true;
+    };
+  }, [missing, attempt]);
+  return { failed, retry: () => setAttempt((n) => n + 1) };
 }
 
 /**

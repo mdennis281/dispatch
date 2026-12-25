@@ -6,8 +6,11 @@
  * review threads no screen draws, because they are resolved or about gone code. So
  * a row leaves out what nothing shows. A screen that needs one of these fields has
  * to have it sent again, and {@link PrRosterRow} not having it is what says so.
+ *
+ * The checks of a settled PR were half of what was left, and show only in a card
+ * somebody opens. That card asks for them: `GET /api/prs/checks?key=`.
  */
-import type { PrRecord, PrReviewAgentState, PrReviewer, ReviewThread } from "./domain.js";
+import type { CheckRun, PrRecord, PrReviewAgentState, PrReviewer, ReviewThread } from "./domain.js";
 
 const UNSENT = [
   "firstSeenAt", "lastPolledAt", "nextPollAt", "quietPolls", "watchedUntil",
@@ -15,7 +18,9 @@ const UNSENT = [
 ] as const satisfies readonly (keyof PrRecord)[];
 
 /** A `pr-record-update` carries the full record, which is one of these too. */
-export type PrRosterRow = Omit<PrRecord, (typeof UNSENT)[number] | "reviewers" | "reviewAgent"> & {
+export type PrRosterRow = Omit<PrRecord, (typeof UNSENT)[number] | "checks" | "reviewers" | "reviewAgent"> & {
+  /** Absent = not sent, on a merged or closed PR. Empty = it has none. */
+  checks?: CheckRun[];
   reviewers: Omit<PrReviewer, "submittedAt">[];
   reviewAgent?: Omit<PrReviewAgentState, "requestedBy">;
 };
@@ -34,5 +39,6 @@ export function prRosterRow(record: PrRecord): PrRosterRow {
     ...(record.reviewAgent ? { reviewAgent: { ...record.reviewAgent, requestedBy: undefined } } : {}),
   };
   for (const field of UNSENT) delete row[field];
+  if (record.state !== "open" && record.checks.length > 0) delete row.checks;
   return row;
 }
