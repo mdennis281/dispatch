@@ -23,7 +23,7 @@ import type { QueryFn } from "@dispatch/plugin-claude/harness";
 import { GitHubService, type ExecaLike } from "../services/github.js";
 import { CiService } from "../services/ci.js";
 import { GLOBAL_PROJECT_ID, providerIds, type WsServerEvent } from "@dispatch/shared";
-import { claudeOnlyRegistry, QuietRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
+import { claudeOnlyRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
 
 /* --------------------------------------------------------------- scripted SDK */
 
@@ -237,7 +237,7 @@ async function boot(query: QueryFn, overrides: Partial<ServerConfig> = {}): Prom
   const github = new GitHubService({ bus, store, exec: fakeGhExec });
   // Its own fake exec too: the default would make real `gh api` calls.
   const ci = new CiService({ resolveRepo: (p) => github.repoForProject(p), exec: fakeGhExec });
-  app = await buildApp({ config, store, bus, serviceOverrides: { broker, github, ci, harnesses: new QuietRegistry() } });
+  app = await buildApp({ config, store, bus, serviceOverrides: { broker, github, ci } });
   await app.listen({ port: 0, host: "127.0.0.1" });
   port = (app.server.address() as AddressInfo).port;
 }

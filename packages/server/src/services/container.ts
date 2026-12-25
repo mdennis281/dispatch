@@ -105,7 +105,8 @@ import type { MetricsReader } from "./metrics-reader.js";
 import type { LimitLedger } from "./limit-ledger.js";
 import type { LimitSampler } from "./limit-sampler.js";
 import { FsExplorerService } from "./fs-explorer.js";
-import { HarnessRegistry } from "../harness/index.js";
+import { defaultRegistry } from "../harness/default-registry.js";
+import type { HarnessRegistry } from "../harness/index.js";
 import { ProviderLogins } from "./provider-logins.js";
 import { AccountLogins } from "./account-login.js";
 import { ManagerMcpBridge } from "./mcp/manager-http.js";
@@ -364,7 +365,7 @@ export function createServices(
   // Empty until the provider plugins register in `start()`. The
   // `DISPATCH_FAKE_SDK=1` echo the E2E runs on lives in the Claude plugin
   // itself (`createClaudeHarness`), the one place a `ClaudeHarness` is built.
-  const harnesses = overrides.harnesses ?? new HarnessRegistry();
+  const harnesses = overrides.harnesses ?? defaultRegistry();
   // Login state per provider account, cached so a turn never waits on a probe.
   // A flip in whether a chat may run is announced like a plugin toggle, so an
   // open composer's "not logged in" banner appears or clears by itself.

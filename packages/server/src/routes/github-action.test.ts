@@ -11,7 +11,6 @@ import type { FastifyInstance } from "fastify";
 import type { Chat, Project } from "@dispatch/shared";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
-import { QuietRegistry } from "../harness/registry.testkit.js";
 import { Store } from "../store/index.js";
 
 let dir: string;
@@ -22,7 +21,7 @@ let calls: string[];
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "cm-gh-action-"));
   store = new Store(join(dir, "data"), join(dir, "config"));
-  app = await buildApp({ store, bus: new EventBus(), serviceOverrides: { harnesses: new QuietRegistry() }, config: {
+  app = await buildApp({ store, bus: new EventBus(), config: {
     port: 0, host: "127.0.0.1", dataDir: join(dir, "data"), configDir: join(dir, "config"),
     maxActiveSessions: 1, idleSessionMinutes: 30,
   } });

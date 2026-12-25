@@ -26,6 +26,8 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     exclude: ["dist/**", "node_modules/**", "spikes/**"],
+    // No test starts a real `claude` or `codex` unless it says so.
+    setupFiles: ["src/real-providers.setup.ts"],
     /**
      * A large slice of this suite drives REAL git repos in temp dirs (worktrees,
      * checkpoints, memory commits, trunk sync). Each of those cases is several
