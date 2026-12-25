@@ -85,6 +85,8 @@ interface HostOpts {
   shutdownBudgetMs?: number;
   liveChats?: PluginLiveChat[];
   hookTimeoutMs?: number;
+  /** Names stored in the global secret store. */
+  secrets?: Set<string>;
 }
 
 async function paths(): Promise<{ configDir: string; dataDir: string }> {
@@ -127,7 +129,11 @@ async function host(opts: HostOpts) {
     store,
     context: {
       bus,
-      secrets: { list: async () => [], resolve: () => undefined } as never,
+      secrets: {
+        list: async () => [...(opts.secrets ?? [])].map((name) => ({ scope: "global", name })),
+        resolve: () => undefined,
+        delete: async ({ name }: { name: string }) => opts.secrets?.delete(name),
+      } as never,
       inspect: { findChats: never, readChat: never } as never,
       memory: { recall: never, write: never, delete: never } as never,
       attention: { list: () => [], get: () => undefined } as never,
@@ -357,6 +363,129 @@ describe("an uninstall that cannot delete the folder", () => {
     const row = h.svc.get("one")!;
     expect(row).toMatchObject({ status: "disabled", needsRestart: true });
     expect(row.error).toBeUndefined();
+    await h.svc.dispose();
+  });
+});
+
+describe("an uninstall that fails once the folder is gone", () => {
+  type Host = Awaited<ReturnType<typeof host>>;
+
+  /** A running plugin with a browser half, a stored setting, a stored value and a secret. */
+  async function withData() {
+    const base = await paths();
+    const dir = join(base.configDir, "plugins", "one");
+    await writePlugin(base.configDir, "one");
+    await appendFile(join(dir, "plugin.yaml"), "client: ./client/index.js\nsecrets: [ONE_TOKEN]\n");
+    const one = recorder();
+    const secrets = new Set(["ONE_TOKEN"]);
+    const h = await host({ base, modules: { one: one.mod }, secrets });
+    await h.svc.setSettings("one", { a: 1 });
+    h.store.stateDb.prepare("INSERT INTO plugin_kv (plugin, key, value, updated_at) VALUES ('one', 'k', '1', 0)").run();
+    const left = async () => ({
+      entry: (await h.store.getSettings()).plugins?.one,
+      kv: h.store.stateDb.prepare("SELECT key FROM plugin_kv WHERE plugin = 'one'").all().length,
+      secrets: [...secrets],
+    });
+    vi.mocked(removePlugin).mockClear();
+    return { ...h, dir, one, left };
+  }
+
+  /** Each thing that can fail after the folder, failing once. */
+  const failing: Record<string, (h: Host) => void> = {
+    "its failed cleanups cannot be dropped": (h) => {
+      vi.spyOn(h.cleanups, "dropPlugin").mockImplementationOnce(() => {
+        throw new Error("no luck");
+      });
+    },
+    "config.json cannot be written": (h) => {
+      vi.spyOn(h.store, "updateSettings").mockRejectedValueOnce(new Error("no luck"));
+    },
+    "its stored values cannot be deleted": (h) => {
+      const db = h.store.stateDb;
+      const prepare = db.prepare.bind(db);
+      let failed = false;
+      vi.spyOn(db, "prepare").mockImplementation((sql) => {
+        if (!failed && sql.startsWith("DELETE FROM plugin_kv")) {
+          failed = true;
+          throw new Error("no luck");
+        }
+        return prepare(sql);
+      });
+    },
+  };
+
+  it.each(Object.keys(failing))("keeps a row that says so, and can be finished: %s", async (what) => {
+    const h = await withData();
+    failing[what]!(h);
+    await expect(h.svc.uninstall("one", { purge: true })).rejects.toMatchObject({ status: 500, message: expect.stringMatching(/no luck/) });
+
+    expect(existsSync(h.dir)).toBe(false);
+    const row = h.svc.get("one")!;
+    expect(row).toMatchObject({ id: "one", name: "one", status: "uninstalled", enabled: false });
+    expect(row.error).toBe("Uninstalled, but not everything it left behind was removed: no luck. Uninstall it again to finish.");
+    // Nothing of it can be loaded, switched on or handed a credential.
+    expect(row).toMatchObject({ hasServer: false, capabilities: [], origin: "unknown" });
+    expect(row.clientUrl ?? row.needsRestart).toBeUndefined();
+    expect(h.svc.list()).toEqual([row]);
+    await expect(h.svc.setEnabled("one", true)).rejects.toMatchObject({ status: 404 });
+
+    expect((await h.svc.uninstallPreview("one")).data).toMatchObject({ secrets: ["ONE_TOKEN"] });
+    expect(await h.svc.uninstall("one", { purge: true })).toMatchObject({
+      removed: "directory",
+      deactivated: true,
+      note: expect.stringMatching(/until they reload/),
+      purged: { secrets: ["ONE_TOKEN"] },
+    });
+    expect(h.svc.list()).toEqual([]);
+    expect(await h.left()).toEqual({ entry: undefined, kv: 0, secrets: [] });
+    // Its hooks had their one call, and its folder was deleted once.
+    expect(h.one.calls.slice(-2)).toEqual(["onShutdown:uninstall", "deactivate"]);
+    expect(h.one.calls.filter((c) => c === "deactivate")).toHaveLength(1);
+    expect(removePlugin).toHaveBeenCalledTimes(1);
+    await h.svc.dispose();
+  });
+
+  it("can be finished without deleting the data, and after failing again", async () => {
+    const h = await withData();
+    for (let i = 0; i < 2; i++) {
+      vi.spyOn(h.store, "updateSettings").mockRejectedValueOnce(new Error(`no luck ${i}`));
+      await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500 });
+      expect(h.svc.get("one")!.error).toMatch(`no luck ${i}`);
+    }
+    expect((await h.svc.uninstall("one")).purged).toBeUndefined();
+    expect(h.svc.list()).toEqual([]);
+    expect(await h.left()).toEqual({ entry: { settings: { a: 1 } }, kv: 1, secrets: ["ONE_TOKEN"] });
+    await h.svc.dispose();
+  });
+
+  it("is not held up by a plugin that needs it, and leaves a folder put there since", async () => {
+    const h = await withData();
+    failing["config.json cannot be written"]!(h);
+    await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500 });
+    await writePlugin(h.configDir, "needy");
+    await appendFile(join(h.configDir, "plugins", "needy", "plugin.yaml"), "dependencies:\n  one:\n    uses: [x@1]\n");
+    await h.svc.noteInstalled("needy");
+    await writePlugin(h.configDir, "one");
+    expect((await h.svc.uninstallPreview("one")).usedBy).toEqual([]);
+    await h.svc.uninstall("one");
+    expect(existsSync(h.dir)).toBe(true);
+    expect(h.svc.list().map((r) => r.id)).toEqual(["needy"]);
+    await h.svc.dispose();
+  });
+
+  it("gives its row to the plugin once it is installed again", async () => {
+    const h = await withData();
+    failing["config.json cannot be written"]!(h);
+    await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500 });
+    await writePlugin(h.configDir, "one");
+    await h.svc.noteInstalled("one");
+    const [row, ...others] = h.svc.list();
+    expect(others).toEqual([]);
+    expect(row).toMatchObject({ status: "disabled", enabled: true, needsRestart: true, settings: { a: 1 } });
+    expect(row!.error).toBeUndefined();
+    await h.svc.uninstall("one", { purge: true });
+    expect(existsSync(h.dir)).toBe(false);
+    expect(h.svc.list()).toEqual([]);
     await h.svc.dispose();
   });
 });

@@ -44,12 +44,13 @@ export interface PluginRecord extends DiscoveredPlugin {
   /** Toggled on in this process: the pane says "restart to apply". */
   needsRestart: boolean;
   /**
-   * An uninstall could not delete its files. The plugin is down but still
-   * installed, so the uninstall can be run again. `error` is what the row tells
-   * the owner. `wasRunning` is for the answer of the run that finishes: that one
+   * An uninstall failed half way, and can be run again. The plugin is down.
+   * It is still installed, unless `folderGone`: then its files are deleted, and
+   * only something it left behind is not. `error` is what the row tells the
+   * owner. `wasRunning` is for the answer of the run that finishes: that one
    * finds the plugin stopped, while open tabs still have its browser code.
    */
-  uninstallFailed?: { error: string; wasRunning: boolean };
+  uninstallFailed?: { error: string; wasRunning: boolean; folderGone?: boolean };
   /**
    * Its directory was replaced under it by an install while its old code is
    * still loaded. The client bundle is NOT served from then on: the files on

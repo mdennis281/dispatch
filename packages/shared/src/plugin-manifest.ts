@@ -584,8 +584,11 @@ export type PluginOrigin = z.infer<typeof PluginOriginSchema>;
  *   incompatible  — its `dispatch` range excludes this host's API major
  *   blocked       — valid and enabled, but a REQUIRED dependency is not there
  *                   to use (missing, off, failed, wrong version); see `error`
+ *   uninstalled   — its files are deleted, but something it left behind could not
+ *                   be; see `error`. Uninstalling it again finishes that, and is
+ *                   all that can be done with it
  */
-export const PluginStatusSchema = z.enum(["active", "disabled", "error", "invalid", "incompatible", "blocked"]);
+export const PluginStatusSchema = z.enum(["active", "disabled", "error", "invalid", "incompatible", "blocked", "uninstalled"]);
 export type PluginStatus = z.infer<typeof PluginStatusSchema>;
 
 /**

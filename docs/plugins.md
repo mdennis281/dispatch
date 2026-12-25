@@ -1003,6 +1003,13 @@ When the directory cannot be deleted (Windows, while something has it open), the
 request fails with the reason, but the plugin has been stopped by then. Its row says
 so ("Restart to load") and gives the reason, and Uninstall can be run again.
 
+When something fails after the directory is gone (the database is locked, `config.json`
+cannot be written), the request fails too, and the plugin keeps a row with the status
+`uninstalled` ("Uninstall unfinished") and the reason. All it offers is Uninstall,
+which then removes what is left. The row does not survive a restart. After one, what is
+left is what an uninstall without "Also delete its data" leaves: installing the plugin
+again and uninstalling it with the box ticked removes it.
+
 **Built-in plugins** get none of this: no Update ("Built-in, updates with
 Dispatch"), no Uninstall, and Install refuses their ids. The enable toggle stays.
 All six routes (check, update, uninstall preview and uninstall, auto-update,
