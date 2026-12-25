@@ -2,10 +2,12 @@
  * Reads what a project shows beside its chats: worktrees, PRs, Actions runs,
  * memories, diffs. Owns the timer that reads the panels again after a turn.
  *
- * The right panel shows one project at a time and these go to GitHub, which can
- * take seconds, so each looks at which project is open before it writes: PRs are
- * matched by number, and numbers repeat across repos, so a late answer replaced a
- * PR of the project the human had moved on to.
+ * The right panel shows one project at a time, and reading its lists from git and
+ * GitHub can take seconds. So a load that writes worktrees, PRs or runs looks at
+ * which project is open first: PRs are matched by number, and numbers repeat
+ * across repos, so a late answer replaced a PR of the project the human had moved
+ * on to. Memories and diffs are kept per project and per worktree, and need no
+ * such check.
  */
 import type { WorktreeInfo, PRInfo, WorkflowRun } from "@dispatch/shared";
 import { api } from "../lib/api.js";

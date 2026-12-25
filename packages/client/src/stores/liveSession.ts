@@ -1,7 +1,8 @@
 /**
  * What only a chat's running session on the server knows, and no transcript row
- * holds: the cards it is waiting on and the guards lifted for it. Read again on
- * every connect, and the cards on every opening of a chat.
+ * holds: the cards it is waiting on and the guards lifted for it. Both are read
+ * again on every connect, the guards on every opening of a chat, and the cards
+ * whenever its transcript is fetched, so not for a chat that is still loaded.
  */
 import type { PermissionRequest } from "@dispatch/shared";
 import { api } from "../lib/api.js";
