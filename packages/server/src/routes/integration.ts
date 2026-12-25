@@ -31,7 +31,6 @@ import {
   INTEGRATION_STREAM_HEARTBEAT_MS,
   INTEGRATION_STREAM_MAX_AGE_MS,
   INTEGRATION_STREAM_MAX_PER_TOKEN,
-  isIntegrationEventType,
   INTEGRATION_TRUST_LEVELS,
   QuestionAnswerSchema,
   AttentionItemSchema,
@@ -42,6 +41,7 @@ import { AuthFailure, type RequestIdentity } from "../services/auth.js";
 import { SummaryRateLimitError } from "../services/chat-summary.js";
 import { personasFor } from "../services/personas.js";
 import { eventReachFor } from "../services/event-feed.js";
+import { pollEventFeed } from "../services/event-query.js";
 import { answerAttentionItem, buildAttentionEntries } from "../services/mcp/attention-tools.js";
 import { ProviderUnavailableError } from "../harness/index.js";
 import { registerIntegrationStreamRoute } from "./integration-stream.js";
@@ -113,7 +113,7 @@ const CreateChatBody = z.object({
 
 const EventsQuery = z.object({
   cursor: z.string().min(1).optional(),
-  /** Epoch ms or ISO 8601; parsed in the route so a bad value is a sentence, not a zod dump. */
+  /** Epoch ms or ISO 8601; parsed in event-query.ts so a bad value is a sentence, not a zod dump. */
   since: z.string().min(1).optional(),
   limit: z.coerce.number().int().positive().max(INTEGRATION_EVENT_PAGE_MAX).optional(),
   /** Comma-separated event types. */
@@ -429,33 +429,11 @@ export function registerIntegrationRoutes(app: FastifyInstance): void {
   app.get("/api/integration/events", async (req) => {
     const q = readQuery(req, EventsQuery);
     const identity = req.authIdentity;
-    const reach = eventReachFor(identity?.kind === "integration" ? identity : null);
-    if (reach.types.length === 0) {
-      throw new HttpError(403, "This token has no read scope any event falls under (chats:read, projects:read or attention:read).");
-    }
-    const types = csv(q.types);
-    const unknown = types?.filter((t) => !isIntegrationEventType(t));
-    if (unknown?.length) {
-      throw new HttpError(400, `Unknown event type(s): ${unknown.join(", ")}. Valid: ${INTEGRATION_EVENT_TYPES.join(", ")}.`);
-    }
-    let since: number | undefined;
-    if (q.since) {
-      since = /^\d+$/.test(q.since) ? Number(q.since) : Date.parse(q.since);
-      if (!Number.isFinite(since)) throw new HttpError(400, `"${q.since}" is not a time — pass epoch ms or ISO 8601.`);
-    }
-    if (q.projectId && !projectAllowed(req, q.projectId)) throw new HttpError(404, `No project "${q.projectId}".`);
-    if (q.chatId) await visibleChat(req, q.chatId);
-    return app.services.eventFeed.poll(
-      {
-        ...(q.cursor ? { cursor: q.cursor } : {}),
-        ...(since !== undefined ? { since } : {}),
-        ...(q.limit ? { limit: q.limit } : {}),
-        ...(types ? { types: types.filter(isIntegrationEventType) } : {}),
-        ...(q.projectId ? { projectIds: [q.projectId] } : {}),
-        ...(q.chatId ? { chatId: q.chatId } : {}),
-      },
-      reach,
-    );
+    return pollEventFeed(app.services.eventFeed, { ...q, types: csv(q.types) }, {
+      reach: eventReachFor(identity?.kind === "integration" ? identity : null),
+      seesProject: (id) => projectAllowed(req, id),
+      requireChat: (id) => visibleChat(req, id),
+    });
   });
 
   /* -- projects --------------------------------------------------------- */
