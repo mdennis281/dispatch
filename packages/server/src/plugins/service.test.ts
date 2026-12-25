@@ -206,6 +206,22 @@ describe("activation", () => {
     store.close();
   });
 
+  it("lists the agent tools a plugin has registered, until it is switched off", async () => {
+    const r = await root();
+    await writePlugin(
+      r.configDir,
+      "tooly",
+      "id: tooly\nname: Tooly\nversion: 1.0.0\ndispatch: '>=1'\nserver: ./server/index.js\ncapabilities: [tools]\n",
+      "export function activate(ctx) { ctx.tools.register({ name: 'fetch_it', description: 'Fetch it.', handler: () => 'ok' }); }\n",
+    );
+    const { plugins } = await app(r);
+    expect(plugins.get("tooly")!.tools).toEqual([]);
+    await plugins.activateAll();
+    expect(plugins.get("tooly")!.tools).toEqual(["fetch_it"]);
+    await plugins.setEnabled("tooly", false);
+    expect(plugins.get("tooly")!.tools).toEqual([]);
+  });
+
   it("reports a module without activate() as `error`", async () => {
     const r = await root();
     await writePlugin(

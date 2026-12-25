@@ -10,7 +10,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, Lock, SlidersHorizontal, Trash2 } from "lucide-react";
 import {
-  listProviders, PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS,
+  levelElsewhere, listProviders, PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS,
   type ModeCatalogEntry, type ModeConfig, type PermissionMode,
 } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
@@ -171,7 +171,7 @@ export function ModeEditor({
           </div>
         )}
 
-        <Part title="What can it use?" sub="A tool it can't use never runs, whatever else is set.">
+        <Part title="What can it use?" sub="What is off here stays off, whatever else is set.">
           <ToolAccess mode={mode} projectId={mode.projectId} onChange={locked ? undefined : set} />
           {mode.allowedTools && <p className="text-xs leading-snug text-muted">On Claude, what you turn on here also runs without asking.</p>}
           {gap.length > 0 && (
@@ -191,7 +191,7 @@ export function ModeEditor({
         </Part>
 
         <Part title="When does it ask you?" sub="For the tools it can use.">
-          <LevelPicker value={mode.permissionMode} onChange={locked ? undefined : (permissionMode) => set({ permissionMode })} />
+          <LevelPicker mode={mode} onChange={locked ? undefined : (permissionMode) => set({ permissionMode })} />
         </Part>
 
         <Part title="Never ask, in this mode" sub="Added to the list for every chat, not instead of it.">
@@ -266,8 +266,10 @@ function Note({ warn, fix, children }: { warn?: boolean; fix?: { label: string; 
 }
 
 /** All six with their sentence in view: the choice is a comparison, and a closed menu hides what is compared. */
-function LevelPicker({ value, onChange }: { value: PermissionMode; onChange?: (v: PermissionMode) => void }) {
-  const providers = listProviders().filter((p) => PERMISSION_LEVELS[value].elsewhere[p.id]);
+function LevelPicker({ mode, onChange }: { mode: ModeConfig; onChange?: (v: PermissionMode) => void }) {
+  const value = mode.permissionMode;
+  const elsewhere = levelElsewhere(value, mode);
+  const providers = listProviders().filter((p) => elsewhere[p.id]);
   const shown = onChange ? PERMISSION_LEVEL_ORDER : [value];
   return (
     <div role="radiogroup" aria-label="Permission level" className="divide-y divide-line-soft overflow-hidden rounded-md border border-line-soft">
@@ -288,7 +290,7 @@ function LevelPicker({ value, onChange }: { value: PermissionMode; onChange?: (v
               <span className="block text-xs leading-snug text-muted">{PERMISSION_LEVELS[level].does}</span>
               {on && providers.map((p) => (
                 <span key={p.id} className="mt-0.5 block text-xs leading-snug text-muted">
-                  On {p.label}: {PERMISSION_LEVELS[level].elsewhere[p.id]}
+                  On {p.label}: {elsewhere[p.id]}
                 </span>
               ))}
             </span>

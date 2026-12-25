@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AcpStreamDecoder, toolNameOf, contentText, turnEndOf, requestedToolOf } from "./stream.js";
+import { AcpStreamDecoder, configuredToolName, toolNameOf, contentText, turnEndOf, requestedToolOf } from "./stream.js";
 import type { RpcFrame } from "./rpc.js";
 
 /**
@@ -62,6 +62,18 @@ describe("toolNameOf", () => {
 
   it("leaves a name already in Claude's spelling alone", () => {
     expect(toolNameOf("mcp__dispatch-github__list_prs", undefined)).toBe("mcp__dispatch-github__list_prs");
+  });
+});
+
+describe("configuredToolName", () => {
+  it("gives a server its configured name back, so a block that names it matches", () => {
+    // Both as goose 1.51.0 really spelled them.
+    expect(configuredToolName("mcp__myserver__doThing", ["proxmox", "MyServer"])).toBe("mcp__MyServer__doThing");
+    expect(configuredToolName("mcp__my_server2__do-thing", ["My.Server 2"])).toBe("mcp__My.Server 2__do-thing");
+  });
+
+  it("leaves every other name alone", () => {
+    for (const name of ["Bash", "mcp__proxmox__pve_delete", "mcp__todo__todo_write"]) expect(configuredToolName(name, ["proxmox", "Proxmox"])).toBe(name);
   });
 });
 

@@ -144,6 +144,21 @@ function serverOf(name: string): string | undefined {
 }
 
 /**
+ * The same tool, under its server's CONFIGURED name.
+ *
+ * goose keys an extension by a cleaned-up name: `MyServer` comes back as
+ * `myserver`. A mode's block on `mcp__MyServer__delete` then matched nothing,
+ * and the call reached the person as a card to approve (goose 1.51.0).
+ */
+export function configuredToolName(name: string, servers: readonly string[]): string {
+  const server = serverOf(name);
+  if (!server || servers.includes(server)) return name;
+  const key = (s: string) => s.replace(/\s/g, "").replace(/[^\w-]/g, "_").toLowerCase();
+  const own = servers.find((s) => key(s) === key(server));
+  return own ? `mcp__${own}${name.slice("mcp__".length + server.length)}` : name;
+}
+
+/**
  * The tool the model asked for, recovered from goose's refusal of it.
  *
  * When the model calls a tool that was not advertised, goose's `ToolRequest`

@@ -1,7 +1,7 @@
 /** The tools a person can pick from, and how a list of them reads. Pure. */
 import {
   autoAllowEntryMatches, BUILTIN_TOOLS, describeToolEntry, MANAGER_CATEGORIES, managerServerName, managerToolQualifiedName,
-  managerToolsInCategory, wholeServerEntry, type McpCatalog,
+  managerToolsInCategory, parseMcpToolName, wholeServerEntry, type McpCatalog,
 } from "@dispatch/shared";
 
 export interface ToolOption {
@@ -19,8 +19,9 @@ const option = (entry: string): ToolOption => ({ entry, ...describeToolEntry(ent
  * belong to a server this project doesn't have.
  *
  * `patterns` adds "every tool under X". Not when one tool is being asked about.
+ * `pluginTools` are full names, of tools no project's catalog lists.
  */
-export function toolOptions(catalog: McpCatalog | undefined, known: readonly string[], patterns: boolean): ToolOption[] {
+export function toolOptions(catalog: McpCatalog | undefined, known: readonly string[], patterns: boolean, pluginTools: readonly string[] = []): ToolOption[] {
   const out = BUILTIN_TOOLS.map((t) => option(t.name));
   const server = (name: string, tools: string[]) => {
     if (patterns && tools.length > 1) out.push(option(`mcp__${name}`));
@@ -30,6 +31,8 @@ export function toolOptions(catalog: McpCatalog | undefined, known: readonly str
   for (const s of catalog?.servers ?? []) {
     if (s.kind !== "custom") server(s.name, s.tools.map((t) => `mcp__${s.name}__${t.name}`));
   }
+  const plugins = new Set(pluginTools.flatMap((t) => parseMcpToolName(t)?.server ?? []));
+  for (const name of plugins) server(name, pluginTools.filter((t) => parseMcpToolName(t)?.server === name));
   const seen = new Set(out.map((o) => o.entry));
   for (const entry of new Set(known)) {
     if (seen.has(entry) || entry.includes("*") || (!patterns && wholeServerEntry(entry))) continue;

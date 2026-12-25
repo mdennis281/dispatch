@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Bot, CircleCheck, MessageSquareWarning } from "lucide-react";
 import {
-  DEFAULT_MODE_ID, describeToolEntry, explainToolCall, listProviders, modeInEffect, partialRuleTool, PERMISSION_LEVELS,
+  DEFAULT_MODE_ID, describeToolEntry, explainElsewhere, explainToolCall, listProviders, modeInEffect, partialRuleTool, PERMISSION_LEVELS,
 } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
 import { openPermissions, usePermissionsData } from "../../../stores/permissions.js";
@@ -57,12 +57,8 @@ export function CheckTool() {
   // Claude checks these against the call itself, so the answer above is for the rest.
   const partial = answer?.outcome === "blocked" ? [] : (entry?.mode.disallowedTools ?? []).filter((e) => partialRuleTool(e) === tool);
   const naming = describeToolEntry(tool);
-  const elsewhere = entry && answer && answer.outcome !== "blocked" && answer.outcome !== "own-card" && answer.outcome !== "decision"
-    ? listProviders().flatMap((p) => {
-        const does = PERMISSION_LEVELS[entry.mode.permissionMode].elsewhere[p.id];
-        return does ? [{ label: p.label, does }] : [];
-      })
-    : [];
+  const differs = entry ? explainElsewhere(tool, entry.mode) : {};
+  const elsewhere = listProviders().flatMap((p) => (differs[p.id] ? [{ label: p.label, does: differs[p.id] }] : []));
 
   return (
     <div className="space-y-2">

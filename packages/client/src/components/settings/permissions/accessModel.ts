@@ -7,7 +7,8 @@
  */
 import {
   BUILTIN_GROUP, BUILTIN_TOOLS, describeToolEntry, HELPER_GROUP, HELPER_TOOLS, isBlockPattern, isToolAllowed, isToolDenied, MANAGER_CATEGORIES,
-  managerServerName, managerToolQualifiedName, managerToolsInCategory, onlyListEntryFault, partialRuleTool, toolServerLabel, wholeServerEntry,
+  managerServerName, managerToolQualifiedName, managerToolsInCategory, onlyListEntryFault, partialRuleTool, PLUGIN_TOOL_SERVER_PREFIX,
+  toolServerLabel, wholeServerEntry,
   type McpCatalog, type ModeConfig,
 } from "@dispatch/shared";
 
@@ -17,7 +18,7 @@ export interface AccessGroup {
   title: string;
   /** The MCP server, when it can be switched as a whole. */
   server: string | null;
-  kind: "builtin" | "mcp" | "dispatch";
+  kind: "builtin" | "mcp" | "dispatch" | "plugin";
   tools: { name: string; label: string }[];
 }
 
@@ -25,7 +26,8 @@ const serverOf = (tool: string) => /^mcp__(.+?)__/.exec(tool)?.[1] ?? null;
 const DISPATCH = new Set(MANAGER_CATEGORIES.map(managerServerName));
 
 /**
- * Everything that can be switched: built-in tools, MCP servers, Dispatch's own.
+ * Everything that can be switched: built-in tools, MCP servers, Dispatch's own,
+ * plugins'.
  *
  * `servers` are names known without asking the servers themselves. `known` is
  * every entry already on some list, so a tool this machine can't see right now
@@ -52,17 +54,20 @@ export function accessGroups(catalogs: readonly McpCatalog[], servers: readonly 
     else loose.add(entry);
   }
   const named = (names: Iterable<string>) => [...names].map((name) => ({ name, label: describeToolEntry(name).label }));
+  const served = (kind: "mcp" | "plugin") =>
+    [...mcp].filter(([s]) => !DISPATCH.has(s) && s.startsWith(PLUGIN_TOOL_SERVER_PREFIX) === (kind === "plugin")).sort(([a], [b]) => a.localeCompare(b))
+      .map(([server, tools]): AccessGroup => ({ title: toolServerLabel(server), server, kind, tools: named(tools) }));
   const builtin = new Set([...BUILTIN_TOOLS, ...HELPER_TOOLS].map((t) => t.name));
   return [
     { title: BUILTIN_GROUP, server: null, kind: "builtin", tools: named([...BUILTIN_TOOLS.map((t) => t.name), ...[...loose].filter((t) => !builtin.has(t))]) },
     { title: HELPER_GROUP, server: null, kind: "builtin", tools: named(HELPER_TOOLS.map((t) => t.name)) },
-    ...[...mcp].filter(([s]) => !DISPATCH.has(s)).sort(([a], [b]) => a.localeCompare(b))
-      .map(([server, tools]): AccessGroup => ({ title: server, server, kind: "mcp", tools: named(tools) })),
+    ...served("mcp"),
     ...MANAGER_CATEGORIES.map((c): AccessGroup => {
       const server = managerServerName(c);
       const own = managerToolsInCategory(c).map(managerToolQualifiedName);
       return { title: toolServerLabel(server), server, kind: "dispatch", tools: named(new Set([...own, ...(mcp.get(server) ?? [])])) };
     }),
+    ...served("plugin"),
   ];
 }
 

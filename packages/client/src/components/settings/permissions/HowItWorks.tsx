@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 const STEPS: { title: string; body: ReactNode }[] = [
   {
     title: "Can this mode use it?",
-    body: "Every chat runs in a mode, the one you pick beside its message box. The mode controls which tools and MCP servers an agent can use at all: everything, all but what you turn off, or only what you turn on. A tool it can't use never runs, whatever else is set.",
+    body: "Every chat runs in a mode, the one you pick beside its message box. The mode controls which tools and MCP servers an agent can use at all: everything, all but what you turn off, or only what you turn on. What is off stays off, whatever else is set. The one exception is Codex, where a single tool that is off can start before it is stopped. A whole server that is off is never connected.",
   },
   {
     title: "Does it have to ask you first?",

@@ -388,6 +388,28 @@ describe("AcpSession", () => {
     });
   });
 
+  it("shows the guard an MCP call under the name a mode's block uses", async () => {
+    const asked: string[] = [];
+    const { agent, session, events, drain } = build({
+      mcpServers: { MyServer: { type: "stdio", command: "x" } } as never,
+      toolGuard: async (name) => (asked.push(name), name === "mcp__MyServer__pve_delete" ? "off in this mode" : null),
+    });
+    agent.onRequest = (method) => {
+      if (method !== "session/prompt") return undefined;
+      setTimeout(() => agent.ask("perm-m", "session/request_permission", {
+        sessionId: "20260923_1",
+        toolCall: { toolCallId: "t1", title: "myserver: pve delete · 7", rawInput: { id: 7 } },
+        options: [{ optionId: "allow_once", kind: "allow_once" }, { optionId: "reject_once", kind: "reject_once" }],
+      }), 1);
+      return undefined;
+    };
+    session.send({ text: "go" });
+    await drain();
+    expect(asked).toEqual(["mcp__MyServer__pve_delete"]);
+    expect(events.find((e) => e.type === "permission-request")).toBeUndefined();
+    expect(agent.sent.find((f) => f.id === "perm-m")?.result).toEqual({ outcome: { outcome: "selected", optionId: "reject_once" } });
+  });
+
   it("raises a permission request and answers it with the once option", async () => {
     const { agent, session, events, drain } = build();
     agent.onRequest = (method, _p, id) => {

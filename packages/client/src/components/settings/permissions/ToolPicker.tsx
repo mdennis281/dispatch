@@ -37,10 +37,11 @@ export function ToolPicker({
 
   const modes = usePermissions((s) => s.modes);
   const appTools = usePermissions((s) => s.appTools);
+  const pluginTools = usePermissions((s) => s.pluginTools);
   const options = useMemo(() => {
     const known = [...(appTools ?? []), ...(modes ?? []).flatMap(({ mode: m }) => [m.allowedTools, m.disallowedTools, m.autoAllowTools].flatMap((l) => l ?? []))];
-    return toolOptions(catalog, known, !single);
-  }, [catalog, modes, appTools, single]);
+    return toolOptions(catalog, known, !single, pluginTools);
+  }, [catalog, modes, appTools, single, pluginTools]);
 
   const left = options.filter((o) => !exclude.includes(o.entry));
   const groups = groupTools(matchTools(left, query));

@@ -12,6 +12,7 @@ import {
   MANAGER_TOOL_CATEGORY, managerServerName, parseMcpToolName,
   type ManagerCategory, type ManagerToolName,
 } from "./manager-tools.js";
+import { PLUGIN_TOOL_SERVER_PREFIX } from "./plugin-api.js";
 
 /**
  * What a call to the tool amounts to, which is what a permission level turns on.
@@ -170,7 +171,8 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** The heading for an MCP server's tools: Dispatch's own by purpose, any other by name. */
 export function toolServerLabel(server: string): string {
   const category = CATEGORY_BY_SERVER.get(server);
-  return category ? MANAGER_CATEGORY_LABEL[category] : server;
+  if (category) return MANAGER_CATEGORY_LABEL[category];
+  return server.startsWith(PLUGIN_TOOL_SERVER_PREFIX) ? `${server.slice(PLUGIN_TOOL_SERVER_PREFIX.length)} (plugin)` : server;
 }
 
 /** Name one LIST ENTRY for a person: a tool, a whole MCP server, or a `prefix*`. */

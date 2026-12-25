@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { PERMISSION_LEVELS } from "@dispatch/shared";
+import { explainElsewhere, PERMISSION_LEVELS } from "@dispatch/shared";
+import { CODEX_CAPABILITIES } from "./index.js";
 import { toCodexPosture, clampEffort, toDeveloperInstructions } from "./options.js";
 import { compareCodexVersions, resolveCodexRuntime } from "./runtime.js";
 
@@ -159,4 +160,9 @@ it("does what the Permissions page says each level does on Codex", () => {
   // Nothing to add to "Run everything": no questions, and no sandbox either.
   expect(says("bypassPermissions")).toBeUndefined();
   expect(toCodexPosture("bypassPermissions")).toEqual({ approvalPolicy: "never", sandbox: "danger-full-access" });
+});
+
+it("is warned about on the Permissions page for as long as it can't refuse a call beforehand", () => {
+  const warned = explainElsewhere("Bash", { permissionMode: "default", disallowedTools: ["Bash"] }).codex !== undefined;
+  expect(warned).toBe(!CODEX_CAPABILITIES.preToolGuard);
 });

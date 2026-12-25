@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { onlyListEntryFault } from "./mode-catalog.js";
-import { explainToolCall } from "./permission-check.js";
+import { explainElsewhere, explainToolCall } from "./permission-check.js";
 import { PERMISSION_LEVEL_ORDER, PERMISSION_LEVELS } from "./permission-levels.js";
 import { PermissionModeSchema } from "./common.js";
 import { describeToolEntry } from "./tool-labels.js";
@@ -68,4 +68,27 @@ it("knows which entries would allow nothing on an only-these list", () => {
   const faulty = (e: string) => onlyListEntryFault(e) !== null;
   expect(["Bash", "mcp__a__b", "mcp__a__*", "mcp__a"].filter(faulty)).toEqual([]);
   expect(["Ba*", "mcp__a__b*", "*", "mcp__*", "Bash(git:*)", "Bash(ls)"].filter((e) => !faulty(e))).toEqual([]);
+});
+
+describe("explainElsewhere", () => {
+  const PVE = "mcp__proxmox__pve_delete";
+  const codex = (tool: string, lists: { allowedTools?: string[]; disallowedTools?: string[] }) =>
+    explainElsewhere(tool, { permissionMode: "default", ...lists }).codex;
+
+  it("warns that a block can come too late on Codex, except for what it is never given", () => {
+    for (const lists of [{ disallowedTools: [PVE, "Bash"] }, { allowedTools: ["Read", "mcp__proxmox__pve_list"] }]) {
+      expect(codex(PVE, lists)).toMatch(/can start before/);
+      expect(codex("Bash", lists)).toMatch(/can start before/);
+    }
+    // Not connected, and not served.
+    for (const lists of [{ disallowedTools: ["mcp__proxmox"] }, { disallowedTools: ["mcp__*"] }, { allowedTools: ["Read"] }]) expect(codex(PVE, lists)).toBeUndefined();
+    for (const own of [FIND, "mcp__dispatch-plugin-remote-host__fetch"]) expect(codex(own, { disallowedTools: [own] })).toBeUndefined();
+  });
+
+  it("doesn't promise that Codex's sandbox holds an MCP tool", () => {
+    for (const permissionMode of PERMISSION_LEVEL_ORDER) {
+      expect(explainElsewhere(PVE, { permissionMode }).codex).toMatch(/doesn't cover MCP tools/);
+      expect(explainElsewhere("Bash", { permissionMode })).toEqual(PERMISSION_LEVELS[permissionMode].elsewhere);
+    }
+  });
 });

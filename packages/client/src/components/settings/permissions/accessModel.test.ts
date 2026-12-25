@@ -6,7 +6,7 @@ const catalog = { servers: [
   { name: "proxmox", kind: "external", tools: [{ name: "guests" }, { name: "delete" }] },
   { name: "dispatch-chat", kind: "custom", tools: [{ name: "chat_find" }] },
 ] } as unknown as McpCatalog;
-const groups = accessGroups([catalog], ["docs"], ["mcp__elsewhere__x", "mcp__gone", "Bash", "OddTool", "Ba*", "Bash(rm:*)", "mcp__hidden__x*"]);
+const groups = accessGroups([catalog], ["docs"], ["mcp__elsewhere__x", "mcp__gone", "Bash", "OddTool", "Ba*", "Bash(rm:*)", "mcp__hidden__x*", "mcp__dispatch-plugin-remote-host__fetch"]);
 const TOOLS = [...groups.flatMap((g) => g.tools.map((t) => t.name)), "mcp__proxmox__added_later", "mcp__proxmox2__x"];
 const inUse = (a: Access) => TOOLS.filter((t) => isToolAllowed(t, a));
 
@@ -53,6 +53,7 @@ describe("switching", () => {
 it("has a row for everything on a list, whether or not its server is here", () => {
   const titles = (kind: string) => groups.filter((g) => g.kind === kind).map((g) => g.title);
   expect(titles("mcp")).toEqual(["docs", "elsewhere", "gone", "proxmox"]);
+  expect(titles("plugin")).toEqual(["remote-host (plugin)"]);
   expect(groups[0]!.tools.map((t) => t.name)).toContain("OddTool");
   expect(groups.flatMap((g) => g.tools).filter((t) => t.name === "Bash" || t.name.includes("*"))).toHaveLength(1);
   expect(groups.find((g) => g.server === "dispatch-chat")!.tools.filter((t) => t.name.endsWith("chat_find"))).toHaveLength(1);

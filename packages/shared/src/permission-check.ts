@@ -16,7 +16,9 @@
 import type { PermissionMode } from "./common.js";
 import type { ModeConfig } from "./domain.js";
 import { autoAllowRule, NEVER_AUTO_ALLOW } from "./auto-allow.js";
-import { isOnOnlyList, toolGateRule, type ToolGateRule } from "./global-chat.js";
+import { isOnOnlyList, isServerAllowed, toolGateRule, type ToolGateRule } from "./global-chat.js";
+import { isReservedServerName, parseMcpToolName } from "./manager-tools.js";
+import { PERMISSION_LEVELS } from "./permission-levels.js";
 import { SELF_GATED_TOOLS } from "./self-gated-tools.js";
 import { toolKind } from "./tool-labels.js";
 
@@ -83,6 +85,47 @@ export function explainToolCall(
   if (rule) return { outcome: "listed", by: rule.layer, entry: rule.entry };
   if (onOnlyList && level !== "plan") return { outcome: "listed", by: "only-list" };
   return { outcome: "level", level, answer: levelAnswer(level, tool) };
+}
+
+type Limits = Pick<ModeConfig, "permissionMode" | "allowedTools" | "disallowedTools">;
+
+/**
+ * What a level does on the other providers, by provider id. goose has no veto
+ * but its own question, so a mode that limits tools makes it ask about every
+ * call (`toAcpMode`), at any level but plan, where it has no tools to ask about.
+ */
+export function levelElsewhere(level: PermissionMode, mode: Omit<Limits, "permissionMode">): Record<string, string> {
+  const limits = mode.allowedTools !== undefined || !!mode.disallowedTools?.length;
+  return {
+    ...PERMISSION_LEVELS[level].elsewhere,
+    ...(limits && level !== "plan" ? { goose: "Asks about every call that isn't on a never-ask list, because this mode limits tools." } : {}),
+  };
+}
+
+/**
+ * Where another provider would answer {@link explainToolCall}'s question
+ * differently, by provider id.
+ *
+ * Codex has no hook before a call. A command it asks about is refused in time;
+ * the rest, MCP tools included, Dispatch hears of as they start
+ * (`guardStartedItem` in its plugin). What it never gets to call is what it was
+ * never given: Dispatch's own tools and plugins' are left out of the lists they
+ * are served from, and a server with nothing left to use isn't connected.
+ *
+ * goose holds a block by the tool's full name. Run against goose 1.51.0 on
+ * 2026-12-24: the blocked tool of a connected server was refused, uncalled.
+ */
+export function explainElsewhere(tool: string, mode: Limits): Record<string, string> {
+  const server = parseMcpToolName(tool)?.server;
+  if (toolGateRule(tool, mode)) {
+    const neverGiven = server !== undefined && (isReservedServerName(server) || !isServerAllowed(server, mode));
+    return neverGiven ? {} : { codex: "A call can start before Dispatch sees it. The agent is stopped then, which may be too late." };
+  }
+  if (SELF_GATED_TOOLS.has(tool) || NEVER_AUTO_ALLOW.includes(tool)) return {};
+  return {
+    ...levelElsewhere(mode.permissionMode, mode),
+    ...(server !== undefined ? { codex: "Its sandbox doesn't cover MCP tools, so this may run without asking." } : {}),
+  };
 }
 
 function levelAnswer(level: PermissionMode, tool: string): LevelAnswer {

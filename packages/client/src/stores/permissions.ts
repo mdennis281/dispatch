@@ -5,7 +5,7 @@
  */
 import { useEffect } from "react";
 import { create } from "zustand";
-import { DEFAULT_AUTO_ALLOW_TOOLS, type ModeCatalogEntry } from "@dispatch/shared";
+import { DEFAULT_AUTO_ALLOW_TOOLS, pluginToolQualifiedName, type ModeCatalogEntry } from "@dispatch/shared";
 import { api } from "../lib/api.js";
 import { modesApi } from "../lib/modesApi.js";
 import { dismissLeftDrawer, useLayout } from "./layout.js";
@@ -30,6 +30,8 @@ interface PermissionsStore {
   /** `undefined` = never customised, so the shared defaults apply; `null` = not loaded. */
   appTools: string[] | undefined | null;
   defaultModeId: string | undefined;
+  /** Every tool an installed plugin gives agents, by full name. No project's server list has them. */
+  pluginTools: string[];
   error: string | null;
   /** A read is on its way: `modes` may be from an earlier visit. */
   loading: boolean;
@@ -57,6 +59,7 @@ export const usePermissions = create<PermissionsStore>((set) => ({
   modes: null,
   appTools: null,
   defaultModeId: undefined,
+  pluginTools: [],
   error: null,
   loading: false,
   focus: null,
@@ -66,8 +69,9 @@ export const usePermissions = create<PermissionsStore>((set) => ({
     set({ loading: true });
     reading = inTurn(async () => {
       try {
-        const [modes, settings] = await Promise.all([modesApi.catalog(), api.settings.get()]);
-        set({ modes, appTools: settings.autoAllowTools, defaultModeId: settings.defaultModeId, error: null });
+        const [modes, settings, plugins] = await Promise.all([modesApi.catalog(), api.settings.get(), api.plugins.list()]);
+        const pluginTools = plugins.flatMap((p) => (p.tools ?? []).map((t) => pluginToolQualifiedName(p.id, t)));
+        set({ modes, appTools: settings.autoAllowTools, defaultModeId: settings.defaultModeId, pluginTools, error: null });
       } catch (e) {
         set({ error: e instanceof Error ? e.message : String(e) });
       } finally {

@@ -47,7 +47,7 @@ import type {
 import { readFileSync } from "node:fs";
 import type { ImageRef, SlashCommandInfo } from "@dispatch/shared";
 import type { AcpConnection, AgentRequest, RpcFrame } from "./rpc.js";
-import { AcpStreamDecoder, turnEndOf, toolNameOf, remapInput } from "./stream.js";
+import { AcpStreamDecoder, configuredToolName, turnEndOf, toolNameOf, remapInput } from "./stream.js";
 import { HarnessEventQueue } from "@dispatch/shared";
 import { catchToolGuard } from "@dispatch/shared";
 import {
@@ -417,7 +417,7 @@ export class AcpSession implements HarnessSession {
     // name from it is what lets the guard and the approval card see the same
     // `Bash` that the transcript row will show a moment later.
     const { rawName, target } = splitPermissionTitle(title);
-    const toolName = toolNameOf(rawName, "developer");
+    const toolName = configuredToolName(toolNameOf(rawName, "developer"), Object.keys(this.spec.mcpServers ?? {}));
     const input = remapInput(rawName ?? "", rawInput);
 
     // THE GUARD RUNS BEFORE THE CARD. This adapter advertises

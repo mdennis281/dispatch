@@ -169,7 +169,7 @@ export function describeAnswer(a: ToolAnswer, mode: string, via?: string): Check
     case "blocked":
       return {
         tone: "danger", headline: "Blocked", fix: "mode",
-        why: a.by === "blocked" ? `It's turned off in ${mode}, and nothing else can let it through.` : `Only what you turned on can run in ${mode}, and this is off.`,
+        why: a.by === "blocked" ? `It's turned off in ${mode}, and no never-ask list changes that.` : `Only what you turned on can run in ${mode}, and this is off.`,
       };
     case "own-card":
       return { tone: "muted", headline: "Shows you its own card", why: "Asking you is all this tool does, so it always asks.", fix: null };

@@ -15,6 +15,7 @@ beforeEach(() => {
   vi.spyOn(api.settings, "setAutoAllowTools").mockImplementation((tools) =>
     slowly(() => ({ autoAllowTools: (server = tools ?? []) }) as Settings));
   vi.spyOn(modesApi, "catalog").mockImplementation(() => slowly(() => []));
+  vi.spyOn(api.plugins, "list").mockResolvedValue([{ id: "remote-host", tools: ["fetch"] }, { id: "quiet" }] as Awaited<ReturnType<typeof api.plugins.list>>);
 });
 afterEach(async () => {
   await usePermissions.getState().load();
@@ -51,6 +52,7 @@ it("reads once for the three sections that ask as they mount", async () => {
   const { load } = usePermissions.getState();
   await Promise.all([load(), load(), load()]);
   expect(modesApi.catalog).toHaveBeenCalledTimes(1);
+  expect(usePermissions.getState().pluginTools).toEqual(["mcp__dispatch-plugin-remote-host__fetch"]);
 });
 
 // Both used to read the same list, and the second write dropped the first tool.

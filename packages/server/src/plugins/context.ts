@@ -136,7 +136,7 @@ export interface PluginContextDeps {
   /** `ctx.approvals`. Absent in a context built without one; then the member is absent too. */
   approvals?: PluginApprover;
   /** `ctx.tools`: where registered agent tools go, and what every session serves from. */
-  tools?: Pick<PluginToolRegistry, "register" | "unregisterAll">;
+  tools?: Pick<PluginToolRegistry, "register" | "unregisterAll" | "list">;
   /**
    * `ctx.shared`'s database in the config root. Absent in a context built
    * without one; then the member is absent too.

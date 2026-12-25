@@ -33,3 +33,12 @@ it("spots an entry another one already covers", () => {
   expect(coveredBy("mcp__a__b", ["mcp__a__b", "mcp__a"])).toBe("mcp__a");
   expect(coveredBy("mcp__a__b", ["mcp__a__b", "mcp__ab"])).toBeUndefined();
 });
+
+it("offers a plugin's tools, which no project's servers list", () => {
+  const options = toolOptions(undefined, [], true, ["mcp__dispatch-plugin-remote-host__fetch", "mcp__dispatch-plugin-remote-host__status"]);
+  expect(options.filter((o) => o.group === "remote-host (plugin)").map((o) => [o.entry, o.label])).toEqual([
+    ["mcp__dispatch-plugin-remote-host", "Every tool under remote-host (plugin)"],
+    ["mcp__dispatch-plugin-remote-host__fetch", "Fetch"],
+    ["mcp__dispatch-plugin-remote-host__status", "Status"],
+  ]);
+});

@@ -1,7 +1,7 @@
 /** What a mode can use, as switches: built-in tools, whole MCP servers or single tools of one, Dispatch's own. */
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Plus, X } from "lucide-react";
-import { isToolAllowed, onlyListEntryFault, wholeServerEntry, type ModeConfig } from "@dispatch/shared";
+import { explainElsewhere, isToolAllowed, listProviders, onlyListEntryFault, wholeServerEntry, type ModeConfig } from "@dispatch/shared";
 import { cn } from "../../../lib/cn.js";
 import { useConfig } from "../../../stores/config.js";
 import { useMcp } from "../../../stores/mcp.js";
@@ -19,7 +19,7 @@ import {
 
 const listed = (a: Access) => [...(a.allowedTools ?? []), ...(a.disallowedTools ?? [])];
 
-const HEADINGS = { builtin: null, mcp: "MCP servers", dispatch: "Dispatch's own tools" } as const;
+const HEADINGS = { builtin: null, mcp: "MCP servers", dispatch: "Dispatch's own tools", plugin: "Tools from plugins" } as const;
 
 /** The projects whose servers matter: the mode's own, or all of them for an app-wide mode. */
 function useServers(projectId: string | undefined) {
@@ -66,13 +66,16 @@ export function ToolAccess({ mode, projectId, onChange }: {
   const [open, setOpen] = useState<string | null>(null);
   const modes = usePermissions((s) => s.modes);
   const appTools = usePermissions((s) => s.appTools);
+  const pluginTools = usePermissions((s) => s.pluginTools);
   const servers = useServers(projectId);
   // Other modes and the never-ask list name servers too. For one project's mode
   // those are mostly other projects' servers, which it could never reach.
   const elsewhere = projectId ? [] : [...(appTools ?? []), ...(modes ?? []).flatMap((e) => listed(e.mode))];
-  const groups = accessGroups(servers.catalogs, servers.names, [...listed(mode), ...seen, ...elsewhere]);
+  const groups = accessGroups(servers.catalogs, servers.names, [...listed(mode), ...seen, ...elsewhere, ...pluginTools]);
   const hasMcp = groups.some((g) => g.kind === "mcp");
   const rules = rulesWithoutSwitch(mode);
+  const off = groups.flatMap((g) => g.tools).filter((t) => !isToolAllowed(t.name, mode));
+  const late = listProviders().filter((p) => off.some((t) => explainElsewhere(t.name, mode)[p.id]));
 
   const change = onChange && ((next: Access) => {
     setSeen((s) => [...new Set([...s, ...listed(mode)])]);
@@ -132,6 +135,11 @@ export function ToolAccess({ mode, projectId, onChange }: {
           );
         })}
       </div>
+      {late.map((p) => (
+        <p key={p.id} className="text-xs leading-snug text-muted">
+          On {p.label}, a built-in tool or a single MCP tool that is off can still start before it is stopped. A whole MCP server that is off is never connected.
+        </p>
+      ))}
       {rules.length > 0 && (
         <div className="overflow-hidden rounded-md border border-line-soft">
           <h4 className="border-b border-line-soft bg-panel-2/50 px-2.5 py-1 text-2xs font-medium text-faint">Rules without a switch</h4>
