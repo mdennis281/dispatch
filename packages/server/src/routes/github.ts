@@ -18,7 +18,7 @@ import * as z from "zod";
 import { GhActionSchema, HttpError, type PRInfo } from "@dispatch/shared";
 import { projectOr404 } from "../http/lookups.js";
 import { optionalText, parseBody, parseParams, parseQuery, queryNumber, requiredText } from "../http/validate.js";
-import { runGhAction } from "./dispatch.js";
+import { runGhAction } from "../services/gh-actions.js";
 
 const PR_STATES = ["open", "closed", "merged", "all"] as const;
 const limit = queryNumber({ min: 1, int: true });

@@ -8,30 +8,22 @@
  * their own bus events (which the WS layer fans back out). Failures are caught
  * and surfaced as an `error` bus event rather than throwing into the socket.
  *
- * The gh-action helper is exported so the REST routes reuse the exact same logic
- * as the WS path. Creating a chat and binding its session are shared by services
- * too, so they live in services/chat-creation.ts.
+ * What the REST routes and services do the same way lives in services: a GitHub
+ * action in gh-actions.ts, creating a chat and binding its session in
+ * chat-creation.ts.
  */
-import { resolve as resolvePath } from "node:path";
 import {
-  HttpError,
-  prRecordKey,
   composeMessageText,
   type WsClientAction,
-  type Chat,
-  type Project,
   type ImageRef,
   type WorktreeInfo,
 } from "@dispatch/shared";
 import { createChat, ensureSession } from "../services/chat-creation.js";
-import { COPILOT_LOGIN } from "../services/github.js";
-import { resolveReviewer } from "../services/reviewer.js";
+import { resolveProject, runGhAction } from "../services/gh-actions.js";
 import type { Services } from "../services/container.js";
 import type { PermissionActor } from "../services/session-broker.js";
 import { ProviderUnavailableError } from "../harness/index.js";
 import { logger } from "../log.js";
-import { catalogFault } from "../services/pr-registry.js";
-import { GhError, GhInputError } from "../services/gh-fault.js";
 
 /* ----------------------------------------------------------------- helpers */
 
@@ -65,46 +57,6 @@ function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Resolve the project a gh/worktree action targets (by id, or via its chat). */
-async function resolveProject(
-  services: Services,
-  a: { projectId?: string; chatId?: string },
-): Promise<Project> {
-  const { store } = services;
-  if (a.projectId) {
-    const p = await store.getProject(a.projectId);
-    if (!p) throw new HttpError(404, `project "${a.projectId}" not found`);
-    return p;
-  }
-  if (a.chatId) {
-    const chat = await store.getChat(a.chatId);
-    if (!chat) throw new HttpError(404, `chat "${a.chatId}" not found`);
-    const p = await store.getProject(chat.projectId);
-    if (!p) throw new HttpError(404, `project "${chat.projectId}" not found`);
-    return p;
-  }
-  throw new GhInputError("gh-action requires a projectId or chatId");
-}
-
-/** Best-effort: the branch of a chat's first worktree (for `ship`). */
-async function chatBranch(
-  services: Services,
-  chat: Chat | null,
-  project: Project,
-): Promise<{ branch?: string; cwd?: string }> {
-  const wtPath = chat?.worktrees[0];
-  if (!wtPath) return {};
-  try {
-    const list = await services.worktrees.list(project);
-    const found = list.find(
-      (w) => resolvePath(w.path) === resolvePath(wtPath),
-    );
-    return { branch: found?.branch, cwd: wtPath };
-  } catch {
-    return { cwd: wtPath };
-  }
-}
-
 /**
  * Republish a worktree with its `chatId` tag cleared so the (per-chat) worktrees
  * panel drops it from `chatId` after a `detach-worktree`. The panel matches a
@@ -123,141 +75,6 @@ function clearWorktreeAttribution(
     worktreePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? worktreePath;
   const worktree: WorktreeInfo = { path: worktreePath, branch };
   services.bus.publish({ type: "worktree-update", worktree });
-}
-
-/* --------------------------------------------------------------- gh-action */
-
-type GhAction = Extract<WsClientAction, { type: "gh-action" }>;
-
-/** Map a `gh-action` op to the GitHubService. Publishes pr/workflow/notice events. */
-export async function runGhAction(
-  services: Services,
-  action: GhAction,
-): Promise<void> {
-  const { github, store } = services;
-  const project = await resolveProject(services, action);
-  const repo = await github.repoForProject(project);
-  const ctx = { chatId: action.chatId };
-  const needPr = (): number => {
-    if (action.prNumber === undefined) {
-      throw new GhInputError(`gh-action "${action.op}" requires a prNumber`);
-    }
-    return action.prNumber;
-  };
-
-  /**
-   * Re-poll the catalog after a mutation.
-   *
-   * Every branch below CHANGES the PR — merges it, labels it, re-runs its CI,
-   * resolves a thread on it. Without this the roster keeps showing the state
-   * from before the click until the next sweep comes round, which for a parked
-   * PR is ten minutes; the human who just pressed Hold watches nothing happen
-   * and presses it again. Best-effort: the action itself already succeeded.
-   */
-  const recatalog = async (prNumber: number): Promise<void> => {
-    await services.prRegistry
-      .refresh(prRecordKey(repo, prNumber))
-      .catch(catalogFault("refresh", { repo, number: prNumber }));
-  };
-
-  switch (action.op) {
-    case "ship": {
-      const chat = action.chatId ? await store.getChat(action.chatId) : null;
-      const { branch, cwd } = await chatBranch(services, chat, project);
-      if (!branch) {
-        throw new GhInputError("ship requires a chat with a worktree branch");
-      }
-      const shipped = await github.ship(project, branch, { cwd, chatId: action.chatId });
-      // `ship` runs the project's own command, which may open a PR Dispatch has
-      // never heard of. Put it in the catalog the same way `create_pr` does, so
-      // the UI path and the agent path produce the same tracked PR rather than
-      // one that is watched and one that is not.
-      if (shipped) {
-        await services.prRegistry
-          .track(
-            {
-              number: shipped.number,
-              url: shipped.url,
-              branch: shipped.branch,
-              repo,
-              title: shipped.title,
-              state: shipped.state,
-            },
-            { chatId: action.chatId, projectId: project.id },
-          )
-          .catch(catalogFault("track", { repo, number: shipped.number, chatId: action.chatId }));
-        await recatalog(shipped.number);
-      }
-      return;
-    }
-    case "refresh":
-      await github.refreshPr(repo, needPr(), ctx);
-      await recatalog(needPr());
-      return;
-    case "merge":
-      await github.merge(repo, needPr(), "squash", ctx);
-      await recatalog(needPr());
-      return;
-    case "hold":
-      await github.hold(repo, needPr(), true, ctx);
-      await recatalog(needPr());
-      return;
-    case "unhold":
-      await github.hold(repo, needPr(), false, ctx);
-      await recatalog(needPr());
-      return;
-    case "label":
-      if (!action.label) throw new GhInputError("label op requires a label");
-      await github.setLabel(repo, needPr(), action.label, true, ctx);
-      await recatalog(needPr());
-      return;
-    case "unlabel":
-      if (!action.label) throw new GhInputError("unlabel op requires a label");
-      await github.setLabel(repo, needPr(), action.label, false, ctx);
-      await recatalog(needPr());
-      return;
-    case "rerun":
-      await github.rerunFailedChecks(repo, needPr(), ctx);
-      await recatalog(needPr());
-      return;
-    case "resolve-thread":
-      if (!action.threadId) {
-        throw new GhInputError("resolve-thread op requires a threadId");
-      }
-      {
-        const reviewer = await resolveReviewer(store, project);
-        const outcome = await github.resolveThread(action.threadId, {
-          ...ctx,
-          reviewAgentLogin: reviewer.policy.enabled ? reviewer.policy.login : undefined,
-        });
-        if (outcome.dismissalError) {
-          throw new GhError(
-            `Review thread resolved, but Dispatch's changes-requested review could not be ` +
-              `cleared: ${outcome.dismissalError}`,
-          );
-        }
-      }
-      // Thread-keyed: this op is the one that never carries a PR number.
-      await services.prRegistry
-        .findByThread(action.threadId)
-        .then((row) => (row ? services.prRegistry.refresh(row.key) : null))
-        .catch(catalogFault("refresh by thread", { threadId: action.threadId }));
-      return;
-    case "review":
-      await github.requestReview(repo, needPr(), COPILOT_LOGIN, ctx);
-      await recatalog(needPr());
-      return;
-    case "dispatch": {
-      if (!action.workflow) throw new GhInputError("dispatch op requires a workflow");
-      const ref = action.ref ?? project.defaultBranch ?? "main";
-      await github.dispatch(repo, action.workflow, ref, action.inputs ?? {}, ctx);
-      return;
-    }
-    default: {
-      const _exhaustive: never = action.op;
-      throw new Error(`unknown gh-action op ${String(_exhaustive)}`);
-    }
-  }
 }
 
 /* ---------------------------------------------------------------- dispatch */
