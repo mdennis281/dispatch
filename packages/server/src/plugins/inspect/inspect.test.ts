@@ -86,6 +86,7 @@ async function inspectExample(name: string): Promise<PluginInspection> {
   const inspector = new PluginInspector({
     configDir: await tmp(),
     hostInfo: () => undefined,
+    prepareInstall: async () => {},
     noteInstalled: async () => undefined,
     recordSource: async () => {},
     fetchDeps: fakeDeps(exampleRepoTar),
@@ -526,7 +527,7 @@ async function app(fetchDeps: FetchDeps, seed?: (configDir: string) => Promise<v
   await mkdir(join(configDir, "plugins"), { recursive: true });
   await mkdir(dataDir, { recursive: true });
   await seed?.(configDir);
-  let host: Pick<PluginService, "get" | "noteInstalled" | "recordSource"> | undefined;
+  let host: Pick<PluginService, "get" | "prepareInstall" | "noteInstalled" | "recordSource"> | undefined;
   const instance = await buildApp({
     store: new Store(dataDir, configDir),
     bus: new EventBus(),
@@ -535,6 +536,7 @@ async function app(fetchDeps: FetchDeps, seed?: (configDir: string) => Promise<v
       pluginInspector: new PluginInspector({
         configDir,
         hostInfo: (id) => host?.get(id),
+        prepareInstall: async (id, over) => host?.prepareInstall(id, over),
         noteInstalled: async (id) => host?.noteInstalled(id),
         recordSource: async (id, source) => host?.recordSource(id, source),
         fetchDeps,

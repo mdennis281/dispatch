@@ -344,6 +344,8 @@ export class Rig {
   readonly kv = new Map<string, number>();
   readonly tokens = new Map<string, string[]>();
   readonly sharedKeys = new Map<string, number>();
+  /** Names of the SSH keys a plugin was granted. */
+  readonly sshKeys = new Map<string, string[]>();
   readonly cleanups = new Map<string, number>();
   readonly busyPorts = new Set<number>();
   private config: Record<string, unknown> = { ...DEFAULT_SETTINGS };
@@ -529,7 +531,12 @@ export class Rig {
         cancelPluginApprovals: (id: string) => this.opSync(`approvals.cancelPluginApprovals(${show(id)})`, "cards.off", () => 0),
       } as never,
       ssh: {
-        pluginRemoved: (id: string) => this.op(`ssh.pluginRemoved(${show(id)})`, "ssh.removed", () => {}, "database is locked"),
+        pluginRemoved: (id: string) =>
+          this.op(`ssh.pluginRemoved(${show(id)})`, "ssh.removed", () => {
+            const had = this.sshKeys.get(id) ?? [];
+            this.sshKeys.delete(id);
+            return had;
+          }, "database is locked"),
       } as never,
     };
   }

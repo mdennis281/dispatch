@@ -126,6 +126,8 @@ export class SshKeyStore {
   private pluginMtimeMs = -1;
   /** Why the plugin grants could not be read last time. While set, they are not written either. */
   private pluginFault: unknown;
+  /** The plugin grants were read and make no sense. They grant nothing, until somebody mends the file. */
+  private pluginDamaged = false;
   private synced = false;
   private watching = false;
   private listeners = new Set<() => void>();
@@ -303,10 +305,31 @@ export class SshKeyStore {
     });
   }
 
-  /** An uninstalled plugin's grants go with it. */
-  async revokePlugin(pluginId: string): Promise<void> {
-    await this.mutate(async (_s, p) => {
+  /**
+   * Take back every key a plugin was granted: it was uninstalled, or another is about to be
+   * installed under its id. Answers the names of the keys it had.
+   *
+   * Looks at the plugin grants by themselves first. With none to take back, a key store that
+   * cannot be opened is no reason to fail, and failing here refuses a plugin install.
+   */
+  async revokePlugin(pluginId: string): Promise<string[]> {
+    const granted = await this.locked(async () => {
+      const changed = await this.syncPluginGrants();
+      if (changed && this.synced) this.emit();
+      // Not read is not "none": the grant is still on disk, and works again once it can be read.
+      if (this.pluginFault) throw this.unreadableGrants();
+      if (this.pluginDamaged) throw new Error(`${this.pluginFile} is not a valid list of plugin key grants. Fix or delete it.`);
+      return this.pluginGrants.some((g) => g.pluginId === pluginId);
+    });
+    if (!granted) return [];
+    return this.mutate(async (s, p) => {
+      const ids = new Set(p.grants.filter((g) => g.pluginId === pluginId).map((g) => g.keyId));
       p.grants = p.grants.filter((g) => g.pluginId !== pluginId);
+      return s.keys.filter((k) => ids.has(k.id)).map((k) => k.name);
+    }).catch((err: unknown) => {
+      // A JSON error quotes the file, and these files hold keys. Both callers show the message
+      // to the owner and log it, so the original goes no further, not even as the cause.
+      throw err instanceof SyntaxError ? new Error("an SSH key file is not valid JSON") : err;
     });
   }
 
@@ -418,9 +441,7 @@ export class SshKeyStore {
       const before = JSON.stringify(this.pluginGrants);
       const result = await fn(draft, pluginDraft);
       const grantsChanged = JSON.stringify(pluginDraft.grants) !== before;
-      if (grantsChanged && this.pluginFault) {
-        throw new Error("The plugin key grants could not be read, so nothing was changed. Try again.", { cause: this.pluginFault });
-      }
+      if (grantsChanged && this.pluginFault) throw this.unreadableGrants();
       if (JSON.stringify(draft) !== JSON.stringify(this.state)) {
         await writeJsonAtomic(this.file, draft, { mode: 0o600 });
         this.state = draft;
@@ -429,11 +450,16 @@ export class SshKeyStore {
       if (grantsChanged) {
         await writeJsonAtomic(this.pluginFile, pluginDraft, { mode: 0o600 });
         this.pluginGrants = pluginDraft.grants;
+        this.pluginDamaged = false;
         this.pluginMtimeMs = (await stat(this.pluginFile).catch(() => null))?.mtimeMs ?? -1;
       }
       this.emit();
       return result;
     });
+  }
+
+  private unreadableGrants(): Error {
+    return new Error("The plugin key grants could not be read, so nothing was changed. Try again.", { cause: this.pluginFault });
   }
 
   private async sync(announce = false): Promise<void> {
@@ -499,7 +525,8 @@ export class SshKeyStore {
       }
     }
     const parsed = raw === undefined ? undefined : PluginGrantsFileSchema.safeParse(raw).data;
-    if (mtime !== -1 && !parsed) {
+    this.pluginDamaged = mtime !== -1 && !parsed;
+    if (this.pluginDamaged) {
       log.warn("not a valid plugin grant list; no plugin can use an SSH key until it is fixed", { file: this.pluginFile });
     }
     this.pluginGrants = parsed?.grants ?? [];

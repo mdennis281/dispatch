@@ -9,7 +9,7 @@
  * sha, built in memory — v0.1.0 at SHA_OLD, v0.2.0 (which asks for more) at
  * SHA_NEW.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,8 +28,11 @@ import {
 } from "@dispatch/shared";
 import { buildApp } from "../../app.js";
 import { EventBus } from "../../bus.js";
+import { captureLogs } from "../../log.js";
 import { Store } from "../../store/index.js";
 import { SecretsService, plainKeyProtector } from "../../services/secrets.js";
+import { SshKeysService } from "../../services/ssh-keys/service.js";
+import { SshKeyStore } from "../../services/ssh-keys/store.js";
 import type { PluginService } from "../service.js";
 import type { FetchDeps } from "./fetch.js";
 import { PluginInspector } from "./index.js";
@@ -141,9 +144,11 @@ async function app(fetchDeps: FetchDeps, seed?: (configDir: string) => Promise<v
     serviceOverrides: {
       // Plain key: DPAPI would spawn PowerShell per test.
       secrets: new SecretsService({ configDir, protector: plainKeyProtector }),
+      sshKeys: new SshKeysService({ configDir, dataDir, runDir: join(dataDir, "run"), protector: plainKeyProtector }),
       pluginInspector: new PluginInspector({
         configDir,
         hostInfo: (id) => host?.get(id),
+        prepareInstall: async (id, over) => host?.prepareInstall(id, over),
         noteInstalled: async (id) => host?.noteInstalled(id),
         recordSource: async (id, source) => host?.recordSource(id, source),
         fetchDeps,
@@ -403,6 +408,109 @@ describe("check for updates + update", () => {
     const res = await json<PluginUpdateCheck>("POST", "/api/plugins/hello/check-update");
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ status: "error", message: expect.stringMatching(/boom/) });
+  });
+});
+
+describe("SSH keys a plugin with the same id was allowed to use", () => {
+  /** The app with one key, `laptop`, granted to `hello` (whether or not it is installed) and to `other`. */
+  async function granted(seed?: (configDir: string) => Promise<void>) {
+    const a = await app(deps(), seed);
+    const { store } = a.instance.services.sshKeys;
+    const key = await store.create({ mode: "generate", name: "laptop" });
+    await store.grantPlugin(key.id, "hello");
+    await store.grantPlugin(key.id, "other");
+    /** Who holds a key after the next start: read by a store that has seen nothing yet. */
+    const holders = async () => {
+      const next = new SshKeyStore({ configDir: a.configDir, protector: plainKeyProtector });
+      return (await next.list()).pluginGrants!.map((g) => g.pluginId).sort();
+    };
+    const install = (over: Record<string, unknown> = {}) =>
+      a.json<{ error: string; plugin: PluginInfo }>("POST", "/api/plugins/install", { url: URL_MAIN, sha: SHA_OLD, ...over });
+    return { ...a, store, holders, install, dir: join(a.configDir, "plugins", "hello") };
+  }
+  const installed = (configDir: string) => writePlugin(join(configDir, "plugins", "hello"), V1);
+
+  it("are taken back by a new install, which says so in the log", async () => {
+    const { install, holders, store } = await granted();
+    const logs = captureLogs();
+    try {
+      expect((await install()).status).toBe(200);
+      expect(logs.records.filter((r) => r.level === "warn" && r.plugin === "hello")).toEqual([
+        expect.objectContaining({ keys: ["laptop"], msg: expect.stringMatching(/SSH key/) }),
+      ]);
+    } finally {
+      logs.restore();
+    }
+    expect(store.keysForPlugin("hello")).toEqual([]);
+    expect(await holders()).toEqual(["other"]);
+  });
+
+  it("are taken back by an install over an uninstall that could not revoke them", async () => {
+    const { install, holders, store, json, plugins } = await granted(installed);
+    vi.spyOn(store, "revokePlugin").mockRejectedValueOnce(new Error("no luck"));
+    expect((await json("POST", "/api/plugins/hello/uninstall", {})).status).toBe(500);
+    expect(plugins.get("hello")?.status).toBe("uninstalled");
+    expect(await holders()).toEqual(["hello", "other"]);
+
+    expect((await install()).status).toBe(200);
+    expect(await holders()).toEqual(["other"]);
+  });
+
+  it("are taken back by an install over an uninstall that could not delete the folder", async () => {
+    const { install, holders, plugins } = await granted(installed);
+    // What `uninstall` leaves on the record then; `lifecycle.test.ts` beside the host makes it happen.
+    const rec = (plugins as unknown as { records: Map<string, { uninstallFailed?: object }> }).records.get("hello")!;
+    rec.uninstallFailed = { error: "Uninstall did not finish", wasRunning: true };
+    expect((await install({ replace: true })).status).toBe(200);
+    expect(await holders()).toEqual(["other"]);
+  });
+
+  it("are taken back when its folder was removed behind the app's back", async () => {
+    const { install, holders, plugins, dir } = await granted(installed);
+    await removeTemp(dir);
+    expect(plugins.get("hello")).toBeDefined();
+    expect((await install()).status).toBe(200);
+    expect(await holders()).toEqual(["other"]);
+  });
+
+  it("are taken back by a replace of one this app has no record of", async () => {
+    const { install, holders, configDir } = await granted();
+    // As the other app installs it, while this one runs.
+    await installed(configDir);
+    expect((await install({ replace: true })).status).toBe(200);
+    expect(await holders()).toEqual(["other"]);
+  });
+
+  it("stay with a plugin that is updated or replaced while it is installed", async () => {
+    const { install, holders, json, store } = await granted(installed);
+    expect((await install({ replace: true })).status).toBe(200);
+    expect((await json("POST", "/api/plugins/hello/update", { sha: SHA_NEW })).status).toBe(200);
+    expect(store.keysForPlugin("hello").map((k) => k.name)).toEqual(["laptop"]);
+    expect(await holders()).toEqual(["hello", "other"]);
+  });
+
+  it("stay when the install is refused for another reason", async () => {
+    const { install, holders, configDir } = await granted();
+    await installed(configDir);
+    expect((await install()).status).toBe(409);
+    expect(await holders()).toEqual(["hello", "other"]);
+  });
+
+  it("stop the install when they cannot be taken back, until they can", async () => {
+    const { install, holders, store, plugins, config, dir } = await granted();
+    vi.spyOn(store, "revokePlugin").mockRejectedValueOnce(new Error("the grant list is locked"));
+    const refused = await install();
+    expect(refused.status).toBe(500);
+    expect(refused.body.error).toBe(
+      '"hello" was not installed, because SSH key grants left by an earlier plugin with this id could not be revoked: the grant list is locked',
+    );
+    // Nothing of it is there for the next start to find.
+    expect(existsSync(dir)).toBe(false);
+    expect(plugins.get("hello")).toBeUndefined();
+    expect((await config().catch(() => ({ plugins: undefined }))).plugins?.hello).toBeUndefined();
+
+    expect((await install()).status).toBe(200);
+    expect(await holders()).toEqual(["other"]);
   });
 });
 

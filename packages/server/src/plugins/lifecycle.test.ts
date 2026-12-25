@@ -88,7 +88,7 @@ interface HostOpts {
   /** Names stored in the global secret store. */
   secrets?: Set<string>;
   /** What the owner's SSH keys and the shared state hold for a plugin. */
-  ssh?: { pluginRemoved: (id: string) => Promise<void> };
+  ssh?: { pluginRemoved: (id: string) => Promise<string[]> };
   sharedState?: { count: (id: string) => number; purge: (id: string) => void };
 }
 
@@ -381,7 +381,10 @@ describe("an uninstall that fails once the folder is gone", () => {
     await appendFile(join(dir, "plugin.yaml"), "client: ./client/index.js\nsecrets: [ONE_TOKEN]\n");
     const one = recorder();
     const kept = { secrets: new Set(["ONE_TOKEN"]), grants: 1, shared: 1 };
-    const ssh = { pluginRemoved: vi.fn(async () => void (kept.grants = 0)) };
+    const ssh = { pluginRemoved: vi.fn(async () => {
+      kept.grants = 0;
+      return ["laptop"];
+    }) };
     const sharedState = { count: () => kept.shared, purge: vi.fn(() => void (kept.shared = 0)) };
     const h = await host({ base, modules: { one: one.mod }, secrets: kept.secrets, ssh, sharedState });
     await h.svc.setSettings("one", { a: 1 });

@@ -1345,7 +1345,11 @@ ssh.onChange((keys) => reconnectIfNeeded(keys));    // a grant, a revoke, a gran
   next `activate`. **Uninstalling the plugin removes its grants** — purge or
   not, unlike its settings and secrets: a credential stays with the code it
   was handed to, and whatever is installed under that id next must be granted
-  it again.
+  it again. Installing makes sure of it (`PluginService.prepareInstall`): only
+  an update of a plugin that is still installed keeps its grants. Any other
+  install first revokes what is left under the id, after an uninstall that
+  failed for instance, and is refused if that fails. A damaged grants file
+  counts as a failure: mended later, it would grant the key again.
 - **What it does not protect against.** Like a chat's agent, this is
   least-privilege for a cooperating plugin, not containment: a plugin runs in
   the server process as the same OS user, and code that set out to could read

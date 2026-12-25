@@ -152,6 +152,19 @@ describe("SshKeyStore — a file that cannot be read is not an empty one", () =>
     await s.grantPlugin(key.id, "plug-b");
     expect((await open().list()).pluginGrants!.map((g) => g.pluginId).sort()).toEqual(["plug-a", "plug-b"]);
   });
+
+  it("does not take a grant file it could not read for one that grants a plugin nothing", async () => {
+    const first = open();
+    const key = await first.create({ mode: "generate", name: "k" });
+    await first.grantPlugin(key.id, "plug-a");
+    // Never read by this one, so all it knows of is no grant at all.
+    const s = open();
+    const free = busy("plugin-grants");
+    await expect(s.revokePlugin("plug-a")).rejects.toThrow(/could not be read, so nothing was changed/);
+    free();
+    expect(await s.revokePlugin("plug-a")).toEqual(["k"]);
+    expect((await open().list()).pluginGrants).toEqual([]);
+  });
 });
 
 describe("SshKeyStore — sub-apps and plugins", () => {
@@ -211,7 +224,8 @@ describe("SshKeyStore — sub-apps and plugins", () => {
     await s.grantPlugin(b.id, "y");
     await s.delete(a.id);
     expect((await s.list()).pluginGrants!.map((g) => `${g.pluginId}:${g.keyId}`).sort()).toEqual([`x:${b.id}`, `y:${b.id}`]);
-    await s.revokePlugin("x");
+    expect(await s.revokePlugin("x")).toEqual(["b"]);
+    expect(await s.revokePlugin("x")).toEqual([]);
     expect((await s.list()).pluginGrants!.map((g) => g.pluginId)).toEqual(["y"]);
 
     // An older instance deletes key b: it rewrites ssh-keys.json and knows
@@ -225,6 +239,33 @@ describe("SshKeyStore — sub-apps and plugins", () => {
     expect(fresh.identitiesForPlugin("y")).toEqual([]);
   });
 
+  it("has nothing to take from a plugin without a grant, even when the keys cannot be read", async () => {
+    const s = open();
+    const a = await s.create({ mode: "generate", name: "a" });
+    await s.grantPlugin(a.id, "x");
+    await writeFile(join(dir, "ssh-keys.json"), 'nope "c2VjcmV0"');
+    const fresh = open();
+    // Asked before every new plugin install: a damaged key store must not stop those.
+    expect(await fresh.revokePlugin("y")).toEqual([]);
+    // Without what the parser says, which quotes the file.
+    const failure = await fresh.revokePlugin("x").catch((err: unknown) => err as Error);
+    expect(failure).toMatchObject({ message: "an SSH key file is not valid JSON" });
+    expect((failure as Error).cause).toBeUndefined();
+  });
+
+  it("tells its listeners of the other instance's grants when a revoke is what finds them", async () => {
+    const one = open();
+    const two = open();
+    const a = await one.create({ mode: "generate", name: "a" });
+    await two.start();
+    let changes = 0;
+    two.onChange(() => changes++);
+    await one.grantPlugin(a.id, "x");
+    expect(await two.revokePlugin("y")).toEqual([]);
+    expect(two.keysForPlugin("x")).toHaveLength(1);
+    expect(changes).toBe(1);
+  });
+
   it("a broken plugin grants file grants nothing, and costs the chats none of their keys", async () => {
     const s = open();
     await s.start();
@@ -235,5 +276,28 @@ describe("SshKeyStore — sub-apps and plugins", () => {
     await fresh.start();
     expect(fresh.identitiesFor("p1", "c1")).toHaveLength(1);
     expect(fresh.identitiesForPlugin("x")).toEqual([]);
+  });
+
+  it("does not call a plugin's grants revoked while the file that holds them is broken", async () => {
+    const s = open();
+    const a = await s.create({ mode: "generate", name: "a" });
+    await s.grantPlugin(a.id, "x");
+    const file = join(dir, "ssh-key-plugin-grants.json");
+    const good = await readFile(file, "utf8");
+    for (const broken of [good.slice(0, -1), good.replace('"version": 1', '"version": 2')]) {
+      await writeFile(file, broken);
+      const fresh = open();
+      // Mended by hand later, it would grant `x` the key again.
+      await expect(fresh.revokePlugin("x")).rejects.toThrow(/ssh-key-plugin-grants\.json is not a valid list .* Fix or delete it/);
+      await expect(fresh.revokePlugin("x")).rejects.toThrow(/Fix or delete it/);
+      expect(await readFile(file, "utf8")).toBe(broken);
+      await writeFile(file, good);
+      expect(await fresh.revokePlugin("x")).toEqual(["a"]);
+    }
+    // A new grant replaces a broken file, and with it whatever was in there.
+    await writeFile(file, "{ not json");
+    const fresh = open();
+    await fresh.grantPlugin(a.id, "y");
+    expect(await fresh.revokePlugin("x")).toEqual([]);
   });
 });
