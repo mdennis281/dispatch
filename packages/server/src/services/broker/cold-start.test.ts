@@ -6,6 +6,7 @@ import { readdir } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_UNAVAILABLE, providerFor, type Chat, type HarnessKind } from "@dispatch/shared";
 import { HarnessRegistry } from "../../harness/index.js";
+import { bundledSkills } from "../bundled-skills.js";
 import { skillsTargetDir } from "../skill-materializer.js";
 import type { LiveSession } from "./live-session.js";
 import type { SessionBrokerOptions } from "./options.js";
@@ -457,6 +458,29 @@ describe("Stop while the chat's process is still starting", () => {
     await t.finish("c1");
     await t.broker.stop("c1");
     await expect.poll(copied).toEqual([]);
+  });
+
+  it("leaves the next start its skills, while the one it called off is still listing its own", async () => {
+    const ready = new Hold();
+    let listed = 0;
+    const authored = {
+      buildInjection: async () => "",
+      // Called as a start sets out to copy the skills. The second is the start that was called off.
+      appSkills: () => {
+        if (++listed === 2) ready.release();
+        return bundledSkills();
+      },
+    };
+    const held = await heldAt(waits[1]!, { authored: authored as never, sshKeys: { envFor: () => ready.wait(), bind: () => ({}) } as never });
+    await t.broker.interrupt("c1");
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => listed).toBe(1);
+    await settle();
+    expect(t.specs).toHaveLength(0);
+    held.release();
+    await expect.poll(() => t.specs.length).toBe(1);
+    expect(listed).toBe(2);
+    expect(t.specs[0]!.skills.map((s) => s.name)).toEqual(bundledSkills().map((s) => s.name));
   });
 
   it("takes back the credentials the start had already been given", async () => {
