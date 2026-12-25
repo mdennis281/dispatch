@@ -89,7 +89,7 @@ export class App {
   /** What `planStaleReload` answers. */
   reloadPlan: "none" | "reload" = "none";
   /** Requests that fail, and with which status, for as long as the scenario leaves them here. */
-  readonly down = new Map<string, number>();
+  readonly down = new Map<string, number | "no answer">();
   /** Answers that differ from the ones in the fixtures. */
   readonly replies: Record<string, (...args: never[]) => unknown> = {};
   readonly lines: string[] = [];
@@ -209,7 +209,8 @@ export class App {
   private answer(request: Waiting): void {
     const status = this.recording && same(request, this.faults.fails) ? 503 : this.down.get(request.name);
     this.log(`  <- ${request.label}${status ? ` FAILS ${status}` : ""}`);
-    request.settle(status ? new this.ApiError(status, `${request.name} failed`) : undefined);
+    if (status === "no answer") request.settle(new TypeError("Failed to fetch"));
+    else request.settle(status ? new this.ApiError(status, `${request.name} failed`) : undefined);
   }
 
   /* --------------------------------------------------------------- driving */
@@ -292,6 +293,8 @@ export class App {
     // Empty ones: Node 25 has its own and CI's Node does not, and what one run remembers must not reach the next.
     vi.stubGlobal("localStorage", storage("localStorage"));
     vi.stubGlobal("sessionStorage", storage("sessionStorage"));
+    // Vite writes it into a build. Without it the app calls itself "dev", and no tab would ever count as stale.
+    vi.stubGlobal("__BUILD_VERSION__", "0.9.0");
     const app = await App.open(faults);
     // As `lib/live.ts` does, before the socket opens. The first connect's own loads then meet the ones these start.
     app.index.startLiveData();

@@ -31,11 +31,15 @@ function on(title: string, events: WsServerEvent | WsServerEvent[], given?: Scen
 
 const status = (chatId: string, to: ChatStatus): WsServerEvent => ({ type: "chat-status", chatId, status: to });
 
+/** `done` and not `question`: what an agent is blocked on cannot be hidden. */
+const muted: WsServerEvent = { type: "attention-filter", filter: { kinds: { done: false }, reviewKinds: {} } };
+
 const CHATS = {
   "chat-message": [
     on("chat-message: a reply in the open chat", { type: "chat-message", chatId: "c1", message: fx.live }),
     on("chat-message: a reply in another chat, whose window is trimmed here", { type: "chat-message", chatId: "c2", message: fx.liveInBackground }),
     on("chat-message: the echo of something sent from here", { type: "chat-message", chatId: "c1", message: fx.mine }),
+    on("chat-message: something the human sent from elsewhere", { type: "chat-message", chatId: "c1", message: fx.mineFromElsewhere }),
   ],
   "message-chunk": [on("message-chunk", { type: "message-chunk", chatId: "c1", messageId: "m", delta: "Hel", channel: "text" })],
   "chat-status": [
@@ -74,6 +78,7 @@ const CHATS = {
   "chat-deleted": [
     on("chat-deleted: the open one", { type: "chat-deleted", chatId: "c1", projectId: "p1" }),
     on("chat-deleted: one that was waiting for the human", { type: "chat-deleted", chatId: "c2" }),
+    on("chat-deleted: another one waits, but the queue hides it", { type: "chat-deleted", chatId: "c1" }, (app) => app.send(muted)),
   ],
   checkpoint: [on("checkpoint", { type: "checkpoint", chatId: "c1", messageId: "m", ref: "r" })],
   "send-ack": [
@@ -85,8 +90,6 @@ const CHATS = {
   ],
 } satisfies Scenarios;
 
-/** `done` and not `question`: what an agent is blocked on cannot be hidden. */
-const muted: WsServerEvent = { type: "attention-filter", filter: { kinds: { done: false }, reviewKinds: {} } };
 const ATTENTION = {
   "permission-request": [
     on("permission-request", { type: "permission-request", chatId: "c1", request: fx.card }),
@@ -96,6 +99,10 @@ const ATTENTION = {
   "attention-add": [
     on("attention-add: a chat's first item, then its second", [{ type: "attention-add", item: fx.asks }, { type: "attention-add", item: fx.alsoAsks }]),
     on("attention-add: of a kind the queue hides, so no notification", { type: "attention-add", item: fx.alsoFinished }, (app) => app.send(muted)),
+    on("attention-add: beside one the queue hides, which is not counted", { type: "attention-add", item: fx.asks }, (app) => {
+      app.send(muted);
+      app.send({ type: "attention-add", item: fx.alsoFinished });
+    }),
   ],
   "attention-filter": [on("attention-filter: hides an item already there", muted)],
   "attention-resolve": [
@@ -104,7 +111,14 @@ const ATTENTION = {
       app.send({ type: "attention-add", item: fx.asks });
       app.send({ type: "attention-add", item: fx.alsoAsks });
     }),
+    on("attention-resolve: only one the queue hides is left, so no notification stays", { type: "attention-resolve", id: "asks" }, (app) => {
+      app.send(muted);
+      app.send({ type: "attention-add", item: fx.alsoFinished });
+      app.send({ type: "attention-add", item: fx.asks });
+    }),
+    on("attention-resolve: the chat is read off an item the queue hides", { type: "attention-resolve", id: "finished" }, (app) => app.send(muted)),
     on("attention-resolve: an item this window never had", { type: "attention-resolve", id: "unknown" }),
+    on("attention-resolve: an item this window never had, in a chat that is named", { type: "attention-resolve", id: "unknown", chatId: "c2" }),
   ],
   notice: [on("notice", { type: "notice", level: "warn", text: "careful", chatId: "c1" })],
   error: [on("error", { type: "error", message: "it broke", detail: "here", chatId: "c1", code: "x" })],

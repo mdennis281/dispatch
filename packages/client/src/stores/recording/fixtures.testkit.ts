@@ -78,6 +78,7 @@ const said = (chatId: string, id: string, more: object = {}): ChatMessage =>
 export const live = said("c1", "a live reply");
 export const liveInBackground = said("c2", "a live reply");
 export const mine = said("c1", "my own message", { kind: "user", text: "hi", clientId: "client-1" });
+export const mineFromElsewhere = said("c1", "my message from the phone", { kind: "user", text: "hi" });
 /** Three pages. Only the oldest has fewer rows than were asked for, which is how the client knows it is the last. */
 export const longChat = chat("long", "p1", 600);
 const longPage = (from: number, length: number) => Array.from({ length }, (_, i) => said("long", `row ${from + i}`));
@@ -124,6 +125,11 @@ const harness = named("harness", { kind: "claude" });
 const account = named("account", { id: "main", provider: "claude" });
 const model = named("model", { id: "opus" });
 const settings = named("settings", { theme: "dark", harness: { defaultHarness: "claude" } });
+export const settingsHidingDone = named("settings that hide finished chats", {
+  ...settings,
+  attentionQueue: { kinds: { done: false }, reviewKinds: {} },
+});
+export const settingsWithoutProvider = named("settings without a provider", { theme: "dark" });
 
 /* ------------------------------------------------------------- the answers */
 

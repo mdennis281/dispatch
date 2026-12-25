@@ -160,6 +160,22 @@
   checkpoints.hydrate("c2", ["checkpoint-of-c2"])
   returned
 
+## a server that cannot be reached is asked again as well
+
+* ensureChatMessages("c2")
+  messages.evictExcept(["c2"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS no answer
+  .. 300 ms
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS no answer
+  .. 900 ms
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS no answer
+  messages.setPage("c2", {load: "failed"})
+  returned
+
 ## a chat that is gone is not asked for twice
 
 * ensureChatMessages("c2")

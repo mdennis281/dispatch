@@ -283,7 +283,7 @@ Unlike "the first connect":
 + * hello
 + connection.setState("open")
 + connection.onHello(1000000, "1.0.0")
-+ staleReload.planStaleReload("dev", "1.0.0", <sessionStorage>)
++ staleReload.planStaleReload("0.9.0", "1.0.0", <sessionStorage>)
 + connection.noteHydrating(true)
 + attention.beginSync()
 + -> projects.list()
@@ -304,7 +304,7 @@ Unlike "the first connect":
 + * hello again, with the first still unanswered
 + connection.setState("open")
 + connection.onHello(1000000, "1.0.0")
-+ staleReload.planStaleReload("dev", "1.0.0", <sessionStorage>)
++ staleReload.planStaleReload("0.9.0", "1.0.0", <sessionStorage>)
 + connection.noteHydrating(true)
 + attention.beginSync()
 + -> projects.list()
@@ -394,7 +394,7 @@ Unlike "the first connect":
 + * hello
 + connection.setState("open")
 + connection.onHello(1000000, "1.0.0")
-+ staleReload.planStaleReload("dev", "1.0.0", <sessionStorage>)
++ staleReload.planStaleReload("0.9.0", "1.0.0", <sessionStorage>)
 + connection.noteHydrating(true)
 + attention.beginSync()
 + -> projects.list()
@@ -505,7 +505,7 @@ Unlike "the first connect":
 + * hello
 + connection.setState("open")
 + connection.onHello(1000000, "1.0.0")
-+ staleReload.planStaleReload("dev", "1.0.0", <sessionStorage>)
++ staleReload.planStaleReload("0.9.0", "1.0.0", <sessionStorage>)
 + connection.noteHydrating(true)
 + attention.beginSync()
 + -> projects.list()

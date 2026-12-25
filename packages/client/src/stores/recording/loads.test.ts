@@ -35,6 +35,14 @@ it("a chat's transcript", () =>
       once: true,
     },
     {
+      title: "a server that cannot be reached is asked again as well",
+      when: async (app) => {
+        app.down.set("chats.messages", "no answer");
+        await open("c2")(app);
+      },
+      once: true,
+    },
+    {
       title: "a chat that is gone is not asked for twice",
       when: async (app) => {
         app.down.set("chats.messages", 404);

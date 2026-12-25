@@ -3,7 +3,7 @@
  * How to read and rewrite the recordings: ./rig.testkit.ts.
  */
 import { it, vi } from "vitest";
-import { c1, c2, p1, prRecord, takeover } from "./fixtures.testkit.js";
+import { c1, c2, p1, prRecord, settingsHidingDone, settingsWithoutProvider, takeover } from "./fixtures.testkit.js";
 import { expectRecording, FIRST_CONNECT, type Scenario } from "./rig.testkit.js";
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -58,6 +58,22 @@ it("the connects that follow", () =>
       title: "an empty install",
       given: (app) => {
         for (const list of ["projects.list", "chats.list", "attention.list"]) app.replies[list] = () => [];
+        app.replies["settings.get"] = () => settingsWithoutProvider;
+      },
+      when: hello,
+    },
+    {
+      title: "what waits is of a kind the queue hides, which this page learns from the settings",
+      given: (app) => {
+        app.replies["settings.get"] = () => settingsHidingDone;
+      },
+      when: hello,
+    },
+    {
+      title: "what waits is of a kind the queue hides, which this page knew",
+      given: async (app) => {
+        app.replies["settings.get"] = () => settingsHidingDone;
+        await app.connect();
       },
       when: hello,
     },
