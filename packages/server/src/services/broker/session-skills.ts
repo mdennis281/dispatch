@@ -32,7 +32,7 @@ export async function exposeSkills(input: SessionSkillsInput): Promise<SentConte
   const { projectConfig, authored } = input.services;
   const { projectId } = session;
   const sentSkills: SentContextSkill[] = [];
-  session.exposedSkills = undefined;
+  let exposed: LiveSession["exposedSkills"];
   if (cwd) {
     const projectSkills =
       projectConfig && projectId ? projectConfig.getSkills(projectId) : [];
@@ -61,15 +61,18 @@ export async function exposeSkills(input: SessionSkillsInput): Promise<SentConte
       // First of a name wins, exactly as materialization decides it above.
       const seen = new Set<string>();
       const base = skillsTargetDir(cwd, providerFor(session.harnessKind).skillsDir);
-      session.exposedSkills = [];
+      exposed = [];
       for (const s of skills) {
         if (seen.has(s.name)) continue;
         seen.add(s.name);
         sentSkills.push({ name: s.name, description: s.description });
-        session.exposedSkills.push({ name: s.name, dir: join(base, s.dir) });
+        exposed.push({ name: s.name, dir: join(base, s.dir) });
       }
     }
   }
+  // Whole, and only now. Emptied before the copy, it was still empty when the start that
+  // replaced this one came to read it, and that chat ran with its skills switched off.
+  session.exposedSkills = exposed;
   return sentSkills;
 }
 
