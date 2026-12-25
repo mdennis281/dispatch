@@ -9,12 +9,6 @@
  * keeps importing from `lib/api` alone (tests mock that one path).
  */
 import type {
-  AuthoredItem,
-  AuthoredKind,
-  AuthoredScope,
-  Persona,
-  ScheduleInput,
-  SchedulesResponse,
   PluginInfo,
   PluginInstance,
   PluginCatalog,
@@ -25,21 +19,10 @@ import type {
   PluginUpdateStatus,
   PluginInstallResult,
   PluginOAuthConnectResult,
-  PluginSource,
   PluginUninstallPreview,
   PluginUninstallResult,
   PluginUpdateCheck,
   PluginUpdateResult,
-  ReviewRoundsPolicy,
-  GhCliStatus,
-  RuntimeSetupStatus,
-  SetupStatus,
-  Project,
-  Chat,
-  AgentConfig,
-  AgentConfigInput,
-  ModeConfig,
-  AttentionFilter,
   AttentionItem,
   NotificationPrefs,
   PermissionRequest,
@@ -47,7 +30,6 @@ import type {
   RunnerLogLine,
   RegistryQuery,
   TerminalInfo,
-  WorktreeInfo,
   PRInfo,
   PrRecord,
   WorkflowDef,
@@ -63,20 +45,8 @@ import type {
   CiRunPage,
   CiSummary,
   CiWorkflow,
-  ProjectMemory,
-  MemoryType,
-  HouseRules,
-  HouseRulesFile,
-  HouseRulesScope,
-  AgentContextSettings,
-  ProjectAgentContext,
-  ProjectRetention,
-  ClaudeMemoryFile,
-  ClaudeMemoryListing,
   McpCatalog,
   McpEnablementScope,
-  ProjectConfigResult,
-  ProjectConfigLocation,
   UsageSnapshot,
   UsageOverview,
   ResetSpendResult,
@@ -107,14 +77,7 @@ import type {
   SchedulerSnapshot,
   PauseState,
   UpdateChannel,
-  ModelOption,
-  WorkflowConfig,
-  LaunchAgentTaskInput,
-  MessagePart,
   HarnessKind,
-  Effort,
-  ShellTranscriptFilter,
-  SendMode,
   ReviewerStatus,
   SecretDelete,
   SecretPut,
@@ -133,14 +96,8 @@ import type {
   GrowthFrame,
   GrowthProgress,
   GrowthReport,
-  RetentionSettings,
   TerminalBackendInfo,
   TerminalPortForward,
-  HarnessDefaults,
-  ProviderDescriptor,
-  Subscription,
-  SubscriptionStatus,
-  AccountLoginFlow,
   SshKeyCreate,
   SshKeyGrant,
   SshKeyPluginGrant,
@@ -152,16 +109,23 @@ import type {
   WebhookSubscriptionInput,
   WebhookSubscriptionPublic,
 } from "@dispatch/shared";
-import { providerIds, registerProvider, unregisterProvider } from "@dispatch/shared";
 import { chats, commands } from "./api/chats.js";
+import { projects, projectConfig, schedules, tasks } from "./api/projects.js";
+import { personas, agents, modes, models, harnesses, subscriptions } from "./api/agents.js";
+import { memory, authored, houseRules, claudeMemory } from "./api/knowledge.js";
+import { setup, settings } from "./api/settings.js";
 import { files, fs } from "./api/files.js";
 import { worktrees, git } from "./api/git.js";
-import { BASE, get, stream, post, put, patch, del, qs } from "./api/http.js";
+import { get, stream, post, put, patch, del, qs } from "./api/http.js";
 
 export { ApiError } from "./apiError.js";
 export { request } from "./api/http.js";
 export type { ChatTriState, ChatPatch, UploadAssetBody } from "./api/chats.js";
 export { assetUrl, fsAssetUrl } from "./api/chats.js";
+export type { ProjectDefaultsPatch } from "./api/projects.js";
+export type { HarnessInfo } from "./api/agents.js";
+export type { AuthoredBody } from "./api/knowledge.js";
+export type { AppSettings, AppSettingsDefaults } from "./api/settings.js";
 export type { IndexedFile, FileSearchResult, PathProbe } from "./api/files.js";
 export type {
   ServerFileDiff,
@@ -170,207 +134,6 @@ export type {
   WorktreeImageContent,
 } from "./api/git.js";
 export { gitFileRawUrl } from "./api/git.js";
-
-/**
- * The project layer of every layered setting, as ONE patch to the manifest:
- * absent = untouched, `null` = remove the key (inherit from the app), a value
- * = pin it for the repo. Mirrors `ProjectDefaultsPatchSchema` server-side.
- */
-export interface ProjectDefaultsPatch {
-  defaults?: {
-    harness?: HarnessKind | null;
-    mode?: string | null;
-    effort?: Effort | null;
-    model?: string | null;
-    showInjectedContext?: boolean | null;
-    shellFilter?: ShellTranscriptFilter | null;
-    terminalBackend?: string | null;
-    terminalLocations?: string[] | null;
-  };
-  spawnChat?: { autoApprove?: boolean | null };
-}
-
-/**
- * Global app settings — mirrors the server `AppSettingsSchema`
- * (packages/server/src/store/index.ts). The client never imports the server
- * package, so the shape is declared here and the server Zod schema validates it
- * on write.
- */
-export interface AppSettings {
-  /** Kept in the same shape as `ThemePref` in stores/theme.ts. */
-  theme: "dark" | "dim" | "light" | "system";
-  defaultModeId?: string;
-  /** The global chat's default mode; unset = the built-in `global`. */
-  globalChatModeId?: string;
-  /** Prompt-free tools; unset = the shared defaults. Saved by `setAutoAllowTools`. */
-  autoAllowTools?: string[];
-  webhook?: {
-    kind?: "ntfy" | "pushover";
-    url?: string;
-    enabled?: boolean;
-  };
-  /** Native SDK auto-compaction: summarize + continue when the window fills. */
-  autoCompact?: {
-    enabled?: boolean;
-    /** Optional compaction reserve window (tokens); omit = SDK default. */
-    window?: number;
-    /** Per-model compaction threshold (tokens) by picker id; unset = the model's max. */
-    perModel?: Record<string, number>;
-    /** Standing focus for compactions Dispatch triggers (what the summary must keep). */
-    instructions?: string;
-  };
-  /**
-   * App-wide default for showing the context Dispatch attaches on your behalf
-   * (surfaced memories, repo snapshots) in a transcript. A project manifest or
-   * an individual chat can override it; unset everywhere means off.
-   */
-  showInjectedContext?: boolean;
-  /** App-wide defaults for which tool families appear in transcript shells. */
-  shellFilter?: ShellTranscriptFilter;
-  /**
-   * Terminal locations the agent may pick per terminal (`local` and/or backend
-   * ids). Unset or `[]` = no choice. A project's `defaults.terminalLocations`
-   * overrides it whole.
-   */
-  terminalLocations?: string[];
-  /**
-   * Where a NEW project's config dir goes when neither the project nor its repo
-   * has said — `external` (unset reads as this) keeps everything Dispatch writes
-   * out of the working tree; `repo` scaffolds a committable `.dispatch/`.
-   *
-   * Consulted only when a config dir is PLACED for the first time. A project
-   * that already has one keeps it either way, so changing this moves nothing.
-   */
-  projectConfigLocation?: ProjectConfigLocation;
-  /**
-   * Per-server MCP on/off pins for this install, under a project's own
-   * `mcpEnabled`. Written through `api.mcp.setEnabled`, NOT through a settings
-   * PUT — that endpoint is a full replace and the MCP view holds one toggle,
-   * not a complete settings draft.
-   */
-  mcpEnabled?: Record<string, boolean>;
-  /**
-   * The same pins scoped to one provider (`"goose"`) or one model
-   * (`"goose/qwen3-coder:30b"`), keyed by that scope. Written through the same MCP route
-   * as `mcpEnabled`, and preserved by the settings PUT for the same reason.
-   */
-  mcpEnabledFor?: Record<string, Record<string, boolean>>;
-  /**
-   * Whether an agent calling `spawn_chat` may start a chat WITHOUT asking. Off
-   * by default: a spawn stops for an approval prompt, and this is the only thing
-   * that lifts it (a project's manifest may override it per repo).
-   */
-  spawnChat?: {
-    autoApprove?: boolean;
-  };
-  /**
-   * What the composer's Send does to a turn already running — the app default
-   * behind Ctrl/⌘↵ and the button. Unset = `DEFAULT_SEND_MODE` ("steer").
-   *
-   * Written through `api.settings.setSendMode`, NOT through a settings PUT: that
-   * endpoint is a full replace and the dropup holds one value, not a complete
-   * settings draft (same arrangement as `mcpEnabled` above).
-   */
-  defaultSendMode?: SendMode;
-  /**
-   * Automatic worktree cleanup. ON when unset, unlike `spawnChat` above: the
-   * reaper only removes a tree whose branch has merged, which is clean, fully
-   * pushed and which nothing is running in — and left off by default it would
-   * preserve the problem it exists to solve.
-   */
-  worktreeCleanup?: {
-    enabled?: boolean;
-    /** Also delete the local branch — `git worktree remove` leaves it behind. */
-    deleteBranch?: boolean;
-    graceMinutes?: number;
-  };
-  /** Issue-triggered chats — the app-wide switch. ON when unset; enrolment is per project. */
-  issueWatcher?: { enabled?: boolean };
-  /**
-   * How much history LOADS, and how long it is KEPT — the shared
-   * `RetentionSettings`, reused rather than restated so the pane cannot drift
-   * from the schema that validates its save.
-   *
-   * Every field unset means "the shipped default", and `chatDeleteDays` unset or
-   * `0` means chats are never deleted for being old.
-   */
-  retention?: RetentionSettings;
-  /**
-   * App-wide defaults for Dispatch's own reviewer: how many rounds a PR gets,
-   * and whether that number is fixed or sized to the diff. A project's
-   * `workflow.pr.reviewAgent` overrides any field it authors; what neither
-   * names falls through to the shipped values (`DEFAULT_REVIEW_ROUNDS`).
-   */
-  reviewAgent?: {
-    maxRounds?: number;
-    rounds?: ReviewRoundsPolicy;
-  };
-  /**
-   * Which attention kinds reach the Attention Queue — the inbox's own filter,
-   * app-wide so the phone and the desktop agree on how many chats are waiting
-   * (the per-device notification filter in lib/webPush.ts is a separate, and
-   * stricter, question). Unset = nothing muted.
-   *
-   * Muting only HIDES: the server keeps every item, so turning a kind back on
-   * shows what arrived while it was off.
-   */
-  attentionQueue?: AttentionFilter;
-  /**
-   * What Dispatch puts in front of an agent before the task — the house-rules
-   * cap and how much durable memory surfaces per turn. Every field optional:
-   * absent = the shipped default (see shared `agent-context.ts`), and a project
-   * may override any of it in its `project.yaml`.
-   */
-  agentContext?: AgentContextSettings;
-  auth?: {
-    enabled?: boolean;
-    firstRunDismissed?: boolean;
-    canonicalUrl?: string;
-    rpId?: string;
-  };
-  /** How many chats may hold an execution slot at once. Unset = the server's
-   *  own default (`DISPATCH_MAX_ACTIVE_SESSIONS`, else DEFAULT_MAX_ACTIVE_SESSIONS). */
-  maxActiveSessions?: number;
-  /** PR reviewer chats never count against `maxActiveSessions`. Unset = off. */
-  reviewersSkipCap?: boolean;
-  /**
-   * Minutes a chat may sit idle before its runtime subprocess and MCP servers
-   * are retired. `0` = never. Unset = the server's own default
-   * (`DISPATCH_IDLE_SESSION_MINUTES`, else DEFAULT_IDLE_SESSION_MINUTES).
-   *
-   * Background shells are never swept by this — only the session tree.
-   */
-  idleSessionMinutes?: number;
-  /**
-   * Per-plugin state keyed by plugin id — the enable toggle and the plugin's
-   * own settings. Written through `api.plugins.*`, NOT through a settings PUT
-   * (same arrangement as `mcpEnabled`); carried raw through `normalize()` so a
-   * full-replace save of anything else does not delete it.
-   */
-  plugins?: Record<string, { enabled?: boolean; settings?: Record<string, unknown>; source?: PluginSource }>;
-  harness?: {
-    defaultHarness?: HarnessKind;
-    defaults?: Partial<Record<HarnessKind, HarnessDefaults>>;
-    contextLimits?: {
-      perChatTokens?: number;
-      overallTokens?: number;
-    };
-  };
-}
-
-/**
- * Server-side defaults a settings field has to NAME rather than store.
- *
- * Separate from {@link AppSettings} on purpose: these are facts about how the
- * server was started (env vars), and mixing them into the settings body would
- * put them in the full-replace PUT as though the client owned them.
- */
-export interface AppSettingsDefaults {
-  /** Effective cap when `AppSettings.maxActiveSessions` is unset — env, else 6. */
-  maxActiveSessions: number;
-  /** Effective idle window when `AppSettings.idleSessionMinutes` is unset. */
-  idleSessionMinutes: number;
-}
 
 /** Whose usage: an account, and/or the provider whose default account to read. */
 export interface UsageTarget {
@@ -382,26 +145,6 @@ function usageQuery(target: UsageTarget): string {
   const q = new URLSearchParams({ harness: target.harness });
   if (target.subscriptionId) q.set("subscription", target.subscriptionId);
   return q.toString();
-}
-
-export interface HarnessInfo {
-  kind: HarnessKind;
-  descriptor: ProviderDescriptor;
-  runtime: { path?: string; version?: string; source: string; available: boolean };
-  /**
-   * The default account's last login probe, cached server-side. Absent until
-   * one has run; only `checked && !loggedIn` reads as "not logged in" (#428).
-   */
-  login?: { checked: boolean; loggedIn: boolean; notRequired?: boolean };
-  capabilities: {
-    efforts: Effort[];
-    compaction: boolean;
-    fork: boolean;
-    questions: boolean;
-    liveModelSwitch: boolean;
-    livePermissionSwitch: boolean;
-    [key: string]: unknown;
-  };
 }
 
 /** An OS process LISTENING on a project's port (mirrors server ProjectProcess). */
@@ -434,301 +177,24 @@ export interface KillResult {
   error?: string;
 }
 
-/** One authored item's editable content. A skill's frontmatter is split out. */
-export interface AuthoredBody {
-  scope: AuthoredScope;
-  path: string;
-  description?: string;
-  body: string;
-}
-
 /** The typed REST surface, grouped by resource. */
 export const api = {
-  personas: {
-    list: (projectId: string) => get<Persona[]>(`/api/projects/${encodeURIComponent(projectId)}/personas`),
-    select: (chatId: string, personaId: string | null) => put<Chat>(`/api/chats/${encodeURIComponent(chatId)}/persona`, { personaId }),
-  },
-  /** Scheduled chats (see routes/schedules.ts). Every write returns the fresh list. */
-  schedules: {
-    list: (projectId: string) =>
-      get<SchedulesResponse>(`/api/projects/${encodeURIComponent(projectId)}/schedules`),
-    /** Create or overwrite `.dispatch/schedules/<id>.md`. The id comes from the path, not the body. */
-    save: (projectId: string, input: ScheduleInput) =>
-      put<SchedulesResponse>(
-        `/api/projects/${encodeURIComponent(projectId)}/schedules/${encodeURIComponent(input.id)}`,
-        input,
-      ),
-    remove: (projectId: string, scheduleId: string) =>
-      del<SchedulesResponse>(
-        `/api/projects/${encodeURIComponent(projectId)}/schedules/${encodeURIComponent(scheduleId)}`,
-      ),
-    /** Start a run now, regardless of cadence or which instance this is. */
-    run: (projectId: string, scheduleId: string) =>
-      post<{ chatId: string }>(
-        `/api/projects/${encodeURIComponent(projectId)}/schedules/${encodeURIComponent(scheduleId)}/run`,
-      ),
-  },
-  /* projects */
-  projects: {
-    list: () => get<Project[]>("/api/projects"),
-    get: (id: string) => get<Project>(`/api/projects/${id}`),
-    /**
-     * Create a project. `initRepo` additionally creates the directory and
-     * `git init`s it — for the case where the human is STARTING a project
-     * rather than adopting one. Ignored when the path already exists.
-     */
-    create: (body: Partial<Project> & { initRepo?: boolean }) =>
-      post<Project>("/api/projects", body),
-    update: (id: string, body: Partial<Project>) =>
-      put<Project>(`/api/projects/${id}`, body),
-    remove: (id: string) => del<void>(`/api/projects/${id}`),
-    worktrees: (id: string) =>
-      get<WorktreeInfo[]>(`/api/projects/${id}/worktrees`),
-  },
+  personas,
+  schedules,
+  projects,
   chats,
-
-  /* agents + modes */
-  agents: {
-    list: () => get<AgentConfig[]>("/api/agents"),
-    create: (body: Partial<AgentConfigInput>) => post<AgentConfig>("/api/agents", body),
-    update: (id: string, body: Partial<AgentConfigInput>) =>
-      put<AgentConfig>(`/api/agents/${id}`, body),
-    remove: (id: string) => del<void>(`/api/agents/${id}`),
-  },
-  modes: {
-    list: () => get<ModeConfig[]>("/api/modes"),
-    create: (body: Partial<ModeConfig>) => post<ModeConfig>("/api/modes", body),
-    update: (id: string, body: Partial<ModeConfig>) =>
-      put<ModeConfig>(`/api/modes/${id}`, body),
-    remove: (id: string) => del<void>(`/api/modes/${id}`),
-  },
-
-  /* a provider's session models (live from its runtime, or its static seed) */
-  models: {
-    /** Required: there is no default provider whose list an absent one means. */
-    list: (harness: HarnessKind) =>
-      get<ModelOption[]>(`/api/models?harness=${encodeURIComponent(harness)}`),
-    /** Each model's context window as the runtime reports it; absent = unknown. */
-    contextWindows: (harness: HarnessKind) =>
-      get<Record<string, number>>(
-        `/api/models/context-windows?harness=${encodeURIComponent(harness)}`,
-      ),
-  },
-  harnesses: {
-    /**
-     * Every runtime the server drives. Registers each descriptor as it lands,
-     * so `providerFor` can name a provider this bundle was not compiled with —
-     * every caller of this route refreshes the catalogue, none has to remember.
-     */
-    list: async () => {
-      const list = await get<HarnessInfo[]>("/api/harnesses");
-      for (const h of list) registerProvider(h.descriptor);
-      // And FORGET what the server stopped listing. Registering alone meant a
-      // provider whose plugin was switched off stayed in every picker for the
-      // life of the tab, and the built-in Claude descriptor compiled into this
-      // bundle was offered on a server that had no Claude at all (#426).
-      const listed = new Set(list.map((h) => h.kind));
-      for (const id of providerIds()) if (!listed.has(id)) unregisterProvider(id);
-      return list;
-    },
-  },
-
-  /* login accounts, several per provider — see shared subscriptions.ts */
-  subscriptions: {
-    /** Every account in effect, implicit ones included, with login presence. */
-    list: () => get<SubscriptionStatus[]>("/api/subscriptions"),
-    /** Replace the stored list; answers with the new statuses. */
-    save: (subscriptions: Subscription[]) =>
-      put<SubscriptionStatus[]>("/api/subscriptions", { subscriptions }),
-    /** Start the provider's own sign-in for this account (restarts a running one). */
-    startLogin: (id: string) =>
-      post<AccountLoginFlow>(`/api/subscriptions/${encodeURIComponent(id)}/login`),
-    /** That sign-in's progress; `flow` is null when none ran recently. */
-    login: (id: string) =>
-      get<{ flow: AccountLoginFlow | null }>(`/api/subscriptions/${encodeURIComponent(id)}/login`),
-    /** Relay a code pasted from the sign-in page to the CLI. */
-    submitLoginCode: (id: string, code: string) =>
-      post<AccountLoginFlow>(`/api/subscriptions/${encodeURIComponent(id)}/login/code`, { code }),
-    cancelLogin: (id: string) => del<{ ok: true }>(`/api/subscriptions/${encodeURIComponent(id)}/login`),
-  },
-
-  /* self-contained project config (the repo's `.dispatch/`, or the external one) */
-  projectConfig: {
-    /** The loaded config + errors (cached load, or a fresh one). */
-    get: (projectId: string) =>
-      get<ProjectConfigResult>(`/api/projects/${projectId}/config`),
-    /** Re-read the config dir from disk (sync store + broadcast). */
-    reload: (projectId: string) =>
-      post<ProjectConfigResult>(`/api/projects/${projectId}/config/reload`),
-    /**
-     * Save the workflow block. The server routes it to `project.yaml` when the
-     * repo has one (else the `.data` record) and reports which, so the UI can
-     * say where the change landed instead of guessing.
-     */
-    saveWorkflow: (projectId: string, workflow: WorkflowConfig) =>
-      put<{ target: "manifest" | "store"; project: Project; manifestPath?: string }>(
-        `/api/projects/${projectId}/config/workflow`,
-        workflow,
-      ),
-    saveShellFilter: (projectId: string, shellFilter: ShellTranscriptFilter | undefined) =>
-      put<{ target: "manifest" | "store"; project: Project; manifestPath?: string }>(
-        `/api/projects/${projectId}/config/shell-filter`,
-        { shellFilter: shellFilter ?? null },
-      ),
-    /**
-     * Patch the manifest's `defaults` / `spawnChat.autoApprove` — the project
-     * layer. Manifest-only: a project with no config dir is refused, and the
-     * pane says so, rather than the write landing somewhere a reload ignores.
-     */
-    saveDefaults: (projectId: string, patch: ProjectDefaultsPatch) =>
-      put<{ target: "manifest"; project: Project; manifestPath?: string }>(
-        `/api/projects/${projectId}/config/defaults`,
-        patch,
-      ),
-    /**
-     * Replace (or with `null`, remove) the manifest's `retention:` block — the
-     * load cap and this project's share of each browser's artifact cache.
-     */
-    saveRetention: (projectId: string, block: ProjectRetention | null) =>
-      put<{ target: "manifest"; project: Project; manifestPath?: string }>(
-        `/api/projects/${projectId}/config/retention`,
-        block,
-      ),
-    /**
-     * Replace (or with `null`, remove) the manifest's `issues:` block. Manifest-
-     * only, like `saveDefaults`.
-     */
-    saveIssues: (projectId: string, block: IssueConfig | null) =>
-      put<{ target: "manifest"; project: Project; manifestPath?: string }>(
-        `/api/projects/${projectId}/config/issues`,
-        block,
-      ),
-    /** Derive a config dir from the project's `.data` record. */
-    scaffold: (projectId: string, force?: boolean) =>
-      post<{ created: boolean; sourceDir: string; files: string[]; result: ProjectConfigResult }>(
-        `/api/projects/${projectId}/config/scaffold`,
-        { force },
-      ),
-    /** Delete one config file/dir (path relative to the config dir), then reload. */
-    deleteItem: (projectId: string, rel: string) =>
-      del<ProjectConfigResult>(
-        `/api/projects/${projectId}/config/item?rel=${encodeURIComponent(rel)}`,
-      ),
-    /**
-     * Move the config dir between the repo and the install's own config root,
-     * copying the tree across. The source is left on disk — going repo →
-     * external the files are also tracked in git, and removing tracked files is
-     * a commit the human writes, not one the app makes behind their back.
-     */
-    setLocation: (projectId: string, location: ProjectConfigLocation) =>
-      post<{
-        moved: boolean;
-        from: string;
-        sourceDir: string;
-        files: string[];
-        result: ProjectConfigResult;
-      }>(`/api/projects/${projectId}/config/location`, { location }),
-    /** A GET URL that downloads the project's `.dispatch` archive. */
-    exportUrl: (projectId: string) => `${BASE}/api/projects/${projectId}/config/export`,
-    /** Import an archive (base64) into the project's config dir, then reload. */
-    import: (projectId: string, data: string) =>
-      post<{ sourceDir: string; files: string[]; result: ProjectConfigResult }>(
-        `/api/projects/${projectId}/config/import`,
-        { data },
-      ),
-  },
-
-  /* agent tasks — "describe it, an agent does it" (config authoring, commit sweep) */
-  tasks: {
-    /**
-     * Launch a task: spawns a chat, sends it the composed briefing, and returns
-     * it (with the prompt's authorship breakdown) so the caller can focus it.
-     * One call for every task — the id selects the server-side briefing.
-     */
-    launch: (projectId: string, input: LaunchAgentTaskInput) =>
-      post<{ chat: Chat; prompt: string; parts: MessagePart[] }>(
-        `/api/projects/${projectId}/tasks`,
-        input,
-      ),
-  },
+  agents,
+  modes,
+  models,
+  harnesses,
+  subscriptions,
+  projectConfig,
+  tasks,
   commands,
-
-  /* per-project agent memory (durable, cross-chat facts) */
-  memory: {
-    list: (projectId: string) =>
-      get<ProjectMemory[]>(`/api/projects/${projectId}/memory`),
-    get: (projectId: string, name: string) =>
-      get<ProjectMemory>(
-        `/api/projects/${projectId}/memory/${encodeURIComponent(name)}`,
-      ),
-    create: (
-      projectId: string,
-      body: { name: string; description: string; type: MemoryType; body: string },
-    ) => post<ProjectMemory>(`/api/projects/${projectId}/memory`, body),
-    update: (
-      projectId: string,
-      name: string,
-      body: { description: string; type: MemoryType; body: string },
-    ) =>
-      put<ProjectMemory>(
-        `/api/projects/${projectId}/memory/${encodeURIComponent(name)}`,
-        body,
-      ),
-    remove: (projectId: string, name: string) =>
-      del<void>(`/api/projects/${projectId}/memory/${encodeURIComponent(name)}`),
-  },
-
-  /**
-   * App-level skills, personas and instructions (routes/authored.ts). Lists
-   * every scope above `project`; only `global` is writable.
-   */
-  authored: {
-    list: (kind: AuthoredKind) => get<AuthoredItem[]>(`/api/authored/${kind}`),
-    read: (kind: AuthoredKind, scope: AuthoredScope, name: string) =>
-      get<AuthoredBody>(`/api/authored/${kind}/${scope}/${encodeURIComponent(name)}`),
-    save: (kind: AuthoredKind, name: string, body: { body: string; description?: string }) =>
-      put<AuthoredItem>(`/api/authored/${kind}/${encodeURIComponent(name)}`, body),
-    /** Copy a shipped/plugin item (whole directory, for a skill) into global. 409 if one exists. */
-    customize: (kind: AuthoredKind, name: string, from: { scope: AuthoredScope; plugin?: string }) =>
-      post<AuthoredItem>(`/api/authored/${kind}/${encodeURIComponent(name)}/customize`, {
-        from: from.scope,
-        plugin: from.plugin,
-      }),
-    remove: (kind: AuthoredKind, name: string) =>
-      del<void>(`/api/authored/${kind}/${encodeURIComponent(name)}`),
-  },
-
-  /* house rules — the human-owned, size-capped block every session gets */
-  houseRules: {
-    get: (projectId?: string) =>
-      get<HouseRules>(
-        `/api/house-rules${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`,
-      ),
-    save: (scope: HouseRulesScope, text: string, projectId?: string) =>
-      put<HouseRulesFile>(`/api/house-rules/${scope}`, { text, projectId }),
-    /**
-     * This repo's `agentContext:` block, written whole. `null` removes it, so
-     * the project goes back to inheriting every app-level value.
-     *
-     * Not part of the settings PUT: that endpoint is the APP's settings, and
-     * this lands in the project's `project.yaml` where it can be committed.
-     */
-    saveProjectContext: (projectId: string, block: ProjectAgentContext | null) =>
-      put<{ manifestPath?: string }>(`/api/projects/${projectId}/config/agent-context`, block),
-  },
-
-  /* Claude Code's own auto-memory dir for a project's repo */
-  claudeMemory: {
-    list: (projectId: string) =>
-      get<ClaudeMemoryListing>(`/api/projects/${projectId}/claude-memory`),
-    update: (projectId: string, file: string, content: string) =>
-      put<ClaudeMemoryFile>(
-        `/api/projects/${projectId}/claude-memory/${encodeURIComponent(file)}`,
-        { content },
-      ),
-    remove: (projectId: string, file: string) =>
-      del<void>(`/api/projects/${projectId}/claude-memory/${encodeURIComponent(file)}`),
-  },
+  memory,
+  authored,
+  houseRules,
+  claudeMemory,
 
   /* MCP catalog — every tool endpoint (custom manager + external) per project */
   mcp: {
@@ -1007,19 +473,7 @@ export const api = {
     cancel: (projectId: string, runId: number) =>
       post<{ ok: boolean }>(`/api/projects/${projectId}/ci/runs/${runId}/cancel`, {}),
   },
-
-  /* settings */
-  /**
-   * First-run setup (see routes/setup.ts). `github` is a LIVE probe on every
-   * call — the Re-check button exists precisely so that installing gh in another
-   * window and pressing it gives a different answer.
-   */
-  setup: {
-    status: () => get<SetupStatus>("/api/setup"),
-    github: () => get<GhCliStatus>("/api/setup/github"),
-    runtimes: () => get<RuntimeSetupStatus[]>("/api/setup/runtimes"),
-    complete: () => post<SetupStatus>("/api/setup/complete", {}),
-  },
+  setup,
 
   /* plugins — Settings → Plugins. Targeted patches; never a settings-draft write. */
   plugins: {
@@ -1105,29 +559,7 @@ export const api = {
     plugin: (id: string, subdir: string) =>
       get<PluginInspection>(`/api/plugin-catalogs/${encodeURIComponent(id)}/plugin?subdir=${encodeURIComponent(subdir)}`),
   },
-
-  settings: {
-    get: () => get<AppSettings>("/api/settings"),
-    update: (body: Partial<AppSettings>) => put<AppSettings>("/api/settings", body),
-    /** What a CLEARED optional setting falls back to on THIS server. */
-    defaults: () => get<AppSettingsDefaults>("/api/settings/defaults"),
-    /**
-     * Pin what Send does mid-turn; `null` clears back to "steer".
-     *
-     * Its own endpoint because the caller — the dropup beside Send — holds this
-     * one value and nothing else. Routed through `update` above it would send a
-     * one-field body to a full-replace PUT and wipe every other setting.
-     */
-    setSendMode: (mode: SendMode | null) =>
-      put<AppSettings>("/api/settings/send-mode", { mode }),
-    /**
-     * Replace the prompt-free tool list; `null` resets to the shared defaults.
-     * Its own endpoint because "Always allow" writes the same field from any
-     * chat, so a whole-draft save could erase a click made since it loaded.
-     */
-    setAutoAllowTools: (tools: string[] | null) =>
-      put<AppSettings>("/api/settings/auto-allow", { tools }),
-  },
+  settings,
 
   /**
    * The PR reviewer's machine account (see routes/reviewer.ts).

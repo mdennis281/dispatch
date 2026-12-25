@@ -23,6 +23,7 @@ import { Button } from "../ui/Button.js";
 import { SectionLabel } from "../ui/Panel.js";
 import { ToggleRow } from "../ui/ToggleRow.js";
 import { api } from "../../lib/api.js";
+import { takedownFailure } from "../../lib/takedownFailure.js";
 import { useChats } from "../../stores/chats.js";
 import { useNotices } from "../../stores/notices.js";
 import { BUSY } from "./StopDispatch.js";
@@ -75,22 +76,11 @@ export function RestartDispatch() {
     if (busy) return;
     setBusy(true);
     try {
-      const res = await api.restart.request(resume);
-      if (!res.ok) {
-        pushToast({ level: "error", text: "Couldn't restart Dispatch", detail: res.error });
-        setBusy(false);
-        setConfirming(false);
-      }
+      await api.restart.request(resume);
       // On success, stay busy: `server-shutdown` (restarting) is in flight and
       // RestartingScreen is about to cover the app.
     } catch (e) {
-      // Same as Stop: teardown can outrun its own reply, and the socket event
-      // is the source of truth.
-      pushToast({
-        level: "warn",
-        text: "Restart requested, but the reply never arrived",
-        detail: e instanceof Error ? e.message : String(e),
-      });
+      pushToast(takedownFailure("Restart", e));
       setBusy(false);
       setConfirming(false);
     }

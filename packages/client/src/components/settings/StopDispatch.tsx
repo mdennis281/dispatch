@@ -21,6 +21,7 @@ import { Power } from "lucide-react";
 import { Button } from "../ui/Button.js";
 import { SectionLabel } from "../ui/Panel.js";
 import { api } from "../../lib/api.js";
+import { takedownFailure } from "../../lib/takedownFailure.js";
 import { useChats } from "../../stores/chats.js";
 import { useRunners } from "../../stores/runners.js";
 import { useNotices } from "../../stores/notices.js";
@@ -57,26 +58,14 @@ export function StopDispatch() {
     if (busy) return;
     setBusy(true);
     try {
-      const res = await api.shutdown();
-      // A 503 body rather than a throw: the server is up but wasn't wired for
-      // shutdown, which is a different problem from the request failing.
-      if (!res.ok) {
-        pushToast({ level: "error", text: "Couldn't stop Dispatch", detail: res.error });
-        setBusy(false);
-        setConfirming(false);
-      }
+      await api.shutdown();
       // On success we deliberately stay busy: the `server-shutdown` event is
       // already in flight and ShutdownScreen is about to cover the app. Clearing
       // the flag would just flash the button back to life on the way out.
     } catch (e) {
-      // The teardown can outrun its own response on a slow box. The socket will
-      // still deliver `server-shutdown`, so treat this as "probably worked" and
-      // let the stopped screen be the source of truth rather than crying wolf.
-      pushToast({
-        level: "warn",
-        text: "Stop requested, but the reply never arrived",
-        detail: e instanceof Error ? e.message : String(e),
-      });
+      // No reply is not a failure to cry wolf over: the socket still delivers
+      // `server-shutdown`, and the stopped screen is the source of truth.
+      pushToast(takedownFailure("Stop", e));
       setBusy(false);
       setConfirming(false);
     }
