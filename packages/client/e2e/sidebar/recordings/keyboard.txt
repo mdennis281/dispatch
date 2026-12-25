@@ -239,3 +239,12 @@
     -   - button "Running processes (1)…"
     -   - button "Kill branch processes (1)"
     -   - button "Delete chat"
+
+## Tab into a tray and out again before it has slid in
+  focus:
+    sidebar: 1 background shelldocs: Golf nightlyIdle · 15h
+  tooltip:
+    (none)
+
+## scrolled sideways by it
+  []
