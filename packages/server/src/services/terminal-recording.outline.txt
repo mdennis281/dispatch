@@ -255,11 +255,15 @@ background commands: its terminal is closed
   dispose(): clear tree-kill = undefined
 
 background commands: listening, and no longer
-  onBackgroundEnd(undefined):
-  stops listening:
   onRun(undefined):
-  stops listening:
-  run "bake" {"background":true}: spawn save <live> started <live busy> interval $ command probe <live busy bg> = exit null backgrounded
+  onBackgroundEnd(undefined):
+  run "bake" {"background":true}: spawn save <live> started (runs hears) <live busy> interval $ command probe <live busy bg> = exit null backgrounded
+  shell1 finishes with 0: ended (runs hears) <live> ended:finished (endings hears)
+  runs stops listening:
+  run "bake" {"background":true}: started <live busy> $ command probe <live busy bg> = exit null backgrounded
+  shell1 finishes with 0: ended <live> ended:finished (endings hears)
+  endings stops listening:
+  run "bake" {"background":true}: started <live busy> $ command probe <live busy bg> = exit null backgrounded
   shell1 finishes with 0: ended <live> ended:finished
   dispose(): clear append kill <exited> = undefined save
 

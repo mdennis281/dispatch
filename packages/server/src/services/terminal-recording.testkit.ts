@@ -492,6 +492,10 @@ export class Rig {
   }
   /** What the last subscription handed back. */
   undo: () => void = () => {};
+  /** One more listener for a story to add and take away. The service's own are the rig's, and stay. */
+  listener(who: string): (heard: unknown) => void {
+    return (heard) => note(`${who} hears ${show(heard)}`, `(${who} hears)`);
+  }
 
   run(command: string, over: Partial<RunTerminalArgs> = {}): Promise<void> {
     const args = { chatId: "c1", name: "main", cwd: "/work", command, ...over };

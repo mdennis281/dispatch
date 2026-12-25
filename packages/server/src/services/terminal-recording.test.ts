@@ -20,6 +20,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { writeFile } from "node:fs/promises";
+import { BACKEND_STORIES } from "./terminal-recording.backend-stories.testkit.js";
 import { STORIES } from "./terminal-recording.stories.testkit.js";
 import { called, record, show, type MakeService, type Method, type Story, type World } from "./terminal-recording.testkit.js";
 import { commandWrite, probeLine, TerminalService } from "./terminal.js";
@@ -49,7 +50,7 @@ const METHODS: Record<Method, true> = {
   backgroundOf: true,
 };
 
-const everyStory = Object.entries(STORIES).flatMap(([group, stories]) =>
+const everyStory = Object.entries({ ...STORIES, ...BACKEND_STORIES }).flatMap(([group, stories]) =>
   Object.entries(stories).map(([title, story]) => ({ title: `${group}: ${title}`, story })),
 );
 
