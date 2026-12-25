@@ -37,7 +37,7 @@ export const BACKEND_STORIES: Record<string, Record<string, Story>> = {
       await r.done(0);
     },
     "a chat that runs here after all": async (r) => {
-      r.open({ backends: 1 });
+      r.open({ backends: 1, envFor: (chatId, projectId) => ({ SSH_AUTH_SOCK: `/tmp/${chatId}-${projectId}` }) });
       await r.run("build", { projectId: "p1" });
       await r.done(0);
     },
@@ -82,7 +82,7 @@ export const BACKEND_STORIES: Record<string, Record<string, Story>> = {
       await r.done(0);
     },
     "it fails, and the shell runs here instead": async (r) => {
-      onBox(r, {}, { note: "never said" });
+      onBox(r, {}, { note: "never said" }, { envFor: (chatId, projectId) => ({ SSH_AUTH_SOCK: `/tmp/${chatId}-${projectId}` }) });
       r.spawnAnswer = new Error("the hypervisor is down");
       await r.run("build");
       await r.done(0);

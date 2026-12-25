@@ -82,7 +82,7 @@ commands: nothing injected
   dispose(): clear = undefined
 
 commands: the chat's environment
-  create("c1", "main", "/work", {"projectId":"p1"}): spawn save <live> = {…}
+  create("c1", "main", "/work", {"projectId":"p1"}): spawn+env save <live> = {…}
   create("c2", "main", "/work", {"projectId":"p1"}): spawn save <live> = {…}
   create("c3", "main", "/work", {"projectId":"p1"}): spawn save <live> = {…}
   dispose(): kill <exited> kill <exited> kill <exited> = undefined
@@ -177,9 +177,9 @@ timeouts and interrupts: a command behind one that takes too long
   dispose(): clear append kill <exited> = undefined save
 
 timeouts and interrupts: an interrupted command
-  run "build" {"signal":"<signal>"}: spawn save <live> started <live busy> interval $ timer command probe
+  run "build" {"signal":"<signal>"}: spawn save <live> started <live busy> interval $ timer command probe (signal 1: 1)
   shell1 prints "half\n": $out
-  the session is interrupted: clear ended <live> = exit null error
+  the session is interrupted: clear ended <live> = exit null error (signal 1: 0)
   run "after" {"signal":"<aborted signal>"}: started <live busy> $ timer clear ended <live> = exit null error
   run "again": started <live busy> $ timer command probe
   shell1 finishes with 0: clear ended <live> = exit 0
@@ -193,8 +193,8 @@ timeouts and interrupts: interrupted while it waits its turn
   dispose(): clear append kill <exited> = undefined save
 
 timeouts and interrupts: a signal that never fires
-  run "build" {"signal":"<signal>"}: spawn save <live> started <live busy> interval $ timer command probe
-  shell1 finishes with 0: clear ended <live> = exit 0
+  run "build" {"signal":"<signal>"}: spawn save <live> started <live busy> interval $ timer command probe (signal 1: 1)
+  shell1 finishes with 0: clear ended <live> = exit 0 (signal 1: 0)
   the session is interrupted:
   dispose(): clear append kill <exited> = undefined save
 
@@ -228,12 +228,12 @@ background commands: waiting for the end
   waitForBackground("c1", "main"): = null
   run "bake" {"background":true}: spawn save <live> started <live busy> interval $ command probe <live busy bg> = exit null backgrounded
   waitForBackground("c1", " main "):
-  waitForBackground("c1", "main", "<signal>"):
-  waitForBackground("c1", "main", "<signal>"):
-  one of them gives up: = null
+  waitForBackground("c1", "main", "<signal>"): (signal 1: 1)
+  waitForBackground("c1", "main", "<signal>"): (signal 2: 1)
+  one of them gives up: = null (signal 1: 0)
   waitForBackground("c1", "main", "<aborted signal>"): = null
   shell1 prints "baked\n": $out
-  shell1 finishes with 0: ended <live> ended:finished:claimed = {…} = {…}
+  shell1 finishes with 0: ended <live> ended:finished:claimed = {…} = {…} (signal 2: 0)
   waitForBackground("c1", "main"): = null
   dispose(): clear append kill <exited> = undefined save
 
@@ -481,8 +481,8 @@ finding terminals: the end of what it printed
 a plugin's machine: a command that waits for it
   run "build" {"projectId":"p1"}: save resolve <live>
   run "test":
-  resolve answers {"requested":"box","backend":{"id":"box","label":"Test box","shell":"bash"},"note":"Your code is over there.","label":"Renamed box","repoPath":"/repo","worktreePath":"/wt","branch":"feat/x"}: interval $err <live connecting> timer box.spawn
-  spawn answers shell1: clear <live ready> started <live busy ready> $ timer command probe
+  resolve answers {"requested":"box","backend":{"id":"box","label":"Test box","shell":"bash"},"note":"Your code is over there.","label":"Renamed box","repoPath":"/repo","worktreePath":"/wt","branch":"feat/x"}: interval $err <live connecting> timer box.spawn (box.spawn's signal: 1)
+  spawn answers shell1: clear <live ready> started <live busy ready> $ timer command probe (box.spawn's signal: 0)
   shell1 finishes with 0: clear ended <live ready> = exit 0 notice ranOn started <live busy ready> $ timer command probe
   shell1 finishes with 0: clear ended <live ready> = exit 0 ranOn
   livePids(): = 0 of them
@@ -495,7 +495,7 @@ a plugin's machine: one that speaks PowerShell, on a machine that does not
   dispose(): clear append kill <exited ready> = undefined save
 
 a plugin's machine: a chat that runs here after all
-  run "build" {"projectId":"p1"}: save resolve <live> spawn started <live busy> interval $ timer command probe
+  run "build" {"projectId":"p1"}: save resolve <live> spawn+env started <live busy> interval $ timer command probe
   shell1 finishes with 0: clear ended <live> = exit 0 ranOn
   dispose(): clear append kill <exited> = undefined save
 
@@ -537,7 +537,7 @@ a plugin's machine: it hands back no shell
   dispose(): clear append kill <exited fallback> = undefined save
 
 a plugin's machine: it fails, and the shell runs here instead
-  run "build": save resolve <live> interval $err <live connecting> timer box.spawn clear abort $err notice spawn <live fallback> started <live busy fallback> $ timer command probe
+  run "build": save resolve <live> interval $err <live connecting> timer box.spawn clear abort $err notice spawn+env <live fallback> started <live busy fallback> $ timer command probe
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   run "again" {"location":"box"}: started <live busy fallback> $ timer command probe
   shell1 finishes with 0: clear ended <live fallback> = exit 0 ranOn
@@ -558,23 +558,23 @@ a plugin's machine: it fails, and what is decided elsewhere wins
   dispose(): clear = undefined
 
 a plugin's machine: it takes too long
-  run "build": save resolve <live> interval $err <live connecting> timer box.spawn
-  5000ms pass: fires clear abort $err notice spawn <live fallback> started <live busy fallback> $ timer command probe
+  run "build": save resolve <live> interval $err <live connecting> timer box.spawn (box.spawn's signal: 1)
+  5000ms pass: fires clear abort $err notice spawn <live fallback> started <live busy fallback> $ timer command probe (box.spawn's signal: 0)
   spawn answers shell2: kill
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   shell2 finishes with 0:
   dispose(): clear append kill <exited fallback> = undefined save
 
 a plugin's machine: it takes too long, by default
-  run "build": save resolve <live> interval $err <live connecting> timer box.spawn
+  run "build": save resolve <live> interval $err <live connecting> timer box.spawn (box.spawn's signal: 1)
   119999ms pass:
-  1ms pass: fires clear abort $err notice <exited failed> append save = exit null error
+  1ms pass: fires clear abort $err notice <exited failed> append save = exit null error (box.spawn's signal: 0)
   spawn answers {"error":"Error","message":"too late to matter"}:
   dispose(): clear = undefined
 
 a plugin's machine: the longest it may ask for
-  run "build": save resolve <live> interval $err <live connecting> timer box.spawn
-  spawn answers shell1: clear <live ready> started <live busy ready> $ timer before clear timer command probe
+  run "build": save resolve <live> interval $err <live connecting> timer box.spawn (box.spawn's signal: 1)
+  spawn answers shell1: clear <live ready> started <live busy ready> $ timer before clear timer command probe (box.spawn's signal: 0)
   shell1 finishes with 0: clear ended <live ready> = exit 0 ranOn
   dispose(): clear append kill <exited ready> = undefined save
 
@@ -609,15 +609,15 @@ a plugin's machine: closed before it is known where it runs
   dispose(): = undefined
 
 a plugin's machine: closed while it starts
-  run "build": save resolve <live> interval $err <live connecting> timer box.spawn
-  kill("c1::main"): clear abort <closed> = true append started <live busy connecting> $ timer clear ended <live connecting> save = exit null error ranOn
+  run "build": save resolve <live> interval $err <live connecting> timer box.spawn (box.spawn's signal: 1)
+  kill("c1::main"): clear abort <closed> = true append started <live busy connecting> $ timer clear ended <live connecting> save = exit null error ranOn (box.spawn's signal: 0)
   spawn answers shell1: kill
   dispose(): clear = undefined
 
 a plugin's machine: its plugin is switched off while it starts
-  run "build": save resolve <live> interval $err <live connecting> timer box.spawn
+  run "build": save resolve <live> interval $err <live connecting> timer box.spawn (box.spawn's signal: 1)
   detachBackend("other"): = 0
-  detachBackend("box"): $err clear abort = 1 <exited connecting> append save = exit null error ranOn
+  detachBackend("box"): $err clear abort = 1 <exited connecting> append save = exit null error ranOn (box.spawn's signal: 0)
   spawn answers shell1: kill
   run "build": save resolve <live> spawn started <live busy> $ timer command probe
   shell2 finishes with 0: clear ended <live> = exit 0 notice ranOn
@@ -634,8 +634,8 @@ a plugin's machine: its plugin is switched off under a command
   dispose(): clear append kill <exited ready> kill = undefined save
 
 a plugin's machine: it goes offline while it starts
-  run "build": save resolve <live> interval $err <live connecting> timer box.spawn
-  backendChanged("box", {"label":"Renamed box","status":{"state":"offline","detail":"no route"}}): <live connecting> clear abort = undefined $err notice spawn <live fallback> started <live busy fallback> $ timer command probe
+  run "build": save resolve <live> interval $err <live connecting> timer box.spawn (box.spawn's signal: 1)
+  backendChanged("box", {"label":"Renamed box","status":{"state":"offline","detail":"no route"}}): <live connecting> clear abort = undefined $err notice spawn <live fallback> started <live busy fallback> $ timer command probe (box.spawn's signal: 0)
   spawn answers shell2: kill
   shell1 finishes with 0: clear ended <live fallback> = exit 0 notice ranOn
   dispose(): clear append kill <exited fallback> = undefined save
@@ -787,17 +787,17 @@ a machine that prepares each command: and takes too long
   dispose(): clear append kill <exited ready> = undefined save
 
 a machine that prepares each command: when the session is interrupted
-  run "one" {"signal":"<signal>"}: save resolve <live> interval $err <live connecting> timer box.spawn clear <live ready> started <live busy ready> $ timer before
-  interrupted while it prepares: clear abort ended <live ready> = exit null error ranOn
+  run "one" {"signal":"<signal>"}: save resolve <live> interval $err <live connecting> timer box.spawn clear <live ready> started <live busy ready> $ timer before (signal 1: 1)
+  interrupted while it prepares: clear abort ended <live ready> = exit null error ranOn (signal 1: 0)
   beforeRun answers undefined:
-  run "two" {"signal":"<signal>"}: started <live busy ready> $ timer before
+  run "two" {"signal":"<signal>"}: started <live busy ready> $ timer before (signal 2: 1)
   beforeRun answers undefined: clear timer command probe
-  interrupted while it runs: clear <live ready> timer after = exit null error ranOn
-  run "three" {"signal":"<signal>"}: started <live busy ready> $ timer before
+  interrupted while it runs: clear <live ready> timer after = exit null error ranOn (signal 2: 0)
+  run "three" {"signal":"<signal>"}: started <live busy ready> $ timer before (signal 3: 1)
   afterRun answers {"notices":["brought back late"]}: clear $err ended
   beforeRun answers undefined: clear timer command probe
   shell1 finishes with 0: clear <live busy ready> timer after
-  interrupted while it tidies up: clear abort ended <live ready> = exit 0 ranOn
+  interrupted while it tidies up: clear abort ended <live ready> = exit 0 ranOn (signal 3: 0)
   afterRun answers undefined:
   run "four" {"signal":"<aborted signal>"}: started <live busy ready> $ ended <live ready> = exit null error ranOn
   dispose(): clear append kill <exited ready> = undefined save

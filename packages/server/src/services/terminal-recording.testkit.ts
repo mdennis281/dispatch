@@ -11,6 +11,7 @@
  * service before `node:child_process` is mocked.
  */
 import { createHash } from "node:crypto";
+import { getEventListeners } from "node:events";
 import { vi } from "vitest";
 import type { TerminalBackend, TerminalLineRecord, TerminalRecord } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
@@ -282,7 +283,10 @@ export class Rig {
   private exitsOnKill = true;
   private ticks = 0;
   private calls = 0;
+  private handedIn = 0;
   private lastState = "";
+  /** Every signal handed in or out, and how many listeners it had when it was last looked at. */
+  private readonly signals = new Map<AbortSignal, { name: string; listeners: number; ours: number }>();
   private readonly bus = new EventBus();
 
   constructor(private readonly world: World, private readonly make: MakeService) {
@@ -340,7 +344,7 @@ export class Rig {
               // Every reading differs, so one more or one fewer is a difference on the tape.
               now: () => Date.now() + ++this.ticks,
               spawn: (cwd: string, env?: Record<string, string>) => {
-                note(`spawn(${show(cwd)}${env ? `, ${show(env)}` : ""})`, "spawn");
+                note(`spawn(${show(cwd)}${env ? `, ${show(env)}` : ""})`, env ? "spawn+env" : "spawn");
                 if (faulty("spawn")) throw new Error(FAULT);
                 return this.newShell("local");
               },
@@ -386,8 +390,11 @@ export class Rig {
    */
   backend(over: Partial<TerminalBackend> & { before?: unknown; after?: unknown } = {}): TerminalBackend {
     const { before, after, ...rest } = over;
-    const watch = (what: string, signal: unknown): void =>
-      (signal as AbortSignal).addEventListener("abort", () => note(`${what}'s signal is aborted`, "abort"));
+    const watch = (what: string, handed: unknown): void => {
+      const signal = handed as AbortSignal;
+      this.signals.set(signal, { name: `${what}'s signal`, listeners: 0, ours: 1 });
+      signal.addEventListener("abort", () => note(`${what}'s signal is aborted`, "abort"));
+    };
     return {
       id: "box",
       label: "Test box",
@@ -468,6 +475,12 @@ export class Rig {
     const now = show(seen);
     if (now !== this.lastState) note(`state ${now}`);
     this.lastState = now;
+    // One left behind on a session's signal keeps the output of its run in memory as long as the session.
+    for (const [signal, seen] of this.signals) {
+      const listeners = getEventListeners(signal, "abort").length - seen.ours;
+      if (listeners !== seen.listeners) note(`${seen.name} has ${listeners} listening`, `(${seen.name}: ${listeners})`);
+      seen.listeners = listeners;
+    }
   }
 
   /** Call a public method. What it returns, and when a promise it returns settles, goes on the tape. */
@@ -477,6 +490,9 @@ export class Rig {
   private callAs<M extends Method>(method: M, args: Parameters<TerminalService[M]>, short?: string): Promise<void> {
     called.add(method);
     const n = ++this.calls;
+    for (const arg of args.flatMap((a: unknown) => (a && typeof a === "object" && !(a instanceof AbortSignal) ? Object.values(a) : [a]))) {
+      if (arg instanceof AbortSignal && !this.signals.has(arg)) this.signals.set(arg, { name: `signal ${++this.handedIn}`, listeners: 0, ours: 0 });
+    }
     return this.step(`${method}(${args.map(show).join(", ")})`, () => {
       const out = (this.svc[method] as (...a: unknown[]) => unknown)(...args);
       if (!(out instanceof Promise)) {
