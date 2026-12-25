@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { PassThrough } from "node:stream";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough, Writable } from "node:stream";
 import {
   CodexConnection,
   acquireCodexConnection,
@@ -31,8 +33,8 @@ function fakeProcess() {
     },
     stdout,
     kill: () => stdout.end(),
-    on: (_e, cb) => {
-      exitCb = cb;
+    on: (event: string, cb: (arg: never) => void) => {
+      if (event === "exit") exitCb = cb as typeof exitCb;
     },
   };
 
@@ -220,6 +222,38 @@ describe("CodexConnection death", () => {
     const { fake, conn } = await connected();
     fake.exit(0);
     await expect(conn.request("model/list", {})).rejects.toThrow();
+  });
+});
+
+describe("CodexConnection when its process cannot start", () => {
+  // The real spawn: Node reports this as "error" and never as "exit", which no fake here would show.
+  const exePath = join(tmpdir(), "no-such-folder", "codex");
+
+  it("fails what was waiting with the reason, and is closed", async () => {
+    const conn = new CodexConnection({ exePath });
+    const closed = new Promise((resolve) => conn.events.once("close", resolve));
+    await expect(conn.ready()).rejects.toThrow(/^codex app-server could not start: spawn .*codex ENOENT$/);
+    expect(conn.isClosed()).toBe(true);
+    await expect(closed).resolves.toBeInstanceOf(Error);
+  });
+
+  it("says how it ended when it started and died before it read a word", async () => {
+    const fake = fakeProcess();
+    const stdin = new Writable({ write: (_chunk, _enc, done) => done(new Error("write EPIPE")) });
+    const conn = new CodexConnection({ exePath, spawnProcess: () => ({ ...fake.proc, stdin }) });
+    const ready = conn.ready();
+    setTimeout(() => fake.exit(3), 5);
+    await expect(ready).rejects.toThrow("codex app-server exited (code 3)");
+  });
+
+  it("is not handed to the next chat, which may find the binary installed", async () => {
+    const first = acquireCodexConnection({ exePath });
+    await expect(first.conn.ready()).rejects.toThrow();
+    const second = acquireCodexConnection({ exePath: "codex", spawnProcess: () => fakeProcess().proc });
+    expect(second.conn).not.toBe(first.conn);
+    first.release();
+    expect(second.conn.isClosed()).toBe(false);
+    second.release();
   });
 });
 
