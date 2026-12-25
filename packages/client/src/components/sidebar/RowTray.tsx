@@ -65,6 +65,19 @@ export function RowTray({
       ref={railRef}
       data-tray={trayHeld ? "open" : undefined}
       className="group/rail absolute inset-y-0 right-0"
+      // Focus on a button of a tray that is still outside the row scrolls the
+      // row sideways to it: `overflow-hidden` hides the scrollbar, it does not
+      // stop the scrolling. A tray that slides all the way in undoes that by
+      // itself. One that was tabbed out of sooner did not, and the title stayed
+      // 37px out of place.
+      //
+      // Not `overflow-clip` on the row, which forbids the scroll: a tooltip is
+      // placed by where its button is on focus, and a button still outside the
+      // row put it 63px too far right.
+      onBlur={(e) => {
+        const row = e.currentTarget.parentElement;
+        if (row && !e.currentTarget.contains(e.relatedTarget)) row.scrollLeft = 0;
+      }}
     >
       {needsInput && (
         <span

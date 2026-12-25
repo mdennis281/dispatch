@@ -382,8 +382,7 @@ scenario("keyboard", "Tab through the column", {}, async (rig) => {
       await page.keyboard.press("Tab");
       const at = await page.evaluate(async () => {
         const rail = document.querySelector('[data-shell-piece="rail"]')!;
-        // Let the tray arrive before moving on. The focus scrolls the row sideways to a button
-        // that is still outside it, and the row only comes back if the tray gets all the way in.
+        // Let the tray arrive before asking below whether it is out.
         const sliding = rail.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition);
         await Promise.allSettled(sliding.map((a) => a.finished));
         const el = document.activeElement as HTMLElement;
@@ -419,6 +418,16 @@ scenario("keyboard", "Tab through the column", {}, async (rig) => {
     await page.keyboard.press("Enter");
   });
   await rig.step("and out again", () => page.keyboard.press("Escape"));
+  await rig.step("Tab into a tray and out again before it has slid in", async () => {
+    await rig.row(DELTA).focus();
+    await page.keyboard.press("Tab");
+    await expect(rig.tray(DELTA, "Chat options")).toBeFocused();
+    // Held at the start of the slide, which takes 150 ms: too short to be sure of beating.
+    await page.evaluate(() => document.getAnimations().forEach((a) => a instanceof CSSTransition && a.pause()));
+    await page.keyboard.press("Tab");
+  });
+  rig.note("scrolled sideways by it", await page.evaluate(() =>
+    [...document.querySelectorAll("*")].filter((el) => el.scrollLeft).map((el) => `${el.className} by ${el.scrollLeft}px`)));
 });
 
 scenario("viewer", "somebody who may only look", { auth: fx.VIEWER }, async (rig) => {
