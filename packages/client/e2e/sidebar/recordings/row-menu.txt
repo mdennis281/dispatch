@@ -182,7 +182,7 @@
   toasts:
     Chat ID copiedchat_charlie
 
-## on the clipboard
+## put on the clipboard
   chat_charlie
 
 ## put the note away

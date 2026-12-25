@@ -297,7 +297,7 @@ scenario("row-menu", "what a row's menu does", {}, async (rig) => {
   });
   await rig.step("write a new title", () => rig.choose(CHARLIE, "Regenerate title"));
   await rig.step("copy the id", () => rig.choose(CHARLIE, "Copy chat ID"));
-  rig.note("on the clipboard", await page.evaluate(() => navigator.clipboard.readText()));
+  rig.note("put on the clipboard", await rig.copied());
   // Put away by hand: left to its own timer it would go during whichever step came along.
   await rig.step("put the note away", () => page.locator(TOAST_CLOSE).click());
   await rig.step("pause the chat", () => rig.choose(CHARLIE, "Pause chat"));
@@ -417,6 +417,7 @@ scenario("viewer", "somebody who may only look", { auth: fx.VIEWER }, async (rig
   await rig.step("opened");
   await rig.step("a row's menu", () => rig.useTray(ALPHA, "Chat options"));
   await rig.step("copying is still allowed", () => rig.menu.getByRole("button", { name: "Copy chat ID" }).click());
+  rig.note("put on the clipboard", await rig.copied());
 });
 
 /* ----------------------------------------------------------- on a phone */

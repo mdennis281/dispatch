@@ -129,3 +129,6 @@
     -   - group "Read-only access — you can view, but not change anything." [disabled]:
     -     - button "Kill branch processes (6)" [disabled]
     -     - button "Delete chat" [disabled]
+
+## put on the clipboard
+  chat_alpha

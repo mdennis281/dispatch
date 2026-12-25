@@ -58,6 +58,15 @@ function holdLongIntervals(): void {
   };
 }
 
+/** Keeps what this page copied: the clipboard itself is shared by every scenario running. */
+function keepCopies(): void {
+  const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+  navigator.clipboard.writeText = (text) => {
+    (window as unknown as { __copied: string }).__copied = text;
+    return write(text);
+  };
+}
+
 export class SidebarRig extends RecordingRig {
   protected readonly ownReads = [
     /\/api\/chats\?/,
@@ -89,6 +98,7 @@ export class SidebarRig extends RecordingRig {
     // scrolled, and how far a click scrolls it depends on how long the click had to wait.
     const page = await openPage({ height: 1600, ...opts });
     await page.addInitScript(holdLongIntervals);
+    await page.addInitScript(keepCopies);
     await page.clock.setFixedTime(fx.NOW);
     const rig = new SidebarRig(page, info, scenario, opts);
     await rig.load();
@@ -262,6 +272,11 @@ export class SidebarRig extends RecordingRig {
     this.now += ms;
     await this.page.clock.setFixedTime(this.now);
     await this.page.evaluate((ms) => (window as unknown as { __beat: (ms: number) => void }).__beat(ms), ms);
+  }
+
+  /** The last thing this page put on the clipboard. */
+  copied(): Promise<string | undefined> {
+    return this.page.evaluate(() => (window as unknown as { __copied?: string }).__copied);
   }
 
   /** Point at a row, then press a button in the tray that brings out. */
