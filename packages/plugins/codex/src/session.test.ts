@@ -1,11 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CodexSession, MANAGER_TOOL_TIMEOUT_SEC, isNotSteerable } from "./session.js";
 import {
   ASK_USER_TIMEOUT_CAP_SECONDS,
   WAIT_CAP_SECONDS,
   WATCH_PR_DEFAULT_TIMEOUT_SECONDS,
 } from "@dispatch/shared";
-import type { CodexConnection, RpcFrame, ServerRequest } from "./rpc.js";
+import { CodexConnection, type RpcFrame, type ServerRequest } from "./rpc.js";
 import { isConversationGone, type HarnessEvent, type HarnessSessionSpec } from "@dispatch/shared";
 
 /**
@@ -66,7 +68,7 @@ function fakeConn() {
   };
 }
 
-function makeSession(overrides: Partial<HarnessSessionSpec> = {}) {
+function makeSession(overrides: Partial<HarnessSessionSpec> = {}, conn?: CodexConnection) {
   const fake = fakeConn();
   let n = 0;
   const spec: HarnessSessionSpec = {
@@ -81,7 +83,7 @@ function makeSession(overrides: Partial<HarnessSessionSpec> = {}) {
   let releases = 0;
   const session = new CodexSession({
     spec,
-    conn: fake.conn,
+    conn: conn ?? fake.conn,
     release: () => void releases++,
     genId: () => `id-${++n}`,
   });
@@ -1239,6 +1241,13 @@ describe("CodexSession when its thread cannot be opened", () => {
     session.send({ text: "two" });
     await fake.tick();
     expect(fake.calls.map((c) => c.method)).toEqual(["thread/start"]);
+  });
+
+  it("dies with the reason when there is no codex to start", async () => {
+    const conn = new CodexConnection({ exePath: join(tmpdir(), "no-such-folder", "codex") });
+    const { session } = makeSession({}, conn);
+    session.send({ text: "one" });
+    await expect(take(session, 1)).rejects.toThrow(/could not start: spawn .*codex ENOENT/);
   });
 
   // Codex 0.167's own words, for a thread it has no transcript of.

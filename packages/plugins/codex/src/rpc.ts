@@ -43,11 +43,12 @@ export interface ServerRequest {
 
 /** How the connection spawns its process — injectable so tests never fork. */
 export interface CodexProcess {
-  stdin: { write(chunk: string): void; end(): void };
+  stdin: { write(chunk: string): void; end(): void; on?(event: "error", cb: (err: Error) => void): void };
   stdout: NodeJS.ReadableStream;
   stderr?: NodeJS.ReadableStream;
   kill(): void;
   on(event: "exit", cb: (code: number | null) => void): void;
+  on(event: "error", cb: (err: Error) => void): void;
 }
 
 export interface CodexConnectionOpts {
@@ -118,22 +119,20 @@ export class CodexConnection {
       }) as unknown as ChildProcessWithoutNullStreams as unknown as CodexProcess);
     this.proc = proc;
 
+    // A process that never started is an "error" with no "exit". Unheard, it was an uncaught
+    // exception, and the chat waited out the handshake timeout. A failed kill is one too, but
+    // only `dispose` kills, and by then this is closed.
+    proc.on("error", (err) => {
+      if (!this.closed) this.lost(new Error(`codex app-server could not start: ${err.message}`));
+    });
+    // Writing to a process that is dying is an error on the pipe, and as uncaught. "exit" says why.
+    proc.stdin.on?.("error", () => {});
+
     createInterface({ input: proc.stdout }).on("line", (line) => this.onLine(line));
     if (proc.stderr) {
       createInterface({ input: proc.stderr }).on("line", (l) => this.opts.onStderr?.(l));
     }
-    proc.on("exit", (code) => {
-      this.closed = true;
-      this.exitError = new Error(`codex app-server exited (code ${code ?? "null"})`);
-      // Nothing in flight can ever be answered now — fail them rather than
-      // letting a chat hang on a promise that will never settle.
-      for (const [, p] of this.pending) {
-        p.cancel?.();
-        p.reject(this.exitError);
-      }
-      this.pending.clear();
-      this.events.emit("close", this.exitError);
-    });
+    proc.on("exit", (code) => this.lost(new Error(`codex app-server exited (code ${code ?? "null"})`)));
 
     const initAbort = new AbortController();
     const initTimer = setTimeout(
@@ -160,6 +159,20 @@ export class CodexConnection {
       clearTimeout(initTimer);
     }
     this.notify("initialized", {});
+  }
+
+  /** The process is gone, or never came. */
+  private lost(why: Error): void {
+    this.closed = true;
+    this.exitError = why;
+    // Nothing in flight can ever be answered now — fail them rather than
+    // letting a chat hang on a promise that will never settle.
+    for (const [, p] of this.pending) {
+      p.cancel?.();
+      p.reject(why);
+    }
+    this.pending.clear();
+    this.events.emit("close", why);
   }
 
   private onLine(line: string): void {

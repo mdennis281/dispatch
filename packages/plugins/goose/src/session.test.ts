@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { PassThrough } from "node:stream";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough, Writable } from "node:stream";
 import { AcpConnection, type AcpProcess } from "./rpc.js";
 import { AcpSession, toAcpMcpServers, toSlashCommands, splitPermissionTitle } from "./session.js";
 import { toEnvironmentBlock } from "./options.js";
@@ -23,7 +25,7 @@ class FakeAgent {
   readonly refusals: Record<string, { code?: number; message?: string; data?: unknown }> = {};
   /** The request the process exits on instead of answering. */
   exitsOn?: string;
-  private exit?: (code: number | null) => void;
+  exit?: (code: number | null) => void;
   /** Called for each request the adapter makes; return a result or undefined. */
   onRequest?: (method: string, params: Record<string, unknown>, id: number | string) => unknown;
 
@@ -49,8 +51,8 @@ class FakeAgent {
       kill(): void {
         self.killed = true;
       },
-      on(event: string, cb: (code: number | null) => void): void {
-        if (event === "exit") self.exit = cb;
+      on(event: string, cb: (arg: never) => void): void {
+        if (event === "exit") self.exit = cb as typeof self.exit;
       },
     };
   }
@@ -176,6 +178,27 @@ describe("AcpSession when its session cannot be opened", () => {
     await drain();
     expect(died()?.message).toBe("acp agent exited (code 1)");
     expect(events).toEqual([]);
+  });
+
+  // The real spawn: Node reports this as "error" and never as "exit", which the fake agent cannot show.
+  it("dies with the reason when there is no agent to start", async () => {
+    const conn = new AcpConnection({ exePath: join(tmpdir(), "no-such-folder", "goose"), args: ["acp"] });
+    const session = new AcpSession({ spec: spec(), conn, genId: () => "id" });
+    session.send({ text: "one" });
+    await expect(session.events[Symbol.asyncIterator]().next()).rejects.toThrow(
+      /^acp agent could not start: spawn .*goose ENOENT$/,
+    );
+    expect(conn.isClosed()).toBe(true);
+  });
+
+  it("dies with how the agent ended when it started and died before it read a word", async () => {
+    const agent = new FakeAgent();
+    const stdin = new Writable({ write: (_chunk, _enc, done) => done(new Error("write EPIPE")) });
+    const conn = new AcpConnection({ exePath: "goose", args: [], spawnProcess: () => ({ ...agent.proc, stdin }) });
+    const session = new AcpSession({ spec: spec(), conn, genId: () => "id" });
+    session.send({ text: "one" });
+    setTimeout(() => agent.exit?.(3), 5);
+    await expect(session.events[Symbol.asyncIterator]().next()).rejects.toThrow("acp agent exited (code 3)");
   });
 
   // goose 1.51.0's own words, for a session it has no transcript of.
