@@ -10,7 +10,8 @@ import type {
   TerminalBackendInfo,
   TerminalPortForward,
 } from "@dispatch/shared";
-import { get, post, del, qs } from "./http.js";
+import { RunnerInstanceSchema, RunnerLogLineSchema, TerminalInfoSchema } from "@dispatch/shared";
+import { get, post, del, qs, route } from "./http.js";
 
 /** An OS process LISTENING on a project's port (mirrors server ProjectProcess). */
 export interface ProjectProcess {
@@ -44,6 +45,7 @@ export interface KillResult {
 
 /* runners */
 export const runners = {
+  // Unchecked for its cost: see check.ts.
   list: () => get<RunnerInstance[]>("/api/runners"),
   start: (body: {
     subAppId: string;
@@ -51,9 +53,9 @@ export const runners = {
     branch?: string;
     projectId?: string;
     chatId?: string;
-  }) => post<RunnerInstance>("/api/runners", body),
+  }) => post<RunnerInstance>("/api/runners", body, RunnerInstanceSchema),
   stop: (id: string) => del<void>(`/api/runners/${id}`),
-  logs: (id: string) => get<RunnerLogLine[]>(`/api/runners/${id}/logs`),
+  logs: (id: string) => get<RunnerLogLine[]>(route`/api/runners/${id}/logs`, RunnerLogLineSchema.array()),
 };
 
 /* OS-level process inspector — what's actually holding a project's ports */
@@ -73,6 +75,7 @@ export const terminals = {
    * list, so what the Workspace view shows and what an agent sees agree.
    */
   list: (query: Partial<RegistryQuery> = {}) =>
+    // Unchecked for its cost: see check.ts.
     get<TerminalInfo[]>(`/api/terminals${qs({ ...query })}`),
   output: (
     id: string,
@@ -83,7 +86,7 @@ export const terminals = {
     ),
   /** Open an empty shell (cwd = the chat's worktree, else the project checkout). */
   create: (chatId: string, name: string) =>
-    post<TerminalInfo>("/api/terminals", { chatId, name }),
+    post<TerminalInfo>("/api/terminals", { chatId, name }, TerminalInfoSchema),
   /**
    * Run one command. The promise settles when the command does — which for a
    * build is minutes — so callers drive their spinner off the terminal's own

@@ -4,7 +4,8 @@
  *
  * Three sources: the browser's `error` and `unhandledrejection` events, and the React
  * boundaries (components/ErrorBoundary.tsx), whose catch keeps an error from ever
- * reaching the first two.
+ * reaching the first two. A fourth is not a failure yet: a response that does not
+ * match its schema (api/check.ts).
  *
  * What it must not do is make things worse. A component that throws on every render
  * reports as fast as it can draw, so one failure is sent once per
@@ -71,7 +72,8 @@ export interface ReporterDeps {
   later?: (fn: () => void) => void;
 }
 
-export type Capture = (kind: Report["kind"], reason: unknown, caught?: Caught) => void;
+/** False when the budget is spent, so nothing about this failure was kept. */
+export type Capture = (kind: Report["kind"], reason: unknown, caught?: Caught) => boolean;
 
 export function createReporter({ context, send, now = Date.now, later = (fn) => setTimeout(fn, 0) }: ReporterDeps): Capture {
   const seen = new Map<string, { at: number; repeats: number }>();
@@ -82,7 +84,7 @@ export function createReporter({ context, send, now = Date.now, later = (fn) => 
   return (kind, reason, caught) => {
     try {
       const what = describe(reason);
-      if (isNoise(what)) return;
+      if (isNoise(what)) return true;
       // The whole stack: every failed request is thrown by the same helper, so by its
       // first line one 500 stood for all of them, and their ids were lost.
       const key = [what.name, what.status, what.message, what.stack].join("|");
@@ -95,16 +97,16 @@ export function createReporter({ context, send, now = Date.now, later = (fn) => 
         if (twin) {
           Object.assign(twin[1], { kind, ...caught });
           seen.set(key, seen.get(twin[0]) ?? { at, repeats: 0 });
-          return;
+          return true;
         }
       }
       const before = seen.get(key);
       if (before && at - before.at < REPEAT_WINDOW_MS) {
         before.repeats++;
-        return;
+        return true;
       }
       recent = recent.filter((t) => at - t < 60_000);
-      if (total >= PER_PAGE || recent.length >= PER_MINUTE) return;
+      if (total >= PER_PAGE || recent.length >= PER_MINUTE) return false;
       total++;
       recent.push(at);
       seen.set(key, { at, repeats: 0 });
@@ -123,8 +125,10 @@ export function createReporter({ context, send, now = Date.now, later = (fn) => 
         waiting.delete(key);
         send({ ...report, componentStack: report.componentStack?.slice(0, CLIENT_ERROR_LIMITS.componentStack) });
       });
+      return true;
     } catch {
       /* the failure is already on the screen or in the console; a second one helps nobody */
+      return true;
     }
   };
 }
@@ -132,10 +136,21 @@ export function createReporter({ context, send, now = Date.now, later = (fn) => 
 /* --------------------------------------------------------------- the page's */
 
 let capture: Capture | null = null;
+/**
+ * Mismatched responses have a budget of their own. They come several at a time, when
+ * a page loads, and out of one budget they would use up the report of the crash they
+ * are about to cause.
+ */
+let captureResponse: Capture | null = null;
 
 /** For the error boundaries. Does nothing in a page that never installed reporting. */
 export function reportRenderError(error: unknown, caught: Caught): void {
   capture?.("render", error, caught);
+}
+
+/** For api/check.ts. False when it was not kept and is worth trying again. */
+export function reportUnexpectedResponse(message: string): boolean {
+  return captureResponse?.("response", { name: "UnexpectedResponse", message }) ?? true;
 }
 
 function maySend(): boolean {
@@ -156,13 +171,12 @@ export function installClientErrorReporting(context: PageContext): void {
       // The server is unreachable, which the connection banner already says.
     });
   };
-  capture = createReporter({
-    context,
-    send: (report) => {
-      if (maySend()) post(report);
-      else if (held.length < MAX_HELD) held.push(report);
-    },
-  });
+  const send = (report: Report): void => {
+    if (maySend()) post(report);
+    else if (held.length < MAX_HELD) held.push(report);
+  };
+  capture = createReporter({ context, send });
+  captureResponse = createReporter({ context, send });
   useAuth.subscribe(() => {
     if (held.length && maySend()) held.splice(0).forEach(post);
   });

@@ -16,7 +16,13 @@ import type {
   ShellTranscriptFilter,
   IssueConfig,
 } from "@dispatch/shared";
-import { BASE, get, post, put, del } from "./http.js";
+import {
+  ProjectConfigResultSchema,
+  ProjectSchema,
+  SchedulesResponseSchema,
+  WorktreeInfoSchema,
+} from "@dispatch/shared";
+import { BASE, get, post, put, del, route } from "./http.js";
 
 /**
  * The project layer of every layered setting, as ONE patch to the manifest:
@@ -39,30 +45,30 @@ export interface ProjectDefaultsPatch {
 
 /* projects */
 export const projects = {
-  list: () => get<Project[]>("/api/projects"),
-  get: (id: string) => get<Project>(`/api/projects/${id}`),
+  list: () => get<Project[]>("/api/projects", ProjectSchema.array()),
+  get: (id: string) => get<Project>(route`/api/projects/${id}`, ProjectSchema),
   /**
    * Create a project. `initRepo` additionally creates the directory and
    * `git init`s it — for the case where the human is STARTING a project
    * rather than adopting one. Ignored when the path already exists.
    */
   create: (body: Partial<Project> & { initRepo?: boolean }) =>
-    post<Project>("/api/projects", body),
+    post<Project>("/api/projects", body, ProjectSchema),
   update: (id: string, body: Partial<Project>) =>
-    put<Project>(`/api/projects/${id}`, body),
+    put<Project>(route`/api/projects/${id}`, body, ProjectSchema),
   remove: (id: string) => del<void>(`/api/projects/${id}`),
   worktrees: (id: string) =>
-    get<WorktreeInfo[]>(`/api/projects/${id}/worktrees`),
+    get<WorktreeInfo[]>(route`/api/projects/${id}/worktrees`, WorktreeInfoSchema.array()),
 };
 
 /* self-contained project config (the repo's `.dispatch/`, or the external one) */
 export const projectConfig = {
   /** The loaded config + errors (cached load, or a fresh one). */
   get: (projectId: string) =>
-    get<ProjectConfigResult>(`/api/projects/${projectId}/config`),
+    get<ProjectConfigResult>(route`/api/projects/${projectId}/config`, ProjectConfigResultSchema),
   /** Re-read the config dir from disk (sync store + broadcast). */
   reload: (projectId: string) =>
-    post<ProjectConfigResult>(`/api/projects/${projectId}/config/reload`),
+    post<ProjectConfigResult>(route`/api/projects/${projectId}/config/reload`, undefined, ProjectConfigResultSchema),
   /**
    * Save the workflow block. The server routes it to `project.yaml` when the
    * repo has one (else the `.data` record) and reports which, so the UI can
@@ -115,7 +121,9 @@ export const projectConfig = {
   /** Delete one config file/dir (path relative to the config dir), then reload. */
   deleteItem: (projectId: string, rel: string) =>
     del<ProjectConfigResult>(
-      `/api/projects/${projectId}/config/item?rel=${encodeURIComponent(rel)}`,
+      route`/api/projects/${projectId}/config/item?rel=${encodeURIComponent(rel)}`,
+      undefined,
+      ProjectConfigResultSchema,
     ),
   /**
    * Move the config dir between the repo and the install's own config root,
@@ -144,16 +152,19 @@ export const projectConfig = {
 /** Scheduled chats (see routes/schedules.ts). Every write returns the fresh list. */
 export const schedules = {
   list: (projectId: string) =>
-    get<SchedulesResponse>(`/api/projects/${encodeURIComponent(projectId)}/schedules`),
+    get<SchedulesResponse>(route`/api/projects/${encodeURIComponent(projectId)}/schedules`, SchedulesResponseSchema),
   /** Create or overwrite `.dispatch/schedules/<id>.md`. The id comes from the path, not the body. */
   save: (projectId: string, input: ScheduleInput) =>
     put<SchedulesResponse>(
-      `/api/projects/${encodeURIComponent(projectId)}/schedules/${encodeURIComponent(input.id)}`,
+      route`/api/projects/${encodeURIComponent(projectId)}/schedules/${encodeURIComponent(input.id)}`,
       input,
+      SchedulesResponseSchema,
     ),
   remove: (projectId: string, scheduleId: string) =>
     del<SchedulesResponse>(
-      `/api/projects/${encodeURIComponent(projectId)}/schedules/${encodeURIComponent(scheduleId)}`,
+      route`/api/projects/${encodeURIComponent(projectId)}/schedules/${encodeURIComponent(scheduleId)}`,
+      undefined,
+      SchedulesResponseSchema,
     ),
   /** Start a run now, regardless of cadence or which instance this is. */
   run: (projectId: string, scheduleId: string) =>

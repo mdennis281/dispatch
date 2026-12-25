@@ -13,6 +13,8 @@
  * HOW MUCH: see {@link ReportBudget}. A component that throws on every render reports as
  * fast as it can draw, and the log's rotation would let it push out the lines that say
  * why. The browser holds itself to less than this; the limit here is for one that does not.
+ * Responses of an unexpected shape are counted apart from failures, as in the browser: a
+ * page load sends several at once, and they must not cost the crash one of them causes.
  */
 import type { FastifyInstance } from "fastify";
 import { CLIENT_ERROR_MAX_BYTES, CLIENT_ERROR_PATH, ClientErrorReportSchema } from "@dispatch/shared";
@@ -24,7 +26,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 export const REPORTS_PER_MINUTE = 10;
 export const REPORTS_PER_HOUR = 60;
-/** All people together. A record is about 3 KB at most, so this is well under 1 MB an hour. */
+/** All people together, per budget. A record is about 3 KB at most, so the two are near 1 MB an hour. */
 export const REPORTS_PER_HOUR_IN_ALL = 200;
 
 /** How many reports each person, and everybody together, may still have written down. */
@@ -54,11 +56,12 @@ export class ReportBudget {
 }
 
 export function registerClientErrorRoutes(app: FastifyInstance): void {
-  const budget = new ReportBudget();
+  const failures = new ReportBudget();
+  const responses = new ReportBudget();
   app.post(CLIENT_ERROR_PATH, { bodyLimit: CLIENT_ERROR_MAX_BYTES }, async (req, reply) => {
     const report = parseBody(req, ClientErrorReportSchema);
     const person = req.authIdentity?.kind === "user" ? req.authIdentity.user.id : "local";
-    const { ok, dropped } = budget.admit(person, Date.now());
+    const { ok, dropped } = (report.kind === "response" ? responses : failures).admit(person, Date.now());
     if (ok) {
       recordClientError(report, {
         role: requestRole(req.authIdentity),

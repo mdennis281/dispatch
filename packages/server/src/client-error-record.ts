@@ -146,6 +146,7 @@ const TITLES = {
   error: "uncaught error",
   unhandledrejection: "unhandled rejection",
   render: "render failed",
+  response: "unexpected response",
 } as const;
 
 export function recordClientError(report: ClientErrorReport, about: LogFields): void {
@@ -156,9 +157,10 @@ export function recordClientError(report: ClientErrorReport, about: LogFields): 
   const message = failedRequest ? `HTTP ${report.status ?? "error"}` : scrubMessage(name, report.message);
   const stack = framesFrom(report.stack).map((f) => `\n    at ${f}`).join("");
   const components = framesFrom(report.componentStack).slice(0, MAX_COMPONENTS);
-  // A rejection nobody handled often costs the person nothing. The other two are a
-  // broken screen or a click that did nothing.
-  log.log(report.kind === "unhandledrejection" ? "warn" : "error", TITLES[report.kind], {
+  // A rejection nobody handled often costs the person nothing, and a response of another
+  // shape may not either. The other two are a broken screen or a click that did nothing.
+  const costly = report.kind === "error" || report.kind === "render";
+  log.log(costly ? "error" : "warn", TITLES[report.kind], {
     err: { name, message, stack: `${message}${stack}` },
     build: report.build,
     view: report.view,

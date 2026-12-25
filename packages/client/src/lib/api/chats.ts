@@ -16,9 +16,19 @@ import type {
   ChatSearchFrame,
   BrowserPreviewStatus,
 } from "@dispatch/shared";
+import {
+  ArtifactMetaSchema,
+  BrowserPreviewStatusSchema,
+  ChatMessageSchema,
+  ChatSchema,
+  CheckpointSchema,
+  ImageRefSchema,
+  SlashCommandCatalogSchema,
+  WorkflowExemptionSchema,
+} from "@dispatch/shared";
 import { sessionFetch } from "../../stores/auth.js";
 import { failureOf } from "../apiError.js";
-import { BASE, request, get, stream, post, put, del, qs } from "./http.js";
+import { BASE, request, get, stream, post, put, del, qs, route } from "./http.js";
 
 /** The pins on a chat that `null` un-sets — see `api.chats.update`. */
 export type ChatTriState =
@@ -81,6 +91,7 @@ export const chats = {
    * sidebar's "show older" does — and is the only way to get the whole set.
    */
   list: (projectId?: string, opts?: { all?: boolean }) =>
+    // Unchecked for its cost: see check.ts.
     get<Chat[]>(`/api/chats${qs({ projectId, all: opts?.all ? 1 : undefined })}`),
   /**
    * How many chats each project HAS, against the cap that is loading them.
@@ -96,15 +107,15 @@ export const chats = {
    */
   search: (q: string, onFrame: (frame: ChatSearchFrame) => void, signal?: AbortSignal) =>
     stream<ChatSearchFrame>(`/api/chats/search${qs({ q })}`, onFrame, signal),
-  get: (id: string) => get<Chat>(`/api/chats/${id}`),
+  get: (id: string) => get<Chat>(route`/api/chats/${id}`, ChatSchema),
   create: (body: { projectId: string; title?: string; modeId?: string; agentId?: string }) =>
-    post<Chat>("/api/chats", body),
+    post<Chat>("/api/chats", body, ChatSchema),
   /**
    * Merge metadata onto a chat. Every tri-state field — the pins that inherit
    * project → app when absent — takes `null` to CLEAR the pin; JSON has no
    * `undefined`, so absence alone can only mean "leave it".
    */
-  update: (id: string, body: ChatPatch) => put<Chat>(`/api/chats/${id}`, body),
+  update: (id: string, body: ChatPatch) => put<Chat>(route`/api/chats/${id}`, body, ChatSchema),
   remove: (id: string) => del<void>(`/api/chats/${id}`),
   /**
    * Every image in the chat, in transcript order.
@@ -120,8 +131,11 @@ export const chats = {
    * The browser live preview probe — which bundled browser servers have a
    * browser up for this chat, and their pages. See shared/browser-preview.ts.
    */
-  browser: (id: string) => get<BrowserPreviewStatus>(`/api/chats/${encodeURIComponent(id)}/browser`),
-  artifacts: (id: string) => get<ArtifactMeta[]>(`/api/chats/${id}/artifacts`),
+  browser: (id: string) => get<BrowserPreviewStatus>(
+    route`/api/chats/${encodeURIComponent(id)}/browser`,
+    BrowserPreviewStatusSchema,
+  ),
+  artifacts: (id: string) => get<ArtifactMeta[]>(route`/api/chats/${id}/artifacts`, ArtifactMetaSchema.array()),
   /**
    * One version of an artifact (default: the newest). Content comes back as
    * JSON on purpose — it is rendered into a sandboxed `srcdoc`, never loaded
@@ -198,16 +212,18 @@ export const chats = {
     opts?: { limit?: number; afterId?: string; beforeId?: string },
   ) =>
     get<ChatMessage[]>(
-      `/api/chats/${id}/messages${qs({
+      route`/api/chats/${id}/messages${qs({
         limit: opts?.limit,
         afterId: opts?.afterId,
         beforeId: opts?.beforeId,
       })}`,
+      ChatMessageSchema.array(),
     ),
   /** Verbatim rows by id — the full payload behind a clipped (lean) row. */
   messagesFull: (id: string, ids: string[]) =>
     get<ChatMessage[]>(
-      `/api/chats/${id}/messages/full${qs({ ids: ids.join(",") })}`,
+      route`/api/chats/${id}/messages/full${qs({ ids: ids.join(",") })}`,
+      ChatMessageSchema.array(),
     ),
   /**
    * OS processes held per chat — its runtime subprocess, every MCP server
@@ -225,18 +241,21 @@ export const chats = {
    */
   killProcesses: (chatIds: string[]) =>
     post<{ chatIds: string[]; freed: number }>("/api/chats/processes/kill", { chatIds }),
-  checkpoints: (id: string) => get<Checkpoint[]>(`/api/chats/${id}/checkpoints`),
+  checkpoints: (id: string) => get<Checkpoint[]>(route`/api/chats/${id}/checkpoints`, CheckpointSchema.array()),
   /**
    * Human-approved guard lifts live on this chat's session. Live-session
    * state, so a chat that isn't running answers `[]` — there is nowhere for an
    * exemption to persist, by design.
    */
-  exemptions: (id: string) => get<WorkflowExemption[]>(`/api/chats/${id}/exemptions`),
+  exemptions: (id: string) => get<WorkflowExemption[]>(
+    route`/api/chats/${id}/exemptions`,
+    WorkflowExemptionSchema.array(),
+  ),
   /** Revoke one (the header chip's action). 404 when it's already gone. */
   revokeExemption: (id: string, exemptionId: string) =>
     del<void>(`/api/chats/${id}/exemptions/${exemptionId}`),
   /** Cancel the auto-resume scheduled after a usage limit (409 if none). */
-  cancelResume: (id: string) => post<Chat>(`/api/chats/${id}/resume/cancel`),
+  cancelResume: (id: string) => post<Chat>(route`/api/chats/${id}/resume/cancel`, undefined, ChatSchema),
   /** Newest session start that recorded its sent context (lean), or null. */
   sentContext: (id: string) =>
     get<{ row: ChatMessage | null }>(`/api/chats/${id}/sent-context`),
@@ -245,7 +264,7 @@ export const chats = {
     get<{ usage: ContextUsage | null }>(`/api/chats/${id}/context-usage`),
   /** Upload a pasted/dropped image; returns an ImageRef usable in send-message. */
   uploadAsset: (id: string, body: UploadAssetBody) =>
-    post<ImageRef>(`/api/chats/${id}/assets`, body),
+    post<ImageRef>(route`/api/chats/${id}/assets`, body, ImageRefSchema),
 };
 
 /**
@@ -254,4 +273,4 @@ export const chats = {
  * directory — see `routes/commands.ts`.
  */
 export const commands = (chatId: string) =>
-  get<SlashCommandCatalog>(`/api/chats/${chatId}/commands`);
+  get<SlashCommandCatalog>(route`/api/chats/${chatId}/commands`, SlashCommandCatalogSchema);

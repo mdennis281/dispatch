@@ -8,12 +8,18 @@ import type {
   WebhookSubscriptionInput,
   WebhookSubscriptionPublic,
 } from "@dispatch/shared";
-import { get, post, put, del, qs } from "./http.js";
+import {
+  AttentionItemSchema,
+  PermissionRequestSchema,
+  WebhookDeliverySchema,
+  WebhookSubscriptionSchema,
+} from "@dispatch/shared";
+import { get, post, put, del, qs, route } from "./http.js";
 
 /* attention queue snapshot */
 export const attention = {
   list: (chatId?: string) =>
-    get<AttentionItem[]>(`/api/attention${qs({ chatId })}`),
+    get<AttentionItem[]>(`/api/attention${qs({ chatId })}`, AttentionItemSchema.array()),
   /**
    * Dismiss outstanding items. `kinds` omitted clears only the retrospective
    * ones (idle / done / review) — a permission or question is a blocked agent,
@@ -33,25 +39,38 @@ export const attention = {
         ),
   /** Open permission/question requests to re-materialize inline cards on (re)connect. */
   pendingPermissions: () =>
-    get<PermissionRequest[]>("/api/attention/permissions"),
+    get<PermissionRequest[]>("/api/attention/permissions", PermissionRequestSchema.array()),
 };
 
 /** Outbound webhook subscriptions — Settings → Integrations. See routes/webhooks.ts. */
 export const webhooks = {
   list: () => get<WebhookSubscriptionPublic[]>("/api/webhooks"),
   /** The one response that carries the secret: show it, then forget it. */
-  create: (body: WebhookSubscriptionInput) => post<WebhookSubscription>("/api/webhooks", body),
+  create: (body: WebhookSubscriptionInput) => post<WebhookSubscription>(
+    "/api/webhooks",
+    body,
+    WebhookSubscriptionSchema,
+  ),
   /** Partial. A `secret` in the body rotates it and comes back in the response. */
   update: (id: string, body: Partial<WebhookSubscriptionInput>) =>
     put<WebhookSubscriptionPublic & { secret?: string }>(`/api/webhooks/${encodeURIComponent(id)}`, body),
   remove: (id: string) => del<void>(`/api/webhooks/${encodeURIComponent(id)}`),
   /** Fires a synthetic delivery and returns it after the first attempt. */
-  test: (id: string) => post<WebhookDelivery>(`/api/webhooks/${encodeURIComponent(id)}/test`),
+  test: (id: string) => post<WebhookDelivery>(
+    route`/api/webhooks/${encodeURIComponent(id)}/test`,
+    undefined,
+    WebhookDeliverySchema,
+  ),
   deliveries: (id: string, limit = 50) =>
-    get<WebhookDelivery[]>(`/api/webhooks/${encodeURIComponent(id)}/deliveries?limit=${limit}`),
+    get<WebhookDelivery[]>(
+      route`/api/webhooks/${encodeURIComponent(id)}/deliveries?limit=${limit}`,
+      WebhookDeliverySchema.array(),
+    ),
   redeliver: (id: string, deliveryId: string) =>
     post<WebhookDelivery>(
-      `/api/webhooks/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(deliveryId)}/redeliver`,
+      route`/api/webhooks/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(deliveryId)}/redeliver`,
+      undefined,
+      WebhookDeliverySchema,
     ),
 };
 

@@ -6,6 +6,11 @@ import type {
   PauseState,
   UpdateChannel,
 } from "@dispatch/shared";
+import {
+  RestartResumeStatusSchema,
+  SchedulerSnapshotSchema,
+  UpdateStatusSchema,
+} from "@dispatch/shared";
 import { get, post, put } from "./http.js";
 
 /* stop the whole app (see routes/shutdown.ts) */
@@ -20,12 +25,12 @@ export const restart = {
 
 /* in-app release updates (see routes/update.ts) */
 export const update = {
-  get: () => get<UpdateStatus>("/api/update"),
+  get: () => get<UpdateStatus>("/api/update", UpdateStatusSchema),
   /** Force a fresh GitHub check now (the "Check now" link). */
-  check: () => post<UpdateStatus>("/api/update/check"),
+  check: () => post<UpdateStatus>("/api/update/check", undefined, UpdateStatusSchema),
   /** Subscribe to a channel. Answers with the new channel's head already resolved. */
   setChannel: (channel: UpdateChannel) =>
-    put<UpdateStatus>("/api/update/channel", { channel }),
+    put<UpdateStatus>("/api/update/channel", { channel }, UpdateStatusSchema),
   /**
    * Launch the installer. The server goes down moments after this answers.
    * `tag` names the channel head explicitly, which is the only way to ask for
@@ -43,7 +48,7 @@ export const update = {
 
 /* the global pause — see server/src/services/pause.ts */
 export const scheduler = {
-  get: () => get<SchedulerSnapshot>("/api/scheduler"),
+  get: () => get<SchedulerSnapshot>("/api/scheduler", SchedulerSnapshotSchema),
   pause: () => post<{ paused: PauseState }>("/api/pause"),
   kill: () => post<{ chatIds: string[] }>("/api/pause/kill"),
   resume: () => post<{ notified: string[] }>("/api/pause/resume"),
@@ -61,7 +66,7 @@ export const scheduler = {
 
 /* what the last (deliberate) restart did to chats that were mid-turn */
 export const restartResume = {
-  get: () => get<RestartResumeStatus | null>("/api/restart-resume"),
+  get: () => get<RestartResumeStatus | null>("/api/restart-resume", RestartResumeStatusSchema.nullable()),
   /** The undo: interrupt every turn the server continued on its own. */
   stop: () => post<{ stopped: string[] }>("/api/restart-resume/stop"),
   dismiss: () => post<{ ok: boolean }>("/api/restart-resume/dismiss"),

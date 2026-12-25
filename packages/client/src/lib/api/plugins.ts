@@ -17,36 +17,59 @@ import type {
   McpCatalog,
   McpEnablementScope,
 } from "@dispatch/shared";
-import { get, post, put, patch, del, qs } from "./http.js";
+import {
+  PluginCatalogSchema,
+  PluginCatalogsStatusSchema,
+  PluginInfoSchema,
+  PluginInspectionSchema,
+  PluginUninstallPreviewSchema,
+  PluginUninstallResultSchema,
+  PluginUpdateCheckSchema,
+  PluginUpdateResultSchema,
+  PluginUpdateStatusSchema,
+} from "@dispatch/shared";
+import { get, post, put, patch, del, qs, route } from "./http.js";
 
 /* plugins — Settings → Plugins. Targeted patches; never a settings-draft write. */
 export const plugins = {
-  list: () => get<PluginInfo[]>("/api/plugins"),
+  list: () => get<PluginInfo[]>("/api/plugins", PluginInfoSchema.array()),
   /** Which instance this is, the one `ctx.instance` describes. */
   instance: () => get<PluginInstance>("/api/plugins/instance"),
   setEnabled: (id: string, enabled: boolean) =>
-    put<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled }),
+    put<PluginInfo>(route`/api/plugins/${encodeURIComponent(id)}/enabled`, { enabled }, PluginInfoSchema),
   setSettings: (id: string, settings: Record<string, unknown>) =>
-    put<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/settings`, { settings }),
+    put<PluginInfo>(route`/api/plugins/${encodeURIComponent(id)}/settings`, { settings }, PluginInfoSchema),
   /**
    * Merge-patch: only these keys move; `null` (or `undefined`, which JSON
    * cannot carry, so it is sent as `null`) removes one. What the form saves
    * with, so a key the plugin wrote while the form was open survives.
    */
   patchSettings: (id: string, changes: Record<string, unknown>) =>
-    patch<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/settings`, {
+    patch<PluginInfo>(route`/api/plugins/${encodeURIComponent(id)}/settings`, {
       patch: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v === undefined ? null : v])),
-    }),
+    }, PluginInfoSchema),
   /** Open the plugin's directory in the file manager of the machine Dispatch runs on. */
   reveal: (id: string) => post<{ ok: boolean; dir: string }>(`/api/plugins/${encodeURIComponent(id)}/reveal`),
-  retryCleanups: (id: string) => post<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/cleanups/retry`),
-  discardCleanups: (id: string) => del<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/cleanups`),
+  retryCleanups: (id: string) => post<PluginInfo>(
+    route`/api/plugins/${encodeURIComponent(id)}/cleanups/retry`,
+    undefined,
+    PluginInfoSchema,
+  ),
+  discardCleanups: (id: string) => del<PluginInfo>(
+    route`/api/plugins/${encodeURIComponent(id)}/cleanups`,
+    undefined,
+    PluginInfoSchema,
+  ),
   /** Start the host-run OAuth round trip for one of the plugin's declared clients; navigate to the URL. */
   oauthConnect: (id: string, name: string) =>
     post<PluginOAuthConnectResult>(`/api/plugins/${encodeURIComponent(id)}/oauth/${encodeURIComponent(name)}/connect`),
   /** Forget the stored tokens for one client. Returns the refreshed row. */
   oauthDisconnect: (id: string, name: string) =>
-    del<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/oauth/${encodeURIComponent(name)}`),
+    del<PluginInfo>(
+      route`/api/plugins/${encodeURIComponent(id)}/oauth/${encodeURIComponent(name)}`,
+      undefined,
+      PluginInfoSchema,
+    ),
   /** Read a plugin at a git URL — manifest, README, static scan — without running any of it. Owner only. */
   /** Or, when the URL holds several plugins, a collection report with one full report per plugin. */
   inspect: (url: string) => post<PluginInspectResult>("/api/plugins/inspect", { url }),
@@ -65,23 +88,38 @@ export const plugins = {
       ...(allowBreaking ? { allowBreaking: true } : {}),
     }),
   /** Resolve the recorded source against its remote; when newer, the target's report and its diff. Owner only. */
-  checkUpdate: (id: string) => post<PluginUpdateCheck>(`/api/plugins/${encodeURIComponent(id)}/check-update`),
+  checkUpdate: (id: string) => post<PluginUpdateCheck>(
+    route`/api/plugins/${encodeURIComponent(id)}/check-update`,
+    undefined,
+    PluginUpdateCheckSchema,
+  ),
   /**
    * Install the target `checkUpdate` showed. Refused (409) if the ref moved since, or if it breaks
    * an installed plugin using it and `allowBreaking` (the typed confirmation) is not set. Owner only.
    */
   update: (id: string, sha: string, allowBreaking = false) =>
-    post<PluginUpdateResult>(`/api/plugins/${encodeURIComponent(id)}/update`, { sha, ...(allowBreaking ? { allowBreaking: true } : {}) }),
+    post<PluginUpdateResult>(
+      route`/api/plugins/${encodeURIComponent(id)}/update`,
+      { sha, ...(allowBreaking ? { allowBreaking: true } : {}) },
+      PluginUpdateResultSchema,
+    ),
   /** What the background update check does with this plugin: off, notify, or auto (safe updates only). Owner only. */
   setAutoUpdate: (id: string, policy: PluginAutoUpdate) =>
-    put<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/auto-update`, { policy }),
+    put<PluginInfo>(route`/api/plugins/${encodeURIComponent(id)}/auto-update`, { policy }, PluginInfoSchema),
   /** The background check's latest answers and what it auto-installed since boot. Owner only. */
-  updates: () => get<PluginUpdateStatus>("/api/plugins/updates"),
+  updates: () => get<PluginUpdateStatus>("/api/plugins/updates", PluginUpdateStatusSchema),
   /** Exactly what Uninstall would remove — for the confirm dialog. Owner only. */
-  uninstallPreview: (id: string) => get<PluginUninstallPreview>(`/api/plugins/${encodeURIComponent(id)}/uninstall`),
+  uninstallPreview: (id: string) => get<PluginUninstallPreview>(
+    route`/api/plugins/${encodeURIComponent(id)}/uninstall`,
+    PluginUninstallPreviewSchema,
+  ),
   /** Remove it; `purge` also deletes its settings, kv, secrets and OAuth tokens. Owner only. */
   uninstall: (id: string, purge: boolean) =>
-    post<PluginUninstallResult>(`/api/plugins/${encodeURIComponent(id)}/uninstall`, { purge }),
+    post<PluginUninstallResult>(
+      route`/api/plugins/${encodeURIComponent(id)}/uninstall`,
+      { purge },
+      PluginUninstallResultSchema,
+    ),
 };
 
 /*
@@ -90,18 +128,29 @@ export const plugins = {
  * Owner only.
  */
 export const pluginCatalogs = {
-  list: () => get<PluginCatalogsStatus>("/api/plugin-catalogs"),
+  list: () => get<PluginCatalogsStatus>("/api/plugin-catalogs", PluginCatalogsStatusSchema),
   /** Refused unless the URL holds at least one plugin — the server reads it before saving. */
   add: (url: string, label?: string) =>
-    post<PluginCatalog>("/api/plugin-catalogs", { url, ...(label ? { label } : {}) }),
+    post<PluginCatalog>("/api/plugin-catalogs", { url, ...(label ? { label } : {}) }, PluginCatalogSchema),
   remove: (id: string) => del<{ ok: boolean }>(`/api/plugin-catalogs/${encodeURIComponent(id)}`),
   setEnabled: (id: string, enabled: boolean) =>
-    put<PluginCatalog>(`/api/plugin-catalogs/${encodeURIComponent(id)}/enabled`, { enabled }),
-  refresh: (id: string) => post<PluginCatalog>(`/api/plugin-catalogs/${encodeURIComponent(id)}/refresh`),
-  refreshAll: () => post<PluginCatalogsStatus>("/api/plugin-catalogs/refresh"),
+    put<PluginCatalog>(
+      route`/api/plugin-catalogs/${encodeURIComponent(id)}/enabled`,
+      { enabled },
+      PluginCatalogSchema,
+    ),
+  refresh: (id: string) => post<PluginCatalog>(
+    route`/api/plugin-catalogs/${encodeURIComponent(id)}/refresh`,
+    undefined,
+    PluginCatalogSchema,
+  ),
+  refreshAll: () => post<PluginCatalogsStatus>("/api/plugin-catalogs/refresh", undefined, PluginCatalogsStatusSchema),
   /** One listed plugin's full report — what Install installs, with its installed state as of now. */
   plugin: (id: string, subdir: string) =>
-    get<PluginInspection>(`/api/plugin-catalogs/${encodeURIComponent(id)}/plugin?subdir=${encodeURIComponent(subdir)}`),
+    get<PluginInspection>(
+      route`/api/plugin-catalogs/${encodeURIComponent(id)}/plugin?subdir=${encodeURIComponent(subdir)}`,
+      PluginInspectionSchema,
+    ),
 };
 
 /* MCP catalog — every tool endpoint (custom manager + external) per project */

@@ -157,6 +157,13 @@ describe("recordClientError", () => {
     expect(JSON.stringify(line)).not.toContain("milk");
   });
 
+  it("keeps the endpoint and the fields of a response that was not the expected shape, as a warning", () => {
+    const message = "GET /api/chats/:/messages [].ts: invalid_type, [].parts[].kind: invalid_value, and 2 more";
+    expect(record({ kind: "response", name: "UnexpectedResponse", message, view: "chat" })).toMatchObject({
+      level: "warn", scope: "client", msg: "unexpected response", err: { name: "UnexpectedResponse", message }, view: "chat",
+    });
+  });
+
   it("drops what claims to be an id and is not, instead of refusing the report", () => {
     const line = record({ kind: "error", name: "buy milk", chatId: "buy milk", view: "buy milk", build: 7e99.toString().repeat(40), requestId: "a b", status: 7 });
     expect(line).not.toHaveProperty("chatId");

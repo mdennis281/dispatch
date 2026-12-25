@@ -73,6 +73,19 @@ describe("POST /api/client-errors", () => {
     expect(logs.records.filter((r) => r.scope === "http")).toHaveLength(0);
   });
 
+  // Two tabs that load after a server change can send this many between them, and the
+  // crash one of the changes causes comes right after.
+  it("still writes a crash when responses of another shape have used up their own number", async () => {
+    const instance = await app();
+    const logs = captureLogs({ level: "debug" });
+    const response = { kind: "response", name: "UnexpectedResponse", message: "GET /api/projects [].id: invalid_type" };
+    for (let i = 0; i < REPORTS_PER_MINUTE + 5; i++) await post(instance, response);
+    await post(instance, { ...crash, kind: "render" });
+    logs.restore();
+    const written = logs.records.filter((r) => r.scope === "client").map((r) => r.msg);
+    expect(written).toEqual([...Array(REPORTS_PER_MINUTE).fill("unexpected response"), "render failed"]);
+  });
+
   it("refuses a body that is no report, and one far over the size the app sends", async () => {
     const instance = await app();
     expect((await post(instance, { kind: "other" })).statusCode).toBe(400);
