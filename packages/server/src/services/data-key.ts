@@ -86,7 +86,7 @@ function runDpapi(op: "Protect" | "Unprotect", inputB64: string): Promise<string
 export async function readCredentialFile(path: string): Promise<unknown> {
   return readJson(path).catch((err: unknown) => {
     if (!(err instanceof SyntaxError)) throw err;
-    const at = / in JSON( at position \d+ \(line \d+ column \d+\))$/.exec(err.message)?.[1];
+    const at = / JSON( at position \d+ \(line \d+ column \d+\))$/.exec(err.message)?.[1];
     const cut = err.message === "Unexpected end of JSON input" ? ": it ends too early" : "";
     // Without the original as the cause: that is the text this is here to keep back.
     throw new Error(`${path} is not valid JSON${at ?? cut}`);

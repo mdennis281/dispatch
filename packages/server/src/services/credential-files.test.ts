@@ -28,6 +28,7 @@ describe("readCredentialFile", () => {
   it.each([
     ["a fault JSON.parse quotes the text of", DAMAGED, "is not valid JSON"],
     ["one it gives the position of", `{ "key": "${FAKE}" "x": 1 }`, "is not valid JSON at position 36 (line 1 column 37)"],
+    ["something left after the end", `{ "key": "${FAKE}" }}`, "is not valid JSON at position 37 (line 1 column 38)"],
     ["a file that was cut off", `{ "key": "${FAKE}",`, /^is not valid JSON(?: at position \d+ \(line 1 column \d+\)|: it ends too early)$/],
     ["a file cut off after a value", "[1", /^is not valid JSON(?: at position \d+ \(line 1 column \d+\)|: it ends too early)$/],
     ["a short file, which it quotes whole", "ZmFrZS1r", "is not valid JSON"],
