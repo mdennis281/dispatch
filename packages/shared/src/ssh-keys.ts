@@ -105,6 +105,13 @@ export const SshKeyPluginGrantSchema = z.object({
 });
 export type SshKeyPluginGrant = z.infer<typeof SshKeyPluginGrantSchema>;
 
+/**
+ * Where the plugin grants are, in the config root. Named here for `dispatch plugin`, which
+ * revokes a plugin's when it removes it, with no app to ask.
+ */
+export const SSH_KEY_PLUGIN_GRANTS_FILE = "ssh-key-plugin-grants.json";
+export const SshKeyPluginGrantsFileSchema = z.object({ version: z.literal(1), grants: z.array(SshKeyPluginGrantSchema) });
+
 /** An installed plugin as Settings → SSH keys lists it, beside `GET /api/ssh-keys`'s keys. */
 export interface SshKeyPluginOption {
   id: string;

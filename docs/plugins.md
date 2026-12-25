@@ -1350,6 +1350,8 @@ ssh.onChange((keys) => reconnectIfNeeded(keys));    // a grant, a revoke, a gran
   install first revokes what is left under the id, after an uninstall that
   failed for instance, and is refused if that fails. A damaged grants file
   counts as a failure: mended later, it would grant the key again.
+  `dispatch plugin remove`, `add` and `link` go by the same rule, and `remove`
+  is refused too when the grants cannot be revoked.
 - **What it does not protect against.** Like a chat's agent, this is
   least-privilege for a cooperating plugin, not containment: a plugin runs in
   the server process as the same OS user, and code that set out to could read

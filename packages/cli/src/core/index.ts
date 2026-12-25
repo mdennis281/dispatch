@@ -69,6 +69,8 @@ export {
   type PurgeResult,
 } from "./plugin-lifecycle.js";
 
+export { revokePluginSshGrants } from "./plugin-ssh-grants.js";
+
 export {
   initPlugin,
   scaffoldFiles,

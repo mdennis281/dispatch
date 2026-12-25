@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runPluginCommand } from "./plugin.js";
+import { plainKeyProtector } from "../../../server/src/services/data-key.js";
+import { SshKeyStore } from "../../../server/src/services/ssh-keys/store.js";
 import { removeTemp } from "../../../server/src/temp.testkit.js";
 
 const dirs: string[] = [];
@@ -120,5 +122,90 @@ describe("dispatch plugin add — dependencies", () => {
     expect(await readFile(join(configDir, "plugins", "remote-host", "plugin.yaml"), "utf8")).toContain("0.10.0");
     await runPluginCommand(["add", next.src, "--plugin", "remote-host", "--force", "--allow-breaking", "--config-dir", configDir]);
     expect(await readFile(join(configDir, "plugins", "remote-host", "plugin.yaml"), "utf8")).toContain("1.0.0");
+  });
+});
+
+describe("SSH keys a plugin was allowed to use", () => {
+  /** An installed `alpha`, and one key granted to it and to `other` by the app itself. */
+  async function granted() {
+    const { src, configDir } = await collection(["alpha"]);
+    const io = capture();
+    const add = (...more: string[]) => runPluginCommand(["add", join(src, "alpha"), ...more, "--config-dir", configDir]);
+    const remove = () => runPluginCommand(["remove", "alpha", "--config-dir", configDir]);
+    await add();
+    const app = () => new SshKeyStore({ configDir, protector: plainKeyProtector });
+    const running = app();
+    const key = await running.create({ mode: "generate", name: "laptop" });
+    await running.grantPlugin(key.id, "alpha");
+    await running.grantPlugin(key.id, "other");
+    /** Who the app lets use the key when it is next started. */
+    const holders = async () => {
+      const next = app();
+      await next.start();
+      return ["alpha", "other"].filter((id) => next.identitiesForPlugin(id).length);
+    };
+    return { src, configDir, io, add, remove, holders, file: join(configDir, "ssh-key-plugin-grants.json"), dir: join(configDir, "plugins", "alpha") };
+  }
+
+  it("go with it when it is removed", async () => {
+    const { remove, holders, io } = await granted();
+    await remove();
+    expect(await holders()).toEqual(["other"]);
+    expect(io.out()).toContain("Revoked its 1 SSH key grant(s).");
+  });
+
+  it("are not there for the next plugin with its id", async () => {
+    const { add, holders, dir, io } = await granted();
+    // Not through `remove`: a folder deleted by hand, or by a version that left the grants.
+    await removeTemp(dir);
+    await add();
+    expect(await holders()).toEqual(["other"]);
+    expect(io.out()).toContain("Revoked 1 SSH key grant(s) an earlier plugin with this id had left.");
+  });
+
+  it("are not there for one that is linked under its id either", async () => {
+    const { src, configDir, holders, dir } = await granted();
+    await removeTemp(dir);
+    await runPluginCommand(["link", join(src, "alpha"), "--config-dir", configDir]);
+    expect(await holders()).toEqual(["other"]);
+  });
+
+  it("stay when it is replaced while installed", async () => {
+    const { add, holders } = await granted();
+    await add("--force");
+    expect(await holders()).toEqual(["alpha", "other"]);
+  });
+
+  it("stay when there is no such plugin to remove", async () => {
+    const { configDir, holders, dir } = await granted();
+    // `alpha` could be a plugin built into the app, which has no folder here.
+    await removeTemp(dir);
+    await expect(runPluginCommand(["remove", "alpha", "--config-dir", configDir])).rejects.toThrow('No plugin "alpha" to remove.');
+    expect(await holders()).toEqual(["alpha", "other"]);
+  });
+
+  it("stop a remove and an add that cannot revoke them, with nothing changed, until they can", async () => {
+    const { add, remove, holders, file, dir } = await granted();
+    const good = await readFile(file, "utf8");
+    // Grants nothing as it is, and the key again once somebody mends it.
+    await writeFile(file, good.slice(0, -1));
+    const reason = `could not be revoked: ${file} is not a valid list of plugin key grants. Fix or delete it.`;
+    await expect(remove()).rejects.toThrow(`alpha was not removed: its SSH key grants ${reason}`);
+    expect(existsSync(dir)).toBe(true);
+    await removeTemp(dir);
+    await expect(add()).rejects.toThrow(`alpha was not installed: SSH key grants left by an earlier plugin with this id ${reason}`);
+    expect(existsSync(dir)).toBe(false);
+
+    await writeFile(file, good);
+    await add();
+    expect(await holders()).toEqual(["other"]);
+  });
+
+  it("do not matter to a config folder that has never had a grant", async () => {
+    const { src, configDir } = await collection(["alpha"]);
+    capture();
+    await runPluginCommand(["add", join(src, "alpha"), "--config-dir", configDir]);
+    await runPluginCommand(["remove", "alpha", "--config-dir", configDir]);
+    expect(existsSync(join(configDir, "ssh-key-plugin-grants.json"))).toBe(false);
   });
 });
