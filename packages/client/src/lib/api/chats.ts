@@ -89,6 +89,7 @@ export const chats = {
    * Chats, newest activity first, CAPPED per project (see the server's
    * `services/chat-load-cap.ts`). `all` fetches past the cap — what the
    * sidebar's "show older" does — and is the only way to get the whole set.
+   * Four optional fields are never sent (`chatRow` in that file).
    */
   list: (projectId?: string, opts?: { all?: boolean }) =>
     // Unchecked for its cost: see check.ts.

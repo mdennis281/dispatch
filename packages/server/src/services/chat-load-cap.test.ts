@@ -106,6 +106,22 @@ describe("listCappedChats", () => {
     expect(ids(await listCappedChats(store, deps(), { all: true }))).toEqual(["a1", "a2"]);
   });
 
+  it("leaves out what the server keeps for itself, and keeps it", async () => {
+    const own = {
+      costBaselineUsd: 2,
+      tokenBaseline: { "claude-x": { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } },
+      interruption: { at: NOW, status: "running" },
+      notifyChatId: "a2",
+    };
+    const plain = await chat("a1", "a", 1);
+    const saved = await store.saveChat({ ...plain, ...own } as never);
+    expect(saved).toMatchObject({ costBaselineUsd: 2, notifyChatId: "a2" });
+
+    expect(await listCappedChats(store, deps())).toEqual([plain]);
+    expect(await listCappedChats(store, deps(), { all: true })).toEqual([plain]);
+    expect(await store.getChat("a1")).toEqual(saved);
+  });
+
   it("loads everything when the cap is 0", async () => {
     await store.saveSettings({ theme: "dark", retention: { maxChatsPerProject: 0 } });
     await chat("a1", "a", 1);

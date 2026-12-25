@@ -88,6 +88,18 @@ export function pinnedChatIds(deps: LoadCapDeps, chats: readonly Chat[]): Set<st
 }
 
 /**
+ * A chat without what only the server reads: the figures each turn's cost is
+ * measured against, the record of an interrupted turn, and whom to notify. They
+ * were a fifth of a response every client reads whole on each connect.
+ */
+type ChatRow = Omit<Chat, "costBaselineUsd" | "tokenBaseline" | "interruption" | "notifyChatId">;
+
+function chatRow(chat: Chat): ChatRow {
+  const { costBaselineUsd, tokenBaseline, interruption, notifyChatId, ...row } = chat;
+  return row;
+}
+
+/**
  * The chats a hydrate gets: `store.listChats` capped per project.
  *
  * `projectId` narrows first and the cap then applies to that one project, so a
@@ -99,14 +111,14 @@ export async function listCappedChats(
   store: Store,
   deps: LoadCapDeps,
   opts: { projectId?: string; all?: boolean } = {},
-): Promise<Chat[]> {
+): Promise<ChatRow[]> {
   const chats = await store.listChats(opts.projectId);
-  if (opts.all) return chats;
+  if (opts.all) return chats.map(chatRow);
   const settings = await store.getSettings();
   return capChatsPerProject(chats, limitFor(deps, settings.retention), {
     pinned: pinnedChatIds(deps, chats),
     activityOf: chatActivityAt,
-  });
+  }).map(chatRow);
 }
 
 /**
