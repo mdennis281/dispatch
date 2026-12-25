@@ -4,7 +4,7 @@
  * `applyServerEvent` (stores/serverEvents.ts) is the one reducer, and it is
  * exhaustive on purpose: a new wire event is a compile error until a store
  * handles it. That is the right shape for the app's own state and the wrong
- * shape for a plugin, which cannot add a case to a switch it does not own.
+ * shape for a plugin, which cannot add a handler to a table it does not own.
  * So the reducer publishes every frame here AFTER the stores have applied
  * it — a listener for `chat-update` reads the updated chat, not the stale
  * one — and plugin code subscribes by type.
