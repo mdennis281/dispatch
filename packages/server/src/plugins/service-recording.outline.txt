@@ -531,6 +531,15 @@ switch: off while it, or one that uses it, is still starting
   setEnabled("base", false): read write log:warn([dispatch] plugin "user" stopped: needs base, which was switched off) = base disabled [base disabled] [user blocked "needs base, which was switched off"]
   dispose(): timer:5000 unref timer:5000 unref zz.onShutdown(stop,5000ms) clear×2 abort:zz.onShutdown zz.deactivate timer:10000 unref clear = undefined [zz disabled needsRestart]
 
+switch: off while one that could do without it is still starting
+  load(): read discover:shipped discover = undefined [base active] [user active] host(loaded) nodes(base@1.0.0,user@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:user/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 user.activate(instance,dependencies) timer:30000 unref clear cleanups.retry
+  setEnabled("base", false): = REJECTS PluginLifecycleError 409 ""user" is still starting — try again in a moment"
+  user.activate answers undefined: clear log:info([plugin:user] active (v1.0.0)) timer:120000 unref chats timer:120000 unref user.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  setEnabled("base", false): read write timer:5000 unref timer:5000 unref base.onShutdown(disable,5000ms) clear×2 abort:base.onShutdown base.deactivate timer:10000 unref clear = base disabled [base disabled]
+  dispose(): timer:5000 unref timer:5000 unref user.onShutdown(stop,5000ms) clear×2 abort:user.onShutdown user.deactivate timer:10000 unref clear = undefined
+
 switch: off before anything was started
   load(): read discover:shipped discover = undefined [alpha active] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0)
   setEnabled("alpha", false): read write log:warn([dispatch] plugin "beta" stopped: needs alpha, which was switched off) = alpha disabled [alpha disabled] [beta blocked "needs alpha, which was switched off"]

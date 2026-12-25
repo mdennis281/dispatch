@@ -71,6 +71,14 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.answer("user.activate");
       await r.call("setEnabled", "base", false);
     },
+    "off while one that could do without it is still starting": async (r) => {
+      r.plugin("base", { provides: { x: [1] }, hooks: { ...quiet, activate: serving({ "x@1": () => ({}) }) } });
+      r.plugin("user", { uses: { base: { uses: ["x@1"], optional: true } }, hooks: { ...quiet, activate: HOLD } });
+      await r.boot();
+      await r.call("setEnabled", "base", false);
+      await r.answer("user.activate");
+      await r.call("setEnabled", "base", false);
+    },
     "off before anything was started": async (r) => {
       r.plugin("alpha", { provides: { x: [1] }, hooks: quiet });
       r.plugin("beta", { uses: { alpha: { uses: ["x@1"] } }, hooks: quiet });
