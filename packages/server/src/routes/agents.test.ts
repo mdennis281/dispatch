@@ -95,19 +95,19 @@ it("says what is wrong with a request", async () => {
     "DELETE /api/agents/nope",
     "DELETE /api/agents/..%2Fup",
   ])).toMatchInlineSnapshot(`
-    "400 POST /api/agents | [ { "expected": "string", "code": "invalid_type", "path": [ "name" ], "message": "Invalid input: expected string, received undefined" }, { "expected": "string",…
-    400 POST /api/agents {"name":"Reviewer","instructions":"Read it.","permissionMode":"root","id":5,"allowedTools":"Bash"} | [ { "expected": "string", "code": "invalid_type", "path": [ "id" ], "message": "Invalid input: expected string, received number" }, { "code": "invalid_value", "…
-    400 POST /api/agents {"name":"Reviewer","instructions":"Read it.","permissionMode":"default","model":null} | [ { "expected": "string", "code": "invalid_type", "path": [ "model" ], "message": "Invalid input: expected string, received null" } ]
+    "400 POST /api/agents | name, instructions and permissionMode required
+    400 POST /api/agents {"name":"Reviewer","instructions":"Read it.","permissionMode":"root","id":5,"allowedTools":"Bash"} | id must be text; permissionMode must be default, acceptEdits, bypassPermissions, plan, dontAsk or auto; allowedTools must be a list
+    201 POST /api/agents {"name":"Reviewer","instructions":"Read it.","permissionMode":"default","model":null} | ok
     400 POST /api/agents {"name":"Reviewer","instructions":"Read it.","permissionMode":"default","id":"../up"} | invalid agent id
-    400 POST /api/agents {"name":"Reviewer","instructions":"Read it.","permissionMode":"default","createdAt":"today"} | [ { "expected": "number", "code": "invalid_type", "path": [ "createdAt" ], "message": "Invalid input: expected number, received string" } ]
-    400 POST /api/agents [1] | [ { "expected": "string", "code": "invalid_type", "path": [ "name" ], "message": "Invalid input: expected string, received undefined" }, { "expected": "string",…
-    404 GET /api/agents/nope | not found
+    400 POST /api/agents {"name":"Reviewer","instructions":"Read it.","permissionMode":"default","createdAt":"today"} | createdAt must be a number
+    400 POST /api/agents [1] | the request body must be an object
+    404 GET /api/agents/nope | agent not found
     400 GET /api/agents/..%2Fup | invalid agent id
-    400 PUT /api/agents/nope {"name":"x"} | [ { "expected": "string", "code": "invalid_type", "path": [ "instructions" ], "message": "Invalid input: expected string, received undefined" }, { "code": "inva…
-    400 PUT /api/agents/a {"name":5} | [ { "expected": "string", "code": "invalid_type", "path": [ "name" ], "message": "Invalid input: expected string, received number" } ]
-    400 PUT /api/agents/a {"name":null} | [ { "expected": "string", "code": "invalid_type", "path": [ "name" ], "message": "Invalid input: expected string, received null" } ]
-    400 PUT /api/agents/a {"effort":"heroic"} | [ { "code": "invalid_value", "values": [ "low", "medium", "high", "xhigh", "max" ], "path": [ "effort" ], "message": "Invalid option: expected one of \\"low\\"|\\"…
-    200 PUT /api/agents/a [1] | ok
+    400 PUT /api/agents/nope {"name":"x"} | instructions and permissionMode required
+    400 PUT /api/agents/a {"name":5} | name must be text
+    400 PUT /api/agents/a {"name":null} | name must be text
+    400 PUT /api/agents/a {"effort":"heroic"} | effort must be low, medium, high, xhigh or max
+    400 PUT /api/agents/a [1] | the request body must be an object
     400 PUT /api/agents/..%2Fup {"name":"Reviewer","instructions":"Read it.","permissionMode":"default"} | invalid agent id
     204 DELETE /api/agents/nope | ok
     400 DELETE /api/agents/..%2Fup | invalid agent id"

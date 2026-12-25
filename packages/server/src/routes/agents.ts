@@ -8,8 +8,11 @@
  */
 import type { FastifyInstance } from "fastify";
 import { nanoid } from "nanoid";
-import { AgentConfigSchema } from "@dispatch/shared";
+import { AgentConfigSchema, HttpError } from "@dispatch/shared";
+import { AnyFields, optionalText, parseBody, parseMerged } from "../http/validate.js";
 import { mergeById } from "../services/project-config.js";
+
+const NewAgent = AgentConfigSchema.extend({ id: optionalText });
 
 export function registerAgentRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
@@ -23,38 +26,20 @@ export function registerAgentRoutes(app: FastifyInstance): void {
   );
 
   app.post("/api/agents", async (req, reply) => {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const parsed = AgentConfigSchema.safeParse({
-      scope: "global",
-      ...body,
-      id: (body.id as string) || nanoid(),
-      createdAt: (body.createdAt as number) ?? Date.now(),
-    });
-    if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.message });
-    }
-    return reply.code(201).send(await store.saveAgent(parsed.data));
+    const { id = nanoid(), createdAt = Date.now(), ...agent } = parseBody(req, NewAgent);
+    return reply.code(201).send(await store.saveAgent({ ...agent, id, createdAt }));
   });
 
-  app.get<{ Params: { id: string } }>("/api/agents/:id", async (req, reply) => {
+  app.get<{ Params: { id: string } }>("/api/agents/:id", async (req) => {
     const agent = await store.getAgent(req.params.id);
-    if (!agent) return reply.code(404).send({ error: "not found" });
+    if (!agent) throw new HttpError(404, "agent not found");
     return agent;
   });
 
-  app.put<{ Params: { id: string } }>("/api/agents/:id", async (req, reply) => {
+  app.put<{ Params: { id: string } }>("/api/agents/:id", async (req) => {
+    const fields = parseBody(req, AnyFields);
     const existing = await store.getAgent(req.params.id);
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const parsed = AgentConfigSchema.safeParse({
-      scope: "global",
-      ...existing,
-      ...body,
-      id: req.params.id,
-    });
-    if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.message });
-    }
-    return store.saveAgent(parsed.data);
+    return store.saveAgent(parseMerged({ ...existing, ...fields, id: req.params.id }, AgentConfigSchema));
   });
 
   app.delete<{ Params: { id: string } }>(
