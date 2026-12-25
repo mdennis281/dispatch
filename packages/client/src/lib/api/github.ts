@@ -52,13 +52,17 @@ import { get, post, put, del, qs, route } from "./http.js";
 export const prs = {
   /**
    * The catalog. A pure read of the server's roster: no `gh` call, so it
-   * answers immediately. Clients call this ONCE on connect and then follow
-   * `pr-record-update` on the socket — which is why the PRs tab renders with
-   * no fetch when you open it, unlike the overlay it replaces.
+   * answers immediately. Thousands of rows without a query, so no connect asks for
+   * it: see {@link prs.listed}.
    */
   list: (query: Partial<RegistryQuery> = {}) =>
     // Unchecked for its cost: see check.ts.
     get<PrRosterRow[]>(`/api/prs${qs({ ...query })}`),
+  /** The rows that go with `chats.list` asked the same way: those chats' PRs, every open one, and those with no chat. */
+  listed: (query: { projectId?: string; all?: boolean } = {}) =>
+    get<PrRosterRow[]>(`/api/prs/listed${qs(query)}`),
+  /** Rows by key, at most `PR_ROWS_MAX`. One the catalog does not have is not in the answer. */
+  rows: (keys: string[]) => get<PrRosterRow[]>(`/api/prs/rows${qs({ keys: keys.join() })}`),
   /** The checks of a settled PR, which `list` leaves out. Read from the catalog, not from GitHub. */
   checks: (key: string) => get<CheckRun[]>(`/api/prs/checks${qs({ key })}`, CheckRunSchema.array()),
   /** Poll one PR now, rather than waiting out its adaptive cadence. */

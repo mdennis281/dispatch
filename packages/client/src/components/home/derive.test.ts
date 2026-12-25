@@ -149,20 +149,25 @@ describe("worktreesByChat", () => {
 });
 
 describe("orphanPrs — the ones no row on the page can carry", () => {
-  it("takes both the never-attributed and the chat-since-deleted", () => {
-    const rows = orphanPrs(
+  it("does not say 'no chat' of a PR whose chat is only not on the page", () => {
+    // 2,765 of the 2,793 it once counted had a chat, past the load cap.
+    const { noChat, elsewhere } = orphanPrs(
       [
         pr({ key: "o/r#1", number: 1 }), // dependabot: no chatId at all
-        pr({ key: "o/r#2", number: 2, chatId: "gone" }), // chat deleted
+        pr({ key: "o/r#2", number: 2, chatId: "older" }),
         pr({ key: "o/r#3", number: 3, chatId: "here" }), // has a row
+        pr({ key: "o/r#4", number: 4, chatId: "older", state: "merged" }),
+        pr({ key: "o/r#5", number: 5, state: "closed" }),
       ],
       new Set(["here"]),
     );
-    expect(rows.map((r) => r.number)).toEqual([1, 2]);
+    expect(noChat.map((r) => r.number)).toEqual([1, 5]);
+    // The header counts open PRs, so an open one has to be somewhere on the page.
+    expect(elsewhere.map((r) => r.number)).toEqual([2]);
   });
 
   it("orders open first, then most recently changed", () => {
-    const rows = orphanPrs(
+    const { noChat: rows } = orphanPrs(
       [
         pr({ key: "o/r#1", number: 1, state: "merged", lastChangedAt: 900 }),
         pr({ key: "o/r#2", number: 2, state: "open", lastChangedAt: 100 }),

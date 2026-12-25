@@ -1,11 +1,11 @@
 /**
  * A tracked pull request as a client holds it: one row of `GET /api/prs`.
  *
- * Every client reads that list whole on each connect, and the catalog never drops
- * a PR. On an install with 3,639 of them it came to 14.5 MB, 6.5 MB of which was
- * review threads no screen draws, because they are resolved or about gone code. So
- * a row leaves out what nothing shows. A screen that needs one of these fields has
- * to have it sent again, and {@link PrRosterRow} not having it is what says so.
+ * The catalog never drops a PR. On an install with 3,639 of them the list came to
+ * 14.5 MB, 6.5 MB of which was review threads no screen draws, because they are
+ * resolved or about gone code. So a row leaves out what nothing shows. A screen that
+ * needs one of these fields has to have it sent again, and {@link PrRosterRow} not
+ * having it is what says so.
  *
  * The checks of a settled PR were half of what was left, and show only in a card
  * somebody opens. That card asks for them: `GET /api/prs/checks?key=`.
@@ -16,6 +16,9 @@ const UNSENT = [
   "firstSeenAt", "lastPolledAt", "nextPollAt", "quietPolls", "watchedUntil",
   "createdAt", "updatedAt", "mergedAt", "closedAt", "commentCount", "mergeStateStatus",
 ] as const satisfies readonly (keyof PrRecord)[];
+
+/** How many rows one `GET /api/prs/rows` may name. */
+export const PR_ROWS_MAX = 50;
 
 /** A `pr-record-update` carries the full record, which is one of these too. */
 export type PrRosterRow = Omit<PrRecord, (typeof UNSENT)[number] | "checks" | "reviewers" | "reviewAgent"> & {

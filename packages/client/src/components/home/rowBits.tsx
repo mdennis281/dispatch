@@ -29,9 +29,10 @@
  * ragged page.
  */
 import { ExternalLink, GitBranch } from "lucide-react";
-import type { PrRosterRow } from "@dispatch/shared";
+import { parsePrRecordKey, prRecordKey, type PRRef, type PrRosterRow } from "@dispatch/shared";
 import { StatusDot, toneText } from "../ui/StatusDot.js";
 import { useProjects } from "../../stores/projects.js";
+import { usePrQuestions } from "../../stores/prs.js";
 import { relTimeShort } from "../../lib/format.js";
 import { cn } from "../../lib/cn.js";
 import { prMark, type HomeWorktreeRow } from "./derive.js";
@@ -79,20 +80,23 @@ export function BranchMark({ worktrees }: { worktrees: readonly HomeWorktreeRow[
  * `+N` when a chat opened several. The mark shows the most live one (see
  * `prsByChat`), because a row has space for one and the open one is the one
  * still worth a glance.
+ *
+ * `refs` are the PRs the chat itself names. One of those without a row is asked for,
+ * and until then drawn with no state: what the chat remembers is not it. Chats
+ * remembered "open" of 76 PRs where 13 were.
  */
-export function PrMark({ prs }: { prs: readonly PrRosterRow[] }) {
-  const first = prs[0];
-  if (!first) return null;
-  const mark = prMark(first);
-  const extra = prs.length - 1;
-  const label = `PR #${first.number} ${mark.label}${extra > 0 ? `, +${extra} more` : ""}`;
+export function PrMark({ prs, refs = [] }: { prs: readonly PrRosterRow[]; refs?: readonly PRRef[] }) {
+  const { open: missing } = usePrQuestions(refs.flatMap((ref) => (ref.repo ? [prRecordKey(ref.repo, ref.number)] : [])));
+  const key = prs[0]?.key ?? missing[0];
+  if (!key) return null;
+  const mark = prs[0] ? prMark(prs[0]) : { tone: "muted" as const, label: "state not loaded yet" };
+  const number = parsePrRecordKey(key)?.number;
+  const extra = prs.length + missing.length - 1;
+  const label = `PR #${number} ${mark.label}${extra > 0 ? `, +${extra} more` : ""}`;
   return (
-    <span
-      className="flex items-center gap-1"
-      title={`${first.repo}#${first.number} — ${mark.label}`}
-    >
-      <StatusDot tone={mark.tone} size={5} />
-      <span className={cn("cm-mono !text-2xs", toneText(mark.tone))}>#{first.number}</span>
+    <span className="flex items-center gap-1" title={`${key} — ${mark.label}`}>
+      <StatusDot tone={mark.tone} pulse={!prs[0]} size={5} />
+      <span className={cn("cm-mono !text-2xs", toneText(mark.tone))}>#{number}</span>
       {extra > 0 && <span className="text-2xs text-faint">+{extra}</span>}
       {/* The colour IS the state, and a colour reaches nobody using a screen
           reader. Said once, in full, where it costs no width. */}
@@ -103,7 +107,7 @@ export function PrMark({ prs }: { prs: readonly PrRosterRow[] }) {
 
 /**
  * A pull request with no chat on this page — dependabot's, a human's, or one
- * whose chat has been deleted.
+ * whose chat is not listed. See `orphanPrs`.
  *
  * The only row on the list that is not a chat, so it is the only one that opens
  * GitHub instead of a transcript: there is no transcript. Drawn deliberately

@@ -61,7 +61,7 @@ import {
   type ChatBranch,
   type ChatSection,
 } from "../../stores/chats.js";
-import { usePrs } from "../../stores/prs.js";
+import { usePrRow } from "../../stores/prs.js";
 import { useChatRuntime, branchRuntimeMs } from "../../stores/chatRuntime.js";
 import {
   useChatProcesses,
@@ -1148,7 +1148,7 @@ function ReviewRow({
   onClick,
 }: ChildRowProps) {
   const key = reviewTargetKey(chat);
-  const record = usePrs((s) => (key ? s.byKey[key] : undefined));
+  const record = usePrRow(key);
   const activityAt = useChats(
     (s) => s.lastActivity[chat.id] ?? chat.updatedAt ?? chat.createdAt,
   );

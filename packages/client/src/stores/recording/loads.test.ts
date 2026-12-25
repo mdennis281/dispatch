@@ -111,6 +111,14 @@ it("what a chat or project shows beside its transcript", () =>
       },
       once: true,
     },
+    {
+      // No chat may appear without its PRs. When those fail the chats still come.
+      title: "the older chats of a project",
+      when: async (app) => {
+        const { loadOlderChats } = await import("../../lib/actions.js");
+        await app.step('loadOlderChats("p1")', () => loadOlderChats("p1"));
+      },
+    },
     { title: "a project's memories", when: (app) => app.step("loadProjectMemory", () => app.index.loadProjectMemory("p1")) },
     { title: "a worktree's diff", when: (app) => app.step("loadWorktreeDiff", () => app.index.loadWorktreeDiff("/trees/p1/a")) },
     {

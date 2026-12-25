@@ -4,7 +4,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { PrRecordSchema } from "@dispatch/shared";
+import { ChatSchema, PR_ROWS_MAX, PrRecordSchema } from "@dispatch/shared";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
@@ -71,4 +71,29 @@ it("leaves the checks of a settled PR to a request of their own", async () => {
   expect([sent.get("o/r#6"), sent.get("o/r#7"), sent.get("o/r#8")]).toEqual([undefined, undefined, []]);
   expect(await get("/api/prs/checks?key=o/r%236")).toEqual(checks);
   expect(await get("/api/prs/checks?key=o/r%238")).toEqual([]);
+});
+
+it("sends the PRs of the chats that are listed, and any other row by its key", async () => {
+  const get = async (url: string) => (await app.inject({ method: "GET", url })).json();
+  const numbers = async (url: string) => (await get(url)).map((row: { number: number }) => row.number).sort();
+  await store.saveSettings({ ...(await store.getSettings()), retention: { maxChatsPerProject: 1 } });
+  for (const [id, updatedAt, number] of [["older", 1, 21], ["newest", 2, 22]] as const) {
+    await store.saveChat(ChatSchema.parse({ id, projectId: "p2", title: id, createdAt: updatedAt, updatedAt }));
+    const { key, ...row } = PrRecordSchema.parse({ key: `o/r2#${number}`, repo: "o/r2", number, url: "u", state: "merged", chatId: id, checks: [{ name: "ci", status: "completed" }], firstSeenAt: 1, lastChangedAt: 1 });
+    await store.upsertPrRecord(key, row);
+  }
+  const listed = async (query: string) => ({
+    chats: (await get(`/api/chats${query}`)).map((chat: { id: string }) => chat.id),
+    prs: (await numbers(`/api/prs/listed${query}`)).filter((n: number) => n > 20),
+  });
+
+  expect(await listed("")).toEqual({ chats: ["newest"], prs: [22] });
+  expect((await listed("?projectId=p2&all=1")).prs).toEqual([21, 22]);
+  // `all` is about one project's chats. The PRs of the others stay out.
+  expect((await listed("?projectId=p3&all=1")).prs).toEqual([]);
+
+  const rows = await get("/api/prs/rows?keys=o/r2%2321,o/r2%2399");
+  expect(rows.map((row: object) => [(row as { key: string }).key, "checks" in row])).toEqual([["o/r2#21", false]]);
+  const tooMany = await app.inject({ method: "GET", url: `/api/prs/rows?keys=${Array(PR_ROWS_MAX + 1).fill("o/r%231").join()}` });
+  expect([tooMany.statusCode, tooMany.json().error]).toEqual([400, "keys must name at most 50 PRs"]);
 });

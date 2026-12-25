@@ -15,7 +15,7 @@ Unlike "the first connect":
 - connection.onHello(1000000, "1.0.0")
 - staleReload.planStaleReload("0.9.0", "1.0.0", <sessionStorage>)
 + connection.onHello(2, "2.0.0")
-  @ -> prs.list()
+  @ -> prs.listed()
 - eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
 + eventTap.publishServerEvent({type: "hello", serverTime: 2, version: "2.0.0"})
 

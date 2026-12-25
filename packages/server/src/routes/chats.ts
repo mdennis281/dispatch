@@ -47,14 +47,15 @@ import { createChat } from "../services/chat-creation.js";
 import { streamNdjson } from "./ndjson.js";
 import { leanRows } from "../services/transcript-lean.js";
 import { searchChatsByAge } from "../services/chat-search.js";
-import { chatTotalsByProject, listCappedChats } from "../services/chat-load-cap.js";
+import { chatTotalsByProject, listCappedChats, loadCapDeps } from "../services/chat-load-cap.js";
 import { deleteChat } from "../services/chat-deletion.js";
 import { readFault } from "../store/read-fault.js";
 
 /** Cap on one hydrate request (a card needs 2 — its tool_use + tool_result). */
 const MAX_HYDRATE_IDS = 50;
 
-const ListQuery = z.object({ projectId: optionalText, all: queryFlag.optional() });
+/** Which chats to list. `GET /api/prs/listed` takes the same, for the PRs that go with them. */
+export const ChatListQuery = z.object({ projectId: optionalText, all: queryFlag.optional() });
 const SearchQuery = z.object({ q: trimmedText });
 
 const CreateBody = z.object({
@@ -90,17 +91,9 @@ export function registerChatRoutes(app: FastifyInstance): void {
   const { store, bus } = app.cm;
   const { broker, chatProcesses } = app.services;
 
-  // The load cap's dependencies, in one place: both routes below need the same
-  // view of what is live, and a second spelling of it would mean the totals and
-  // the payload disagreeing about which chats are pinned.
-  const capDeps = {
-    getStatus: (chatId: string) => broker.getStatus(chatId),
-    attention: app.services.attention,
-    projectRetention: (projectId: string) =>
-      app.services.projectConfig.getConfig(projectId)?.retention,
-  };
+  const capDeps = loadCapDeps(app.services);
 
-  app.get("/api/chats", async (req) => listCappedChats(store, capDeps, parseQuery(req, ListQuery)));
+  app.get("/api/chats", async (req) => listCappedChats(store, capDeps, parseQuery(req, ChatListQuery)));
 
   /**
    * What the cap is hiding. Registered before `/api/chats/:id` for readability

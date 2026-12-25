@@ -10,7 +10,7 @@
  * What each card shows follows from what its tool is FOR:
  *
  *   - `watch_pr` is about the present, so its strip prefers the live registry
- *     row and says `live`.
+ *     row and says `live`. Until that row is here it says `as of this call`.
  *   - every other tool is a record of a moment — a PR opened, a thread
  *     resolved, a merge refused — so its strip renders the snapshot frozen into
  *     the result and never re-reads. Scrolling back to last Tuesday's
@@ -35,6 +35,7 @@ import {
   type ToolUseRow,
 } from "@dispatch/shared";
 import { RunGroupCard } from "./RunGroupCard.js";
+import { LoadNote } from "../../pr/LoadNote.js";
 import { PrStatePanel, PrStateStrip, type ShownPr } from "./PrStateView.js";
 import { DetailLines, OutcomeCard, RawExchange, StateMark } from "./ToolCardBits.js";
 import { Modal } from "../../sidebar/Modal.js";
@@ -44,7 +45,7 @@ import { cn } from "../../../lib/cn.js";
 import { dur, parseMcpName, relTime, untilShort } from "../../../lib/format.js";
 import { hydrateToolCall } from "../../../stores/index.js";
 import { useNowTick } from "../../../stores/agentRun.js";
-import { usePrChecks, usePrs } from "../../../stores/prs.js";
+import { findPr, numberedPrs, usePrChecks, usePrQuestions, usePrs, type PrLoad } from "../../../stores/prs.js";
 import { useChats } from "../../../stores/chats.js";
 import { displayResultText } from "../../../lib/toolPresentations.js";
 import { toolCallState } from "../../../lib/toolState.js";
@@ -75,33 +76,6 @@ function watchTarget(input: Record<string, unknown>): { number: number; repo?: s
 }
 
 /**
- * Find the registry row for a PR named by number and maybe repo.
- *
- * `watch_pr` usually omits `repo` (it defaults to the chat's checkout), and the
- * store is keyed `owner/repo#number` because numbers restart per repository. So
- * a bare number resolves to the row THIS chat opened first, then to the one row
- * with that number in the watching chat's PROJECT — the server resolves it
- * against that project's checkout. Never across the whole catalog: low numbers
- * collide between projects, and a card confidently drawing another repo's #12
- * as `live` is worse than drawing nothing. `PrRecord.chatId` is the chat that
- * OPENED the PR, so a parent watching its child's PR only matches by project.
- * Returns the stored object, so it is safe to select directly.
- */
-function findRecord(
-  byKey: Record<string, PrRosterRow>,
-  target: { number: number; repo?: string },
-  chatId: string,
-  projectId: string | undefined,
-): PrRosterRow | undefined {
-  if (target.repo) return byKey[prRecordKey(target.repo, target.number)];
-  const rows = Object.values(byKey).filter((r) => r.number === target.number);
-  const owned = rows.find((r) => r.chatId === chatId);
-  if (owned || !projectId) return owned;
-  const inProject = rows.filter((r) => r.projectId === projectId);
-  return inProject.length === 1 ? inProject[0] : undefined;
-}
-
-/**
  * The PR a card should draw, and whether it is live.
  *
  * `watch_pr` prefers the registry row — that tool exists to tell you where the
@@ -113,12 +87,15 @@ function findRecord(
  * draw "No pull-request state was recorded" for the whole half hour it blocked —
  * exactly when someone opens it to ask what it is waiting on. So the row is
  * resolved from the call's INPUT when there is no result to read it from.
+ *
+ * The row can be one a connect leaves out. It is asked for, and `waiting` names the
+ * PR for as long as there is neither a row, nor a snapshot, nor an answer.
  */
 function useCardPr(
   entry: PrRunEntry,
   tool: string,
   payload: PrToolPayload | null,
-): { pr: ShownPr | null; record?: PrRosterRow; live: boolean } {
+): { pr: ShownPr | null; record?: PrRosterRow; live: boolean; waiting?: PrLoad & { number: number } } {
   const frozen = payload?.pr ?? null;
   const target =
     tool !== "watch_pr"
@@ -128,9 +105,17 @@ function useCardPr(
         : watchTarget(entry.use.input);
   const projectId = useChats((s) => s.byId[entry.use.chatId]?.projectId);
   const record = usePrs((s) =>
-    target ? findRecord(s.byKey, target, entry.use.chatId, projectId) : undefined,
+    target ? findPr(s, target, entry.use.chatId, projectId) : undefined,
   );
+  const question =
+    !target || record
+      ? null
+      : target.repo
+        ? prRecordKey(target.repo, target.number)
+        : projectId && numberedPrs(projectId, target.number);
+  const { open, ...load } = usePrQuestions(question ? [question] : []);
   if (record) return { pr: record, record, live: true };
+  if (target && !frozen && open.length > 0) return { pr: null, live: false, waiting: { ...load, number: target.number } };
   return { pr: frozen, live: false };
 }
 
@@ -140,13 +125,14 @@ function PrToolCard({ entry }: { entry: PrRunEntry }) {
   const state = toolCallState(entry.result, entry.task);
   const raw = entry.result ? displayResultText(entry.result.content) : "";
   const { payload, text } = useMemo(() => decodePrToolPayload(raw), [raw]);
-  const { pr, record, live } = useCardPr(entry, tool, payload);
+  const { pr, record, live, waiting } = useCardPr(entry, tool, payload);
   const checksLoad = usePrChecks(record, open);
 
+  const number = (pr ?? waiting)?.number;
   const summary =
     payload?.outcome.summary ??
     (state === "running"
-      ? `${VERB[tool] ?? tool}${pr ? ` #${pr.number}` : ""}…`
+      ? `${VERB[tool] ?? tool}${number ? ` #${number}` : ""}…`
       : text.split("\n").find((line) => line.trim()) ?? "No response");
   const failed = state === "failed" || payload?.outcome.ok === false;
   const elapsed = entry.task?.durationMs ?? entry.result?.durationMs;
@@ -187,7 +173,13 @@ function PrToolCard({ entry }: { entry: PrRunEntry }) {
           </span>
           {/* The dense state line. Absent only when the tool could not read the
               PR at all, where inventing one would be worse than saying less. */}
-          {pr && <PrStateStrip pr={pr} live={live} />}
+          {pr && <PrStateStrip pr={pr} live={live} saved={tool === "watch_pr" && !live} />}
+          {waiting && (
+            // As tall as the strip, so the transcript does not move when that takes its place.
+            <span className="flex h-5 items-center cm-mono !text-2xs text-muted">
+              {waiting.failed ? `Couldn't load the state of #${waiting.number}` : `Loading the state of #${waiting.number}…`}
+            </span>
+          )}
         </Button>
       </div>
 
@@ -214,6 +206,8 @@ function PrToolCard({ entry }: { entry: PrRunEntry }) {
           )}
           {pr ? (
             <PrStatePanel pr={pr} reviewAgent={record?.reviewAgent} live={live} checksLoad={checksLoad} />
+          ) : waiting ? (
+            <LoadNote load={waiting} loading="Loading this PR's state…" failed="Couldn't load this PR's state." />
           ) : (
             <p className="text-xs text-muted">
               {state === "running"

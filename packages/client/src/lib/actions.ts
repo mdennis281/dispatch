@@ -24,6 +24,7 @@ import { ws } from "./ws.js";
 import { api } from "./api.js";
 import { useChats } from "../stores/chats.js";
 import { newClientId, usePendingSends } from "../stores/pendingSends.js";
+import { loadPrsOfAllChats } from "../stores/prs.js";
 
 type Priority = "now" | "next" | "later";
 
@@ -388,9 +389,15 @@ export async function uploadChatImage(
  * What the sidebar's "N older" footer calls. Merges rather than replaces, and
  * marks the project loaded so the footer stops offering — until the next
  * hydrate, which re-applies the cap and brings it back.
+ *
+ * Their PRs come first, so that no chat appears without its own. When those cannot
+ * be read the chats still appear, and each row asks for what it shows.
  */
 export async function loadOlderChats(projectId: string): Promise<number> {
-  const chats = await api.chats.list(projectId, { all: true });
+  const [chats] = await Promise.all([
+    api.chats.list(projectId, { all: true }),
+    loadPrsOfAllChats(projectId).catch(() => {}),
+  ]);
   useChats.getState().mergeChats(chats, { fullyLoadedProject: projectId });
   return chats.length;
 }

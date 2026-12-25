@@ -431,9 +431,8 @@ function parentOf(chat: Chat, prOwners: ReadonlyMap<string, string>): string | n
  * The registry's `PrRecord.chatId` is the authority, but it is NOT the only
  * place the answer lives: the opening chat's own `Chat.prs` names the PR too.
  * Both are read, registry first, because the PR store is the less reliable of
- * the two to have on hand. It hydrates from `/api/prs` — every PR the install
- * has ever tracked, which took 6.8s on a loaded machine — and that fetch is
- * NON-gating, so when it failed the store sat empty. Open PRs crept back as the
+ * the two to have on hand. The fetch it hydrates from is NON-gating, and once took
+ * 6.8s on a loaded machine, so when it failed the store sat empty. Open PRs crept back as the
  * sweep re-announced them; merged ones are never polled again, so every one of
  * their reviewers fell out to the top level and stayed there until a reload.
  * The chat list is the gating fetch — if it failed there is no tree at all —

@@ -12,7 +12,8 @@
  * state changes while nobody is watching — CI finishes, a reviewer starts, a
  * thread lands — so the answer has to be here already and has to keep moving.
  * The project-wide PR overlay this replaced re-ran `gh pr list` on every open
- * and could do neither.
+ * and could do neither. Only the settled PRs of older chats are read on open, and
+ * until they are here the tab says so rather than counting or searching without them.
  *
  * Two axes and one text box: WHAT (worktrees / terminals / PRs) × HOW WIDE (this
  * chat / this project / everything). The scope control is the point — "this
@@ -66,8 +67,9 @@ import { cn } from "../../lib/cn.js";
 import { useOverlay } from "../../stores/view.js";
 import { useChats } from "../../stores/chats.js";
 import { useProjects } from "../../stores/projects.js";
-import { useAllPrs } from "../../stores/prs.js";
+import { useAllPrs, usePrs } from "../../stores/prs.js";
 import { selectChat } from "../../stores/navigation.js";
+import { LoadNote } from "../pr/LoadNote.js";
 import { ReviewAgentChip, ReviewerProblemNotice } from "../pr/ReviewAgentChip.js";
 import { PrStatusChips } from "../chat/rows/PrStateView.js";
 import {
@@ -532,13 +534,16 @@ export function WorkspaceView() {
   } = useWorkspace();
   const projectId = useProjects((s) => s.activeProjectId) ?? undefined;
   const chatId = useChats((s) => s.activeChatId) ?? undefined;
-  // PRs come from the STANDING catalog, not from a fetch when this opens — the
+  // PRs come from the STANDING catalog, so most are here when this opens — the
   // one thing the overlay this replaces could never do. Scope is applied here
   // for the same reason `q` is: the rows are already local.
   const allPrs = useAllPrs();
+  const allPrsHere = usePrs((s) => s.complete);
+  // A connect leaves the older ones out again. Of no interest to the other two tabs.
+  const connects = usePrs((s) => (kind === "prs" ? s.connects : 0));
 
-  const refresh = useCallback(() => {
-    void load({ projectId, chatId });
+  const refresh = useCallback((opts?: { again: boolean }) => {
+    void load({ projectId, chatId }, opts);
   }, [load, projectId, chatId]);
 
   // Fetch on open and whenever the QUESTION changes — the sort and the facets
@@ -547,7 +552,7 @@ export function WorkspaceView() {
   // filter is applied to the rows we already have, so typing costs nothing.
   useEffect(() => {
     if (open) refresh();
-  }, [open, kind, scope, sort, filters, refresh]);
+  }, [open, kind, scope, sort, filters, connects, refresh]);
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -571,6 +576,7 @@ export function WorkspaceView() {
   const list =
     kind === "worktrees" ? rows.worktrees : kind === "terminals" ? rows.terminals : rows.prs;
   const kindLabel = kind === "prs" ? "PRs" : kind;
+  const olderMissing = kind === "prs" && !allPrsHere;
   const showProject = scope === "all";
   // What "Kill all" would actually stop: a shell with a process behind it. The
   // count comes off the VISIBLE rows so the button and the list can't disagree.
@@ -596,10 +602,19 @@ export function WorkspaceView() {
       width={860}
       footer={
         <div className="flex w-full items-center justify-between gap-3">
-          <span className="text-xs text-faint">
-            {loading ? "Loading…" : `${list.length} ${kindLabel}`}
-          </span>
-          <Button variant="ghost" size="sm" onClick={refresh} disabled={loading}>
+          {/* Here and not by the list: this bar is always in view, and no row moves when they arrive. */}
+          {olderMissing ? (
+            <LoadNote
+              load={{ failed: Boolean(error), retry: () => refresh() }}
+              loading={`${list.length} PRs so far. Loading older ones…`}
+              failed={`${list.length} PRs. The older ones couldn't be loaded.`}
+            />
+          ) : (
+            <span className="text-xs text-faint">
+              {loading ? "Loading…" : `${list.length} ${kindLabel}`}
+            </span>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => refresh({ again: true })} disabled={loading}>
             <RefreshCw size={13} /> Refresh
           </Button>
         </div>
@@ -627,7 +642,7 @@ export function WorkspaceView() {
                 id: "prs",
                 label: "PRs",
                 icon: <GitPullRequest size={13} />,
-                count: rows.prs.length,
+                count: allPrsHere ? rows.prs.length : undefined,
               },
             ]}
           />
@@ -712,10 +727,14 @@ export function WorkspaceView() {
         {kind === "prs" && <ReviewerProblemNotice prs={rows.prs} />}
 
         <div className="cm-scroll flex max-h-[55vh] flex-col gap-2 overflow-y-auto">
-          {loading && list.length === 0 && kind !== "prs" ? (
+          {list.length === 0 && (olderMissing ? !error && !q : loading && kind !== "prs") ? (
             <div className="flex items-center gap-2 py-6 text-sm text-muted">
               <Spinner /> Loading…
             </div>
+          ) : list.length === 0 && olderMissing ? (
+            <EmptyState>
+              {q ? `Nothing matches “${q}” in the PRs loaded so far.` : "None in the PRs loaded so far."}
+            </EmptyState>
           ) : list.length === 0 ? (
             <EmptyState>
               {q

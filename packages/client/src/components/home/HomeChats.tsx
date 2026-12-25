@@ -49,7 +49,7 @@
  * `rowBits.tsx`) and this page is one list.
  *
  * The one case that does not fit is a PR with no chat — dependabot's, a
- * human's, one whose chat was deleted. It gets the same treatment as the
+ * human's — or an open one whose chat is not listed. It gets the same treatment as the
  * never-started chats: a muted line at the foot that opens. See `orphanPrs`.
  */
 import { useMemo, useState } from "react";
@@ -61,7 +61,7 @@ import {
   MessageSquareDashed,
 } from "lucide-react";
 import type { Chat, PrRosterRow } from "@dispatch/shared";
-import { isGlobalProject, GLOBAL_PROJECT_NAME, reviewTargetKey } from "@dispatch/shared";
+import { isGlobalProject, GLOBAL_PROJECT_NAME, parsePrRecordKey, reviewTargetKey } from "@dispatch/shared";
 import {
   chatSection,
   isUnstartedChat,
@@ -71,7 +71,7 @@ import {
   type ChatBranch,
   type ChatSection,
 } from "../../stores/chats.js";
-import { usePrs, useAllPrs } from "../../stores/prs.js";
+import { useAllPrs, usePrs } from "../../stores/prs.js";
 import { useProjects } from "../../stores/projects.js";
 import { openChat } from "../../stores/navigation.js";
 import { StatusDot, statusMeta, toneText } from "../ui/StatusDot.js";
@@ -84,6 +84,7 @@ import { useProjectChats } from "../../stores/chats.js";
 import { useDisplayStatus } from "../../stores/scheduler.js";
 import { BranchMark, OrphanPrRow, PrMark } from "./rowBits.js";
 import {
+  orphanLabel,
   orphanPrs,
   prsByChat,
   worktreeRows,
@@ -178,7 +179,11 @@ export function HomeChats() {
     () => new Set(chats.filter((c) => !c.archived).map((c) => c.id)),
     [chats],
   );
-  const orphans = useMemo(() => orphanPrs(prs, onPage), [prs, onPage]);
+  // Until a connect has brought its list, the only PRs here are the ones a row asked
+  // for, and "1 open PRs" would be a count of those.
+  const counted = usePrs((s) => s.connects > 0) ? prs : EMPTY_PRS;
+  const { noChat, elsewhere } = useMemo(() => orphanPrs(counted, onPage), [counted, onPage]);
+  const orphans = [...noChat, ...elsewhere];
   const ctx: RowContext = { worktrees, prsOf };
 
   const grouped = useMemo(() => {
@@ -199,7 +204,7 @@ export function HomeChats() {
   // The header is where the two dead cards' counts went. They were each a card
   // note ("77 live", "6 open · 1301 tracked"); folded into the one list they are
   // the one line that says how much of each thing there is.
-  const openPrs = prs.filter((p) => p.state === "open").length;
+  const openPrs = counted.filter((p) => p.state === "open").length;
 
   return (
     <Card
@@ -274,7 +279,7 @@ export function HomeChats() {
                 onClick={() => setShowOrphans(true)}
                 className="w-full px-3 py-1.5 text-2xs text-faint hover:bg-hover hover:text-primary"
               >
-                {orphans.length} pull request{orphans.length === 1 ? "" : "s"} with no chat
+                {orphanLabel(noChat.length, elsewhere.length)}
               </RowButton>
             ))}
         </div>
@@ -443,7 +448,7 @@ function ChatRow({
   const project = projects.find((p) => p.id === chat.projectId);
   const global = isGlobalProject(chat.projectId);
   const prKey = reviewTargetKey(chat);
-  const prNumber = usePrs((s) => (prKey ? s.byKey[prKey]?.number : undefined));
+  const prNumber = prKey ? parsePrRecordKey(prKey)?.number : undefined;
   const reviewer = isReviewerChat(chat);
   const spawned = depth > 0 && !reviewer;
   // `prSettled` on the TOP-LEVEL row only, exactly as the sidebar does it: it
@@ -520,7 +525,7 @@ function ChatRow({
         <BranchMark worktrees={worktrees} />
       </span>
       <span className="flex w-14 shrink-0 justify-end">
-        <PrMark prs={ownPrs} />
+        <PrMark prs={ownPrs} refs={reviewer ? undefined : chat.prs} />
       </span>
       <span className="hidden w-7 shrink-0 items-center justify-end gap-0.5 text-2xs text-faint sm:flex">
         {folded > 0 && (

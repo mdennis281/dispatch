@@ -9,6 +9,12 @@
  * the tab is open. It hydrates once on connect (see `hydrateFromServer`) and
  * follows `pr-record-update` from there.
  *
+ * NOT EVERY PR IS HERE. A connect brings the open ones, those of the listed chats
+ * and those with no chat, because the whole list only grows (3,650 rows and 3.6 MB
+ * where this was measured). A row that is not here therefore says nothing about its
+ * PR: whatever draws one asks for it with `usePrRow` or `usePrQuestions`, and shows
+ * that it is waiting until the server has answered.
+ *
  * Keyed by `owner/repo#number`, never by number alone: PR numbers restart at 1
  * per repository, and a store keyed on the bare number is what stopped the old
  * project overlay from folding live events in at all.
@@ -16,12 +22,18 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import type { PrRosterRow } from "@dispatch/shared";
+import { PR_ROWS_MAX, prRecordKey, type PrRosterRow } from "@dispatch/shared";
 import { api } from "../lib/api.js";
 
 interface PrsStore {
   byKey: Record<string, PrRosterRow>;
-  /** Replace the whole roster (hydrate / reconnect). */
+  /** Every tracked PR is here, not only what a connect brings. */
+  complete: boolean;
+  /** What the server has answered since the last connect, so no row for one of these means it has none. */
+  answered: ReadonlySet<string>;
+  /** Counts `hydrate`. An answer asked for under an earlier one is from before the socket was gone. */
+  connects: number;
+  /** Replace the whole roster with what a connect brings. */
   hydrate: (records: PrRosterRow[]) => void;
   /** Apply one `pr-record-update`. */
   upsert: (record: PrRosterRow) => void;
@@ -29,8 +41,16 @@ interface PrsStore {
 
 export const usePrs = create<PrsStore>((set) => ({
   byKey: {},
+  complete: false,
+  answered: new Set(),
+  connects: 0,
   hydrate: (records) =>
-    set({ byKey: Object.fromEntries(records.map((r) => [r.key, r])) }),
+    set((s) => ({
+      byKey: Object.fromEntries(records.map((r) => [r.key, r])),
+      complete: false,
+      answered: new Set(),
+      connects: s.connects + 1,
+    })),
   upsert: (record) =>
     set((s) => ({ byKey: { ...s.byKey, [record.key]: record } })),
 }));
@@ -77,31 +97,157 @@ export async function loadPrChecks(key: string): Promise<void> {
   });
 }
 
-export interface PrChecksLoad {
+/* ------------------------------------------------ the rows a connect leaves out */
+
+/** Add rows read after the connect, and what else is known now. */
+async function addRows(read: () => Promise<PrRosterRow[]>, known: { complete?: true; answers?: string[] } = {}): Promise<void> {
+  for (;;) {
+    const before = usePrs.getState();
+    const rows = await read();
+    // It may say "open" of a PR that merged while the socket was gone, and nothing would correct it.
+    if (usePrs.getState().connects !== before.connects) continue;
+    usePrs.setState((s) => {
+      const byKey = { ...s.byKey };
+      for (const row of rows) {
+        // An event about this PR came while the answer was on its way, so the row here is newer.
+        if (byKey[row.key] === before.byKey[row.key]) byKey[row.key] = row;
+      }
+      return {
+        byKey,
+        complete: s.complete || Boolean(known.complete),
+        answered: new Set([...s.answered, ...(known.answers ?? [])]),
+      };
+    });
+    return;
+  }
+}
+
+const running = new Map<string, Promise<void>>();
+/** One request at a time for each thing: forty cards can show one PR. */
+function once(what: string, read: () => Promise<void>): Promise<void> {
+  let request = running.get(what);
+  if (!request) {
+    request = read().finally(() => running.delete(what));
+    running.set(what, request);
+  }
+  return request;
+}
+
+/** Every PR there is, for the screen that lists them all. */
+export function loadAllPrs(): Promise<void> {
+  return once("all", () => addRows(() => api.prs.list(), { complete: true }));
+}
+
+/** The PRs of every chat of a project, for when it is asked to show all of them. */
+export async function loadPrsOfAllChats(projectId: string): Promise<void> {
+  if (!usePrs.getState().complete) await addRows(() => api.prs.listed({ projectId, all: true }));
+}
+
+let batch: { keys: string[]; read: Promise<void> } | null = null;
+/** The rows of one screen ask one by one, in the same moment. */
+function readWithOthers(key: string): Promise<void> {
+  if (!batch) {
+    const keys: string[] = [];
+    batch = {
+      keys,
+      read: Promise.resolve().then(async () => {
+        batch = null;
+        const parts = Array.from({ length: Math.ceil(keys.length / PR_ROWS_MAX) }, (_, i) => keys.slice(i * PR_ROWS_MAX, (i + 1) * PR_ROWS_MAX));
+        await Promise.all(parts.map((part) => addRows(() => api.prs.rows(part), { answers: part })));
+      }),
+    };
+  }
+  batch.keys.push(key);
+  return batch.read;
+}
+
+/** The question "which PRs of this project have this number", for {@link askForPrs}. A key has no space in it. */
+export const numberedPrs = (projectId: string, number: number) => `${projectId} #${number}`;
+
+/** Ask the server about a PR's key, or about {@link numberedPrs}. Rejects when it cannot be asked. */
+export function askForPrs(question: string): Promise<void> {
+  const [projectId, number] = question.split(" ");
+  if (!number) return once(question, () => readWithOthers(question));
+  // The search also finds #121 for #12. Those rows do no harm.
+  return once(question, () => addRows(() => api.prs.list({ scope: "project", projectId, q: number }), { answers: [question] }));
+}
+
+export interface PrLoad {
   failed: boolean;
   retry: () => void;
 }
 
-/**
- * Reads a PR's checks while something shows them and they are not here. That can
- * be a second time: a reconnect replaces the roster, and its rows come without.
- */
-export function usePrChecks(row: PrRosterRow | undefined, shown: boolean): PrChecksLoad {
-  const missing = shown && row && !row.checks ? row.key : null;
+/** Loads what is missing while it is missing, and again after a reconnect. */
+function useLoad(missing: string | null, load: (missing: string) => Promise<unknown>): PrLoad {
+  const connects = usePrs((s) => s.connects);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!missing) return;
     let left = false;
     setFailed(false);
-    loadPrChecks(missing).catch(() => {
+    load(missing).catch(() => {
       if (!left) setFailed(true);
     });
     return () => {
       left = true;
     };
-  }, [missing, attempt]);
+  }, [missing, load, connects, attempt]);
   return { failed, retry: () => setAttempt((n) => n + 1) };
+}
+
+/**
+ * Reads a PR's checks while something shows them and they are not here. That can
+ * be a second time: a reconnect replaces the roster, and its rows come without.
+ */
+export function usePrChecks(row: PrRosterRow | undefined, shown: boolean): PrLoad {
+  return useLoad(shown && row && !row.checks ? row.key : null, loadPrChecks);
+}
+
+const askForEach = (questions: string) => Promise.all(questions.split(",").map(askForPrs));
+
+/** Asks what nothing here can answer (see {@link askForPrs}). `open` is what has no answer yet. */
+export function usePrQuestions(questions: readonly string[]): PrLoad & { open: string[] } {
+  // Joined, because a selector has to return the same thing twice. No key has a comma in it.
+  const open = usePrs((s) =>
+    s.complete ? "" : questions.filter((q) => !s.byKey[q] && !s.answered.has(q)).join());
+  return { ...useLoad(open || null, askForEach), open: open ? open.split(",") : [] };
+}
+
+/** One PR's row by its key, asked for when it is not here. */
+export function usePrRow(key: string | null): PrRosterRow | undefined {
+  usePrQuestions(key ? [key] : []);
+  return usePrs((s) => (key ? s.byKey[key] : undefined));
+}
+
+/**
+ * Find the registry row for a PR named by number and maybe repo.
+ *
+ * `watch_pr` usually omits `repo` (it defaults to the chat's checkout), and the
+ * store is keyed `owner/repo#number` because numbers restart per repository. So
+ * a bare number resolves to the row THIS chat opened first, then to the one row
+ * with that number in the watching chat's PROJECT — the server resolves it
+ * against that project's checkout. Never across the whole catalog: low numbers
+ * collide between projects, and a card confidently drawing another repo's #12
+ * as `live` is worse than drawing nothing. For the same reason not before every
+ * #12 of the project is here: the only one here need not be the only one there is.
+ * `PrRecord.chatId` is the chat that OPENED the PR, so a parent watching its
+ * child's PR only matches by project.
+ * Returns the stored object, so it is safe to select directly.
+ */
+export function findPr(
+  s: Pick<PrsStore, "byKey" | "complete" | "answered">,
+  target: { number: number; repo?: string },
+  chatId: string,
+  projectId: string | undefined,
+): PrRosterRow | undefined {
+  if (target.repo) return s.byKey[prRecordKey(target.repo, target.number)];
+  const rows = Object.values(s.byKey).filter((r) => r.number === target.number);
+  const owned = rows.find((r) => r.chatId === chatId);
+  if (owned || !projectId) return owned;
+  if (!s.complete && !s.answered.has(numberedPrs(projectId, target.number))) return undefined;
+  const inProject = rows.filter((r) => r.projectId === projectId);
+  return inProject.length === 1 ? inProject[0] : undefined;
 }
 
 /**
@@ -125,9 +271,8 @@ export function usePrReviewAgent(
   prNumber: number,
   repo?: string,
 ): PrRosterRow["reviewAgent"] {
-  return usePrs((s) => {
-    if (repo) return s.byKey[`${repo}#${prNumber}`]?.reviewAgent;
-    return Object.values(s.byKey).find((r) => r.chatId === chatId && r.number === prNumber)
-      ?.reviewAgent;
-  });
+  const row = usePrRow(repo ? prRecordKey(repo, prNumber) : null);
+  const own = usePrs((s) =>
+    repo ? undefined : Object.values(s.byKey).find((r) => r.chatId === chatId && r.number === prNumber));
+  return (row ?? own)?.reviewAgent;
 }

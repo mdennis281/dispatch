@@ -82,8 +82,7 @@ let prsRetryTimer: ReturnType<typeof setTimeout> | null = null;
  *
  * The roster's failure used to be `.catch(() => [])` fed straight into
  * `usePrs.hydrate`, which REPLACES the store — so one failed read under load
- * (`/api/prs` ships every PR the install has tracked, and took 6.8s on a
- * pegged machine) emptied it. Open PRs crept back as the sweep re-announced
+ * (it took 6.8s on a pegged machine) emptied it. Open PRs crept back as the sweep re-announced
  * them; merged and closed ones are never polled again, so they stayed gone, and
  * every reviewer of one fell out of its parent to the top level of the chat
  * tree until the next full reload. A failure now leaves the store as it was
@@ -96,7 +95,7 @@ async function hydratePrsUntilLanded(attempt: number, generation: number): Promi
     prsRetryTimer = null;
   }
   if (attempt > 0) {
-    const prs = await api.prs.list().catch(() => null);
+    const prs = await api.prs.listed().catch(() => null);
     if (generation !== hydrateGeneration) return;
     if (prs) {
       usePrs.getState().hydrate(prs);
@@ -137,12 +136,12 @@ export async function hydrateFromServer(): Promise<boolean> {
       api.attention.list(),
       api.runners.list(),
       api.terminals.list().catch(() => []),
-      // The PR catalog. Non-gating like the terminals roster, and cheap: it's a
-      // read of the server's own store, not a `gh` call — which is exactly why
-      // the PRs tab can render on open with no fetch of its own.
+      // The PRs these chats show, the open ones and those with no chat. Non-gating
+      // like the terminals roster, and cheap: it's a read of the server's own store,
+      // not a `gh` call. The rest of the catalog waits for something that shows it.
       //
       // `null`, not `[]`: see `hydratePrsUntilLanded`.
-      api.prs.list().catch(() => null),
+      api.prs.listed().catch(() => null),
     ]);
   } catch (err) {
     useAttention.getState().abortSync(attentionSync);

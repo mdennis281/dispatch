@@ -13,7 +13,7 @@
   -> attention.list()
   -> runners.list()
   -> terminals.list()
-  -> prs.list()
+  -> prs.listed()
   eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
   <- projects.list()
   <- agents.list()
@@ -22,7 +22,7 @@
   <- attention.list()
   <- runners.list()
   <- terminals.list()
-  <- prs.list()
+  <- prs.listed()
   projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
   -> worktrees.list("p1")
   -> chats.totals()
@@ -113,7 +113,7 @@
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -124,7 +124,7 @@
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
   @ messages.upsertPermissionRequest("c1", <card ask-1>)
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)
 + browserPreview.syncControlRequests([<card ask-1>], 1001000)
@@ -133,7 +133,7 @@
 
   @ eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
 - <- projects.list()
-  @ <- prs.list()
+  @ <- prs.listed()
 + <- projects.list()
 
 ### when it fails: agents.list()
@@ -148,7 +148,7 @@
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -159,7 +159,7 @@
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list()
   @ messages.upsertPermissionRequest("c1", <card ask-1>)
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)
@@ -169,7 +169,7 @@
 
   @ <- projects.list()
 - <- agents.list()
-  @ <- prs.list()
+  @ <- prs.listed()
 + <- agents.list()
 
 ### when it fails: modes.list()
@@ -183,7 +183,7 @@
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -194,7 +194,7 @@
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list()
 + <- agents.list()
   @ messages.upsertPermissionRequest("c1", <card ask-1>)
@@ -205,7 +205,7 @@
 
   @ <- agents.list()
 - <- modes.list()
-  @ <- prs.list()
+  @ <- prs.listed()
 + <- modes.list()
 
 ### when it fails: chats.list()
@@ -218,7 +218,7 @@
 + <- attention.list()
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -229,7 +229,7 @@
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list()
 + <- agents.list()
 + <- modes.list()
@@ -241,7 +241,7 @@
 
   @ <- modes.list()
 - <- chats.list()
-  @ <- prs.list()
+  @ <- prs.listed()
 + <- chats.list()
 
 ### when it fails: attention.list()
@@ -253,7 +253,7 @@
 + connection.noteHydrating(false)
 + <- runners.list()
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -264,7 +264,7 @@
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list()
 + <- agents.list()
 + <- modes.list()
@@ -277,7 +277,7 @@
 
   @ <- chats.list()
 - <- attention.list()
-  @ <- prs.list()
+  @ <- prs.listed()
 + <- attention.list()
 
 ### when it fails: runners.list()
@@ -288,7 +288,7 @@
 + connection.noteHydrateFailed("runners.list failed")
 + connection.noteHydrating(false)
 + <- terminals.list()
-+ <- prs.list()
++ <- prs.listed()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -299,7 +299,7 @@
 + -> attention.list()
 + -> runners.list()
 + -> terminals.list()
-+ -> prs.list()
++ -> prs.listed()
 + <- projects.list()
 + <- agents.list()
 + <- modes.list()
@@ -313,7 +313,7 @@
 
   @ <- attention.list()
 - <- runners.list()
-  @ <- prs.list()
+  @ <- prs.listed()
 + <- runners.list()
 
 ### when it fails: terminals.list()
@@ -329,20 +329,20 @@
 
   @ <- runners.list()
 - <- terminals.list()
-  @ <- prs.list()
+  @ <- prs.listed()
 + <- terminals.list()
 
-### when it fails: prs.list()
+### when it fails: prs.listed()
 
   @ <- terminals.list()
-- <- prs.list()
-+ <- prs.list() FAILS 503
+- <- prs.listed()
++ <- prs.listed() FAILS 503
   @ -> terminals.backends()
 - prs.hydrate([<PR record 7>])
   @ memory.setForProject("p1", [<memory m1>])
 + .. 1000 ms
-+ -> prs.list()
-+ <- prs.list()
++ -> prs.listed()
++ <- prs.listed()
 + prs.hydrate([<PR record 7>])
 
 ### when it fails: worktrees.list("p1")

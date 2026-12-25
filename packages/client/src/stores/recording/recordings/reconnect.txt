@@ -142,7 +142,7 @@ Unlike "the first connect":
 
 Unlike "the first connect":
 
-  @ <- prs.list()
+  @ <- prs.listed()
 - projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
 + projects.hydrate({projects: [<project p1>], agents: [<agent>], modes: [<mode>]})
   @ -> scheduler.get()
@@ -184,7 +184,7 @@ Unlike "the first connect":
 
 Unlike "the first connect":
 
-  @ <- prs.list()
+  @ <- prs.listed()
 - projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
 - -> worktrees.list("p1")
 + projects.hydrate({projects: [], agents: [<agent>], modes: [<mode>]})
