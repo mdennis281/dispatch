@@ -135,6 +135,8 @@ other = createTestContext({ id: "me2", capabilities: ["shared"], sharedStore: { 
     returns { name: "l", acquiredAt: 1000, get expiresAt: 16000, get lost: false, renew: fn renew/1, release: fn release/0 }
 - renew for longer
     resolves true after 1 turns
+- renew for too short a time
+    rejects Error: shared: ttlMs must be between 1000 and 3600000 after 1 turns
 - renew for too long
     rejects Error: shared: ttlMs must be between 1000 and 3600000 after 1 turns
 - the lease
@@ -153,6 +155,8 @@ other = createTestContext({ id: "me2", capabilities: ["shared"], sharedStore: { 
 - lock it over
     resolves { name: "l", acquiredAt: 46000, get expiresAt: 56000, get lost: false, renew: fn renew/1, release: fn release/0 } after 2 turns
 - holder without an instance
+    resolves { mine: false, acquiredAt: 46000, expiresAt: 56000 } after 1 turns
+- holder without an instance, asked without one: still not mine
     resolves { mine: false, acquiredAt: 46000, expiresAt: 56000 } after 1 turns
 - the one before renews: lost, nobody to tell
     resolves false after 1 turns

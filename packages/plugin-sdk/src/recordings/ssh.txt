@@ -47,67 +47,63 @@ t = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", n
     t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }]
 - grant one it has
     returns undefined
-- grant one named like another's id, and one named like another's fingerprint
-    calls onChange([{ id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
-    calls onChange([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
-    returns undefined
-    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }]
-- an id wins over a name
+t2 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:k2" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }] })
+- an id wins over a fingerprint and a name granted before it
     reads sshAgent
     resolves "test-ssh-agent:k2" after 1 turns
-    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }, { key: "" }, { key: 5 }, { key: null }, {}, { key: "k2" }]
-- a fingerprint wins over a name
+    t2.ssh.agentCalls is now [{ key: "k2" }]
+- a fingerprint wins over a name granted before it
     reads sshAgent
     resolves "test-ssh-agent:k1" after 1 turns
-    t.ssh.agentCalls is now [{}, { key: "k1" }, { key: " k1 " }, { key: "SHA256:zzz" }, { key: "zzz" }, { key: "ZED" }, { key: "nope" }, { key: "" }, { key: 5 }, { key: null }, {}, { key: "k2" }, { key: "aaa" }]
+    t2.ssh.agentCalls is now [{ key: "k2" }, { key: "aaa" }]
 - revoke
-    calls onChange([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    calls onChange([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
     returns undefined
-    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }]
+    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }]
 - revoke one it does not have
     returns undefined
 - a listener that adds another: here it is told at once
-    calls onChange([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
-    calls added while telling([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    calls onChange([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
+    calls added while telling([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }, { id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }])
     returns undefined
-    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }]
+    t.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }]
 - stop listening
     returns true
 - stop listening again
     returns false
 - revoke unheard
-    calls added while telling([{ id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }])
+    calls added while telling([{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }])
     returns undefined
-    t.ssh.keys is now [{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:eee" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }]
+    t.ssh.keys is now [{ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" }, { id: "k6", name: "six", fingerprint: "SHA256:fff" }]
 - the test's own list is left alone
     returns 2
 
 # an agent the test chose
 - a string
-t2 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: "sock" })
+t3 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: "sock" })
     reads sshAgent
     resolves "sock" after 1 turns
-    t2.ssh.agentCalls is now [{ key: "k1" }]
+    t3.ssh.agentCalls is now [{ key: "k1" }]
 - a function, no key
-t3 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: fn (anonymous)/0 })
+t4 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: fn (anonymous)/0 })
     reads sshAgent
     calls sshAgent(undefined)
     resolves "made" after 1 turns
-    t3.ssh.agentCalls is now [{}]
+    t4.ssh.agentCalls is now [{}]
 - a function, a key
-t4 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: fn (anonymous)/0 })
+t5 = createTestContext({ id: "me", capabilities: ["ssh"], sshKeys: [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }, { id: "k1", name: "alpha", fingerprint: "SHA256:aaa" }], sshAgent: fn (anonymous)/0 })
     reads sshAgent
     calls sshAgent({ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" })
     resolves "made" after 1 turns
-    t4.ssh.agentCalls is now [{ key: "zed" }]
+    t5.ssh.agentCalls is now [{ key: "zed" }]
 - a function that throws
-t5 = createTestContext({ id: "me", capabilities: ["ssh"], sshAgent: fn sshAgent/0 })
+t6 = createTestContext({ id: "me", capabilities: ["ssh"], sshAgent: fn sshAgent/0 })
     reads sshAgent
     rejects Error: no agent after 1 turns
-    t5.ssh.agentCalls is now [{}]
+    t6.ssh.agentCalls is now [{}]
 
 # without the capability
 - grant
-t6 = createTestContext({ id: "me", capabilities: [] })
+t7 = createTestContext({ id: "me", capabilities: [] })
     returns undefined
-    t6.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }]
+    t7.ssh.keys is now [{ id: "k2", name: "Zed", fingerprint: "SHA256:zzz" }]

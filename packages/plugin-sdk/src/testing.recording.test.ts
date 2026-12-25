@@ -320,12 +320,12 @@ story("ssh", async (r) => {
   await r.step("agent for undefined", () => ctx.ssh.agent({ key: undefined }));
   await r.step("grant", () => t.ssh.grant({ id: "k3", name: "Beta", fingerprint: "SHA256:bbb" } as Loose));
   await r.step("grant one it has", () => t.ssh.grant({ id: "k3", name: "Other" } as Loose));
-  await r.step("grant one named like another's id, and one named like another's fingerprint", () => {
-    t.ssh.grant({ id: "k4", name: "k2", fingerprint: "SHA256:ddd" } as Loose);
-    t.ssh.grant({ id: "k5", name: "aaa", fingerprint: "SHA256:eee" } as Loose);
+  // The weaker matches come first in the list, so taking the first match of any kind would answer with them.
+  const clash = only(r, ["ssh"], {
+    sshKeys: [{ id: "k4", name: "k2", fingerprint: "SHA256:ddd" }, { id: "k5", name: "aaa", fingerprint: "SHA256:k2" }, ...KEYS] as Loose[],
   });
-  await r.step("an id wins over a name", () => ctx.ssh.agent({ key: "k2" }));
-  await r.step("a fingerprint wins over a name", () => ctx.ssh.agent({ key: "aaa" }));
+  await r.step("an id wins over a fingerprint and a name granted before it", () => clash.ctx.ssh.agent({ key: "k2" }));
+  await r.step("a fingerprint wins over a name granted before it", () => clash.ctx.ssh.agent({ key: "aaa" }));
   await r.step("revoke", () => t.ssh.revoke("k1"));
   await r.step("revoke one it does not have", () => t.ssh.revoke("k1"));
   const offAdder = ctx.ssh.onChange(() => (offAdder(), void ctx.ssh.onChange(r.fn("added while telling"))));
@@ -485,7 +485,8 @@ story("shared", async (r) => {
   await r.step("renew", () => got.a.renew());
   await r.step("the lease, for as long as it was taken", () => got.a);
   await r.step("renew for longer", () => got.a.renew(20_000));
-  await r.step("renew for too long", () => got.a.renew(1));
+  await r.step("renew for too short a time", () => got.a.renew(PLUGIN_SHARED_LIMITS.minTtlMs - 1));
+  await r.step("renew for too long", () => got.a.renew(PLUGIN_SHARED_LIMITS.maxTtlMs + 1));
   await r.step("the lease", () => got.a);
   const p = r.begin("lock, waiting", () => b.lock("l", { waitMs: 60_000 }).then((l: Loose) => (got.b = l)));
   await r.waiting(p);
@@ -497,6 +498,7 @@ story("shared", async (r) => {
   await r.step("holder of a lease that ran out", () => a.holder("l"));
   await r.step("lock it over", take(nobody, "c", "l", { ttlMs: 10_000, onLost: r.fn("c.onLost") }));
   await r.step("holder without an instance", () => a.holder("l"));
+  await r.step("holder without an instance, asked without one: still not mine", () => nobody.holder("l"));
   await r.step("the one before renews: lost, nobody to tell", () => got.b.renew());
   await r.step("and reads as lost", () => got.b.lost);
   await r.step("and releases: the new holder keeps it", async () => (await got.b.release(), await a.holder("l")));
