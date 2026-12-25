@@ -4,7 +4,6 @@
  */
 import type { TerminalProcessHandle } from "@dispatch/shared";
 
-/** Build a fake context. See the module comment for what it is and is not. */
 /** A process started through `t.terminals.spawnProcess`, with core's side of the line protocol. */
 export interface TestMcpProcess {
   handle: TerminalProcessHandle;
