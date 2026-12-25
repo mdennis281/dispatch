@@ -373,9 +373,9 @@ export interface LiveSession {
   started: boolean;
   /**
    * The start under way: a new object for each one, dropped by whatever calls it
-   * off (`stop`, `fork`). A start waits several times before it has a process, and
-   * asks after each wait whether it is still wanted. `started` cannot say: the
-   * next start sets it true again.
+   * off (`stop`, `fork`, `interrupt`). A start waits several times before it has
+   * a process, and asks after each wait whether it is still wanted. `started`
+   * cannot say: the next start sets it true again.
    */
   startToken?: object;
   harnessSession?: HarnessSession;
