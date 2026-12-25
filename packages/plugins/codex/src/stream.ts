@@ -189,6 +189,8 @@ export class CodexStreamDecoder {
   private sawStructuredCollaboration = false;
   /** A `contextCompaction` item arrived, so `thread/compacted` is a duplicate. */
   private sawCompactionItem = false;
+  /** What the running turn said went wrong. See {@link onError}. */
+  private turnError?: Record<string, unknown>;
   /** Highest `lastContextTokens` since the last compaction — its "before". */
   private peakSinceCompaction: number | undefined;
 
@@ -553,8 +555,10 @@ export class CodexStreamDecoder {
   private onTurnCompleted(p: Record<string, unknown>): HarnessEvent[] {
     const turn = p.turn as Record<string, unknown> | undefined;
     const status = String(turn?.status ?? "completed");
-    const err = turn?.error as Record<string, unknown> | null | undefined;
     const ok = status === "completed";
+    const err = (turn?.error ?? (status === "failed" ? this.turnError : undefined)) as Record<string, unknown> | undefined;
+    this.turnError = undefined;
+    const limit = err ? limitHitOf(err) : undefined;
     const turnTokens = this.turnTokens;
     this.turnTokens = undefined;
     return [
@@ -563,13 +567,13 @@ export class CodexStreamDecoder {
         ok,
         // "completed" is Codex's word for what Claude calls "success"; the rest
         // pass through so the transcript can say what actually happened.
-        subtype: status === "completed" ? "success" : status,
+        subtype: ok ? "success" : limit ? "usage_limit" : status,
         result: typeof err?.message === "string" ? err.message : this.finalTextOf(turn),
         durationMs: typeof turn?.durationMs === "number" ? turn.durationMs : undefined,
         ...(turnTokens ? { turnTokens } : {}),
         contextTokens: this.lastContextTokens,
         contextWindow: this.contextWindow,
-        limit: err ? limitHitOf(err) : undefined,
+        limit,
       },
     ];
   }
@@ -590,23 +594,19 @@ export class CodexStreamDecoder {
    * `willRetry` means Codex is handling it internally — surfacing that as a
    * failed turn would end the chat while the runtime is still working, so it
    * becomes a notice instead.
+   *
+   * Without it the turn has failed, and `turn/completed` follows within
+   * milliseconds with the same error. That one is the report: it is the end of
+   * the turn, and it has the duration and the tokens. Ending the turn here as
+   * well put every failure in the transcript twice, and could mark a turn
+   * started in between as the one that failed.
    */
   private onError(p: Record<string, unknown>): HarnessEvent[] {
     const err = (p.error ?? {}) as Record<string, unknown>;
     const message = String(err.message ?? "Codex error");
     if (p.willRetry) return [{ type: "notice", level: "warn", text: `${message} — retrying.` }];
-    const limit = limitHitOf(err);
-    return [
-      {
-        type: "turn-end",
-        ok: false,
-        subtype: limit ? "usage_limit" : "error",
-        result: message,
-        contextTokens: this.lastContextTokens,
-        contextWindow: this.contextWindow,
-        limit,
-      },
-    ];
+    this.turnError = { ...err, message };
+    return [];
   }
 
   private noticeText(p: Record<string, unknown>): string | undefined {

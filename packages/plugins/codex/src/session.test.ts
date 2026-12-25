@@ -629,7 +629,7 @@ describe("CodexSession during a compaction turn", () => {
     fake.push("turn/started", { threadId: "thread-1", turn: { id: "compact-1" } });
     fake.push("item/started", { threadId: "thread-1", item: { type: "contextCompaction", id: "c-1" } });
     session.send({ text: "hello" });
-    // Codex says it twice, as it does for any turn that fails.
+    // Codex says it twice, as it does for any turn that fails. The second is the end.
     const error = { message: "stream disconnected before completion" };
     fake.push("error", { threadId: "thread-1", willRetry: false, error });
     fake.push("turn/completed", { threadId: "thread-1", turn: { id: "compact-1", status: "failed", error, items: [] } });
@@ -1224,19 +1224,16 @@ describe("CodexSession usage limits", () => {
     session.send({ text: "go" });
     await fake.tick();
 
-    fake.push("error", {
-      threadId: "thread-1",
-      willRetry: false,
-      error: { message: "Weekly limit reached.", codexErrorInfo: "usageLimitExceeded" },
-    });
+    const error = { message: "Weekly limit reached.", codexErrorInfo: "usageLimitExceeded" };
+    fake.push("error", { threadId: "thread-1", willRetry: false, error });
+    fake.push("turn/completed", { threadId: "thread-1", turn: { id: "turn-1", status: "failed", error, items: [] } });
     await fake.tick();
 
-    expect(events.at(-1)).toMatchObject({
-      type: "turn-end",
+    expect(events.filter((e) => e.type === "turn-end")).toMatchObject([{
       ok: false,
       subtype: "usage_limit",
       limit: { reason: "Weekly limit reached.", resetsAt: 1_786_731_963_000 },
-    });
+    }]);
   });
 });
 
