@@ -20,10 +20,31 @@
  *   POST   /api/chats/processes/kill → reap a branch's processes
  */
 import type { FastifyInstance } from "fastify";
-import { ChatSchema, type ChatMessage, type ChatSearchFrame } from "@dispatch/shared";
+import * as z from "zod";
+import {
+  AUTHORED_NAME_RE,
+  ChatSchema,
+  EffortSchema,
+  HarnessKindSchema,
+  HttpError,
+  type ChatMessage,
+  type ChatSearchFrame,
+} from "@dispatch/shared";
+import { chatOr404 } from "../http/lookups.js";
+import {
+  AnyFields,
+  optionalText,
+  parseBody,
+  parseMerged,
+  parseQuery,
+  queryFlag,
+  queryNumber,
+  requiredText,
+  trimmedText,
+  ValidationError,
+} from "../http/validate.js";
 import { createChat } from "../services/chat-creation.js";
 import { streamNdjson } from "./ndjson.js";
-import { ProviderUnavailableError, providerUnavailableBody } from "../harness/index.js";
 import { leanRows } from "../services/transcript-lean.js";
 import { searchChatsByAge } from "../services/chat-search.js";
 import { chatTotalsByProject, listCappedChats } from "../services/chat-load-cap.js";
@@ -33,10 +54,37 @@ import { readFault } from "../store/read-fault.js";
 /** Cap on one hydrate request (a card needs 2 — its tool_use + tool_result). */
 const MAX_HYDRATE_IDS = 50;
 
-/** Query-flag truthiness: `?full`, `?full=1`, `?full=true` all count. */
-function isTruthyFlag(v: string | undefined): boolean {
-  return v !== undefined && v !== "0" && v !== "false";
-}
+const ListQuery = z.object({ projectId: optionalText, all: queryFlag.optional() });
+const SearchQuery = z.object({ q: trimmedText });
+
+const CreateBody = z.object({
+  projectId: requiredText,
+  title: z.string().optional(),
+  modeId: z.string().optional(),
+  agentId: z.string().optional(),
+  personaId: z.string().regex(AUTHORED_NAME_RE, "must be a persona name; omit it for off").optional(),
+  effort: EffortSchema.optional(),
+  harness: HarnessKindSchema.optional(),
+  model: z.string().optional(),
+});
+
+const WindowQuery = z.object({
+  limit: queryNumber({ min: 0, int: true }),
+  afterId: optionalText,
+  beforeId: optionalText,
+  full: queryFlag.optional(),
+});
+
+const HydrateQuery = z.object({
+  ids: requiredText
+    .transform((raw) => raw.split(",").map((id) => id.trim()).filter(Boolean))
+    .refine((ids) => ids.length > 0, { error: "required" })
+    .refine((ids) => ids.length <= MAX_HYDRATE_IDS, { error: `must name at most ${MAX_HYDRATE_IDS} messages` }),
+});
+
+const KillBody = z.object({ chatIds: z.array(requiredText).min(1) });
+
+type OneChat = { Params: { id: string } };
 
 export function registerChatRoutes(app: FastifyInstance): void {
   const { store, bus } = app.cm;
@@ -52,14 +100,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
       app.services.projectConfig.getConfig(projectId)?.retention,
   };
 
-  app.get<{ Querystring: { projectId?: string; all?: string } }>(
-    "/api/chats",
-    async (req) =>
-      listCappedChats(store, capDeps, {
-        projectId: req.query.projectId,
-        all: isTruthyFlag(req.query.all),
-      }),
-  );
+  app.get("/api/chats", async (req) => listCappedChats(store, capDeps, parseQuery(req, ListQuery)));
 
   /**
    * What the cap is hiding. Registered before `/api/chats/:id` for readability
@@ -76,9 +117,8 @@ export function registerChatRoutes(app: FastifyInstance): void {
    * query changes or the palette closes, and without that every keystroke of a
    * typed query would leave a full-history scan running behind it.
    */
-  app.get<{ Querystring: { q?: string } }>("/api/chats/search", async (req, reply) => {
-    const q = (req.query.q ?? "").trim();
-    if (!q) return reply.code(400).send({ error: "q required" });
+  app.get("/api/chats/search", async (req, reply) => {
+    const { q } = parseQuery(req, SearchQuery);
 
     await streamNdjson<ChatSearchFrame>(reply, async (send, signal) => {
       const walk = searchChatsByAge(
@@ -90,107 +130,64 @@ export function registerChatRoutes(app: FastifyInstance): void {
   });
 
   app.post("/api/chats", async (req, reply) => {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof body.projectId !== "string" || !body.projectId) {
-      return reply.code(400).send({ error: "projectId required" });
-    }
-    if (body.personaId !== undefined && !ChatSchema.shape.personaId.safeParse(body.personaId).success) {
-      return reply.code(400).send({ error: "personaId must be a persona name; omit it for off." });
-    }
-    try {
-      const chat = await createChat(app.services, {
-        projectId: body.projectId,
-        title: typeof body.title === "string" ? body.title : undefined,
-        modeId: typeof body.modeId === "string" ? body.modeId : undefined,
-        agentId: typeof body.agentId === "string" ? body.agentId : undefined,
-        personaId: typeof body.personaId === "string" ? body.personaId : undefined,
-        effort: body.effort as never,
-        harness: body.harness as never,
-        model: typeof body.model === "string" ? body.model : undefined,
-      });
-      return reply.code(201).send(chat);
-    } catch (err) {
-      if (err instanceof ProviderUnavailableError) {
-        return reply.code(409).send(providerUnavailableBody(err));
-      }
-      return reply
-        .code(400)
-        .send({ error: err instanceof Error ? err.message : String(err) });
-    }
+    const chat = await createChat(app.services, parseBody(req, CreateBody));
+    return reply.code(201).send(chat);
   });
 
-  app.get<{ Params: { id: string } }>(
-    "/api/chats/:id",
-    async (req, reply) => {
-      const chat = await store.getChat(req.params.id);
-      if (!chat) return reply.code(404).send({ error: "not found" });
-      return chat;
-    },
-  );
+  app.get<OneChat>("/api/chats/:id", async (req) => chatOr404(store, req.params.id));
 
-  app.put<{ Params: { id: string } }>(
-    "/api/chats/:id",
-    async (req, reply) => {
-      let existing = await store.getChat(req.params.id);
-      if (!existing) return reply.code(404).send({ error: "not found" });
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      if ("personaId" in body) return reply.code(400).send({ error: "Use the chat persona endpoint to change persona." });
-      // `ext` is the per-plugin bag (see `Chat.ext`) and merges PER KEY: a
-      // plugin writing `{ ext: { voice: {…} } }` must not wipe what another
-      // plugin keeps under its own id, and the spread below would. `null`
-      // under a key clears that key, the same wire convention as the pins. A
-      // top-level `ext: null` falls through to the pin loop and clears the lot.
-      //
-      // The merge runs INSIDE the store's chat lock (`patchChatExt`), not
-      // here: two plugins answering the same `chat-update` both read the same
-      // cached row, and a merge against that row lets the second write erase
-      // the first with a 200. The rest of the body still takes the old path
-      // over the row the patch returned.
-      if (body.ext !== undefined && body.ext !== null) {
-        if (typeof body.ext !== "object" || Array.isArray(body.ext)) {
-          return reply.code(400).send({ error: "ext must be an object keyed by plugin id" });
-        }
-        const patched = await store.patchChatExt(req.params.id, body.ext as Record<string, unknown>);
-        if (!patched) return reply.code(404).send({ error: "not found" });
-        delete body.ext;
-        if (Object.keys(body).length === 0) {
-          bus.publish({ type: "chat-update", chat: patched });
-          return patched;
-        }
-        existing = patched;
+  app.put<OneChat>("/api/chats/:id", async (req) => {
+    const { ext, ...fields } = parseBody(req, AnyFields);
+    if ("personaId" in fields) throw new ValidationError("Use the chat persona endpoint to change persona.");
+    if (ext !== undefined && (typeof ext !== "object" || Array.isArray(ext))) {
+      throw new ValidationError("ext must be an object keyed by plugin id");
+    }
+    let existing = await chatOr404(store, req.params.id);
+    // `ext` is the per-plugin bag (see `Chat.ext`) and merges PER KEY: a
+    // plugin writing `{ ext: { voice: {…} } }` must not wipe what another
+    // plugin keeps under its own id, and the spread below would. `null`
+    // under a key clears that key, the same wire convention as the pins. A
+    // top-level `ext: null` goes through the pin loop and clears the lot.
+    //
+    // The merge runs INSIDE the store's chat lock (`patchChatExt`), not
+    // here: two plugins answering the same `chat-update` both read the same
+    // cached row, and a merge against that row lets the second write erase
+    // the first with a 200. The rest of the body still takes the old path
+    // over the row the patch returned.
+    if (ext) {
+      const patched = await store.patchChatExt(req.params.id, ext as Record<string, unknown>);
+      if (!patched) throw new HttpError(404, "chat not found");
+      if (Object.keys(fields).length === 0) {
+        bus.publish({ type: "chat-update", chat: patched });
+        return patched;
       }
-      const merged = { ...existing, ...body } as Record<string, unknown>;
-      // JSON cannot carry `undefined`, so `null` is the wire form of "clear this
-      // pin and inherit" — for EVERY tri-state field, not a per-field special
-      // case. `shellFilter` alone used to get this treatment, which is why a
-      // chat that had once toggled `showInjectedContext` could never go back to
-      // inheriting its project's answer. The chain that then applies is
-      // `resolveChatPosture` / `resolveLayered`; the row just stops answering.
-      for (const key of Object.keys(body)) if (body[key] === null) delete merged[key];
-      const parsed = ChatSchema.safeParse({
-        ...merged,
-        id: req.params.id,
-        projectId: existing.projectId,
-        updatedAt: Date.now(),
-      });
-      if (!parsed.success) {
-        return reply.code(400).send({ error: parsed.error.message });
-      }
-      const saved = await store.saveChat(parsed.data);
-      bus.publish({ type: "chat-update", chat: saved });
-      return saved;
-    },
-  );
+      existing = patched;
+    }
+    // JSON cannot carry `undefined`, so `null` is the wire form of "clear this
+    // pin and inherit" — for EVERY tri-state field, not a per-field special
+    // case. `shellFilter` alone used to get this treatment, which is why a
+    // chat that had once toggled `showInjectedContext` could never go back to
+    // inheriting its project's answer. The chain that then applies is
+    // `resolveChatPosture` / `resolveLayered`; the row just stops answering.
+    const changes: Record<string, unknown> = ext === null ? { ...fields, ext } : fields;
+    const merged: Record<string, unknown> = { ...existing, ...changes };
+    for (const key of Object.keys(changes)) if (changes[key] === null) delete merged[key];
+    const saved = await store.saveChat(parseMerged({
+      ...merged,
+      id: req.params.id,
+      projectId: existing.projectId,
+      updatedAt: Date.now(),
+    }, ChatSchema));
+    bus.publish({ type: "chat-update", chat: saved });
+    return saved;
+  });
 
   // Through `deleteChat` — the same path the retention sweep uses — because
   // `store.deleteChat` alone strands the session, its processes and its refs.
-  app.delete<{ Params: { id: string } }>(
-    "/api/chats/:id",
-    async (req, reply) => {
-      await deleteChat({ ...app.services, store, bus }, req.params.id);
-      return reply.code(204).send();
-    },
-  );
+  app.delete<OneChat>("/api/chats/:id", async (req, reply) => {
+    await deleteChat({ ...app.services, store, bus }, req.params.id);
+    return reply.code(204).send();
+  });
 
   /**
    * A WINDOW of the transcript, LEAN by default (see services/transcript-lean.ts):
@@ -202,18 +199,10 @@ export function registerChatRoutes(app: FastifyInstance): void {
    *   beforeId — rows strictly older than this id (the previous page)
    *   afterId  — rows strictly newer than this id (forward tail)
    */
-  app.get<{
-    Params: { id: string };
-    Querystring: { limit?: string; afterId?: string; beforeId?: string; full?: string };
-  }>("/api/chats/:id/messages", async (req) => {
-    const limit =
-      req.query.limit !== undefined ? Number(req.query.limit) : undefined;
-    const rows = await store.readMessages(req.params.id, {
-      limit: Number.isFinite(limit) ? limit : undefined,
-      afterId: req.query.afterId,
-      beforeId: req.query.beforeId,
-    });
-    return isTruthyFlag(req.query.full) ? rows : leanRows(rows);
+  app.get<OneChat>("/api/chats/:id/messages", async (req) => {
+    const { full, ...window } = parseQuery(req, WindowQuery);
+    const rows = await store.readMessages(req.params.id, window);
+    return full ? rows : leanRows(rows);
   });
 
   /**
@@ -221,20 +210,8 @@ export function registerChatRoutes(app: FastifyInstance): void {
    * ToolCallCard built from a clipped row fetches its `tool_use` + `tool_result`
    * here the first time the user opens it.
    */
-  app.get<{
-    Params: { id: string };
-    Querystring: { ids?: string };
-  }>("/api/chats/:id/messages/full", async (req, reply) => {
-    const ids = (req.query.ids ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (ids.length === 0) return reply.code(400).send({ error: "ids required" });
-    if (ids.length > MAX_HYDRATE_IDS) {
-      return reply.code(400).send({ error: `at most ${MAX_HYDRATE_IDS} ids` });
-    }
-    return store.readMessagesByIds(req.params.id, ids);
-  });
+  app.get<OneChat>("/api/chats/:id/messages/full", async (req) =>
+    store.readMessagesByIds(req.params.id, parseQuery(req, HydrateQuery).ids));
 
   // The newest session start that carried a sent context, lean-projected like
   // any page row. The chat menu's "View sent context" opens it: Claude writes a
@@ -268,16 +245,12 @@ export function registerChatRoutes(app: FastifyInstance): void {
    * 404 when the chat is gone; 409 when there is nothing pending to cancel —
    * an already-fired or already-cancelled plan must not read as success.
    */
-  app.post<{ Params: { id: string } }>(
-    "/api/chats/:id/resume/cancel",
-    async (req, reply) => {
-      const chat = await store.getChat(req.params.id);
-      if (!chat) return reply.code(404).send({ error: "not found" });
-      const saved = await app.services.resume.cancel(req.params.id);
-      if (!saved) return reply.code(409).send({ error: "no pending auto-resume" });
-      return saved;
-    },
-  );
+  app.post<OneChat>("/api/chats/:id/resume/cancel", async (req) => {
+    await chatOr404(store, req.params.id);
+    const saved = await app.services.resume.cancel(req.params.id);
+    if (!saved) throw new HttpError(409, "no pending auto-resume");
+    return saved;
+  });
 
   /**
    * This chat's live guard exemptions, and the revoke behind the header chip.
@@ -303,7 +276,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
       const revoked = broker.revokeExemption(req.params.id, req.params.exemptionId);
       // 404 rather than a cheerful no-op: "revoke" reporting success for a grant
       // that was never dropped is the one wrong answer this endpoint can give.
-      if (!revoked) return reply.code(404).send({ error: "no such exemption" });
+      if (!revoked) throw new HttpError(404, "no such exemption");
       return reply.code(204).send();
     },
   );
@@ -337,19 +310,12 @@ export function registerChatRoutes(app: FastifyInstance): void {
    * message. A tree-kill would leave the broker believing it still had a live
    * subprocess. Shells are separate roots and are killed as such.
    */
-  app.post<{ Body: { chatIds?: unknown } }>(
-    "/api/chats/processes/kill",
-    async (req, reply) => {
-      const ids = Array.isArray(req.body?.chatIds)
-        ? [...new Set(req.body.chatIds.filter((v): v is string => typeof v === "string" && !!v))]
-        : [];
-      if (ids.length === 0) return reply.code(400).send({ error: "chatIds required" });
-
-      // See `ChatProcessService.release`: no process-table scan unless
-      // something outlived the stop, and the dead pids leave the tracker's
-      // snapshot before this returns — so the client's re-read shows the reap.
-      const { freed, orphans } = await chatProcesses.release(ids, (id) => broker.stop(id));
-      return { chatIds: ids, freed, orphans };
-    },
-  );
+  app.post("/api/chats/processes/kill", async (req) => {
+    const ids = [...new Set(parseBody(req, KillBody).chatIds)];
+    // See `ChatProcessService.release`: no process-table scan unless
+    // something outlived the stop, and the dead pids leave the tracker's
+    // snapshot before this returns — so the client's re-read shows the reap.
+    const { freed, orphans } = await chatProcesses.release(ids, (id) => broker.stop(id));
+    return { chatIds: ids, freed, orphans };
+  });
 }

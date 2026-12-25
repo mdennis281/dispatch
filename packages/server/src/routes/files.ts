@@ -22,45 +22,42 @@
  * the one that can look outside a checkout.
  */
 import type { FastifyInstance } from "fastify";
-import { chatRoot } from "@dispatch/shared";
+import * as z from "zod";
+import { HttpError, chatRoot } from "@dispatch/shared";
+import { chatOr404, projectOr404 } from "../http/lookups.js";
+import { optionalText, parseQuery, queryNumber, ValidationError } from "../http/validate.js";
 
 // Moved to `@dispatch/shared` once the composer's picker needed to open at the
 // same directory: two copies would be two chances for the picker to browse
 // somewhere the agent isn't. Re-exported for the callers that already had it.
 export { chatRoot };
 
+const FilesQuery = z.object({
+  chatId: optionalText,
+  projectId: optionalText,
+  q: z.string().default(""),
+  limit: queryNumber({ min: 1 }),
+});
+
 export function registerFileRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
   const { fileIndex } = app.services;
 
-  app.get<{ Querystring: { chatId?: string; projectId?: string; q?: string; limit?: string } }>(
-    "/api/files",
-    async (req, reply) => {
-      let root: string;
-      if (req.query.chatId) {
-        const chat = await store.getChat(req.query.chatId);
-        if (!chat) return reply.code(404).send({ error: "chat not found" });
-        const project = await store.getProject(chat.projectId);
-        if (!project) return reply.code(404).send({ error: "project not found" });
-        root = chatRoot(chat, project);
-      } else if (req.query.projectId) {
-        const project = await store.getProject(req.query.projectId);
-        if (!project) return reply.code(404).send({ error: "project not found" });
-        if (!project.repoPath) {
-          return reply.code(409).send({ error: "project has no checkout to search" });
-        }
-        root = project.repoPath;
-      } else {
-        return reply.code(400).send({ error: "chatId or projectId required" });
-      }
+  /** The directory to search: the chat's own, else the project's checkout. */
+  async function searchRoot(chatId: string | undefined, projectId: string | undefined): Promise<string> {
+    if (chatId) {
+      const chat = await chatOr404(store, chatId);
+      return chatRoot(chat, await projectOr404(store, chat.projectId));
+    }
+    if (!projectId) throw new ValidationError("chatId or projectId required");
+    const { repoPath } = await projectOr404(store, projectId);
+    if (!repoPath) throw new HttpError(409, "project has no checkout to search");
+    return repoPath;
+  }
 
-      const limit = Number(req.query.limit);
-      const files = await fileIndex.search(
-        root,
-        req.query.q ?? "",
-        Number.isFinite(limit) && limit > 0 ? limit : 50,
-      );
-      return { root, files };
-    },
-  );
+  app.get("/api/files", async (req) => {
+    const { chatId, projectId, q, limit } = parseQuery(req, FilesQuery);
+    const root = await searchRoot(chatId, projectId);
+    return { root, files: await fileIndex.search(root, q, limit ?? 50) };
+  });
 }

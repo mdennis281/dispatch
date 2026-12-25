@@ -22,10 +22,16 @@
 import type { FastifyInstance } from "fastify";
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import * as z from "zod";
+import { HttpError } from "@dispatch/shared";
+import { parseBody, ValidationError } from "../http/validate.js";
 import { payloadSha } from "../health.js";
 
 const KEEP = 20;
 const NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/;
+
+/** Loose: a recording carries whatever its recorder thought of, and is stored as it came. */
+const TraceBody = z.looseObject({ entries: z.array(z.unknown()) });
 
 export interface TraceFile {
   name: string;
@@ -38,17 +44,13 @@ function traceDir(app: FastifyInstance): string {
 }
 
 export function registerDebugTraceRoutes(app: FastifyInstance): void {
-  app.post("/api/debug/trace", async (req, reply) => {
-    const body = req.body;
-    if (!body || typeof body !== "object" || !Array.isArray((body as { entries?: unknown }).entries)) {
-      reply.code(400);
-      return { error: "expected { meta, entries: [] }" };
-    }
+  app.post("/api/debug/trace", async (req) => {
+    const body = parseBody(req, TraceBody);
     const dir = traceDir(app);
     await mkdir(dir, { recursive: true });
     const name = `${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
     const record = {
-      ...(body as object),
+      ...body,
       // Stamped here rather than sent: the phone has no idea which build it is
       // running, and a trace against the wrong build has misled before.
       sha: payloadSha() ?? null,
@@ -76,15 +78,9 @@ export function registerDebugTraceRoutes(app: FastifyInstance): void {
 
   app.get<{ Params: { name: string } }>("/api/debug/trace/:name", async (req, reply) => {
     const { name } = req.params;
-    if (!NAME.test(name)) {
-      reply.code(400);
-      return { error: "not a trace name" };
-    }
+    if (!NAME.test(name)) throw new ValidationError("not a trace name");
     const text = await readFile(join(traceDir(app), name), "utf8").catch(() => null);
-    if (text === null) {
-      reply.code(404);
-      return { error: "no such trace" };
-    }
+    if (text === null) throw new HttpError(404, "no such trace");
     reply.type("application/json");
     return text;
   });

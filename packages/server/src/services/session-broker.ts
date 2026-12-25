@@ -31,16 +31,9 @@ import { placedMcpNote } from "./mcp/placement-session.js";
 import { McpPrewarmService } from "./mcp-prewarm.js";
 import { createHash } from "node:crypto";
 import {
-  PLUGIN_APPROVAL_DEFAULT_TIMEOUT_SECONDS,
-  PLUGIN_APPROVAL_LIMITS,
-  PLUGIN_APPROVAL_MAX_TIMEOUT_SECONDS,
-  PLUGIN_APPROVAL_TOOL,
-  pluginApprovalNotice,
-  type PluginApprovalCard,
   type PluginApprovalDecision,
 } from "@dispatch/shared";
-import type { SentContext } from "@dispatch/shared";
-import { DISPATCH_INPUT_SUBTYPE, withRuntimeMcpReport } from "@dispatch/shared";
+import { DISPATCH_INPUT_SUBTYPE, guardRecoveryInput, withRuntimeMcpReport, type SentContext } from "@dispatch/shared";
 import {
   compactCommand,
   compactedText,
@@ -58,11 +51,9 @@ import type {
   Effort,
   ChatStatus,
   AgentActivity,
-  PermissionDecision,
   PermissionRequest,
   ChatMessage,
   MessagePart,
-  ImageRef,
   SendMode,
   McpServerConfig,
   ContextUsage,
@@ -76,17 +67,9 @@ import {
   isGlobalProject,
   isProtectedMode,
   DEFAULT_MAX_ACTIVE_SESSIONS,
-  composeMessageText,
   parseMcpToolName,
   DEFAULT_IDLE_SESSION_MINUTES,
   isPrSettledIdle,
-  parseHumanReviewAnswer,
-  withQuestionNotes,
-  notesWithImages,
-  parseBrowserTakeoverAnswer,
-  type BrowserTakeoverPayload,
-  type HumanReviewPayload,
-  readSshKeyRequest,
   type SecretScope,
   resolveWorkflow,
   type ResolvedAgentContext,
@@ -103,13 +86,7 @@ import type { RunnerService } from "./runner.js";
 import type { WorktreeService } from "./worktree.js";
 import {
   createManagerMcpServers,
-  humanReviewQuestion,
-  humanReviewVerdictText,
-  browserTakeoverQuestion,
-  browserTakeoverOutcomeText,
-  type ManagerAskQuestion,
   type ManagerAskResult,
-  type ManagerHumanReviewRequest,
   type ManagerHumanReviewResult,
   type ManagerBrowserTakeoverResult,
   type SpawnChatConsent,
@@ -124,7 +101,7 @@ import { type SshKeysService } from "./ssh-keys/service.js";
 import type { IssueService } from "./issues/service.js";
 import type { ArtifactService } from "./artifacts.js";
 import type { SpawnNestingVerdict } from "./chat-nesting.js";
-import { resolvePersona } from "./personas.js";
+import { PersonaRefused, resolvePersona } from "./personas.js";
 import { configPathsFor } from "./config-location.js";
 import type { AuthoredConfigService } from "./authored-config.js";
 import type { HouseRulesService } from "./house-rules.js";
@@ -133,12 +110,9 @@ import { cleanupMaterializedSkills } from "./skill-materializer.js";
 import { inspectCwd } from "./workflow.js";
 import type {
   HarnessEvent,
-  HarnessQuestion,
-  HarnessQuestionAnswer,
   HarnessAgentSpec,
   HarnessSessionSpec,
 } from "../harness/types.js";
-import { guardRecoveryInput } from "@dispatch/shared";
 import {
   ProviderUnavailableError,
   type Harness,
@@ -152,7 +126,6 @@ import type { ManagerMcpContext } from "./mcp/manager-mcp.js";
 import {
   DEFAULT_EFFORT,
   DEFAULT_MODE_ID,
-  DEFAULT_SPAWN_MAX_DEPTH,
   findSubscription,
   pinnedIdOf,
   subscriptionFor,
@@ -161,8 +134,6 @@ import {
   PROVIDER_UNAVAILABLE,
   type ProviderUnavailable,
   isReservedServerName,
-  resolveLayered,
-  ISSUE_HANDLE_KIND,
 } from "@dispatch/shared";
 import { logger } from "../log.js";
 import type {
@@ -184,33 +155,16 @@ import type {
   RecordUse,
 } from "./broker/live-session.js";
 import {
-  type PermissionResolution,
-  questionSummary,
   SELF_GATED_TOOLS,
-  truncate,
-  pickStr,
-  answersOf,
-  buildQuestionAnswer,
-  type PermissionResult,
-  type PendingPermission,
-  type PendingPluginApproval,
-  type PermissionActor,
-  PLUGIN_APPROVAL_OWNER_ONLY,
-  type ManagerCardTool,
-  type ManagerCardCall,
-  managerCardTool,
-  questionTimeoutMessage,
 } from "./broker/cards.js";
+import { CardRequests } from "./broker/card-requests.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
 import { assembleMcpServers, sentMcpServers } from "./broker/mcp-servers.js";
-import {
-  addCompactFocus,
-  addStandingBlocks,
-  leadWithToolMap,
-  PromptBlocks,
-} from "./broker/prompt-blocks.js";
+import { addCompactFocus, addStandingBlocks, leadWithToolMap, PromptBlocks } from "./broker/prompt-blocks.js";
+import { OpenCards, type CardHost } from "./broker/open-cards.js";
+import { PluginApprovals } from "./broker/plugin-approvals.js";
 import { PostureLookup } from "./broker/posture.js";
 import { sessionDirs } from "./broker/repo-resolver.js";
 import { SecretCards } from "./broker/secret-cards.js";
@@ -220,12 +174,7 @@ import { ToolGuards } from "./broker/tool-guards.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
-import {
-  outboxText,
-  splitAttachments,
-  peerReminder,
-  channelReminder,
-} from "./broker/message-text.js";
+import { channelReminder, outboxText, peerReminder, splitAttachments } from "./broker/message-text.js";
 import {
   toolPolicyKey,
   BUILTIN_MODE_PERMISSION,
@@ -356,6 +305,9 @@ export class SessionBroker {
   private readonly mcpRefresh: McpRefresh;
   private readonly posture: PostureLookup;
   private readonly slots: SlotRules;
+  private readonly cards: OpenCards;
+  private readonly requests: CardRequests;
+  private readonly approvals: PluginApprovals;
 
   private readonly sessions = new Map<string, LiveSession>();
   /**
@@ -463,7 +415,7 @@ export class SessionBroker {
       bus: this.bus,
       sessions: this.sessions,
       services: () => this.services(),
-      askQuestions: (chatId, questions) => this.askQuestions(chatId, questions),
+      askQuestions: (chatId, questions) => this.requests.askQuestions(chatId, questions),
       genId: this.genId,
       now: this.now,
     });
@@ -473,8 +425,8 @@ export class SessionBroker {
       secretRefresher: opts.secretRefresher,
       projectConfig: this.projectConfig,
       sessions: this.sessions,
-      raiseCard: (session, toolName, input, o) => this.handlePermission(session, toolName, input, o),
-      requestApproval: (chatId, o) => this.requestApproval(chatId, o),
+      raiseCard: (session, toolName, input, o) => this.cards.handlePermission(session, toolName, input, o),
+      requestApproval: (chatId, o) => this.requests.requestApproval(chatId, o),
     });
     this.posture = new PostureLookup({
       store: this.store,
@@ -489,6 +441,28 @@ export class SessionBroker {
       pauseState: () => this.pauseState,
       projectPauses: () => this.projectPauses,
       chatPauses: () => this.chatPauses,
+    });
+    const cardHost: CardHost = {
+      bus: this.bus,
+      sessions: this.sessions,
+      acquireSlot: (chatId, o) => this.acquireSlot(chatId, o),
+      setStatus: (session, status, activity) => this.setStatus(session, status, activity),
+      emit: (session, message) => this.emit(session, message),
+      genId: this.genId,
+      now: this.now,
+    };
+    this.cards = new OpenCards({ ...cardHost, media: this.media, posture: this.posture });
+    this.approvals = new PluginApprovals({ ...cardHost, store: this.store, slots: this.slots });
+    this.requests = new CardRequests({
+      bus: this.bus,
+      store: this.store,
+      projectConfig: () => this.projectConfig,
+      sessions: this.sessions,
+      media: this.media,
+      slots: this.slots,
+      handlePermission: (session, toolName, input, o) => this.cards.handlePermission(session, toolName, input, o),
+      sendMessage: (chatId, text, o) => this.sendMessage(chatId, text, o),
+      chatNestingDepth: () => this.chatNestingDepth,
     });
     this.mcpRefresh = new McpRefresh({
       store: this.store,
@@ -672,7 +646,7 @@ export class SessionBroker {
     // A message sent while a question is pending is an implicit decline: unblock
     // the AskUserQuestion(s) so this message can be consumed as the real reply.
     if (!o.keepPendingQuestions) {
-      this.declinePendingQuestions(
+      this.cards.declinePendingQuestions(
         session,
         "The user dismissed this question and replied with a message instead.",
       );
@@ -892,296 +866,6 @@ export class SessionBroker {
     return { sentContext: { ...pending, mcpServers } };
   }
 
-  /** Answer a permission request; resolves the blocked `canUseTool` promise. */
-  resolvePermission(
-    requestId: string,
-    resolution: PermissionResolution,
-    /**
-     * `human: true` when a PERSON produced this resolution — the permission
-     * card, a question answered or declined in the UI. The other callers of
-     * this resolver (an inactivity timeout, a caller that went away, a new
-     * message retiring stale questions) are not a person, and must not buy the
-     * chat the human tier when it re-acquires its slot.
-     */
-    opts: {
-      human?: boolean;
-      /** Images the human attached to their answer, recorded on the row. */
-      images?: ImageRef[];
-    } = {},
-  ): boolean {
-    for (const session of this.sessions.values()) {
-      const pending = session.pendingPermissions.get(requestId);
-      if (!pending) continue;
-      // A plugin approval is answered ONLY through `answerPluginApproval`, which
-      // checks who is answering. This resolver takes no actor, and is also what
-      // timeouts and teardowns call — so it must never be able to grant one.
-      if (pending.pluginApproval) return false;
-      session.pendingPermissions.delete(requestId);
-      if (pending.timeoutTimer) clearTimeout(pending.timeoutTimer);
-      pending.abortListener?.();
-
-      // The answer is handed over only once the chat has a slot again — it gave
-      // its own up when the card opened. Asked BEFORE the human-wait span is
-      // released: with nothing else open on the actor, releasing first would
-      // open a `generating` span and read as occupied, and the gate would wave
-      // the chat through. A human answer goes first (tier 0); a timeout or a
-      // retired question is an ordinary resume.
-      const admitted = this.acquireSlot(session.chatId, { human: opts.human === true });
-      session.activity.unblocked(requestId, this.now());
-      const answer = () => {
-        if (pending.harnessSession) {
-          pending.harnessSession.resolvePermission(requestId, resolution);
-        } else {
-          const result: PermissionResult =
-            resolution.decision === "allow"
-              ? { behavior: "allow", updatedInput: resolution.updatedInput ?? pending.input }
-              : { behavior: "deny", message: resolution.message ?? "Denied by user." };
-          pending.resolve?.(result);
-        }
-      };
-      void admitted.then(answer, answer);
-      if (resolution.decision === "allow" && resolution.remember) {
-        void this.posture.rememberAutoAllow(pending.toolName);
-      }
-
-      this.recordResolvedPermission(
-        session,
-        requestId,
-        pending,
-        resolution.decision,
-        resolution.message,
-        answersOf(resolution.updatedInput),
-        opts.images,
-      );
-      return true;
-    }
-    return false;
-  }
-
-  private recordResolvedPermission(
-    session: LiveSession,
-    requestId: string,
-    pending: PendingPermission,
-    decision: PermissionDecision,
-    message?: string,
-    /**
-     * The `answers` map (question text → chosen value) an AskUserQuestion was
-     * resolved with. Merged onto the PERSISTED input so the transcript card can
-     * show each answer under the question it belongs to. `message` is a single
-     * ` · `-joined line built for a one-line summary — the answers themselves
-     * can contain that separator, so it can't be split back apart.
-     */
-    answers?: Record<string, string>,
-    images?: ImageRef[],
-  ): void {
-      void this.emit(session, {
-        kind: "permission",
-        id: this.genId(),
-        chatId: session.chatId,
-        ts: this.now(),
-        sessionId: session.sessionId,
-        requestId,
-        toolName: pending.toolName,
-        input: answers ? { ...pending.input, answers } : pending.input,
-        decision,
-        displayName: pending.request.displayName,
-        title: pending.request.title,
-        description: pending.request.description,
-        message,
-        ...(images?.length ? { images } : {}),
-      });
-      this.bus.publish({
-        type: "permission-resolved",
-        chatId: session.chatId,
-        requestId,
-        decision,
-      });
-      this.bus.publish({
-        type: "attention-resolve",
-        id: pending.attentionId,
-        chatId: session.chatId,
-      });
-
-      if (session.pendingPermissions.size === 0 && session.status === "awaiting-input") {
-        this.setStatus(session, "running", {
-          state: decision === "allow" ? "tool" : "responding",
-        });
-      }
-  }
-
-  /**
-   * Answer an AskUserQuestion prompt. AskUserQuestion arrives over the same
-   * `canUseTool` channel as a permission, but the answer must ride back as the
-   * tool's ALLOW result with an `answers` map merged onto the original input
-   * (see {@link buildQuestionAnswer}) — otherwise the CLI tool reports the
-   * question as unanswered and the model can't act on the choice. Returns false
-   * if no pending request matches `requestId`.
-   */
-  /**
-   * Why `actor` may not ANSWER this pending card, or undefined when it may.
-   * Today one card is restricted: an SSH key grant, which hands a credential
-   * to a chat. Only the owner — signed in, or the one local person on an
-   * install without sign-in — may approve one, matching Settings → SSH keys,
-   * where every grant is owner-only. No actor means a remote caller (an
-   * integration token, a plugin): refused. Declining is never restricted; it
-   * grants nothing.
-   *
-   * `answerQuestion` enforces this itself, so a caller that forgets to ask
-   * still can't approve; callers ask first only to report WHY.
-   */
-  answerRefusal(requestId: string, actor?: PermissionActor): string | undefined {
-    for (const session of this.sessions.values()) {
-      const pending = session.pendingPermissions.get(requestId);
-      if (!pending || !readSshKeyRequest(pending.input)) continue;
-      if (!actor) return "An SSH key grant can only be approved by a person in Dispatch. Decline it, or answer it in the app.";
-      if (!actor.owner) return "Only the owner can grant an SSH key. Ask them to answer this card, or decline it.";
-    }
-    return undefined;
-  }
-
-  answerQuestion(
-    requestId: string,
-    given: {
-      optionId?: string;
-      answer?: string;
-      notes?: string;
-      images?: ImageRef[];
-      answers?: {
-        questionIndex: number;
-        optionId?: string;
-        answer?: string;
-        notes?: string;
-        images?: ImageRef[];
-      }[];
-    },
-    /** Who is answering — the SPA's socket only. Absent for every remote caller. */
-    actor?: PermissionActor,
-  ): boolean {
-    for (const session of this.sessions.values()) {
-      const pending = session.pendingPermissions.get(requestId);
-      if (!pending) continue;
-      // `answer-question` would otherwise ALLOW whatever card the id names.
-      if (pending.pluginApproval) return false;
-      // A credential grant needs the owner, whichever path the answer took.
-      if (this.answerRefusal(requestId, actor)) return false;
-      // Images pasted into the notes become absolute paths INSIDE the notes:
-      // both delivery paths below carry notes into the one answer string the
-      // model sees, and nothing else on that string survives the trip.
-      const fold = <T extends { notes?: string; images?: ImageRef[] }>(a: T): T => ({
-        ...a,
-        notes: notesWithImages(
-          pickStr(a.notes),
-          (this.media.resolveHarnessImages(session.chatId, a.images) ?? []).map((img) => img.path),
-        ),
-      });
-      const answer = { ...fold(given), answers: given.answers?.map(fold) };
-      const images = [given.images ?? [], ...(given.answers ?? []).map((a) => a.images ?? [])].flat();
-      if (pending.harnessSession && pending.questions) {
-        const submitted = answer.answers?.length
-          ? answer.answers
-          : [{ questionIndex: 0, optionId: answer.optionId, answer: answer.answer, notes: answer.notes }];
-        const answers: HarnessQuestionAnswer[] = submitted.flatMap((item) => {
-          const question = pending.questions?.[item.questionIndex];
-          const selected = item.answer ?? item.optionId;
-          const values =
-            question?.multiSelect && item.answer
-              ? item.answer.split(",").map((value) => value.trim()).filter(Boolean)
-              : selected
-                ? [selected]
-                : [];
-          return question && values.length
-            ? [{ questionId: question.id, selected: values, notes: item.notes }]
-            : [];
-        });
-        session.pendingPermissions.delete(requestId);
-        // Same gate as `resolvePermission`: the answer waits for a slot.
-        const admitted = this.acquireSlot(session.chatId, { human: true });
-        const harness = pending.harnessSession;
-        const deliver = () => harness.resolveQuestion(requestId, answers);
-        void admitted.then(deliver, deliver);
-        // The harness owns the wire shape, but the transcript row still needs
-        // the per-question answers — keyed exactly as the non-harness path keys
-        // them, by question text, so the card looks them up the same way.
-        const byQuestion: Record<string, string> = {};
-        // The one-line summary the card and the attention list show: each
-        // value with its notes, and
-        // the question's header in front only when there were several. The
-        // bare `answer.answer` this used to record is empty for a multi-question
-        // answer and drops the notes on a single one.
-        const summary: string[] = [];
-        for (const a of answers) {
-          const q = pending.questions?.find((x) => x.id === a.questionId);
-          const value = withQuestionNotes(a.selected.join(", "), a.notes);
-          if (q?.question) byQuestion[q.question] = value;
-          summary.push(q?.header && answers.length > 1 ? `${q.header}: ${value}` : value);
-        }
-        this.recordResolvedPermission(
-          session,
-          requestId,
-          pending,
-          "allow",
-          summary.length ? summary.join(" · ") : answer.answer,
-          Object.keys(byQuestion).length ? byQuestion : undefined,
-          images,
-        );
-        return true;
-      }
-      const { updatedInput, message } = buildQuestionAnswer(pending.input, answer);
-      return this.resolvePermission(
-        requestId,
-        {
-          decision: "allow",
-          updatedInput,
-          message: message ?? answer.answer,
-        },
-        { human: true, images },
-      );
-    }
-    return false;
-  }
-
-  /** Reset a manager ask_user inactivity timeout after a card interaction. */
-  touchQuestion(chatId: string, requestId: string): boolean {
-    const session = this.sessions.get(chatId);
-    const pending = session?.pendingPermissions.get(requestId);
-    if (!session || !pending || pending.toolName !== "AskUserQuestion") return false;
-    this.armQuestionTimeout(session, requestId, pending);
-    return true;
-  }
-
-  /**
-   * Decline an AskUserQuestion without answering. Resolves the pending request
-   * as a DENY so the CLI tool reports it declined and the model continues on its
-   * own judgement, rather than acting on a fabricated selection. Returns false if
-   * no pending request matches `requestId`.
-   */
-  declineQuestion(requestId: string, message?: string): boolean {
-    for (const session of this.sessions.values()) {
-      const pending = session.pendingPermissions.get(requestId);
-      if (!pending) continue;
-      if (pending.pluginApproval) return false;
-      return this.resolvePermission(
-        requestId,
-        { decision: "deny", message: message ?? "The user declined to answer this question." },
-        { human: true },
-      );
-    }
-    return false;
-  }
-
-  /**
-   * Implicitly decline every pending AskUserQuestion on this session. A new user
-   * message is itself a form of declining: the blocked question(s) must resolve
-   * for the turn to consume the message, and answering-by-message would be a lie.
-   * Non-question permission gates are left untouched.
-   */
-  private declinePendingQuestions(session: LiveSession, message: string): void {
-    for (const [requestId, p] of session.pendingPermissions) {
-      if (p.toolName !== "AskUserQuestion") continue;
-      this.resolvePermission(requestId, { decision: "deny", message });
-    }
-  }
-
   /** Interrupt the running turn (streaming-input only). */
   async interrupt(chatId: string): Promise<boolean> {
     const session = this.sessions.get(chatId);
@@ -1194,7 +878,7 @@ export class SessionBroker {
       await session.harnessSession.interrupt();
       // Interrupting abandons any tool blocked on a permission answer; clear the
       // pending prompts (+ their cards / attention items) so they don't strand.
-      this.drainPendingPermissions(session, "Interrupted.");
+      this.cards.drainPendingPermissions(session, "Interrupted.");
       this.bus.publish({ type: "notice", chatId, level: "info", text: "Interrupted." });
       return true;
     } catch (err) {
@@ -1308,10 +992,10 @@ export class SessionBroker {
 
   async setPersona(chatId: string, personaId: string | null): Promise<void> {
     const session = this.mustGet(chatId);
-    if (session.personaChange) throw new Error("A persona change is already in progress.");
+    if (session.personaChange) throw new PersonaRefused("A persona change is already in progress.");
     const assertIdle = () => {
       if (session.turnOpen || ["running", "queued", "waiting", "awaiting-input"].includes(session.status)) {
-        throw new Error("Wait for the current turn to finish before changing persona.");
+        throw new PersonaRefused("Wait for the current turn to finish before changing persona.");
       }
     };
     assertIdle();
@@ -1331,7 +1015,7 @@ export class SessionBroker {
         await this.stop(chatId);
       }
       const saved = await this.store.patchChat(chatId, { personaId: personaId ?? undefined });
-      if (!saved) throw new Error("Chat no longer exists.");
+      if (!saved) throw new PersonaRefused("Chat no longer exists.");
       session.personaId = saved.personaId;
       this.bus.publish({ type: "chat-update", chat: saved });
     })();
@@ -1898,13 +1582,14 @@ export class SessionBroker {
     // button and an idle sweep both land here. `fork()` does the same thing one
     // screen down, for the same reason.
     session.resumeSessionId = session.sessionId;
+    session.startToken = undefined;
     // Already terminal — nothing to tear down. Never re-run onDone (that would
     // emit a duplicate "Session ended" attention item, e.g. from dispose()).
     if ((session.status === "done" || session.status === "error") && !session.started) {
       this.dequeue(chatId);
       return;
     }
-    this.drainPendingPermissions(session, "Session stopped.");
+    this.cards.drainPendingPermissions(session, "Session stopped.");
     // Close the timeline HERE rather than leaving it to crash recovery: a
     // stopped session's spans have a known end, and an open row would otherwise
     // be truncated back to the last heartbeat by the next boot.
@@ -1948,7 +1633,8 @@ export class SessionBroker {
     if (!session) return null;
     // Abandon any in-flight permission prompt (+ its card / attention item); the
     // forked turn starts fresh, so a stranded "allow?" would never resolve.
-    this.drainPendingPermissions(session, "Session forked.");
+    this.cards.drainPendingPermissions(session, "Session forked.");
+    session.startToken = undefined;
     session.activity.dispose(this.now());
     if (session.started && session.harnessSession) {
       const live = session.harnessSession;
@@ -1977,6 +1663,7 @@ export class SessionBroker {
     session.forkAtUuid = atMessageUuid;
     session.fork = true;
     this.setStatus(session, "idle", { state: "idle" });
+    this.pump(); // A start called off above never reaches `onDone`, which is what gives its slot away.
     return this.view(session);
   }
 
@@ -2124,21 +1811,6 @@ export class SessionBroker {
             ...(item.channel ? { channel: item.channel } : {}),
           })),
       });
-    }
-    return out;
-  }
-
-  /**
-   * Every still-open permission request across all live sessions. A permission
-   * card is synthesized client-side from the transient `permission-request`
-   * event and is only persisted once resolved, so a (re)connecting client
-   * re-materializes its open cards from this snapshot — otherwise a reconnect
-   * mid-tool leaves a badge whose card is gone and the tool unanswerable.
-   */
-  pendingPermissionSnapshot(): PermissionRequest[] {
-    const out: PermissionRequest[] = [];
-    for (const session of this.sessions.values()) {
-      for (const p of session.pendingPermissions.values()) out.push(p.request);
     }
     return out;
   }
@@ -2664,9 +2336,9 @@ export class SessionBroker {
     session.turnOpen = true;
     session.explicitInterruptPending = false;
     if (!session.started) {
-      // Lazy-start the SDK subprocess. Sets input/started synchronously before
-      // its first await, so concurrent steering pushes land safely.
-      void this.startQuery(session);
+      // Before `startQuery`, which awaits first: a message in that gap started a second process.
+      session.started = true;
+      void this.startQuery(session, (session.startToken = {}));
     } else {
       // Alive but idle → begin a fresh turn on the existing subprocess.
       this.flushOutbox(session);
@@ -2675,19 +2347,25 @@ export class SessionBroker {
     this.setStatus(session, "running", { state: "thinking", label: "thinking…" });
   }
 
-  private async startQuery(session: LiveSession): Promise<void> {
-    if (!(await this.withinOverallContextBudget(session))) return;
+  /** Asked by a start after each wait: has the session been stopped or forked since? */
+  private calledOff(session: LiveSession, start: object): boolean {
+    if (session.startToken === start) return false;
+    // `stop` cleaned up before this start copied its skills in. A newer start shares them.
+    if (!session.startToken) this.cleanupSkills(session);
+    return true;
+  }
+
+  private async startQuery(session: LiveSession, start: object): Promise<void> {
+    if (!(await this.withinOverallContextBudget(session, start)) || this.calledOff(session, start)) return;
     // Checked for EVERY provider, Claude included. Claude used to skip it
     // because it was the fallback and so was assumed always present; nothing
     // is assumed present now. `sendMessage` refused already if the provider
     // was gone then — this catches a provider that went away while the start
     // sat in the admission queue.
     const resolved = await this.resolveHarness(session);
-    if (!resolved.ok) {
-      this.onProviderUnavailable(session, resolved.unavailable);
-      return;
-    }
-    await this.startHarnessSession(session, resolved.harness);
+    if (this.calledOff(session, start)) return;
+    if (!resolved.ok) return this.onProviderUnavailable(session, resolved.unavailable);
+    await this.startHarnessSession(session, resolved.harness, start);
   }
 
   private flushOutbox(session: LiveSession): void {
@@ -2818,12 +2496,11 @@ export class SessionBroker {
   }
 
   /** Start a chat's runtime through its provider's harness adapter. */
-  private async startHarnessSession(session: LiveSession, harness: Harness): Promise<void> {
+  private async startHarnessSession(session: LiveSession, harness: Harness, start: object): Promise<void> {
     session.abortController = new AbortController();
-    session.started = true;
-
     try {
       const setup = await this.buildOptions(session);
+      if (this.calledOff(session, start)) return;
 
       // Dispatch's own servers travel to the harness in their own field, so the
       // adapter can attach them the way its runtime wants (in-process object vs
@@ -2978,6 +2655,7 @@ export class SessionBroker {
                 "runs and see which MCP tool the call is for."),
         );
       }
+      if (this.calledOff(session, start)) return;
       session.harnessSession = harness.createSession(spec);
       log.info("session started", { chatId: session.chatId, harness: harness.kind,
         resumed: session.resumeSessionId ? true : undefined, fork: session.fork || undefined });
@@ -2987,6 +2665,7 @@ export class SessionBroker {
       this.flushOutbox(session);
       session.runLoop = this.consumeHarness(session);
     } catch (err) {
+      if (this.calledOff(session, start)) return log.debug("a start that was called off failed", { chatId: session.chatId, err });
       session.managerGrant?.revoke();
       session.managerGrant = undefined;
       this.onError(session, err);
@@ -3217,8 +2896,9 @@ export class SessionBroker {
    * subprocess and will be spent in full the moment CI answers. Letting it off
    * the token budget would admit turns against memory that is already committed.
    */
-  private async withinOverallContextBudget(session: LiveSession): Promise<boolean> {
+  private async withinOverallContextBudget(session: LiveSession, start: object): Promise<boolean> {
     const settings = await this.store.settingsOrNull();
+    if (this.calledOff(session, start)) return false;
     const limit = settings?.harness?.contextLimits?.overallTokens;
     if (!limit) return true;
     const perChatLimit = settings?.harness?.contextLimits?.perChatTokens;
@@ -3296,9 +2976,9 @@ export class SessionBroker {
         await this.patchChat(session.chatId, {
           sessionId: event.sessionId,
           ...(retired ? { costBaselineUsd: undefined, tokenBaseline: undefined } : {}),
-          model: session.model,
-          harness: session.harnessKind,
-          harnessHandoff: undefined,
+          // Not `session.model`, the runtime's id for the pick ("opus" → "claude-opus-5-6[1m]"). Saved, it
+          // became the pick: a rule set for "opus" stopped matching, and an unpinned chat was pinned.
+          harness: session.harnessKind, harnessHandoff: undefined,
         });
         await this.emit(session, {
           ...base,
@@ -3356,8 +3036,7 @@ export class SessionBroker {
         // too: a child run's id is its `Agent` call's id, and this records
         // which thread issued that call.
         this.guards.noteToolThread(session, event.toolUseId, event.parentToolUseId ?? null);
-        const cardTool = managerCardTool(event.name);
-        if (cardTool) session.cardCalls.set(event.toolUseId, cardTool);
+        this.cards.noteCall(session, event.toolUseId, event.name);
         // The ledger row for this call. Classified the same way the transcript
         // import classifies a historical one (see metrics-classify), so a call
         // counts identically whether it was seen live or reconstructed later.
@@ -3402,9 +3081,7 @@ export class SessionBroker {
       case "tool-result": {
         const toolTurn = session.toolTurn.get(event.toolUseId);
         session.toolTurn.delete(event.toolUseId);
-        const cardTool = session.cardCalls.get(event.toolUseId);
-        session.cardCalls.delete(event.toolUseId);
-        if (cardTool && !event.ok) this.abandonCards(session, cardTool);
+        this.cards.noteCallEnd(session, event.toolUseId, event.ok);
         session.activity.toolEnd(event.toolUseId, base.ts, { ok: event.ok });
         const persisted = await this.media.persistContentImages(session, event.content);
         await this.emit(session, {
@@ -3440,7 +3117,7 @@ export class SessionBroker {
           session.harnessSession.resolvePermission(event.requestId, { decision: "allow" });
           return;
         }
-        this.registerHarnessPermission(
+        this.cards.registerHarnessPermission(
           session,
           event.requestId,
           event.toolName,
@@ -3471,7 +3148,7 @@ export class SessionBroker {
         // loop counted it before that same skip; without this, every question a
         // Claude chat asked vanished from the ledger when it moved to the seam.
         this.usage.recordUse(session, { ...classifyTool("AskUserQuestion", input) });
-        this.registerHarnessPermission(
+        this.cards.registerHarnessPermission(
           session,
           event.requestId,
           "AskUserQuestion",
@@ -3543,7 +3220,7 @@ export class SessionBroker {
         // the result row is being persisted is already too late to interrupt
         // this turn and must not suppress recovery in the next one.
         session.turnOpen = false;
-        this.abandonOrphanedCards(session);
+        this.cards.abandonOrphanedCards(session);
         session.activity.turnEnd({ limit: !!event.limit }, base.ts);
         this.meter.noteContext(session, event.contextTokens, event.contextWindow);
         const explicitlyInterrupted = session.explicitInterruptPending;
@@ -3636,850 +3313,86 @@ export class SessionBroker {
     }
   }
 
-  /* --------------------------------------------------------- permission */
+  /* ----------------------------------------------- cards and approvals */
 
-  private registerHarnessPermission(
-    session: LiveSession,
-    requestId: string,
-    toolName: string,
-    input: Record<string, unknown>,
-    opts: { title?: string; displayName?: string; description?: string },
-    questions?: HarnessQuestion[],
-    /** The actor being blocked — a subagent's prompt is that run's wait. */
-    runId: string = MAIN_ACTOR,
-  ): void {
-    // The waiting_human span opens HERE, beside the pending entry it belongs to,
-    // rather than at the call sites — because there is another registration
-    // path (`handlePermission`, for the cards the broker holds itself) and
-    // pairing the span with the registration is the only shape in which a
-    // future one can't quietly go untimed.
-    session.activity.blocked(runId, requestId, "waiting_human", toolName, this.now());
-    const request: PermissionRequest = {
-      id: requestId,
-      chatId: session.chatId,
-      toolName,
-      input,
-      displayName: opts.displayName,
-      title: opts.title,
-      description: opts.description,
-      createdAt: this.now(),
-    };
-    const attentionId = `att-perm-${requestId}`;
-    const isQuestion = toolName === "AskUserQuestion";
-    const summary = isQuestion ? questionSummary(input) : (opts.title ?? `Permission: ${toolName}`);
-
-    session.pendingPermissions.set(requestId, {
-      harnessSession: session.harnessSession,
-      questions,
-      toolName,
-      input,
-      request,
-      attentionId,
-    });
-    this.setStatus(session, "awaiting-input", {
-      state: "awaiting",
-      label: isQuestion ? summary : (opts.title ?? `Allow ${toolName}?`),
-      toolName,
-    });
-    this.bus.publish({ type: "permission-request", chatId: session.chatId, request });
-    this.bus.publish({
-      type: "attention-add",
-      item: {
-        id: attentionId,
-        chatId: session.chatId,
-        kind: isQuestion ? "question" : "permission",
-        summary,
-        projectId: session.projectId || undefined,
-        permissionRequestId: requestId,
-        createdAt: this.now(),
-      },
-    });
+  /** Answer a permission request. See {@link OpenCards}. */
+  resolvePermission(...args: Parameters<OpenCards["resolvePermission"]>): boolean {
+    return this.cards.resolvePermission(...args);
   }
 
-  private handlePermission(
-    session: LiveSession,
-    toolName: string,
-    input: Record<string, unknown>,
-    opts: {
-      title?: string;
-      displayName?: string;
-      description?: string;
-      timeoutMs?: number;
-      signal?: AbortSignal;
-      call?: ManagerCardCall;
-    },
-  ): Promise<PermissionResult> {
-    // A SELF-GATED tool asks for itself, in its own words, with its own card —
-    // `spawn_chat` cannot create anything until `consentToSpawn` returns approved.
-    // Prompting at this layer too would ask the human twice for one decision in
-    // ask-y modes, and a deny HERE would skip the handler entirely, taking with it
-    // the "declined — don't retry" answer the tool exists to give. So the generic
-    // gate steps aside and the specific one stands. This is not a hole: the tool's
-    // own gate is unconditional, and unlike this one it also holds under
-    // bypassPermissions, where `canUseTool` is never consulted at all.
-    if (SELF_GATED_TOOLS.has(toolName)) {
-      return Promise.resolve({ behavior: "allow", updatedInput: input });
-    }
-    const requestId = this.genId();
-    const request: PermissionRequest = {
-      id: requestId,
-      chatId: session.chatId,
-      toolName,
-      input,
-      displayName: opts?.displayName,
-      title: opts?.title,
-      description: opts?.description,
-      createdAt: this.now(),
-    };
-    const attentionId = `att-perm-${requestId}`;
-
-    // AskUserQuestion rides the same `canUseTool` channel but is a *question*,
-    // not a scary permission gate — categorize it so the triage list shows the
-    // question tone/label and the dedicated `question` branch is reachable.
-    const isQuestion = toolName === "AskUserQuestion";
-    const summary = isQuestion
-      ? questionSummary(input)
-      : (opts?.title ?? `Permission: ${toolName}`);
-
-    // Attributed to the main loop: `canUseTool` is handed a tool name and its
-    // input and nothing else, so this path has no parent run id to offer. A
-    // subagent's prompt therefore reads as the chat waiting, which is true of
-    // the chat even when it isn't the whole truth about the run.
-    session.activity.blocked(MAIN_ACTOR, requestId, "waiting_human", toolName, this.now());
-
-    return new Promise<PermissionResult>((resolve) => {
-      const pending: PendingPermission = {
-        resolve,
-        toolName,
-        input,
-        request,
-        attentionId,
-        timeoutMs: opts.timeoutMs,
-        call: opts.call,
-      };
-      session.pendingPermissions.set(requestId, pending);
-      if (opts.signal) {
-        const abort = (): void => {
-          this.resolvePermission(requestId, {
-            decision: "deny",
-            message: "Question caller disconnected before an answer was submitted.",
-          });
-        };
-        pending.abortListener = () => opts.signal?.removeEventListener("abort", abort);
-        if (opts.signal.aborted) {
-          abort();
-          return;
-        }
-        opts.signal.addEventListener("abort", abort, { once: true });
-      }
-      this.armQuestionTimeout(session, requestId, pending);
-      // Register cancellation and the resolver BEFORE publishing the card. A
-      // caller that disappears during delivery now resolves and removes it,
-      // instead of leaving a clickable question nobody is listening to.
-      this.setStatus(session, "awaiting-input", {
-        state: "awaiting",
-        label: isQuestion ? summary : (opts?.title ?? `Allow ${toolName}?`),
-        toolName,
-      });
-      this.bus.publish({ type: "permission-request", chatId: session.chatId, request });
-      this.bus.publish({
-        type: "attention-add",
-        item: {
-          id: attentionId,
-          chatId: session.chatId,
-          kind: isQuestion ? "question" : "permission",
-          summary,
-          projectId: session.projectId || undefined,
-          permissionRequestId: requestId,
-          createdAt: this.now(),
-        },
-      });
-    });
+  /** Why `actor` may not answer this open card, or undefined when it may. */
+  answerRefusal(...args: Parameters<OpenCards["answerRefusal"]>): string | undefined {
+    return this.cards.answerRefusal(...args);
   }
 
-  /** Start (or restart) the inactivity clock owned by one pending question. */
-  private armQuestionTimeout(
-    session: LiveSession,
-    requestId: string,
-    pending: PendingPermission,
-  ): void {
-    if (!pending.timeoutMs) return;
-    if (pending.timeoutTimer) clearTimeout(pending.timeoutTimer);
-    pending.timeoutTimer = setTimeout(() => {
-      this.resolvePermission(requestId, {
-        decision: "deny",
-        message: questionTimeoutMessage(pending.timeoutMs!),
-      });
-    }, pending.timeoutMs);
+  /** Answer a question card. `actor` is who is answering, for the cards only the owner may approve. */
+  answerQuestion(...args: Parameters<OpenCards["answerQuestion"]>): boolean {
+    return this.cards.answerQuestion(...args);
   }
 
-  /**
-   * Put a manager-MCP question through the same pending-card path as the native
-   * harness question tools. Keeping this on the broker means Claude's in-process
-   * server and Codex's HTTP bridge get byte-identical question/attention state.
-   */
-  async askUser(
-    chatId: string,
-    questions: ManagerAskQuestion[],
-    timeoutSeconds?: number,
-    signal?: AbortSignal,
-  ): Promise<ManagerAskResult> {
-    const result = await this.askQuestions(chatId, questions, timeoutSeconds, signal, "ask_user");
-    if (result.status === "answered" && result.late) {
-      const lines = Object.entries(result.answers).map(([q, a]) => `- **${q}** — ${a}`);
-      await this.deliverLateAnswer(
-        chatId,
-        "Late answer",
-        "The human answered your `ask_user` question after that call had already failed on " +
-          `your side, so the answer never reached you:\n\n${lines.join("\n")}\n\nAct on it now.`,
-      );
-    }
-    return result.status === "answered" ? { status: "answered", answers: result.answers } : result;
+  /** Reset a manager ask_user inactivity timeout after a card interaction. */
+  touchQuestion(chatId: string, requestId: string): boolean {
+    return this.cards.touchQuestion(chatId, requestId);
   }
 
-  /**
-   * The question card behind `ask_user` — and behind consent cards like
-   * `request_exemption`, which call it without a `cardTool` because an answer
-   * that arrives after their call has gone can't grant anything any more.
-   */
-  private async askQuestions(
-    chatId: string,
-    questions: ManagerAskQuestion[],
-    timeoutSeconds?: number,
-    signal?: AbortSignal,
-    cardTool?: ManagerCardTool,
-  ): Promise<
-    | Exclude<ManagerAskResult, { status: "answered" }>
-    | { status: "answered"; answers: Record<string, string>; late: boolean }
-  > {
-    const session = this.sessions.get(chatId);
-    if (!session) {
-      return { status: "unavailable", message: "No live session is available to ask through." };
-    }
-    const call: ManagerCardCall | undefined = cardTool ? { tool: cardTool, abandoned: false } : undefined;
-    const result = await this.handlePermission(
-      session,
-      "AskUserQuestion",
-      { questions, ...(timeoutSeconds ? { timeoutSeconds } : {}) },
-      {
-        displayName: "Question",
-        timeoutMs: timeoutSeconds ? timeoutSeconds * 1_000 : undefined,
-        signal,
-        call,
-      },
-    );
-    if (result.behavior !== "allow") {
-      if (
-        timeoutSeconds &&
-        result.message === questionTimeoutMessage(timeoutSeconds * 1_000)
-      ) {
-        return { status: "timed_out", message: result.message };
-      }
-      return { status: "declined", message: result.message };
-    }
-    const raw = result.updatedInput?.answers;
-    const answers = raw && typeof raw === "object" && !Array.isArray(raw)
-      ? Object.fromEntries(
-          Object.entries(raw).filter((entry): entry is [string, string] =>
-            typeof entry[1] === "string"
-          ),
-        )
-      : {};
-    return { status: "answered", answers, late: call?.abandoned ?? false };
+  /** Decline a question card without answering it. */
+  declineQuestion(requestId: string, message?: string): boolean {
+    return this.cards.declineQuestion(requestId, message);
   }
 
-  /**
-   * After a call of this kind FAILED: mark its card abandoned, but only when
-   * it is unambiguous which card that is (see {@link ManagerCardCall}).
-   *
-   * The bridge never learns a card's tool-use id, so this reasons from what is
-   * still in flight. Most failures never opened a card: a bad screenshot path,
-   * a schema error. If another call of the same tool is still running, the
-   * open card may be ITS card. Flagging it would send the human's answer twice,
-   * the second copy claiming the call had failed. So nothing is marked. Once no
-   * call of the tool is in flight, every card of it still open belongs to a call
-   * that already got its result, so they are all abandoned. That also covers two
-   * parallel reviews that both hit the deadline.
-   *
-   * The card is left up on purpose. The human may be mid-answer, and the
-   * answer is still worth having; it just has to travel as a message.
-   */
-  private abandonCards(session: LiveSession, tool: ManagerCardTool): void {
-    for (const inFlight of session.cardCalls.values()) {
-      if (inFlight === tool) return;
-    }
-    for (const pending of session.pendingPermissions.values()) {
-      if (pending.call?.tool === tool) pending.call.abandoned = true;
-    }
+  /** Every open card across all live sessions, for a client that (re)connects. */
+  pendingPermissionSnapshot(): PermissionRequest[] {
+    return this.cards.pendingPermissionSnapshot();
   }
 
-  /**
-   * At turn end: every card call still in flight belongs to a turn nobody is
-   * reading any more, so its card is abandoned even though the call never
-   * failed.
-   *
-   * This is the second way a card's call goes away without the bridge hearing
-   * about it (the first is the deadline in {@link ManagerCardCall}). Codex's
-   * `exec` cell backgrounds a `tools/call` that runs past ~30s and hands the
-   * model "Script running with cell ID N" instead of a result; the model can
-   * `wait` on the cell, but it gives up after a few rounds and ends the turn
-   * with the card still up. When the human answered 12 minutes later
-   * (2026-09-21, PR #599's review card), the call SUCCEEDED — Codex completed
-   * the item `ok:true`, so {@link abandonCards} never ran — into a finished turn,
-   * and the next turn's model still believed it was waiting for a verdict.
-   *
-   * The in-flight ids are dropped here so that late success, when it does
-   * arrive, is not mistaken for a live call by the tool-result handler.
-   */
-  private abandonOrphanedCards(session: LiveSession): void {
-    if (!session.cardCalls.size) return;
-    const orphaned = new Set(session.cardCalls.values());
-    session.cardCalls.clear();
-    for (const pending of session.pendingPermissions.values()) {
-      if (pending.call && orphaned.has(pending.call.tool)) pending.call.abandoned = true;
-    }
+  /** `ask_user`. See {@link CardRequests}. */
+  askUser(...args: Parameters<CardRequests["askUser"]>): Promise<ManagerAskResult> {
+    return this.requests.askUser(...args);
   }
 
-  /**
-   * Hand an answer to the chat whose tool call can no longer receive it.
-   *
-   * A `brief`, not a human-typed turn: the words are Dispatch's, reporting what
-   * the human chose. It keeps the chat's other open cards open, because sending
-   * it is not the human dismissing them.
-   */
-  private async deliverLateAnswer(chatId: string, label: string, text: string): Promise<void> {
-    const session = this.sessions.get(chatId);
-    if (!session) return;
-    const parts: MessagePart[] = [{ kind: "brief", label, text }];
-    try {
-      await this.sendMessage(chatId, composeMessageText(parts), {
-        parts,
-        priority: this.slots.isTurnLive(session) ? "next" : undefined,
-        keepPendingQuestions: true,
-      });
-    } catch (err) {
-      this.bus.publish({
-        type: "error",
-        chatId,
-        message: "could not deliver a late answer to the chat",
-        detail: err instanceof Error ? err.message : String(err),
-      });
-    }
+  /** `request_human_review`: put a change in front of the human for a verdict. */
+  requestHumanReview(...args: Parameters<CardRequests["requestHumanReview"]>): Promise<ManagerHumanReviewResult> {
+    return this.requests.requestHumanReview(...args);
   }
 
-  /**
-   * Put a change in front of the human for a verdict — the broker half of
-   * `mcp__dispatch-confirm__request_human_review`.
-   *
-   * A QUESTION card underneath (see `humanReviewQuestion` for why), carrying the
-   * `review` payload the client's review card draws from. Screenshots are copied
-   * into the chat's assets BEFORE the card goes up, and any one that can't be is
-   * refused outright: a review card missing the shot the agent meant to show is
-   * a card the human approves without having seen the thing.
-   */
-  async requestHumanReview(
-    chatId: string,
-    request: ManagerHumanReviewRequest,
-    signal?: AbortSignal,
-  ): Promise<ManagerHumanReviewResult> {
-    const session = this.sessions.get(chatId);
-    if (!session) {
-      return { status: "unavailable", message: "No live session is available to ask through." };
-    }
-    // Artifacts FIRST: resolving them is a pure lookup, while each screenshot is
-    // copied into the chat's assets under a fresh id. A typo'd artifact id
-    // checked afterwards left every already-copied screenshot orphaned, again
-    // on each retry.
-    const artifacts = await this.media.resolveReviewArtifacts(chatId, request.artifacts ?? []);
-    if (typeof artifacts === "string") return { status: "invalid", message: artifacts };
-    const screenshots: ImageRef[] = [];
-    for (const ref of request.screenshots) {
-      const shot = await this.media.ingestReviewScreenshot(session, ref);
-      if (typeof shot === "string") return { status: "invalid", message: shot };
-      screenshots.push(shot);
-    }
-    const review: HumanReviewPayload = {
-      title: request.title,
-      summary: request.summary,
-      screenshots,
-      artifacts,
-      ...(request.previewUrl ? { previewUrl: request.previewUrl } : {}),
-      ...(request.prUrl ? { prUrl: request.prUrl } : {}),
-    };
-    const question = humanReviewQuestion(review);
-    const call: ManagerCardCall = { tool: "request_human_review", abandoned: false };
-    const result = await this.handlePermission(
-      session,
-      "AskUserQuestion",
-      { questions: [question], review },
-      { displayName: "Review", signal, call },
-    );
-    if (result.behavior !== "allow") return { status: "dismissed", message: result.message };
-    // The card has exactly ONE question, so take its one answer rather than
-    // looking it up by text: the answers map is keyed by a TRIMMED question, and
-    // a title with a leading space made the lookup miss — reporting a press of
-    // Approve to the agent as a dismissal.
-    const raw = result.updatedInput?.answers as Record<string, unknown> | undefined;
-    const answer = Object.values(raw ?? {}).find((v): v is string => typeof v === "string");
-    const verdict = parseHumanReviewAnswer(answer);
-    if (!verdict) {
-      return { status: "dismissed", message: "The card was answered without a verdict." };
-    }
-    if (call.abandoned) {
-      await this.deliverLateAnswer(
-        chatId,
-        "Late review verdict",
-        `The human reviewed "${review.title}" after your \`request_human_review\` call had ` +
-          "already failed on your side, so the verdict never reached you. Whatever you " +
-          "concluded from that failure, this is their real answer:\n\n" +
-          humanReviewVerdictText(verdict.verdict, verdict.comment),
-      );
-    }
-    return { status: "reviewed", ...verdict };
+  /** `request_browser_takeover`: ask the human to drive the agent's browser for a moment. */
+  requestBrowserTakeover(...args: Parameters<CardRequests["requestBrowserTakeover"]>): Promise<ManagerBrowserTakeoverResult> {
+    return this.requests.requestBrowserTakeover(...args);
   }
 
-  /**
-   * Ask the human to drive the agent's browser for a moment — the broker half
-   * of `mcp__dispatch-confirm__request_browser_takeover`.
-   *
-   * A QUESTION card underneath, with a `takeover` payload beside it, for the
-   * reasons in `browser-takeover.ts`. Whether there is a browser to hand over
-   * at all is the TOOL's check (it has the session's server list); by the time
-   * this runs the payload names a live, local server.
-   *
-   * Nothing here touches the preview: control stays a per-viewer toggle the
-   * human flips, request or no request. The client reads the pending card to
-   * make that toggle prominent and drops the prominence when the card
-   * resolves — including on the teardown paths, which publish
-   * `permission-resolved` for every card they drain.
-   */
-  async requestBrowserTakeover(
-    chatId: string,
-    takeover: BrowserTakeoverPayload,
-    signal?: AbortSignal,
-  ): Promise<ManagerBrowserTakeoverResult> {
-    const session = this.sessions.get(chatId);
-    if (!session) {
-      return { status: "unavailable", message: "No live session is available to ask through." };
-    }
-    const question = browserTakeoverQuestion(takeover);
-    const call: ManagerCardCall = { tool: "request_browser_takeover", abandoned: false };
-    const result = await this.handlePermission(
-      session,
-      "AskUserQuestion",
-      { questions: [question], takeover },
-      { displayName: "Browser takeover", signal, call },
-    );
-    if (result.behavior !== "allow") return { status: "dismissed", message: result.message };
-    // One question, so its one answer — not a lookup by (trimmed) question text.
-    const raw = result.updatedInput?.answers as Record<string, unknown> | undefined;
-    const answer = Object.values(raw ?? {}).find((v): v is string => typeof v === "string");
-    const outcome = parseBrowserTakeoverAnswer(answer);
-    if (!outcome) {
-      return { status: "dismissed", message: "The card was answered without picking an outcome." };
-    }
-    if (call.abandoned) {
-      // The human may well have spent minutes in the browser; an agent that
-      // timed out meanwhile must still hear that the browser is handed back.
-      await this.deliverLateAnswer(
-        chatId,
-        "Browser handed back",
-        "The human answered your `request_browser_takeover` card after that call had already " +
-          "failed on your side, so their answer never reached you:\n\n" +
-          browserTakeoverOutcomeText(outcome.outcome, outcome.note),
-      );
-    }
-    return { status: "resolved", ...outcome };
+  /** Put a yes-or-no in front of the human on a live session's behalf, and wait. No session is a no. */
+  requestApproval(...args: Parameters<CardRequests["requestApproval"]>): Promise<{ approved: boolean; message?: string }> {
+    return this.requests.requestApproval(...args);
   }
 
-  /**
-   * Decide whether a `spawn_chat` request needs the human, and get their answer
-   * if it does.
-   *
-   * The policy is theirs alone: the TARGET project's manifest first (a repo can
-   * insist on the prompt even where auto-approve is on globally, and vice versa),
-   * then the app setting, which defaults to asking. Nothing the agent passes in
-   * reaches this decision — that's the whole design, so that a chat spawning
-   * chats stays something the human said yes to rather than something they read
-   * about afterwards.
-   */
-  async consentToSpawn(
-    chatId: string,
-    request: SpawnChatRequest,
-    target: SpawnChatTarget,
-  ): Promise<SpawnChatConsent> {
-    const projectPolicy = this.projectConfig?.getSpawnAutoApprove?.(target.id) ?? undefined;
-    const appPolicy = (await this.store.settingsOrNull())?.spawnChat?.autoApprove;
-    const auto = resolveLayered({ project: projectPolicy, app: appPolicy }, false).effective;
-    if (auto) return { approved: true, auto: true };
-    // A chat the issue watcher started has nobody watching it: a consent card
-    // there waits for a human who is not coming and then times out, so the
-    // delegation the briefing recommends could never happen. Enrolling the
-    // project in unattended issue handling IS the consent — for children in
-    // that same project only, so the grant is exactly as wide as the switch.
-    const spawner = await this.store.chatOrNull(chatId);
-    if (spawner?.purpose?.kind === ISSUE_HANDLE_KIND && spawner.projectId === target.id) {
-      return { approved: true, auto: true };
-    }
-
-    const { approved, message } = await this.requestApproval(chatId, {
-      toolName: "spawn_chat",
-      title: `Start a new chat in ${target.name}?`,
-      description: [
-        request.reason ? `Why: ${request.reason}` : null,
-        request.title ? `Title: ${request.title}` : null,
-        `Brief: ${truncate(request.prompt, 600)}`,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-      // The card renders the input, so hand it the request AS ASKED — including
-      // the prompt the new chat would receive verbatim, which is the one thing
-      // worth reading before saying yes.
-      input: { ...request },
-    });
-    return { approved, auto: false, message };
+  /** Whether a `spawn_chat` needs the human, and their answer if it does. */
+  consentToSpawn(chatId: string, request: SpawnChatRequest, target: SpawnChatTarget): Promise<SpawnChatConsent> {
+    return this.requests.consentToSpawn(chatId, request, target);
   }
 
-  /**
-   * Whether a `spawn_chat` may file another row UNDER the calling chat, per the
-   * target project's nesting cap.
-   *
-   * Checked before {@link consentToSpawn}, so a spawn the project forbids never
-   * costs the human a card to say no to.
-   *
-   * Two spawns are exempt because neither one deepens anything, and refusing
-   * them would be the cap enforcing a rule it doesn't have:
-   *
-   * - `detached: true` writes no `parentChatId` at all, so the new chat is a
-   *   top-level row wherever it lands.
-   * - A spawn into ANOTHER project lands in a chat list its parent isn't in, so
-   *   there is no row there to fold under — the same reason `SpawnChatRequest`
-   *   documents a cross-project spawn as detaching on its own.
-   *
-   * `maxDepth: 0` is checked AHEAD of both, and is the one case where this stops
-   * being about depth. A project that authors it is not asking for flatter
-   * trees, it is asking for no agent-started chats at all — and leaving the two
-   * exemptions in front of it would have made `detached: true` an unlimited way
-   * round the setting, which the refusal message was even about to suggest.
-   */
-  async checkSpawnNesting(
-    chatId: string,
-    request: SpawnChatRequest,
-    target: SpawnChatTarget,
-  ): Promise<SpawnNestingVerdict> {
-    const maxDepth =
-      this.projectConfig?.getSpawnMaxDepth?.(target.id) ?? DEFAULT_SPAWN_MAX_DEPTH;
-    if (maxDepth <= 0) return { allowed: false, depth: 0, maxDepth: 0 };
-    const chat = await this.store.chatOrNull(chatId);
-    if (request.detached || !chat || chat.projectId !== target.id) {
-      return { allowed: true, depth: 0, maxDepth };
-    }
-    const depth = this.chatNestingDepth ? await this.chatNestingDepth(chatId).catch(() => 0) : 0;
-    return { allowed: depth < maxDepth, depth, maxDepth };
+  /** Whether a `spawn_chat` may file another row under the calling chat. */
+  checkSpawnNesting(chatId: string, request: SpawnChatRequest, target: SpawnChatTarget): Promise<SpawnNestingVerdict> {
+    return this.requests.checkSpawnNesting(chatId, request, target);
   }
 
-  /**
-   * Put a NON-tool decision in front of the human on a live session's behalf and
-   * block until they answer — the same card, Attention Queue entry, transcript
-   * row and resolve endpoint an ordinary `canUseTool` prompt uses.
-   *
-   * It rides the permission channel rather than inventing a parallel approval
-   * surface because everything that makes a permission prompt hard to miss
-   * (triage priority, notifier webhooks, the deny-all-pending teardown that stops
-   * a stopped session from stranding a question) is wired to THAT channel. A
-   * second one would have to re-earn all of it, and would be the surface that
-   * quietly rots. `deny` on an unknown chat, so a caller can never read "no live
-   * session" as consent.
-   */
-  async requestApproval(
-    chatId: string,
-    opts: { toolName: string; title: string; description?: string; input?: Record<string, unknown> },
-  ): Promise<{ approved: boolean; message?: string }> {
-    const session = this.sessions.get(chatId);
-    if (!session) return { approved: false, message: "no live session to ask through" };
-    const result = await this.handlePermission(
-      session,
-      opts.toolName,
-      opts.input ?? {},
-      { title: opts.title, description: opts.description, displayName: opts.toolName },
-    );
-    return result.behavior === "allow"
-      ? { approved: true }
-      : { approved: false, message: result.message };
-  }
-
-  /**
-   * A PLUGIN's approval request (`ctx.approvals.request`): one decision on the
-   * permission card a tool call gets — same Attention Queue entry, same push,
-   * same `awaiting-input` status — labelled with the plugin's name.
-   *
-   * It guards things like "run this as root on the Mac", so it is not
-   * {@link requestApproval}: that one resolves through `resolvePermission`,
-   * which any caller holding the request id can reach. This card can be
-   * answered by exactly one path, {@link answerPluginApproval}, and only for an
-   * owner. Every other resolver refuses it, and every way it can end without a
-   * person (timeout, the plugin's `signal`, the session ending, the plugin going
-   * down) resolves to something other than `approved`.
-   *
-   * Rejects when no card can be shown — bad input, or no live session to ask
-   * through — so a caller can never mistake "nobody was asked" for an answer.
-   */
-  requestPluginApproval(
-    chatId: string,
-    origin: { pluginId: string; pluginName: string },
-    req: {
-      title: string;
-      detail?: string;
-      command?: string;
-      cwd?: string;
-      machine?: string;
-      timeoutSeconds?: number;
-      signal?: AbortSignal;
-    },
-  ): Promise<{ decision: PluginApprovalDecision; by?: string; at: number }> {
-    const title = typeof req.title === "string" ? req.title.trim() : "";
-    if (!title) return Promise.reject(new Error("approvals.request: title is required"));
-    const fields = { title, detail: req.detail, command: req.command, cwd: req.cwd, machine: req.machine };
-    for (const [key, max] of Object.entries(PLUGIN_APPROVAL_LIMITS)) {
-      const v = fields[key as keyof typeof fields];
-      if (v === undefined) continue;
-      if (typeof v !== "string") return Promise.reject(new Error(`approvals.request: ${key} must be a string`));
-      if (v.length > max) return Promise.reject(new Error(`approvals.request: ${key} is over ${max} characters`));
-    }
-    const timeoutSeconds = req.timeoutSeconds ?? PLUGIN_APPROVAL_DEFAULT_TIMEOUT_SECONDS;
-    if (
-      typeof timeoutSeconds !== "number" ||
-      !Number.isFinite(timeoutSeconds) ||
-      timeoutSeconds <= 0 ||
-      timeoutSeconds > PLUGIN_APPROVAL_MAX_TIMEOUT_SECONDS
-    ) {
-      return Promise.reject(
-        new Error(`approvals.request: timeoutSeconds must be above 0 and at most ${PLUGIN_APPROVAL_MAX_TIMEOUT_SECONDS}`),
-      );
-    }
-    const session = this.sessions.get(chatId);
-    if (!session) {
-      return Promise.reject(new Error(`approvals.request: chat "${chatId}" has no live session to ask through`));
-    }
-    // Withdrawn before it was ever shown: no card, no row — nobody was asked.
-    if (req.signal?.aborted) return Promise.resolve({ decision: "cancelled", at: this.now() });
-
-    const requestId = this.genId();
-    const requestedAt = this.now();
-    const card: PluginApprovalCard = {
-      pluginId: origin.pluginId,
-      pluginName: origin.pluginName,
-      title,
-      ...(fields.detail ? { detail: fields.detail } : {}),
-      ...(fields.command ? { command: fields.command } : {}),
-      ...(fields.cwd ? { cwd: fields.cwd } : {}),
-      ...(fields.machine ? { machine: fields.machine } : {}),
-      expiresAt: requestedAt + timeoutSeconds * 1000,
-    };
-    const input = { pluginApproval: card };
-    const request: PermissionRequest = {
-      id: requestId,
-      chatId,
-      toolName: PLUGIN_APPROVAL_TOOL,
-      input,
-      displayName: origin.pluginName,
-      title,
-      ...(fields.detail ? { description: fields.detail } : {}),
-      createdAt: requestedAt,
-    };
-    const attentionId = `att-perm-${requestId}`;
-    const summary = `${origin.pluginName}: ${title}`;
-
-    return new Promise((resolve) => {
-      let closed = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const pending: PendingPermission = { toolName: PLUGIN_APPROVAL_TOOL, input, request, attentionId };
-      const approval: PendingPluginApproval = {
-        pluginId: origin.pluginId,
-        card,
-        requestedAt,
-        close: (decision, opts = {}) => {
-          if (closed) return;
-          closed = true;
-          if (timer) clearTimeout(timer);
-          req.signal?.removeEventListener("abort", onAbort);
-          // Never a name on an ending nobody chose: the one place every ending
-          // goes through, so no future caller can stamp one by mistake.
-          const by = decision === "approved" || decision === "denied" ? opts.by : undefined;
-          const at = this.now();
-          session.pendingPermissions.delete(requestId);
-          // The tool call waiting on the plugin resumes from here, so it takes
-          // the slot gate every answered card does (see `resolvePermission`) —
-          // and asks BEFORE the human-wait span is released. Releasing first
-          // opens a `generating` span, the chat reads as occupied, and the gate
-          // waves it through over the cap. A person's answer goes first (tier
-          // 0); a timeout or withdrawal is an ordinary resume. A teardown has
-          // no turn left to re-admit.
-          const admitted = opts.teardown
-            ? Promise.resolve()
-            : this.acquireSlot(session.chatId, { human: decision === "approved" || decision === "denied" });
-          session.activity.unblocked(requestId, at);
-          this.recordPluginApproval(session, requestId, pending, approval, decision, by, at, opts.teardown === true);
-          const result = { decision, ...(by ? { by } : {}), at };
-          const go = () => resolve(result);
-          void admitted.then(go, go);
-        },
-      };
-      const onAbort = (): void => approval.close("cancelled");
-      pending.pluginApproval = approval;
-      session.pendingPermissions.set(requestId, pending);
-      session.activity.blocked(MAIN_ACTOR, requestId, "waiting_human", PLUGIN_APPROVAL_TOOL, requestedAt);
-      // Cancellation and the timer are armed BEFORE the card is published, as in
-      // `handlePermission`: a plugin that aborts during delivery withdraws it.
-      timer = setTimeout(() => approval.close("timeout"), timeoutSeconds * 1000);
-      timer.unref?.();
-      req.signal?.addEventListener("abort", onAbort, { once: true });
-      this.setStatus(session, "awaiting-input", {
-        state: "awaiting",
-        label: summary,
-        toolName: PLUGIN_APPROVAL_TOOL,
-      });
-      this.bus.publish({ type: "permission-request", chatId, request });
-      this.bus.publish({
-        type: "attention-add",
-        item: {
-          id: attentionId,
-          chatId,
-          kind: "permission",
-          summary,
-          projectId: session.projectId || undefined,
-          permissionRequestId: requestId,
-          createdAt: requestedAt,
-        },
-      });
-    });
+  /** A plugin's approval request, which only the owner can answer. See {@link PluginApprovals}. */
+  requestPluginApproval(...args: Parameters<PluginApprovals["requestPluginApproval"]>): Promise<{ decision: PluginApprovalDecision; by?: string; at: number }> {
+    return this.approvals.requestPluginApproval(...args);
   }
 
   /** Whether `requestId` names an open plugin approval card. */
   isPluginApproval(requestId: string): boolean {
-    for (const session of this.sessions.values()) {
-      if (session.pendingPermissions.get(requestId)?.pluginApproval) return true;
-    }
-    return false;
+    return this.approvals.isPluginApproval(requestId);
   }
 
-  /**
-   * The ONE way a plugin approval is answered: the permission card's Allow or
-   * Deny, from a session the socket layer vouched for as the owner's. An
-   * integration token never gets a socket, `ctx.attention.answer` and the
-   * integration answer routes refuse permission items before they get here, and
-   * a socket that is not the owner's is refused below — denials included, since
-   * "only the owner answers" is the rule and a non-owner's "no" is not theirs to
-   * give either.
-   */
-  answerPluginApproval(
-    requestId: string,
-    decision: "allow" | "deny",
-    actor: PermissionActor | undefined,
-  ): { ok: true } | { ok: false; message: string } {
-    for (const session of this.sessions.values()) {
-      const approval = session.pendingPermissions.get(requestId)?.pluginApproval;
-      if (!approval) continue;
-      if (actor?.owner !== true) return { ok: false, message: PLUGIN_APPROVAL_OWNER_ONLY };
-      approval.close(decision === "allow" ? "approved" : "denied", { by: actor.name });
-      return { ok: true };
-    }
-    return { ok: false, message: "That approval request is no longer pending." };
+  /** The one way a plugin approval is answered. */
+  answerPluginApproval(...args: Parameters<PluginApprovals["answerPluginApproval"]>): { ok: true } | { ok: false; message: string } {
+    return this.approvals.answerPluginApproval(...args);
   }
 
-  /**
-   * Withdraw every open approval a plugin raised — it is going down, and an
-   * answer would resolve a promise nothing is reading. Returns how many.
-   */
+  /** Withdraw every open approval a plugin raised. Returns how many. */
   cancelPluginApprovals(pluginId: string): number {
-    const open: PendingPluginApproval[] = [];
-    for (const session of this.sessions.values()) {
-      for (const p of session.pendingPermissions.values()) {
-        if (p.pluginApproval?.pluginId === pluginId) open.push(p.pluginApproval);
-      }
-    }
-    for (const a of open) a.close("cancelled");
-    return open.length;
-  }
-
-  /** The transcript, the client, the queue and the audit table learn how an approval ended. */
-  private recordPluginApproval(
-    session: LiveSession,
-    requestId: string,
-    pending: PendingPermission,
-    approval: PendingPluginApproval,
-    decision: PluginApprovalDecision,
-    by: string | undefined,
-    at: number,
-    teardown: boolean,
-  ): void {
-    const allowed = decision === "approved";
-    const text = pluginApprovalNotice(approval.card, decision, by);
-    void this.emit(session, {
-      kind: "permission",
-      id: this.genId(),
-      chatId: session.chatId,
-      ts: at,
-      sessionId: session.sessionId,
-      requestId,
-      toolName: PLUGIN_APPROVAL_TOOL,
-      input: { ...pending.input, outcome: decision },
-      decision: allowed ? "allow" : "deny",
-      displayName: pending.request.displayName,
-      title: pending.request.title,
-      description: pending.request.description,
-      message: text,
-    });
-    void this.emit(session, {
-      kind: "notice",
-      id: this.genId(),
-      chatId: session.chatId,
-      ts: at,
-      sessionId: session.sessionId,
-      level: allowed ? "warn" : "info",
-      text,
-    });
-    this.bus.publish({
-      type: "permission-resolved",
-      chatId: session.chatId,
-      requestId,
-      decision: allowed ? "allow" : "deny",
-    });
-    this.bus.publish({ type: "attention-resolve", id: pending.attentionId, chatId: session.chatId });
-    void this.store
-      .appendApprovalAudit({
-        requestId,
-        pluginId: approval.pluginId,
-        chatId: session.chatId,
-        ...(session.projectId ? { projectId: session.projectId } : {}),
-        title: approval.card.title,
-        ...(approval.card.command ? { command: approval.card.command } : {}),
-        ...(approval.card.cwd ? { cwd: approval.card.cwd } : {}),
-        ...(approval.card.machine ? { machine: approval.card.machine } : {}),
-        decision,
-        ...(by ? { by } : {}),
-        requestedAt: approval.requestedAt,
-        decidedAt: at,
-      })
-      .catch((err: unknown) => {
-        // The decision stands — the plugin has its answer and the transcript its
-        // notice — but a missing audit row must not be silent.
-        this.bus.publish({
-          type: "error",
-          chatId: session.chatId,
-          message: "failed to record an approval in the audit table",
-          detail: err instanceof Error ? err.message : String(err),
-        });
-      });
-    if (!teardown && session.pendingPermissions.size === 0 && session.status === "awaiting-input") {
-      // The tool call waiting on the plugin carries on, so the turn is still
-      // running — unless the card outlived its turn, and then there is none.
-      if (this.slots.isTurnLive(session)) {
-        this.setStatus(session, "running", { state: allowed ? "tool" : "responding" });
-      } else {
-        this.setStatus(session, "idle", { state: "idle" });
-      }
-    }
+    return this.approvals.cancelPluginApprovals(pluginId);
   }
 
   /* --------------------------------------- secrets and MCP definitions */
@@ -4815,7 +3728,7 @@ export class SessionBroker {
     session.managerGrant = undefined;
     // A crash after a completed turn leaves a live "Turn complete" item; clear it.
     this.resolveIdleAttention(session);
-    this.drainPendingPermissions(session, "Session ended.");
+    this.cards.drainPendingPermissions(session, "Session ended.");
     this.dropPendingSends(session);
 
     if (session.stopping) {
@@ -4854,43 +3767,6 @@ export class SessionBroker {
       chatId: session.chatId,
     });
     session.idleAttentionId = undefined;
-  }
-
-  /**
-   * Deny + clear every pending permission on a teardown path (stop/fork/error/
-   * interrupt). Unlike the normal `resolvePermission`, these are forced, so we
-   * also publish the `permission-resolved` + `attention-resolve` UI events that
-   * unstick the client's permission card and clear the global Attention Queue.
-   */
-  private drainPendingPermissions(session: LiveSession, message: string): void {
-    for (const [requestId, p] of session.pendingPermissions) {
-      if (p.pluginApproval) {
-        // The session the card was shown through is going away, and with it the
-        // card. That is nobody's "no" — the plugin hears `cancelled`.
-        p.pluginApproval.close("cancelled", { teardown: true });
-        continue;
-      }
-      if (p.timeoutTimer) clearTimeout(p.timeoutTimer);
-      p.abortListener?.();
-      session.activity.unblocked(requestId, this.now());
-      if (p.harnessSession) {
-        p.harnessSession.resolvePermission(requestId, { decision: "deny", message });
-      } else {
-        p.resolve?.({ behavior: "deny", message });
-      }
-      this.bus.publish({
-        type: "permission-resolved",
-        chatId: session.chatId,
-        requestId,
-        decision: "deny",
-      });
-      this.bus.publish({
-        type: "attention-resolve",
-        id: p.attentionId,
-        chatId: session.chatId,
-      });
-    }
-    session.pendingPermissions.clear();
   }
 
   /** Await a consume loop to unwind, capped by `timeoutMs` (never rejects). */
@@ -5255,9 +4131,9 @@ ${placedNote}`);
       effort: s.effort,
       agentId: s.agentId,
       personaId: s.personaId,
-      sessionId: s.sessionId,
+      sessionId: s.sessionId, model: s.modelOverride ?? s.model,
       started: s.started,
-      pendingPermissionIds: [...s.pendingPermissions.keys()],
+      pendingPermissionIds: this.cards.openIds(s),
     };
   }
 }

@@ -18,22 +18,11 @@ import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { HttpError, parseRegistryQuery, realProjects, type Project } from "@dispatch/shared";
 import { optionalText, parseBody, parseQuery, queryFlag, requiredText } from "../http/validate.js";
-import {
-  isDenied,
-  openFsAsset,
-  resolveFsAsset,
-  type FsAssetDenial,
-} from "../services/fs-assets.js";
+import { projectOr404 } from "../http/lookups.js";
+import { FsAssetRefused, isDenied, openFsAsset, resolveFsAsset } from "../services/fs-assets.js";
 
 /** Worktree images are served raw up to this limit; code/diffs stay at 2 MiB. */
 export const IMAGE_PREVIEW_LIMIT_BYTES = 25 * 1024 * 1024;
-
-const IMAGE_DENIAL_STATUS: Record<FsAssetDenial, number> = {
-  "not-found": 404,
-  forbidden: 403,
-  "too-large": 413,
-  "not-media": 415,
-};
 
 const ProjectQuery = z.object({ projectId: requiredText });
 const CreateBody = z.object({ projectId: requiredText, branch: requiredText, chatId: optionalText, base: optionalText });
@@ -57,11 +46,7 @@ export function registerWorktreeRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
   const { worktrees, worktreeDetector, worktreeReaper } = app.services;
 
-  async function projectOf(projectId: string): Promise<Project> {
-    const project = await store.getProject(projectId);
-    if (!project) throw new HttpError(404, "project not found");
-    return project;
-  }
+  const projectOf = (projectId: string): Promise<Project> => projectOr404(store, projectId);
 
   // The catalog read. `?projectId=` keeps its old meaning (one project's trees);
   // with no projectId it sweeps every project, which is the app-wide scope the
@@ -110,7 +95,7 @@ export function registerWorktreeRoutes(app: FastifyInstance): void {
     if (!record) throw new HttpError(403, "unknown-worktree");
 
     const found = await resolveFsAsset(relPath, [record.path]);
-    if (isDenied(found)) throw new HttpError(IMAGE_DENIAL_STATUS[found.denied], found.denied);
+    if (isDenied(found)) throw new FsAssetRefused(found.denied);
 
     // SVG and text-shaped image filenames (notably Git-LFS pointers) belong in
     // Monaco so their source/diff remains available. Only actual binary image

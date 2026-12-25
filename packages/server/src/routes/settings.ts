@@ -8,7 +8,11 @@ import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { DEFAULT_ATTENTION_FILTER, SendModeSchema } from "@dispatch/shared";
 import { AppSettingsSchema, type AppSettings } from "../store/index.js";
+import { parseBody } from "../http/validate.js";
 import { requestRole } from "./role-gate.js";
+
+const AutoAllowBody = z.object({ tools: z.array(z.string()).nullable() });
+const SendModeBody = z.object({ mode: SendModeSchema.nullable() });
 
 /**
  * AppSettings as a viewer may see it. Three fields go:
@@ -69,16 +73,13 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
     idleSessionMinutes: config.idleSessionMinutes,
   }));
 
-  app.put("/api/settings", async (req, reply) => {
+  app.put("/api/settings", async (req) => {
     // PUT = full replace, NOT a shallow merge. The sole caller always sends a
     // complete AppSettings draft, so validating the body directly lets an omitted
     // optional actually clear (a merge stranded cleared fields — e.g. picking
     // "Auto (SDK default)" could never unset a previously-saved defaultModeId).
     // The schema still supplies the `theme` default for a sparse body.
-    const parsed = AppSettingsSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.message });
-    }
+    const draft = parseBody(req, AppSettingsSchema);
     // Auth has its own transactional endpoints because toggling it also revokes
     // sessions. Older clients know nothing about the field and send a full PUT;
     // preserving it here prevents a routine preference save from disabling auth.
@@ -98,7 +99,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
     // answer is "nothing".
     const current = await store.getSettings();
     const saved = await store.saveSettings({
-      ...parsed.data,
+      ...draft,
       auth: current.auth,
       updateChannel: current.updateChannel,
       // And `setup`, for the third time and the same reason. It is owned by
@@ -139,7 +140,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
     // The concurrency cap is held by the LIVE broker, not re-read per turn, so a
     // save has to hand it over or the new number means nothing until a restart —
     // and raising it drains whatever is already parked in `queued`. Off the
-    // saved object rather than `parsed.data` so it can never disagree with what
+    // saved object rather than `draft` so it can never disagree with what
     // was written (the preserved-field spread above sits between the two).
     broker.setCap(saved.maxActiveSessions);
     broker.setReviewersSkipCap(saved.reviewersSkipCap);
@@ -173,30 +174,20 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
    * `null` resets to the shared defaults. Read live by the broker on every
    * prompt, so nothing needs restarting.
    */
-  app.put("/api/settings/auto-allow", async (req, reply) => {
-    const parsed = z
-      .object({ tools: z.array(z.string()).nullable() })
-      .safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.message });
-    }
-    const tools = parsed.data.tools
-      ? [...new Set(parsed.data.tools.map((t) => t.trim()).filter(Boolean))]
+  app.put("/api/settings/auto-allow", async (req) => {
+    const body = parseBody(req, AutoAllowBody);
+    const tools = body.tools
+      ? [...new Set(body.tools.map((t) => t.trim()).filter(Boolean))]
       : undefined;
     return store.updateSettings((current) => ({ ...current, autoAllowTools: tools }));
   });
 
-  app.put("/api/settings/send-mode", async (req, reply) => {
-    const parsed = z
-      .object({ mode: SendModeSchema.nullable() })
-      .safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.message });
-    }
+  app.put("/api/settings/send-mode", async (req) => {
+    const { mode } = parseBody(req, SendModeBody);
     const current = await store.getSettings();
     return store.saveSettings({
       ...current,
-      defaultSendMode: parsed.data.mode ?? undefined,
+      defaultSendMode: mode ?? undefined,
     });
   });
 }

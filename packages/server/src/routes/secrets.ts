@@ -14,27 +14,28 @@
  * can hand the agent the same report (see `SecretRefresher.lastReport`).
  */
 import type { FastifyInstance } from "fastify";
+import * as z from "zod";
 import {
   SecretDeleteSchema,
   SecretPutSchema,
   type SecretSummary,
 } from "@dispatch/shared";
+import { optionalText, parseBody, parseQuery, ValidationError } from "../http/validate.js";
 import type { SecretKey } from "../services/secrets.js";
 
-function keyOf(body: { name: string; scope: "project" | "global"; projectId?: string }): SecretKey | string {
-  if (body.scope === "project") {
-    return body.projectId
-      ? { name: body.name, scope: "project", projectId: body.projectId }
-      : "projectId is required for a project secret";
-  }
-  return { name: body.name, scope: "global" };
+const ListQuery = z.object({ projectId: optionalText });
+
+function keyOf(body: { name: string; scope: "project" | "global"; projectId?: string }): SecretKey {
+  if (body.scope === "global") return { name: body.name, scope: "global" };
+  if (!body.projectId) throw new ValidationError("projectId is required for a project secret");
+  return { name: body.name, scope: "project", projectId: body.projectId };
 }
 
 export function registerSecretRoutes(app: FastifyInstance): void {
   const { secrets, secretRefresher, projectConfig } = app.services;
 
-  app.get<{ Querystring: { projectId?: string } }>("/api/secrets", async (req) => {
-    const projectId = req.query.projectId || undefined;
+  app.get("/api/secrets", async (req) => {
+    const { projectId } = parseQuery(req, ListQuery);
     const rows = await secrets.list(projectId);
     // Usage is per project; without one, attribute across every loaded project.
     const usedBy = (s: SecretSummary): string[] => {
@@ -51,21 +52,16 @@ export function registerSecretRoutes(app: FastifyInstance): void {
     };
   });
 
-  app.put("/api/secrets", async (req, reply) => {
-    const parsed = SecretPutSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "invalid" });
-    const key = keyOf(parsed.data);
-    if (typeof key === "string") return reply.code(400).send({ error: key });
-    const secret = await secrets.set(key, parsed.data.value);
+  app.put("/api/secrets", async (req) => {
+    const body = parseBody(req, SecretPutSchema);
+    const key = keyOf(body);
+    const secret = await secrets.set(key, body.value);
     const refresh = await secretRefresher.refresh([key]);
     return { secret, refresh };
   });
 
-  app.delete("/api/secrets", async (req, reply) => {
-    const parsed = SecretDeleteSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "invalid" });
-    const key = keyOf(parsed.data);
-    if (typeof key === "string") return reply.code(400).send({ error: key });
+  app.delete("/api/secrets", async (req) => {
+    const key = keyOf(parseBody(req, SecretDeleteSchema));
     const deleted = await secrets.delete(key);
     const refresh = deleted ? await secretRefresher.refresh([key]) : null;
     return { deleted, refresh };

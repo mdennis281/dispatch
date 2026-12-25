@@ -15,8 +15,8 @@
  * issue list as pretty-printed JSON, and the client puts `error` in a toast.
  * A missing or empty required field reads `name required`, the phrase the
  * hand-written checks already used. A schema's own message wins where it has
- * one; write it as a predicate (`"must be an https URL"`) and it is read after
- * the field's name.
+ * one. Write it as a predicate (`"must be an https URL"`) and it is read after
+ * the field's name, or as a whole sentence, which is used as it stands.
  */
 import * as z from "zod";
 import { HttpError } from "@dispatch/shared";
@@ -31,6 +31,9 @@ export class ValidationError extends HttpError {
 
 /** Text that must be there: absent, empty and all-blank are all "required". Keeps the text as sent. */
 export const requiredText = z.string().refine((v) => v.trim() !== "", { error: "required" });
+
+/** {@link requiredText} without the blanks around it: a name, or a path somebody typed. */
+export const trimmedText = requiredText.transform((v) => v.trim());
 
 /** Optional text, where the empty string means "not given": what `?ref=` and an unfilled field send. */
 export const optionalText = z.string().optional().transform((v) => v || undefined);
@@ -84,6 +87,38 @@ export function parseParams<S extends z.ZodType>(req: { params: unknown }, schem
   return parse(schema, req.params ?? {}, "the path");
 }
 
+/**
+ * A stored record with a request's fields laid over it, checked as a whole:
+ *
+ *     const fields = parseBody(req, AnyFields);
+ *     parseMerged({ ...existing, ...fields, id }, ProjectSchema);
+ *
+ * Here a null is refused and not read as absent. The merge has already put it
+ * over the stored value, so dropping it would not leave that value alone, it
+ * would delete it: `{ subApps: null }` saved a project with no sub-apps.
+ */
+export function parseMerged<S extends z.ZodType>(merged: Record<string, unknown>, schema: S): z.output<S> {
+  return parseAsSent(merged, schema);
+}
+
+/**
+ * A body that changes only what it names, where null is how a field is cleared.
+ * One the schema will not clear is refused: read as absent, it would be left
+ * alone and the caller told that it worked.
+ */
+export function parsePatch<S extends z.ZodType>(req: { body: unknown }, schema: S): z.output<S> {
+  return parseAsSent(req.body ?? {}, schema);
+}
+
+function parseAsSent<S extends z.ZodType>(input: unknown, schema: S): z.output<S> {
+  const read = schema.safeParse(input);
+  if (read.success) return read.data;
+  throw new ValidationError(describeIssues(read.error, input, "the request body"));
+}
+
+/** Any object, for a body whose fields are checked once they are merged. */
+export const AnyFields = z.record(z.string(), z.unknown());
+
 function parse<S extends z.ZodType>(schema: S, input: unknown, whole: string): z.output<S> {
   const first = schema.safeParse(input);
   if (first.success) return first.data;
@@ -116,15 +151,26 @@ const MAX_NAMED = 3;
 export function describeIssues(error: z.ZodError, input: unknown, whole = "the request"): string {
   const missing: string[] = [];
   const wrong: string[] = [];
+  const named = new Set<string>();
   for (const issue of error.issues) {
-    if (issue.path.length > 0 && isMissing(issue, input)) missing.push(fieldName(issue.path));
+    // One reason per field, the first: a blank name fails "give it a name" and
+    // "on one line" alike, and only one of those is worth being told.
+    if (issue.path.length > 0) {
+      const field = fieldName(issue.path);
+      if (named.has(field)) continue;
+      named.add(field);
+    }
+    if (issue.path.length > 0 && isMissing(issue, input) && !isSentence(issue.message)) missing.push(fieldName(issue.path));
     else wrong.push(sentence(issue, whole));
   }
   const parts = [...(missing.length ? [`${list(missing, "and")} required`] : []), ...wrong];
   const shown = parts.slice(0, MAX_NAMED);
   if (parts.length > shown.length) shown.push(`and ${parts.length - shown.length} more`);
-  return shown.join("; ");
+  return shown.reduce((said, part) => `${said}${said.endsWith(".") ? "" : ";"} ${part}`);
 }
+
+/** Words that already are the whole answer: "Give the key a name." and not "must be a number". */
+const isSentence = (message: string): boolean => /^[A-Z].*\.$/s.test(message);
 
 /** Absent or empty where something was needed. */
 function isMissing(issue: Issue, input: unknown): boolean {
@@ -139,7 +185,7 @@ function sentence(issue: Issue, whole: string): string {
   // zod's defaults all open with one of these. Anything else is the schema's
   // author speaking, who knows more than a generic phrase does.
   if (!/^(Invalid|Too small|Too big|Unrecognized)\b/.test(issue.message)) {
-    if (issue.message.startsWith(`${name} `)) return issue.message;
+    if (isSentence(issue.message) || issue.message.startsWith(`${name} `)) return issue.message;
     if (/^(must|is|has|have|cannot|can't|should|needs?|may)\b/.test(issue.message)) return `${name} ${issue.message}`;
     return issue.path.length ? `${name}: ${issue.message}` : issue.message;
   }
@@ -152,6 +198,12 @@ function sentence(issue: Issue, whole: string): string {
       return `${name} must ${bound(issue.origin, "at least", issue.minimum, issue.inclusive)}`;
     case "too_big":
       return `${name} must ${bound(issue.origin, "at most", issue.maximum, issue.inclusive)}`;
+    case "invalid_union": {
+      // Only a DISCRIMINATED union can say what it would have taken. A plain
+      // one has a list of failures per branch, and none of them is the reason.
+      const { options } = issue as { options?: readonly unknown[] };
+      return options?.length ? `${name} must be ${list(options.map(String), "or")}` : `${name} is not valid`;
+    }
     case "unrecognized_keys":
       return `${name} has unknown ${issue.keys.length === 1 ? "field" : "fields"} ${list(issue.keys, "and")}`;
     default:

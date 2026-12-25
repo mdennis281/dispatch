@@ -37,13 +37,13 @@ import {
   toFsPlatform,
   enclosingRepoRoot,
   fwd,
-  FsPathError,
   resolvePosixOwner,
   quotePs,
   MAX_ENTRIES,
   SEARCH_SKIP_DIRS,
   type TrashFn,
 } from "./fs-explorer.js";
+import { FsPathError } from "./fs-errors.js";
 import type { ExecFn } from "./worktree.js";
 
 let dir: string;

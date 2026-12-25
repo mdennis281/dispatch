@@ -26,7 +26,9 @@
  */
 import { resolve } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { UpdateChannelSchema, type UpdateProgress } from "@dispatch/shared";
+import * as z from "zod";
+import { HttpError, UpdateChannelSchema, type UpdateProgress } from "@dispatch/shared";
+import { parseBody } from "../http/validate.js";
 import { launchUpdate } from "../services/update-install.js";
 import { readUpdateProgress } from "../services/update-progress.js";
 import { payloadAppDir } from "../services/release.js";
@@ -34,6 +36,11 @@ import { logger } from "../log.js";
 
 /** Breathing room after the response is on the wire — mirrors shutdown.ts. */
 const SETTLE_MS = 150;
+
+const ChannelBody = z.object({ channel: UpdateChannelSchema });
+// Unchecked on purpose: whatever is sent has to BE the head, so anything else is
+// refused there, null included. Read as absent, null would start an install.
+const InstallBody = z.looseObject({});
 
 export function registerUpdateRoutes(app: FastifyInstance): void {
   const { release } = app.services;
@@ -88,22 +95,17 @@ export function registerUpdateRoutes(app: FastifyInstance): void {
 
   app.post("/api/update/check", async () => release.check(true));
 
-  app.put("/api/update/channel", async (req, reply) => {
-    const parsed = UpdateChannelSchema.safeParse(
-      (req.body as { channel?: unknown } | undefined)?.channel,
-    );
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'channel must be "stable" or "unstable"' });
-    }
+  app.put("/api/update/channel", async (req) => {
+    const { channel } = parseBody(req, ChannelBody);
     // Answers with the REFRESHED status, not the stale one: the switch is only
     // meaningful once the new channel's head is known, and a client that had to
     // fire its own follow-up check would render one frame of the old channel's
     // answer under the new channel's label.
-    return release.setChannel(parsed.data);
+    return release.setChannel(channel);
   });
 
   app.post("/api/update/install", async (req, reply) => {
-    const requested = (req.body as { tag?: unknown } | undefined)?.tag;
+    const requested = parseBody(req, InstallBody).tag;
     // The head the caller was LOOKING at when it clicked, captured before the
     // re-check below can move it. A named tag is validated against this as
     // well as the fresh head, so a release landing between "Check now" and
@@ -116,13 +118,11 @@ export function registerUpdateRoutes(app: FastifyInstance): void {
     const status = await release.check("install");
 
     if (!status.supported) {
-      reply.code(409);
-      return {
-        ok: false,
-        error:
-          "this Dispatch was not installed from a release, so it cannot update itself — " +
+      throw new HttpError(
+        409,
+        "this Dispatch was not installed from a release, so it cannot update itself — " +
           "rebuild it from source instead",
-      };
+      );
     }
     // An explicitly named tag is how a step-back is asked for, so it is checked
     // BEFORE `available` — a downgrade is never "available" by construction.
@@ -132,16 +132,9 @@ export function registerUpdateRoutes(app: FastifyInstance): void {
     if (requested !== undefined) {
       const isHead =
         typeof requested === "string" && head !== null && (requested === head || requested === shownHead);
-      if (!isHead) {
-        reply.code(409);
-        return {
-          ok: false,
-          error: `only the head of the ${status.channel} channel can be installed`,
-        };
-      }
+      if (!isHead) throw new HttpError(409, `only the head of the ${status.channel} channel can be installed`);
     } else if (!status.available || !status.latest) {
-      reply.code(409);
-      return { ok: false, error: "there is no newer release to install" };
+      throw new HttpError(409, "there is no newer release to install");
     }
     // Read LIVE, not off `status`. That object is a snapshot taken by the
     // re-check above — one that coalesces concurrent callers onto one promise —
@@ -150,10 +143,7 @@ export function registerUpdateRoutes(app: FastifyInstance): void {
     // past a check on it after the first had already latched. There is no
     // `await` between this read and `markInstalling()`, which is what makes the
     // pair atomic.
-    if (release.status().installing) {
-      reply.code(409);
-      return { ok: false, error: "an update is already running" };
-    }
+    if (release.status().installing) throw new HttpError(409, "an update is already running");
 
     // Always the CURRENT head — even when the caller named the previous one.
     // A named tag is the caller saying "yes, even though it is not `available`"

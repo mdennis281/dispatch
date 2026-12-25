@@ -46,14 +46,12 @@
     - - button "Send" [disabled]
     + - button "Send"
 
-## tap Send with no on-screen keyboard: the first tap is lost
-  focus:
-    composer: Send
-
-## tap it again
+## tap Send with no on-screen keyboard
   ws {"type":"send-message","chatId":"chat_alpha","text":"from the bus","effort":"high","sendMode":"steer","clientId":"send-1"}
   editor:
     <p data-placeholder="Message agent" class="is-empty is-editor-empty"><br class="ProseMirror-trailingBreak"></p>
+  focus:
+    composer: Send
   drafts:
     (none)
   screen:
@@ -61,6 +59,9 @@
     + - paragraph: Message agent
     - - button "Send"
     + - button "Send" [disabled]
+
+## the same with a trackpad, whose press and release are apart
+  ws {"type":"send-message","chatId":"chat_alpha","text":"from the train","effort":"high","sendMode":"steer","clientId":"send-2"}
 
 ## the options sheet
   focus:

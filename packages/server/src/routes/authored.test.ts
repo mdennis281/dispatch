@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AuthoredConfigService } from "../services/authored-config.js";
+import { registerErrorPath } from "../http/error-path.js";
 import { registerAuthoredRoutes } from "./authored.js";
 
 let root: string;
@@ -14,6 +15,7 @@ beforeEach(async () => {
   const authored = new AuthoredConfigService({ globalRoot: join(root, "global") });
   app = Fastify();
   app.decorate("services", { authored } as FastifyInstance["services"]);
+  registerErrorPath(app, { isContractPath: () => false, ownsNotFound: true });
   registerAuthoredRoutes(app);
 });
 afterEach(async () => {

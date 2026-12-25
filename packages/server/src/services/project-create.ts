@@ -16,6 +16,7 @@ import { HttpError, ProjectSchema, isGlobalProject, type Project } from "@dispat
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { enclosingRepoRoot } from "./fs-explorer.js";
+import { describeIssues } from "../http/validate.js";
 import { logger } from "../log.js";
 
 const log = logger("project-config");
@@ -107,7 +108,7 @@ export async function createProject(
     createdAt: (body.createdAt as number) ?? Date.now(),
   };
   const parsed = ProjectSchema.safeParse(draft);
-  if (!parsed.success) throw new ProjectCreateError(parsed.error.message);
+  if (!parsed.success) throw new ProjectCreateError(describeIssues(parsed.error, draft, "the project"));
   // The reserved id BEFORE any side effect. `store.saveProject` refuses it
   // too, and that is the real guard — but it runs after `ensureRepo` has
   // already made a directory and `git init`ed it, so refusing only there

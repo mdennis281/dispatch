@@ -45,7 +45,8 @@ export class FileTooLargeError extends HttpError {
   }
 }
 
-const FILE_REASON: Record<string, string> = {
+/** An errno in words, to end a sentence with. */
+export const FILE_REASON: Record<string, string> = {
   EEXIST: "a file with that name is in the way",
   ENOTDIR: "part of that path is a file, not a folder",
   ENOENT: "that folder or drive does not exist",
@@ -56,15 +57,22 @@ const FILE_REASON: Record<string, string> = {
   EROFS: "the disk is read-only",
 };
 
+type FileVerb = "read" | "save" | "create" | "delete";
+
 /**
  * Something the OS refused to do with a file, said in words. Declared rather than left to
  * the generic 500, because the person saving the file can do something about
  * "another program has it open". Anything without an errno is a bug and is
  * handed back as it came.
  */
-export function fileFault(verb: "read" | "save" | "create", rel: string, err: unknown): unknown {
+export function fileFault(verb: FileVerb, rel: string, err: unknown): unknown {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (typeof code !== "string") return err;
-  if (code === "EISDIR") return new GitInputError(`${rel} is a folder`);
+  if (code === "EISDIR" || code === "ERR_FS_EISDIR") return new GitInputError(`${rel} is a folder`);
   return new HttpError(500, `Could not ${verb} ${rel}: ${FILE_REASON[code] ?? code}`, { cause: err });
 }
+
+/** {@link fileFault} for a `catch`. Put it on the one call that touches `rel`, or it blames the wrong file. */
+export const faultOn = (verb: FileVerb, rel: string) => (err: unknown): never => {
+  throw fileFault(verb, rel, err);
+};

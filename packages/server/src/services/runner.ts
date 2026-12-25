@@ -26,12 +26,13 @@ import { execBinary } from "./exec-binary.js";
 import getPort, { portNumbers } from "get-port";
 import treeKill from "tree-kill";
 import { nanoid } from "nanoid";
-import type {
-  RunnerInstance,
-  RunnerLogLine,
-  RunnerStatus,
-  SubApp,
-  WsServerEvent,
+import {
+  HttpError,
+  type RunnerInstance,
+  type RunnerLogLine,
+  type RunnerStatus,
+  type SubApp,
+  type WsServerEvent,
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
@@ -452,7 +453,7 @@ export class RunnerService {
     const hasDev = !!subApp.dev;
     const usedDocker = !!subApp.dockerCompose;
     if (!hasDev && !usedDocker) {
-      throw new Error(`subApp "${subApp.id}" declares neither dev nor dockerCompose`);
+      throw new HttpError(400, `subApp "${subApp.id}" declares neither dev nor dockerCompose`);
     }
 
     const id = this.genId();

@@ -50,6 +50,8 @@ import {
 } from "./config-location.js";
 import type { Store } from "../store/index.js";
 import { zipSync, unzipSync, type ZipEntry } from "./zip.js";
+import { fileFault } from "./git-errors.js";
+import { ProjectConfigError } from "./project-config-errors.js";
 
 /** The minimal slice of ProjectConfigService the archive needs (reload seam). */
 export interface ArchiveProjectConfig {
@@ -109,17 +111,31 @@ export function safeArchivePath(name: string): string | null {
   return segments.join("/");
 }
 
+/** Unzip what somebody uploaded. Whatever goes wrong in here is about their file, a truncated read included. */
+function readArchive(buffer: Buffer): ZipEntry[] {
+  try {
+    return unzipSync(buffer);
+  } catch (err) {
+    throw new ProjectConfigError(err instanceof Error ? err.message : String(err), { cause: err });
+  }
+}
+
 /** Recursively read a directory into forward-slashed zip entries. */
 async function readDirEntries(dir: string, baseRel = ""): Promise<ZipEntry[]> {
   const out: ZipEntry[] = [];
-  const dirents = await readdir(dir, { withFileTypes: true });
+  const dirents = await readdir(dir, { withFileTypes: true }).catch((err: unknown) => {
+    throw fileFault("read", baseRel || "the config folder", err);
+  });
   for (const d of dirents.sort((a, b) => a.name.localeCompare(b.name))) {
     const abs = join(dir, d.name);
     const rel = baseRel ? `${baseRel}/${d.name}` : d.name;
     if (d.isDirectory()) {
       out.push(...(await readDirEntries(abs, rel)));
     } else if (d.isFile()) {
-      out.push({ path: rel, data: await readFile(abs) });
+      const data = await readFile(abs).catch((err: unknown) => {
+        throw fileFault("read", rel, err);
+      });
+      out.push({ path: rel, data });
     }
   }
   return out;
@@ -253,10 +269,14 @@ export class ProjectConfigArchive {
     const written: string[] = [];
     for (const entry of entries) {
       const rel = safeArchivePath(entry.path);
-      if (!rel) throw new Error(`unsafe archive path: ${entry.path}`);
+      if (!rel) throw new ProjectConfigError(`unsafe archive path: ${entry.path}`);
       const abs = join(dir, rel.split("/").join(sep));
-      await mkdir(join(abs, ".."), { recursive: true });
-      await writeFile(abs, entry.data);
+      try {
+        await mkdir(join(abs, ".."), { recursive: true });
+        await writeFile(abs, entry.data);
+      } catch (err) {
+        throw fileFault("save", rel, err);
+      }
       written.push(rel);
     }
     return written.sort();
@@ -354,7 +374,7 @@ export class ProjectConfigArchive {
     // human pressed a button, and "nothing happened" is not an answer they can
     // act on.
     if (to === "repo" && !isUsableRepoPath(project.repoPath, true)) {
-      throw new Error(
+      throw new ProjectConfigError(
         `cannot move config into the repo: ${project.repoPath || "(no repo path)"} does not exist`,
       );
     }
@@ -371,7 +391,6 @@ export class ProjectConfigArchive {
     let files: string[] = [];
     if (from.exists && from.dir !== dir) {
       const entries = (await readDirEntries(from.dir)).filter((e) => !isRuntimeSidecar(e.path));
-      await mkdir(dir, { recursive: true });
       files = await this.writeEntries(dir, entries);
     }
 
@@ -395,8 +414,8 @@ export class ProjectConfigArchive {
   async importArchive(projectId: string, buffer: Buffer): Promise<ImportResult | null> {
     const project = await this.store.projectOrNull(projectId);
     if (!project) return null;
-    const entries = unzipSync(buffer);
-    if (!entries.length) throw new Error("archive is empty");
+    const entries = readArchive(buffer);
+    if (!entries.length) throw new ProjectConfigError("archive is empty");
     const settings = await this.store.getSettings(); // strict, as in `scaffold`
     const target = resolvePlacementDir(
       project,
@@ -409,12 +428,11 @@ export class ProjectConfigArchive {
     // chose a FILE to import — putting it somewhere they didn't ask for is worse
     // than saying no.
     if (target.location === "repo" && !isUsableRepoPath(project.repoPath, true)) {
-      throw new Error(
+      throw new ProjectConfigError(
         `cannot import into the repo: ${project.repoPath || "(no repo path)"} does not exist`,
       );
     }
     const dir = target.dir;
-    await mkdir(dir, { recursive: true });
     const files = await this.writeEntries(dir, entries);
     this.projectConfig.watchProject(project);
     const result = await this.projectConfig.reload(projectId);

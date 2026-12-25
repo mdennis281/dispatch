@@ -8,8 +8,12 @@
  *   GET    /api/projects/:id/worktrees → WorktreeInfo[] (live `git worktree list`)
  */
 import type { FastifyInstance } from "fastify";
-import { ProjectSchema, type Project } from "@dispatch/shared";
-import { createProject, ProjectCreateError } from "../services/project-create.js";
+import { ProjectSchema } from "@dispatch/shared";
+import { projectOr404 } from "../http/lookups.js";
+import { AnyFields, parseBody, parseMerged } from "../http/validate.js";
+import { createProject } from "../services/project-create.js";
+
+type ProjectParams = { Params: { id: string } };
 
 export function registerProjectRoutes(app: FastifyInstance): void {
   const { store, bus } = app.cm;
@@ -20,69 +24,37 @@ export function registerProjectRoutes(app: FastifyInstance): void {
   // The create itself is `createProject` — shared with the `project_create`
   // manager tool so an agent creating a project gets exactly what Add project does.
   app.post("/api/projects", async (req, reply) => {
-    try {
-      const saved = await createProject(
-        { store, bus, git: app.services.git, projectConfigArchive },
-        (req.body ?? {}) as Record<string, unknown>,
-      );
-      return reply.code(201).send(saved);
-    } catch (err) {
-      if (err instanceof ProjectCreateError) return reply.code(400).send({ error: err.message });
-      throw err;
-    }
+    const saved = await createProject(
+      { store, bus, git: app.services.git, projectConfigArchive },
+      parseBody(req, AnyFields),
+    );
+    return reply.code(201).send(saved);
   });
 
-  app.get<{ Params: { id: string } }>(
-    "/api/projects/:id",
-    async (req, reply) => {
-      const project = await store.getProject(req.params.id);
-      if (!project) return reply.code(404).send({ error: "not found" });
-      return project;
-    },
-  );
+  app.get<ProjectParams>("/api/projects/:id", async (req) => projectOr404(store, req.params.id));
 
-  app.put<{ Params: { id: string } }>(
-    "/api/projects/:id",
-    async (req, reply) => {
-      const existing = await store.getProject(req.params.id);
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const merged: Record<string, unknown> = {
-        subApps: [],
-        createdAt: existing?.createdAt ?? Date.now(),
-        ...existing,
-        ...body,
-        id: req.params.id,
-      };
-      const parsed = ProjectSchema.safeParse(merged);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: parsed.error.message });
-      }
-      const saved = await store.saveProject(parsed.data);
-      bus.publish({ type: "project-update", project: saved });
-      return saved;
-    },
-  );
+  app.put<ProjectParams>("/api/projects/:id", async (req) => {
+    const fields = parseBody(req, AnyFields);
+    const existing = await store.getProject(req.params.id);
+    // Checked once merged: the body alone is a patch, and may leave out what
+    // the stored record already has.
+    const merged = parseMerged({
+      subApps: [],
+      createdAt: existing?.createdAt ?? Date.now(),
+      ...existing,
+      ...fields,
+      id: req.params.id,
+    }, ProjectSchema);
+    const saved = await store.saveProject(merged);
+    bus.publish({ type: "project-update", project: saved });
+    return saved;
+  });
 
-  app.delete<{ Params: { id: string } }>(
-    "/api/projects/:id",
-    async (req, reply) => {
-      await store.deleteProject(req.params.id);
-      return reply.code(204).send();
-    },
-  );
+  app.delete<ProjectParams>("/api/projects/:id", async (req, reply) => {
+    await store.deleteProject(req.params.id);
+    return reply.code(204).send();
+  });
 
-  app.get<{ Params: { id: string } }>(
-    "/api/projects/:id/worktrees",
-    async (req, reply) => {
-      const project: Project | null = await store.getProject(req.params.id);
-      if (!project) return reply.code(404).send({ error: "not found" });
-      try {
-        return await worktrees.list(project);
-      } catch (err) {
-        return reply
-          .code(502)
-          .send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.get<ProjectParams>("/api/projects/:id/worktrees", async (req) =>
+    worktrees.list(await projectOr404(store, req.params.id)));
 }

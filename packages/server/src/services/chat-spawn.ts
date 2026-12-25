@@ -17,7 +17,7 @@ const log = logger("services");
 
 export interface SpawnChatDeps {
   store: Pick<Store, "getChat" | "settingsOrNull" | "patchChat">;
-  broker: Pick<SessionBroker, "sendMessage">;
+  broker: Pick<SessionBroker, "sendMessage" | "getSession">;
   chatCompletionNotices: Pick<ChatCompletionNotices, "arm" | "disarm">;
   createChat: (input: CreateChatInput) => Promise<Chat>;
   ensureSession: (chatId: string) => Promise<unknown>;
@@ -99,7 +99,9 @@ export async function spawnChat(
             ),
             modeId: parent.modeId,
             effort: parent.effort,
-            model: parent.model,
+            // An unpinned parent's record names no model, and a child in another
+            // project would come up on THAT project's default instead.
+            model: parent.model ?? broker.getSession(parentChatId)?.model,
           }
         : undefined,
     // Built in shared, beside the parser that reads it back — the detached form

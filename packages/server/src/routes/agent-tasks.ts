@@ -14,40 +14,30 @@
  * it and watch the work happen.
  */
 import type { FastifyInstance } from "fastify";
-import { LaunchAgentTaskInputSchema, AGENT_TASKS } from "@dispatch/shared";
+import { AGENT_TASKS, HttpError, LaunchAgentTaskInputSchema } from "@dispatch/shared";
+import { parseBody, ValidationError } from "../http/validate.js";
 import { launchAgentTask } from "../services/agent-tasks.js";
 
 export function registerAgentTaskRoutes(app: FastifyInstance): void {
-  app.post<{ Params: { id: string } }>(
-    "/api/projects/:id/tasks",
-    async (req, reply) => {
-      const parsed = LaunchAgentTaskInputSchema.safeParse(req.body ?? {});
-      if (!parsed.success) {
-        return reply.code(400).send({ error: parsed.error.message });
-      }
-      const input = parsed.data;
-      // Tasks whose whole content IS the human's sentence (every config task)
-      // can't run on an empty one — the agent would invent a request. A sweep
-      // has the working tree to go on, so instructions there stay optional.
-      if (AGENT_TASKS[input.taskId].instructionsRequired && !input.instructions?.trim()) {
-        return reply.code(400).send({ error: "instructions required for this task" });
-      }
-      try {
-        const out = await launchAgentTask(app.services, {
-          projectId: req.params.id,
-          taskId: input.taskId,
-          instructions: input.instructions,
-          effort: input.effort,
-          harness: input.harness,
-          model: input.model,
-          agentId: input.agentId,
-          params: input.params,
-        });
-        if (!out) return reply.code(404).send({ error: "project not found" });
-        return reply.code(201).send(out);
-      } catch (err) {
-        return reply.code(400).send({ error: err instanceof Error ? err.message : String(err) });
-      }
-    },
-  );
+  app.post<{ Params: { id: string } }>("/api/projects/:id/tasks", async (req, reply) => {
+    const input = parseBody(req, LaunchAgentTaskInputSchema);
+    // Tasks whose whole content IS the human's sentence (every config task)
+    // can't run on an empty one — the agent would invent a request. A sweep
+    // has the working tree to go on, so instructions there stay optional.
+    if (AGENT_TASKS[input.taskId].instructionsRequired && !input.instructions?.trim()) {
+      throw new ValidationError("instructions required for this task");
+    }
+    const out = await launchAgentTask(app.services, {
+      projectId: req.params.id,
+      taskId: input.taskId,
+      instructions: input.instructions,
+      effort: input.effort,
+      harness: input.harness,
+      model: input.model,
+      agentId: input.agentId,
+      params: input.params,
+    });
+    if (!out) throw new HttpError(404, "project not found");
+    return reply.code(201).send(out);
+  });
 }

@@ -91,7 +91,6 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
     box,
     files,
     setError,
-    onChatSwitch: config.reseedModel,
   });
   const slash = useSlashMenu(chat.id, box);
   const submit = useSubmit({

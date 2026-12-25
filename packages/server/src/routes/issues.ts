@@ -17,7 +17,8 @@ import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { IssueConfigSchema, resolveIssuePolicy } from "@dispatch/shared";
 import { saveProjectIssues } from "../services/workflow-writer.js";
-import { replySettingSave } from "./project-config.js";
+import { parseBody } from "../http/validate.js";
+import { saveSetting } from "./project-config.js";
 
 export function registerIssueRoutes(app: FastifyInstance): void {
   const { issues, issueWatcher, store, projectConfig } = app.services;
@@ -83,11 +84,9 @@ export function registerIssueRoutes(app: FastifyInstance): void {
   // `null` removes the block (the project stops being enrolled and loses its
   // authored source/filters); a value replaces it whole. Manifest-only, like
   // `defaults`: the block is read from the loaded config and nowhere else.
-  app.put<{ Params: { id: string } }>("/api/projects/:id/config/issues", async (req, reply) => {
-    const body = req.body === null ? null : IssueConfigSchema.safeParse(req.body ?? {});
-    if (body && !body.success) return reply.code(400).send({ error: body.error.message });
-    return replySettingSave(app, reply, () =>
-      saveProjectIssues({ store, projectConfig }, req.params.id, body ? body.data : null),
-    );
+  app.put<{ Params: { id: string } }>("/api/projects/:id/config/issues", async (req) => {
+    // Only a literal null removes it. No body at all is an empty block, its defaults.
+    const block = req.body === null ? null : parseBody(req, IssueConfigSchema);
+    return saveSetting(app, () => saveProjectIssues({ store, projectConfig }, req.params.id, block));
   });
 }

@@ -44,6 +44,9 @@ describe("the sentence for a refused request", () => {
     expect(body(z.object({ n: z.number().max(5) }), { n: 9 })).toBe("n must be at most 5");
     expect(body(z.object({ s: z.string().min(12) }), { s: "short" })).toBe("s must be at least 12 characters");
     expect(body(z.object({ u: z.union([z.string(), z.number()]) }), { u: true })).toBe("u is not valid");
+    const Op = z.discriminatedUnion("op", [z.object({ op: z.literal("copy") }), z.object({ op: z.literal("move") })]);
+    expect(body(Op, { op: "explode" })).toBe("op must be copy or move");
+    expect(body(Op, {})).toBe("op required");
     expect(body(z.strictObject({ a: z.string().optional() }), { b: 1 })).toBe("the request body has unknown field b");
     expect(body(Run, "hello")).toBe("the request body must be an object");
   });
@@ -60,7 +63,14 @@ describe("the sentence for a refused request", () => {
     const Hook = z.object({ url: z.string().refine((v) => v.startsWith("https:"), { error: "must be an https URL" }) });
     expect(body(Hook, { url: "http://x" })).toBe("url must be an https URL");
     const Sha = z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/, { error: "Give the full 40-character commit." }) });
-    expect(body(Sha, { sha: "abc" })).toBe("sha: Give the full 40-character commit.");
+    expect(body(Sha, { sha: "abc" })).toBe("Give the full 40-character commit.");
+    const Key = z.object({
+      name: z.string().trim().min(1, "Give the key a name.").regex(/^[^\n]+$/, "One line, please."),
+      port: z.number().optional(),
+    });
+    expect(body(Key, { name: " " })).toBe("Give the key a name.");
+    expect(body(Key, { name: " ", port: "x" })).toBe("Give the key a name. port must be a number");
+    expect(body(Key, {})).toBe("name required");
     const Named = z.object({ sha: z.string().regex(/^x$/, { error: "sha must be a full commit hash" }) });
     expect(body(Named, { sha: "abc" })).toBe("sha must be a full commit hash");
   });

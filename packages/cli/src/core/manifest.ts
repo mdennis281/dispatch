@@ -167,13 +167,26 @@ export async function loadManifest(
   }
   // A manifest that's already invalid would make every later edit fail validation
   // with a confusing message. Surface the real problem now, pointing at the file.
-  const parsed = ProjectManifestSchema.safeParse(doc.toJS() ?? {});
+  const parsed = ProjectManifestSchema.safeParse(manifestValue(doc, paths.manifestPath));
   if (!parsed.success) {
     throw new CmError(
       `${paths.manifestPath} is not a valid project manifest:\n${formatZodIssues(parsed.error)}`,
     );
   }
   return { paths, doc, existed: true };
+}
+
+/**
+ * What the document says. `ship: *.log` parses without an error and only fails
+ * here, as an alias to an anchor nobody set: still the file's fault, and still
+ * something its author can fix once told.
+ */
+function manifestValue(doc: Document, path: string): unknown {
+  try {
+    return doc.toJS() ?? {};
+  } catch (err) {
+    throw new CmError(`${path} is not valid YAML: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /* --------------------------------------------------------------- writing */

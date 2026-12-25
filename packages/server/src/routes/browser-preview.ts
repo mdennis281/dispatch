@@ -17,6 +17,7 @@ import {
   BrowserPreviewClientMessageSchema,
   type BrowserPreviewServerMessage,
 } from "@dispatch/shared";
+import { chatOr404 } from "../http/lookups.js";
 import { isBrowserMcpServer } from "../services/mcp/browser-mcp.js";
 import type { PreviewViewerHandle } from "../services/browser-preview.js";
 import { READ_ONLY_MESSAGE, viewerMayDrivePreview } from "../viewer-policy.js";
@@ -41,9 +42,8 @@ interface StreamSocket {
 }
 
 export function registerBrowserPreviewRoutes(app: FastifyInstance): void {
-  app.get<{ Params: { id: string } }>("/api/chats/:id/browser", async (req, reply) => {
-    const chat = await app.services.store.getChat(req.params.id);
-    if (!chat) return reply.code(404).send({ error: "chat not found" });
+  app.get<{ Params: { id: string } }>("/api/chats/:id/browser", async (req) => {
+    const chat = await chatOr404(app.services.store, req.params.id);
     return app.services.browserPreview.status(chat.id);
   });
 

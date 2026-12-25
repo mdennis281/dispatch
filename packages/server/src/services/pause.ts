@@ -17,6 +17,7 @@
  * `RestartResumeService`, which would then start them all.
  */
 import {
+  HttpError,
   pauseResumeNote,
   PauseFileSchema,
   PauseStateSchema,
@@ -161,7 +162,7 @@ export class PauseService {
    * tells the agent its shells are gone — without a pause there is no resume.
    */
   async killProcesses(): Promise<{ chatIds: string[] }> {
-    if (!this.deps.broker.pause) throw new Error("not paused");
+    if (!this.deps.broker.pause) throw new HttpError(409, "Pause all chats before killing their processes.");
     const ids = await this.deps.chatsWithProcesses();
     // Settled, not all: one chat that won't die must not spare the rest.
     await Promise.allSettled(ids.map((id) => this.deps.killChat(id)));

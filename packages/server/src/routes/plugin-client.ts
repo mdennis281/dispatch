@@ -24,6 +24,7 @@ import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import type { FastifyInstance } from "fastify";
+import { HttpError } from "@dispatch/shared";
 
 /**
  * The types a plugin bundle plausibly ships. Anything else is
@@ -92,14 +93,14 @@ export function registerPluginClientRoutes(app: FastifyInstance): void {
 
   app.get<{ Params: { id: string; "*": string } }>("/plugins/:id/*", async (req, reply) => {
     const root = plugins.clientRoot(req.params.id);
-    if (!root) return reply.code(404).send({ error: `no plugin "${req.params.id}" serves a client` });
+    if (!root) throw new HttpError(404, `no plugin "${req.params.id}" serves a client`);
     const file = await resolveInside(root, req.params["*"] ?? "");
-    if (!file) return reply.code(404).send({ error: "not found" });
+    if (!file) throw new HttpError(404, "not found");
     const info = await stat(file).catch(() => undefined);
     // A directory is never listed: the entry module is named by the manifest
     // and the SPA already knows it, so there is nothing an index would add
     // except a map of the bundle.
-    if (!info?.isFile()) return reply.code(404).send({ error: "not found" });
+    if (!info?.isFile()) throw new HttpError(404, "not found");
     return reply
       .header("content-type", contentTypeFor(file))
       .header("content-length", String(info.size))

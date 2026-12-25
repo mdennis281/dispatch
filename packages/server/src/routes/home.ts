@@ -15,17 +15,17 @@
  * differently.
  */
 import type { FastifyInstance } from "fastify";
+import * as z from "zod";
 import { HomeWindowSchema } from "@dispatch/shared";
+import { parseQuery, queryFlag } from "../http/validate.js";
+
+const HomeQuery = z.object({ window: HomeWindowSchema.default("7d"), force: queryFlag.default(false) });
 
 export function registerHomeRoutes(app: FastifyInstance): void {
   const { home } = app.services;
 
-  app.get<{ Querystring: { window?: string; force?: string } }>(
-    "/api/home",
-    async (req, reply) => {
-      const parsed = HomeWindowSchema.safeParse(req.query.window ?? "7d");
-      if (!parsed.success) return reply.code(400).send({ error: "unknown window" });
-      return home.overview(parsed.data, { force: req.query.force === "1" });
-    },
-  );
+  app.get("/api/home", async (req) => {
+    const { window, force } = parseQuery(req, HomeQuery);
+    return home.overview(window, { force });
+  });
 }

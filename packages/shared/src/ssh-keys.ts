@@ -142,7 +142,7 @@ export const SshKeyRenameSchema = z.object({ name: SshKeyNameSchema });
 export const SshKeyGrantCreateSchema = z.union([
   z.object({ projectId: z.string().min(1) }).strict(),
   z.object({ pluginId: z.string().min(1) }).strict(),
-]);
+], { error: "Name a projectId or a pluginId." });
 export type SshKeyGrantCreate = z.infer<typeof SshKeyGrantCreateSchema>;
 
 /** The option label each decision travels as. Both sides spell it from here. */

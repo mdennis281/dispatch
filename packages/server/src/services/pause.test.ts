@@ -164,7 +164,7 @@ describe("PauseService", () => {
   it("refuses to kill processes unless paused", async () => {
     const killChat = vi.fn(async () => {});
     const { svc } = make({ killChat });
-    await expect(svc.killProcesses()).rejects.toThrow("not paused");
+    await expect(svc.killProcesses()).rejects.toThrow("Pause all chats before killing their processes.");
     expect(killChat).not.toHaveBeenCalled();
   });
 

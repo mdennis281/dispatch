@@ -35,6 +35,7 @@ import { useViewport } from "../../stores/viewport.js";
 import { currentSlot, chatsAction } from "./navState.js";
 import { leaveHome, openPicker } from "../../stores/navigation.js";
 import { LAYER } from "../../lib/layers.js";
+import { watchTextEntry } from "../../lib/textEntryFocus.js";
 import { cn } from "../../lib/cn.js";
 
 /**
@@ -189,14 +190,7 @@ function useTextEntryFocused(): boolean {
       (el.tagName === "INPUT" ||
         el.tagName === "TEXTAREA" ||
         el.isContentEditable);
-    const onIn = (e: FocusEvent) => setTyping(isTextEntry(e.target));
-    const onOut = () => setTyping(false);
-    document.addEventListener("focusin", onIn);
-    document.addEventListener("focusout", onOut);
-    return () => {
-      document.removeEventListener("focusin", onIn);
-      document.removeEventListener("focusout", onOut);
-    };
+    return watchTextEntry(document, isTextEntry, setTyping);
   }, []);
   return typing;
 }
