@@ -205,7 +205,7 @@ export class PrFlowCollector {
       if (!ref.repo) continue;
       const pr = await this.deps.store.getPrRecord(prRecordKey(ref.repo, ref.number));
       const openedAt = Date.parse(pr?.createdAt ?? "");
-      if (pr && openedAt > 0) flow.set(pr.key, { key: pr.key, branch: pr.branch, openedAt });
+      if (pr && openedAt > 0) flow.set(pr.key, { key: pr.key, branch: pr.branch, openedAt, mergedAt: Date.parse(pr.mergedAt ?? "") || null });
     }
     for (const pr of prs) {
       const gh = found.get(pr.number)!;
@@ -213,6 +213,7 @@ export class PrFlowCollector {
         key: pr.key,
         branch: pr.branch,
         openedAt: gh.openedAt,
+        mergedAt: gh.mergedAt,
       });
     }
     return workStarts(await readFlowRows(path), [...flow.values()]);

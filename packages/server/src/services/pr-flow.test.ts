@@ -22,7 +22,9 @@ const cut = (min: number, branch: string) =>
   tool(min, "mcp__dispatch-workspace__worktree", { action: "create", branch });
 const edit = (min: number, dir: string) => tool(min, "Edit", { file_path: `C:\\w\\${dir}\\a.ts` });
 const transcript = (rows: object[]) => Buffer.from(rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-const pr = (branch: string, opened: number): FlowPr => ({ key: branch, branch, openedAt: at(opened) });
+const pr = (branch: string, opened: number, merged?: number): FlowPr => ({
+  key: branch, branch, openedAt: at(opened), mergedAt: merged === undefined ? null : at(merged),
+});
 const starts = async (rows: object[], prs: FlowPr[]) => {
   const found = await workStarts(await flowRows(transcript(rows)), prs);
   return Object.fromEntries(
@@ -56,6 +58,18 @@ describe("work starts", () => {
         [pr("feat/two", 40), pr("feat/one", 18)],
       ),
     ).toEqual({ "feat/one": [0, 4], "feat/two": [18, 25] });
+  });
+
+  it("does not charge a PR with the review loop of the one before", async () => {
+    const watch = (min: number) => tool(min, "mcp__dispatch-github__watch_pr", { number: 1 });
+    const rows = [
+      user(0), cut(2, "feat/one"), edit(4, "feat-one"),
+      watch(20), edit(45, "feat-one"), watch(50), edit(75, "feat-one"), watch(80), tool(100, "mcp__dispatch-github__approve_pr"),
+      user(103), cut(105, "feat/two"), edit(108, "feat-two"),
+    ];
+    // Landed first, then still open while the second one starts.
+    expect(await starts(rows, [pr("feat/one", 18, 102), pr("feat/two", 120)])).toMatchObject({ "feat/two": [102, 108] });
+    expect(await starts(rows, [pr("feat/one", 18), pr("feat/two", 120)])).toMatchObject({ "feat/two": [100, 108] });
   });
 
   it("starts a PR stacked on an unopened one where it was first touched", async () => {

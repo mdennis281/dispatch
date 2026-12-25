@@ -24,6 +24,8 @@ export interface FlowPr {
   key: string;
   branch: string;
   openedAt: number;
+  /** Null while it is open, or when nobody knows. */
+  mergedAt: number | null;
 }
 
 export interface WorkStart {
@@ -214,7 +216,16 @@ function findWork(rows: readonly FlowRow[], pr: FlowPr): Work {
   return { pr, anchor: Math.min(...instants), editedAt: edit?.ts ?? null };
 }
 
-/** Walk back from a PR's first sign to where that stretch of work began. */
+/** Calls that look after a PR already open. */
+const TENDING = /(watch_pr|approve_pr|resolve_thread|request_review)$/;
+
+/**
+ * Walk back from a PR's first sign to where that stretch of work began.
+ *
+ * Not into the chat's previous PR, and that one is not over when it OPENS: the
+ * chat goes on answering its reviews. Stopping at the open charged two in five
+ * follow-up PRs with the review loop of the one before.
+ */
 function startOf(rows: readonly FlowRow[], work: Work, all: readonly Work[]): number | null {
   const { anchor } = work;
   if (anchor === null) return null;
@@ -223,7 +234,12 @@ function startOf(rows: readonly FlowRow[], work: Work, all: readonly Work[]): nu
     if (other === work || other.anchor === null || other.anchor > anchor) continue;
     // Another PR was still being written, so what came before belongs to it.
     if (other.pr.openedAt > anchor) return anchor;
-    floor = Math.max(floor, other.pr.openedAt);
+    const { openedAt, mergedAt } = other.pr;
+    floor = Math.max(floor, mergedAt !== null && mergedAt <= anchor ? mergedAt : openedAt);
+  }
+  if (floor > 0) {
+    const tended = rows.findLast((r) => r.tool && r.ts <= anchor && TENDING.test(r.tool));
+    floor = Math.max(floor, tended?.ts ?? 0);
   }
   let startedAt = anchor;
   for (let i = rows.length - 1; i >= 0; i--) {
