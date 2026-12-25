@@ -8,6 +8,7 @@
 import * as z from "zod";
 import { PermissionModeSchema } from "./common.js";
 import type { ModeConfig } from "./domain.js";
+import { BUILTIN_MODE_PERMISSION } from "./builtin-modes.js";
 import { isBlockPattern, isProtectedMode, partialRuleTool } from "./global-chat.js";
 
 /** `machine` is Dispatch's own store: every project on this install. */
@@ -92,7 +93,8 @@ export function modeInEffect(all: readonly ModeCatalogEntry[], id: string, proje
  * The modes to offer in a chat of this project (none: app-wide ones only). Out
  * of every definition, in lookup order, so ids repeat in and not out.
  *
- * `keep` is an id already in use: another project's mode is listed only then.
+ * `keep` is an id already in use: another project's mode is listed only then,
+ * and never over a built-in, which is what a chat on that id really gets.
  */
 export function modesForProject(all: readonly ModeConfig[], projectId: string | null | undefined, keep?: string): ModeConfig[] {
   const out: ModeConfig[] = [];
@@ -101,6 +103,7 @@ export function modesForProject(all: readonly ModeConfig[], projectId: string | 
   };
   if (projectId) add((m) => m.projectId === projectId);
   add((m) => !m.projectId);
-  const kept = keep && !out.some((m) => m.id === keep) ? all.find((m) => m.id === keep) : undefined;
+  const borrow = keep && !(keep in BUILTIN_MODE_PERMISSION) && !out.some((m) => m.id === keep);
+  const kept = borrow ? all.find((m) => m.id === keep) : undefined;
   return kept ? [...out, kept] : out;
 }

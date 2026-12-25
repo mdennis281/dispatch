@@ -24,4 +24,7 @@ it("keeps a mode already in use, even another project's", () => {
   expect(names("other", "review")).toEqual(["Auto", "Plan", "Till's review"]);
   expect(names("shop", "review")).toEqual(names("shop"));
   expect(names("other", "gone")).toEqual(names("other"));
+  // A chat here on `bypass` runs the built-in, whatever Shop calls by that name.
+  const withBypass = [mode("bypass", "Shop's bypass", "shop"), ...ALL];
+  expect(modesForProject(withBypass, "other", "bypass").map((m) => m.name)).toEqual(names("other"));
 });

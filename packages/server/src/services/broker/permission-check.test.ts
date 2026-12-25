@@ -6,7 +6,7 @@
  */
 import { expect, it } from "vitest";
 import {
-  BUILTIN_MODE_CONFIGS, BUILTIN_MODE_PERMISSION, BUILTIN_TOOLS, explainToolCall, MANAGER_TOOL_NAMES, managerToolQualifiedName, modeInEffect, NEVER_AUTO_ALLOW,
+  BUILTIN_MODE_CONFIGS, BUILTIN_MODE_PERMISSION, BUILTIN_TOOLS, explainToolCall, MANAGER_TOOL_NAMES, managerToolQualifiedName, modeInEffect, modesForProject, NEVER_AUTO_ALLOW,
   PermissionModeSchema, SELF_GATED_TOOLS, type ModeCatalogEntry, type ModeConfig,
 } from "@dispatch/shared";
 import type { AppSettings } from "../../store/index.js";
@@ -80,6 +80,10 @@ it("picks the mode the broker picks, wherever an id is defined", async () => {
       const where = [id, storedFor, bits, projectId];
       // The broker has no record for a plain built-in, only its level.
       expect([...where, broker?.name ?? null]).toEqual([...where, page?.home === "builtin" && id !== "global" ? null : page?.mode.name ?? null]);
+      // And the picker, for a chat already on it. `/api/modes` leaves protected ids out.
+      if (id === "global") continue;
+      const offered = modesForProject(found.map((e) => e.mode), projectId, id).filter((m) => m.id === id);
+      expect([...where, offered.map((m) => m.name)]).toEqual([...where, broker ? [broker.name] : []]);
     }
   }
 });
