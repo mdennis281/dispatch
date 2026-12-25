@@ -6,7 +6,7 @@
  * is the thing under test.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -14,12 +14,13 @@ import type { PluginInfo, WsServerEvent } from "@dispatch/shared";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close().catch(() => {})));
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 const SCHEMA = {

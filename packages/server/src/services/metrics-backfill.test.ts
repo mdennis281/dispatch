@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { appendFile, mkdtemp, rm } from "node:fs/promises";
+import { appendFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, ChatMessage } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { MetricsService } from "./metrics.js";
 import { MetricsBackfill, BACKFILL_META_KEY, BACKFILL_VERSION } from "./metrics-backfill.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let store: Store;
@@ -23,7 +24,7 @@ beforeEach(async () => {
 afterEach(async () => {
   metrics.dispose();
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 async function makeChat(id: string, over: Partial<Chat> = {}): Promise<Chat> {

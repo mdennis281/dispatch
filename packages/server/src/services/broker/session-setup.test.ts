@@ -17,7 +17,7 @@
  *     SESSION_SETUP_CAPTURE=before.json pnpm vitest run src/services/broker/session-setup
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_REVIEW_ROUNDS, GLOBAL_PROJECT_ID, type Chat, type Project } from "@dispatch/shared";
@@ -26,6 +26,7 @@ import { captureLogs } from "../../log.js";
 import { Store } from "../../store/index.js";
 import { SessionBroker } from "../session-broker.js";
 import type { SessionBrokerOptions } from "./options.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 type Dict = Record<string, unknown>;
 
@@ -779,7 +780,7 @@ afterEach(async () => {
   await broker?.dispose().catch(() => undefined);
   broker = undefined;
   store.close();
-  await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(tmp);
 });
 
 afterAll(async () => {

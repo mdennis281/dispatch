@@ -4,19 +4,20 @@
  * fake would prove nothing about the part this exists for.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginManifestSchema, SECRET_VALUE_MAX } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { SecretsService, plainKeyProtector, type SecretKey } from "../services/secrets.js";
 import { buildPluginContext, newOwnedResources, type PluginContextDeps } from "./context.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const stores: SecretsService[] = [];
 afterEach(async () => {
   for (const s of stores.splice(0)) s.stop();
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function store(configDir?: string): Promise<{ configDir: string; secrets: SecretsService }> {

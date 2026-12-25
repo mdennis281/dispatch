@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -21,6 +21,7 @@ import {
   type ProjectCreateInput,
 } from "./manager-mcp.js";
 import { createProject, projectAtPath } from "../project-create.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const broker: ManagerMcpBroker = {
   has: () => false,
@@ -87,7 +88,7 @@ const realCreate = (deps: ReturnType<typeof fakeDeps>["deps"]): ManagerMcpProjec
 
 let tmp: string | undefined;
 afterEach(async () => {
-  if (tmp) await rm(tmp, { recursive: true, force: true });
+  if (tmp) await removeTemp(tmp);
   tmp = undefined;
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, ChatStatus } from "@dispatch/shared";
@@ -10,6 +10,7 @@ import {
   pinnedChatIds,
   type LoadCapDeps,
 } from "./chat-load-cap.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse("2026-10-07T12:00:00.000Z");
@@ -60,7 +61,7 @@ afterEach(async () => {
   // Close before unlinking: the SQLite handle holds `state.db-shm` open and the
   // rm fails EBUSY on Windows, which surfaces as every test in the file failing.
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 describe("listCappedChats", () => {

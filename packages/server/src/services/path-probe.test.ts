@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Project } from "@dispatch/shared";
 import { inferProjectsRoot } from "./fs-roots.js";
 import { probePath } from "./path-probe.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 
@@ -12,7 +13,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "cm-fs-"));
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 const mkProject = (repoPath: string): Project => ({

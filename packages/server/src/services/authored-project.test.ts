@@ -20,6 +20,7 @@ import {
   readProjectItem,
   listProjectItems,
 } from "./authored-project.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let repo: string;
 
@@ -33,7 +34,7 @@ beforeEach(async () => {
   );
 });
 afterEach(async () => {
-  await rm(repo, { recursive: true, force: true });
+  await removeTemp(repo);
 });
 
 const manifest = async (): Promise<Record<string, unknown>> =>

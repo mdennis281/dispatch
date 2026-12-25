@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
@@ -17,6 +17,7 @@ import {
   mcpConfigToTransport,
 } from "./project-config-archive.js";
 import { unzipSync } from "./zip.js";
+import { removeTemp } from "../temp.testkit.js";
 
 // Nothing on disk is unreadable on every platform (chmod does nothing here on
 // Windows, and nothing to root), so one file name stands for a held one.
@@ -42,8 +43,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  await rm(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(dataDir);
+  await removeTemp(repoDir);
 });
 
 async function seedProject(over: Partial<Project> = {}): Promise<Project> {
@@ -437,7 +438,7 @@ describe("ProjectConfigArchive — export/import round-trip", () => {
       expect(imp?.result.config?.name).toBe("Hivebreak");
       expect(imp?.result.config?.instructionsText).toContain("House rules.");
     } finally {
-      await rm(otherRepo, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      await removeTemp(otherRepo);
     }
   });
 

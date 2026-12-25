@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GROWTH_GENERATED_KEY, type GrowthProgress } from "@dispatch/shared";
@@ -10,6 +10,7 @@ import {
   parseNumstatLine,
   splitRename,
 } from "./growth.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* ------------------------------------------------------------ pure parsers */
 
@@ -213,7 +214,7 @@ describe("GrowthService.walk (real git)", () => {
   });
 
   afterAll(async () => {
-    if (available) await rm(dir, { recursive: true, force: true });
+    if (available) await removeTemp(dir);
   });
 
   it("walks the first-parent chain and lands on HEAD's line count", async () => {
@@ -263,7 +264,7 @@ describe("GrowthService.walk (real git)", () => {
         new GrowthService().walk({ projectId: "p", repoPath: empty, onProgress: () => {} }),
       ).rejects.toThrow(/HEAD|revision/i);
     } finally {
-      await rm(empty, { recursive: true, force: true });
+      await removeTemp(empty);
     }
   });
 });

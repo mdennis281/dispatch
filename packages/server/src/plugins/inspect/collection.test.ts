@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +22,7 @@ import {
 import { DEFAULT_FETCH_LIMITS, memberSubdir, type FetchDeps } from "./fetch.js";
 import { PluginInspector } from "./index.js";
 import { chunked, entriesFromDir, gzip, makeTar, type TarEntry } from "./test-tar.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const EXAMPLES = resolve(here, "../../../../../examples/plugins");
@@ -31,7 +32,7 @@ const PREFIX = `o-r-${SHA.slice(0, 7)}`;
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 async function tmp(): Promise<string> {
   const d = await mkdtemp(join(tmpdir(), "dispatch-collection-test-"));

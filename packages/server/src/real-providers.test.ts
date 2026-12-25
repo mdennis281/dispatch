@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { exec, execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -10,6 +10,7 @@ import { HarnessRegistry } from "./harness/index.js";
 import { defaultRegistry } from "./harness/default-registry.js";
 import { QuietRegistry } from "./harness/registry.testkit.js";
 import { allowRealProviders, takeReached } from "./real-providers.testkit.js";
+import { removeTemp } from "./temp.testkit.js";
 
 /** A folder with a `claude` this platform finds by that name, and which says so if it ever runs. */
 let shims: string;
@@ -20,7 +21,7 @@ beforeAll(async () => {
   await writeFile(join(shims, "claude"), `#!/bin/sh\necho ran > "${ran}"\n`, { mode: 0o755 });
 });
 afterAll(async () => {
-  await rm(shims, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(shims);
 });
 
 // Each case trips the wire on purpose, so it takes what it caught.

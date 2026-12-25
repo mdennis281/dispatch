@@ -8,7 +8,7 @@
  * about that.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -22,6 +22,7 @@ import {
   type ManagerMcpConfig,
 } from "./manager-mcp.js";
 import { createMcpConfigEditor } from "./mcp-config-editor.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const broker: ManagerMcpBroker = {
   has: () => false,
@@ -67,7 +68,7 @@ beforeEach(async () => {
   repo = await mkdtemp(join(tmpdir(), "cm-mcp-tools-"));
 });
 afterEach(async () => {
-  await rm(repo, { recursive: true, force: true });
+  await removeTemp(repo);
 });
 
 /** Every tool name registered across a session's category servers. */

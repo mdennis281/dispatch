@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { spawn } from "node:child_process";
 import { launchUpdate } from "./update-install.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /**
  * Real temp dirs, never literal absolute paths: a hardcoded "C:/root" is not
@@ -11,7 +12,7 @@ import { launchUpdate } from "./update-install.js";
  */
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((r) => rm(r, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((r) => removeTemp(r)));
 });
 
 /** A payload directory with the installer bundled inside it, as a release ships. */

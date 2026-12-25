@@ -8,7 +8,7 @@
  * the route's own, and the project's server is a real socket that counts.
  */
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,6 +18,7 @@ import { MANAGER_SERVER_NAMES, type McpCatalog, type Project } from "@dispatch/s
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let app: FastifyInstance;
@@ -64,7 +65,7 @@ afterAll(async () => {
   vi.restoreAllMocks();
   await app?.close();
   listener?.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTemp(dir);
 });
 
 /** Who decides about a server, and what came of it. */

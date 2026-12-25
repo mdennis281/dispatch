@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, Project, WsServerEvent } from "@dispatch/shared";
@@ -10,6 +10,7 @@ import { WorktreeService } from "./worktree.js";
 import { WorktreeDetector } from "./worktree-detector.js";
 import { parseEnterWorktreeResult } from "./worktree-commands.js";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* -------------------------------------------------- real temp git repo fixture */
 
@@ -166,7 +167,7 @@ beforeEach(async () => {
 afterEach(async () => {
   detector.stop();
   store.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 describe("WorktreeDetector.detectForChat", () => {

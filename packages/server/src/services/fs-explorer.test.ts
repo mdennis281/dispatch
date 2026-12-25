@@ -19,7 +19,7 @@
  * the host and covered by CI's Windows leg.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile, readFile, symlink, stat, readdir } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, symlink, stat, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -45,6 +45,7 @@ import {
 } from "./fs-explorer.js";
 import { FsPathError } from "./fs-errors.js";
 import type { ExecFn } from "./worktree.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 /** The temp dir in the wire form the service speaks (absolute, forward slashes). */
@@ -64,7 +65,7 @@ beforeEach(async () => {
   wire = fwd(dir);
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 /**
@@ -82,7 +83,7 @@ async function symlinksWork(): Promise<boolean> {
   } catch {
     return false;
   } finally {
-    await rm(probe, { recursive: true, force: true });
+    await removeTemp(probe);
   }
 }
 const CAN_SYMLINK = await symlinksWork();

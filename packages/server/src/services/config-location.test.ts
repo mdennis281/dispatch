@@ -8,7 +8,7 @@
  * in that directory, silently, on upgrade.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
 import type { Project } from "@dispatch/shared";
@@ -18,6 +18,7 @@ import {
   resolveConfigDir,
   resolvePlacementDir,
 } from "./config-location.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let repo: string;
 let external: string;
@@ -27,8 +28,8 @@ beforeEach(async () => {
   external = await mkdtemp(join(tmpdir(), "cm-loc-ext-"));
 });
 afterEach(async () => {
-  await rm(repo, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  await rm(external, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(repo);
+  await removeTemp(external);
 });
 
 const project = (over: Partial<Project> = {}): Project => ({

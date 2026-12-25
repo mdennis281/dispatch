@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
@@ -18,6 +18,7 @@ import {
   statusFromCode,
   type GitExecFn,
 } from "./git.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const US = "\x1f";
 const RS = "\x1e";
@@ -600,7 +601,7 @@ describe("GitService against a real repo", () => {
   });
 
   afterEach(async () => {
-    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+    if (dir) await removeTemp(dir).catch(() => {});
   });
 
   it("reports a clean tree, then a staged + unstaged + untracked split", async () => {

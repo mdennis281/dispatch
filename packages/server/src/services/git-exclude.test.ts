@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findGitLayout, excludePathsFromGit, unexcludePathsFromGit } from "./git-exclude.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 
@@ -11,7 +12,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "cm-gitex-"));
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(dir);
 });
 
 const readExclude = (gitDir: string) => readFile(join(gitDir, "info", "exclude"), "utf8");
@@ -187,7 +188,7 @@ describe("excludePathsFromGit", () => {
     try {
       await expect(excludePathsFromGit(plain, [join(plain, "x")])).resolves.toBeUndefined();
     } finally {
-      await rm(plain, { recursive: true, force: true, maxRetries: 5 });
+      await removeTemp(plain);
     }
   });
 });
@@ -278,7 +279,7 @@ describe("against real git", () => {
     expect(await status(repo)).toBe("");
 
     // Teardown: our dir goes, and so must its pattern.
-    await rm(skill, { recursive: true, force: true });
+    await removeTemp(skill);
     await unexcludePathsFromGit([skill]);
 
     // The user now writes their own skill at exactly that path.

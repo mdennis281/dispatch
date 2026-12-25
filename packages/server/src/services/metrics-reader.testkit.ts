@@ -1,8 +1,9 @@
 /** The reader the short and the long worker-thread tests share. */
 import { beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTemp } from "../temp.testkit.js";
 import { StateDb } from "../store/db.js";
 import { MetricsService } from "./metrics.js";
 import { TokenLedger } from "./metrics-tokens.js";
@@ -41,6 +42,6 @@ export function freshReaderPerTest(): void {
     await reader.dispose();
     metrics.dispose();
     db.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 }

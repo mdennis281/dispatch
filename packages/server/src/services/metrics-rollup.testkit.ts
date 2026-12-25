@@ -1,9 +1,10 @@
 /** The seeded ledger the short and the long rollup tests share. */
 import { beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { METRIC_STATES, type MetricState } from "@dispatch/shared";
+import { removeTemp } from "../temp.testkit.js";
 import { StateDb } from "../store/db.js";
 import { MetricsService, type MetricInput, type MetricSpanInput } from "./metrics.js";
 import { HOUR_MS, RollupBuilder, floorHour, readRollupState } from "./metrics-rollup.js";
@@ -28,7 +29,7 @@ export function freshLedgerPerTest(): void {
   afterEach(async () => {
     metrics.dispose();
     db.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 }
 

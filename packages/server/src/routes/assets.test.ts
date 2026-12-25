@@ -4,7 +4,7 @@
  * snapshot. Real Fastify app on a temp dataDir; no SDK / git / network needed.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -14,6 +14,7 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { IMAGE_PREVIEW_LIMIT_BYTES } from "./worktrees.js";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /** A 1×1 transparent PNG. */
 const PNG_B64 =
@@ -34,7 +35,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app?.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 async function makeChat(): Promise<string> {
@@ -301,7 +302,7 @@ describe("worktree file read (Monaco)", () => {
       });
       expect(traversal.statusCode).toBe(400);
     } finally {
-      await rm(wt, { recursive: true, force: true });
+      await removeTemp(wt);
     }
   });
 
@@ -383,10 +384,10 @@ describe("worktree file read (Monaco)", () => {
         expect(denied.statusCode).toBe(403);
         expect(denied.json()).toMatchObject({ error: "unknown-worktree" });
       } finally {
-        await rm(unregistered, { recursive: true, force: true });
+        await removeTemp(unregistered);
       }
     } finally {
-      await rm(wt, { recursive: true, force: true });
+      await removeTemp(wt);
     }
   });
 });

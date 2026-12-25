@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { DEFAULT_HOUSE_RULES_LIMIT, resolveAgentContext } from "@dispatch/shared";
 import type { Project } from "@dispatch/shared";
 import { HouseRulesService, HouseRulesError, houseRulesDirFor } from "./house-rules.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dir: string;
 let service: HouseRulesService;
@@ -18,7 +19,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(dir);
 });
 
 describe("HouseRulesService", () => {

@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { EventBus } from "./bus.js";
 import { Store } from "./store/index.js";
+import { removeTemp } from "./temp.testkit.js";
 
 /** A temp dir holding a built-SPA-shaped `index.html`, for the healthy case. */
 async function fakeClientDist(): Promise<string> {
@@ -40,8 +41,8 @@ describe("buildApp", () => {
       expect(app.cm.bus).toBeInstanceOf(EventBus);
     } finally {
       await app.close();
-      await rm(dir, { recursive: true, force: true });
-      await rm(clientDist, { recursive: true, force: true });
+      await removeTemp(dir);
+      await removeTemp(clientDist);
     }
   });
 
@@ -69,7 +70,7 @@ describe("buildApp", () => {
       expect(api.headers["x-request-id"]).toMatch(/^[0-9a-f]{10}$/);
     } finally {
       await app.close();
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -94,7 +95,7 @@ describe("buildApp", () => {
       expect(body.problems.join(" ")).toMatch(/SPA shell missing/);
     } finally {
       await app.close();
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 
@@ -118,7 +119,7 @@ describe("buildApp", () => {
       expect(report.ok).toBe(true);
     } finally {
       store.close();
-      await rm(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 });

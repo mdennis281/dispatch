@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chat, MessagePart, PeerSender, WsServerEvent } from "@dispatch/shared";
 import { Store } from "../store/index.js";
 import { EventBus } from "../bus.js";
 import { RestartResumeService, RESUME_MAX_AGE_MS } from "./restart-resume.js";
+import { removeTemp } from "../temp.testkit.js";
 
 describe("RestartResumeService", () => {
   let dir: string;
@@ -97,9 +98,9 @@ describe("RestartResumeService", () => {
     bus.subscribe((e) => events.push(e));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     store.close?.();
-    rmSync(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   /* ------------------------------------------------------------- capture */

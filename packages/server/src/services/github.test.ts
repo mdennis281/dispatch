@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../bus.js";
@@ -8,6 +8,7 @@ import type { WsServerEvent } from "@dispatch/shared";
 import type { Project, Chat } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { GitHubService, COPILOT_LOGIN, type ExecResult, type ExecaLike } from "./github.js";
+import { removeTemp } from "../temp.testkit.js";
 
 /* ---------------------------------------------------------------- test harness */
 
@@ -1331,7 +1332,7 @@ describe("sameRepository — against real git", () => {
     expect(await gh.sameRepository(nested, main)).toBe(false);
     expect(await gh.sameRepository(main, main)).toBe(true);
 
-    await rm(root, { recursive: true, force: true });
+    await removeTemp(root);
   });
 });
 

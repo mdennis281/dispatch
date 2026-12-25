@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store/index.js";
@@ -13,6 +13,7 @@ import {
   defaultAlive,
   type PortListener,
 } from "./processes.js";
+import { removeTemp } from "../temp.testkit.js";
 
 describe("parseNetstat", () => {
   it("extracts LISTENING port→pid pairs across IPv4/IPv6", () => {
@@ -279,7 +280,7 @@ describe("ProcessService.listForProject", () => {
 
   afterEach(async () => {
     store.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTemp(dir);
   });
 
   it("flags tracked vs orphan listeners within the project's port window", async () => {

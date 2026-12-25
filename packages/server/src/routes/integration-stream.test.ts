@@ -8,7 +8,7 @@
  * this file is about the HTTP around them.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { connect, type AddressInfo } from "node:net";
@@ -18,12 +18,13 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
 import { streamTimings } from "./integration-stream.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const saved = { ...streamTimings };
 afterEach(async () => {
   Object.assign(streamTimings, saved);
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTemp(dir)));
 });
 
 type App = Awaited<ReturnType<typeof buildApp>>;

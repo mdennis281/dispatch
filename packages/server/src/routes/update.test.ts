@@ -11,7 +11,7 @@
  * it is running in.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -20,6 +20,7 @@ import { loadConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { ReleaseService } from "../services/release.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const launchUpdate = vi.hoisted(() => vi.fn(async () => ({ logFile: "", installerSource: "release" as const })));
 vi.mock("../services/update-install.js", () => ({ launchUpdate }));
@@ -137,8 +138,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app?.close().catch(() => {});
-  await rm(dir, { recursive: true, force: true });
-  await Promise.all(roots.splice(0).map((r) => rm(r, { recursive: true, force: true })));
+  await removeTemp(dir);
+  await Promise.all(roots.splice(0).map((r) => removeTemp(r)));
 });
 
 describe("GET /api/update", () => {

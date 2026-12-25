@@ -5,7 +5,7 @@
  * surface confinement. And what it serves is what the CLI reads, file for file.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { resetLoggingForTest } from "../log.js";
+import { removeTemp } from "../temp.testkit.js";
 
 type App = Awaited<ReturnType<typeof buildApp>>;
 
@@ -26,7 +27,7 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 afterEach(async () => {
   resetLoggingForTest({});
   await Promise.all(apps.splice(0).map((a) => a.close()));
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function app() {

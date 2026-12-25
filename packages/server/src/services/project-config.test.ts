@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store/index.js";
@@ -15,6 +15,7 @@ import {
   slugifyConfigName,
   type ConfigWatcher,
 } from "./project-config.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let dataDir: string;
 let repoDir: string;
@@ -33,8 +34,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  await rm(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTemp(dataDir);
+  await removeTemp(repoDir);
 });
 
 /** Seed a Project pointing at the temp repo. */

@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execa } from "execa";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -26,6 +26,7 @@ import {
 import { registerProvider, type HarnessTextRequest } from "@dispatch/shared";
 import { CODEX_PROVIDER } from "@dispatch/plugin-codex/descriptor";
 import type { Harness } from "../harness/types.js";
+import { removeTemp } from "../temp.testkit.js";
 
 // Codex is a plugin; outside a running host nothing registers it. The draft
 // runs on it here on purpose — "commit messages work on Codex" is the point.
@@ -97,8 +98,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app?.close();
-  if (dataDir) await rm(dataDir, { recursive: true, force: true }).catch(() => {});
-  if (repo) await rm(repo, { recursive: true, force: true }).catch(() => {});
+  if (dataDir) await removeTemp(dataDir).catch(() => {});
+  if (repo) await removeTemp(repo).catch(() => {});
 });
 
 /** JSON bodies these routes accept. Typed (not `unknown`) so Fastify's
@@ -252,7 +253,7 @@ describe("GET /api/git/* — reading", () => {
       expect(response.statusCode).toBe(400);
       expect(response.json().error).toMatch(/escapes the repo/);
     } finally {
-      await rm(outside, { recursive: true, force: true });
+      await removeTemp(outside);
     }
   });
 

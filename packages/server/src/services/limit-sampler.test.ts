@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LimitReading, ResolvedSubscription } from "@dispatch/shared";
@@ -16,6 +16,7 @@ import {
   type LimitSource,
 } from "./limit-sampler.js";
 import type { Harness } from "../harness/types.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -34,7 +35,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   store.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeTemp(dir);
 });
 
 const sub = (id: string, provider: "claude" | "codex" = "claude"): ResolvedSubscription => ({

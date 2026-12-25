@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AuthoredConfigService } from "../services/authored-config.js";
 import { registerErrorPath } from "../http/error-path.js";
 import { registerAuthoredRoutes } from "./authored.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let app: FastifyInstance;
@@ -20,7 +21,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await app.close();
-  await rm(root, { recursive: true, force: true });
+  await removeTemp(root);
 });
 
 it("round-trips a global skill without nesting its frontmatter", async () => {

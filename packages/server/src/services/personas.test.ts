@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AuthoredConfigService } from "./authored-config.js";
 import { listPersonas, resolvePersona } from "./personas.js";
+import { removeTemp } from "../temp.testkit.js";
 
 let root: string;
 let authored: AuthoredConfigService;
@@ -11,7 +12,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "dispatch-personas-"));
   authored = new AuthoredConfigService({ globalRoot: join(root, "global") });
 });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await removeTemp(root); });
 
 it("ships only Product owner and never includes it in always-on instructions", async () => {
   const items = await listPersonas(authored);

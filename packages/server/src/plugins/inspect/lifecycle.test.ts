@@ -10,7 +10,7 @@
  * SHA_NEW.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,6 +34,7 @@ import type { PluginService } from "../service.js";
 import type { FetchDeps } from "./fetch.js";
 import { PluginInspector } from "./index.js";
 import { chunked, gzip, makeTar, type TarEntry } from "./test-tar.js";
+import { removeTemp } from "../../temp.testkit.js";
 
 const SHA_OLD = "1".repeat(40);
 const SHA_NEW = "2".repeat(40);
@@ -116,7 +117,7 @@ const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close().catch(() => {})));
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function tmp(prefix: string): Promise<string> {

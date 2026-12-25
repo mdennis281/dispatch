@@ -6,7 +6,7 @@
  * re-walking PATH to find it every time.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { captureLogs } from "../log.js";
@@ -22,6 +22,7 @@ import {
   setSpawnImplForTest,
   subcommandOf,
 } from "./exec-binary.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const win32 = process.platform === "win32";
 
@@ -46,7 +47,7 @@ describe("resolveBinary", () => {
 
   afterEach(async () => {
     resetResolvedBinaries();
-    await rm(root, { recursive: true, force: true });
+    await removeTemp(root);
   });
 
   it.runIf(win32)("walks PATH then PATHEXT, first hit wins", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { buildApp } from "../app.js";
@@ -8,10 +8,11 @@ import { Store } from "../store/index.js";
 import { StateDb } from "../store/db.js";
 import { markMigration } from "../store/db.testkit.js";
 import { matchTotpStep, normalizeUserAgent } from "../services/auth.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const sessionHeaders = { "x-dispatch-session": "refresh" } as const;
-afterEach(async () => { vi.restoreAllMocks(); await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
+afterEach(async () => { vi.restoreAllMocks(); await Promise.all(dirs.splice(0).map((dir) => removeTemp(dir))); });
 
 async function app() {
   const dir = await mkdtemp(join(tmpdir(), "dispatch-auth-"));

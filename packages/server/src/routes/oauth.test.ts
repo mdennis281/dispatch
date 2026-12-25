@@ -17,7 +17,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
@@ -27,6 +27,7 @@ import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { OAuthServer } from "../services/oauth-server.js";
+import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
 const apps: FastifyInstance[] = [];
@@ -37,7 +38,7 @@ afterEach(async () => {
   vi.useRealTimers();
   await Promise.all(apps.splice(0).map((a) => a.close().catch(() => {})));
   await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))));
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => removeTemp(d)));
 });
 
 async function app(opts: { withConfigDir?: boolean } = {}) {
