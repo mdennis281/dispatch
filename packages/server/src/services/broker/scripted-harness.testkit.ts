@@ -76,6 +76,7 @@ export class ScriptedSession implements HarnessSession {
 export interface ScriptedBroker {
   broker: SessionBroker;
   store: Store;
+  bus: EventBus;
   events: WsServerEvent[];
   /** The project checkout, and a second directory a chat can use as its worktree. */
   repo: string;
@@ -147,7 +148,7 @@ export async function scriptedBroker(
     return live;
   };
   return {
-    broker, store, events, repo, worktree, runtime, specs,
+    broker, store, bus, events, repo, worktree, runtime, specs,
     async start(chat = {}, worktreeCwd) {
       const saved = await store.saveChat({
         id: "c1", projectId: "p1", title: "Untitled", modeId: "auto", effort: "medium", harness: "codex",
