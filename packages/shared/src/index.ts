@@ -8,6 +8,7 @@ export * from "./providers.js";
 export * from "./harness.js";
 export * from "./harness-guard.js";
 export * from "./harness-queue.js";
+export * from "./runtime-death.js";
 export * from "./harness-compact.js";
 export * from "./env.js";
 export * from "./subscriptions.js";

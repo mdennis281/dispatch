@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HarnessEvent, HarnessSessionSpec } from "@dispatch/shared";
+import { isConversationGone, type HarnessEvent, type HarnessSessionSpec } from "@dispatch/shared";
 import { ClaudeSession } from "./session.js";
 
 const SPEC: HarnessSessionSpec = {
@@ -521,6 +521,19 @@ describe("ClaudeSession parity with the broker's direct loop", () => {
     await settle();
     expect(events.seen.some((e) => e.type === "turn-end")).toBe(false);
     expect(String(events.error())).toMatch(/exited with code 1/);
+    expect(isConversationGone(events.error())).toBe(false);
+  });
+
+  // The CLI's own words, read off CLI 2.1 with an id it had no transcript of.
+  it("says so when the conversation it was to resume does not exist", async () => {
+    const { fn, q } = fakeQuery();
+    const s = new ClaudeSession({ spec: { ...SPEC, resumeSessionId: "old" }, query: fn, genId: () => "g" });
+    const events = reader(s);
+    s.send({ text: "go" });
+    await settle();
+    q().crash(new Error("Claude Code returned an error result: No conversation found with session ID: old"));
+    await settle();
+    expect(isConversationGone(events.error())).toBe(true);
   });
 
   it("kills the tree when the host aborts, and calls that a stop rather than a crash", async () => {
