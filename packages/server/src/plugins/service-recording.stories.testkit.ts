@@ -74,7 +74,9 @@ export const STORIES: Record<string, Record<string, Story>> = {
       r.plugin("helper", { builtin: true, ...declares({ id: "worker", command: "node", autostart: true }), provides: { x: [1] }, hooks: { ...quiet, activate: serving({ "x@1": EMPTY }) } });
       r.plugin("leans", { builtin: true, uses: { helper: { uses: ["x@1"] } } });
       r.plugin("unbuilt", { builtin: true, manifest: { server: "./server/main.js" } });
+      r.plugin("resting", { builtin: true, hooks: quiet });
       r.plugin("alpha", { hooks: quiet });
+      r.config_({ resting: { enabled: false } });
       r.missing.add("<root>/app/plugins/goose/server/main.js").add("<root>/app/plugins/unbuilt/server/main.js").add("<root>/app/plugins/unbuilt/src/main.ts");
       await r.boot();
     },
@@ -112,6 +114,25 @@ export const STORIES: Record<string, Record<string, Story>> = {
       r.open();
       await r.together(["activationSettled"], ["load"]);
     },
+    "a chat waits no longer than for the built-in provider": async (r) => {
+      r.plugin("codex", { builtin: true, caps: ["providers"] });
+      r.plugin("alpha", { hooks: { activate: HOLD } });
+      r.open();
+      await r.call("load");
+      await r.call("activationSettled");
+      await r.call("activateShipped");
+      await r.call("activateAll");
+    },
+    "a chat still waits when the host goes away, and nothing starts after that": async (r) => {
+      r.plugin("codex", { builtin: true, hooks: quiet });
+      r.plugin("alpha", { caps: ["providers"], hooks: quiet });
+      r.open();
+      await r.call("load");
+      await r.call("activationSettled");
+      await r.call("dispose");
+      await r.call("activateShipped");
+      await r.call("activateAll");
+    },
     "started twice": async (r) => {
       r.plugin("alpha", { hooks: { activate: HOLD } });
       r.open();
@@ -135,7 +156,8 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.call("activateShipped");
     },
     "and while one that uses a running plugin is coming up": async (r) => {
-      family(r, { zeta: { hooks: { ...quiet, activate: (ctx) => {
+      family(r, { base: { hooks: { deactivate: HOLD } }, zeta: { hooks: { ...quiet, activate: (ctx) => {
+        ctx.dependencies!.get("base", "machines", 1);
         ctx.dependencies!.onLost("base", () => ctx.log.info("lost base while coming up"));
         return r.hold("zeta comes up");
       } } } });
@@ -144,6 +166,16 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.call("activateAll");
       await r.call("dispose");
       await r.answer("zeta comes up");
+      await r.answer("base.deactivate");
+    },
+    "it is told to stop while a plugin is coming up, which is then switched off": async (r) => {
+      r.plugin("alpha", { hooks: { ...quiet, activate: HOLD } });
+      r.open();
+      await r.call("load");
+      await r.call("activateAll");
+      await r.call("shutdown", "restart");
+      await r.answer("alpha.activate");
+      await r.call("setEnabled", "alpha", false);
     },
     "and while it is being imported": async (r) => {
       r.plugin("alpha", { importing: HOLD });
@@ -154,11 +186,15 @@ export const STORIES: Record<string, Record<string, Story>> = {
     },
     "a restart on the same files": async (r) => {
       r.plugin("alpha", { caps: ["events"], hooks: { ...quiet, activate: (ctx) => void ctx.bus!.on("notice", () => {}) } });
+      r.plugin("beta");
       await r.boot();
       await r.call("shutdown", "restart");
       await r.call("dispose");
       await r.boot();
+      // Read once more, one of them gone: what is there now is waiting, but nothing is starting it.
+      r.disk.delete("beta");
       await r.call("load");
+      await r.call("setEnabled", "alpha", false);
     },
   },
 
@@ -179,9 +215,16 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.boot();
     },
     "it is slow to start": async (r) => {
-      r.plugin("alpha", { caps: ["events", "terminals"], hooks: { ...quiet, activate: (ctx) => {
+      r.plugin("alpha", { caps: ["events", "terminals"], provides: { x: [1] }, hooks: { ...quiet, activate: (ctx) => {
         ctx.bus!.on("notice", () => {});
-        return r.hold("alpha comes up").then(() => ctx.terminals!.registerBackend(backend("alpha/late")));
+        return r.hold("alpha comes up").then(() => {
+          ctx.terminals!.registerBackend(backend("alpha/late"));
+          try {
+            ctx.provides!.serve("x", 1, EMPTY);
+          } catch (err) {
+            ctx.log.info((err as Error).message);
+          }
+        });
       } } });
       r.plugin("beta", { hooks: quiet });
       await r.boot();
@@ -212,6 +255,13 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.boot();
       await r.request("GET", "alpha", "x");
       await r.answer("the box closes");
+    },
+    "and the link it had opened is closed": async (r) => {
+      family(r, { zeta: { hooks: { ...quiet, activate: (ctx) => {
+        ctx.dependencies!.get("base", "machines", 1);
+        throw new Error("too late");
+      } } } });
+      await r.boot();
     },
     "what it says, and what it can do with its settings": async (r) => {
       r.plugin("alpha", { hooks: quiet });
@@ -293,6 +343,13 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.call("shutdown", "restart");
       await r.answer("alpha.reconcile", new Error("cut short"));
     },
+    "the host goes away in the middle, and waits for something else": async (r) => {
+      r.plugin("alpha", { hooks: { ...quiet, reconcile: HOLD, onShutdown: HOLD } });
+      await r.boot();
+      await r.call("dispose");
+      await r.answer("alpha.reconcile", new Error("cut short"));
+      await r.answer("alpha.onShutdown");
+    },
     "the owner tries the cleanups again, or forgets them": async (r) => {
       r.plugin("alpha");
       await r.boot();
@@ -349,25 +406,36 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.does("base asks who uses it", () => r.ctx.base!.provides!.dependents());
       await r.does("alpha asks where base stands", () => r.ctx.alpha!.dependencies!.state("base"));
       await r.does("alpha asks about a plugin it never named", () => r.ctx.alpha!.dependencies!.state("zeta"));
+      await r.does("alpha scribbles on the answer", () => void r.ctx.alpha!.dependencies!.state("base")!.uses.push("x@9"));
+      await r.does("base scribbles on its answer", () => void r.ctx.base!.provides!.dependents()[0]!.uses.push("x@9"));
+      await r.does("base asks again", () => r.ctx.base!.provides!.dependents());
     },
     "every reason a plugin is kept from starting": async (r) => {
       r.plugin("broken", { provides: { x: [1] }, hooks: { activate: new Error("no") } });
       r.plugin("off", { provides: { x: [1] } });
-      r.plugin("old", { provides: { x: [1] } });
+      // Up and serving, so its version is all that is wrong with it.
+      r.plugin("old", { provides: { x: [1] }, hooks: { activate: serving({ "x@1": EMPTY }) } });
+      r.plugin("future", { provides: { x: [1] }, found: { incompatible: true, error: "built for another host" } });
+      r.plugin("no-server", { provides: { x: [1] }, manifest: { server: undefined } });
       r.plugin("unserved", { provides: { x: [1] } });
       r.plugin("unread", { invalid: "bad yaml" });
-      for (const id of ["broken", "off", "old", "unserved", "unread", "nobody"]) {
-        r.plugin(`needs-${id}`, { uses: { [id]: { uses: ["x@1"], ...(id === "old" ? { version: ">=2" } : {}) } }, hooks: quiet });
-        r.plugin(`likes-${id}`, { uses: { [id]: { uses: ["x@1"], optional: true } } });
+      for (const id of ["broken", "off", "old", "unserved", "unread", "future", "no-server", "nobody"]) {
+        const use = { uses: ["x@1"], ...(id === "old" ? { version: ">=2" } : {}) };
+        r.plugin(`needs-${id}`, { uses: { [id]: use }, hooks: quiet });
+        r.plugin(`likes-${id}`, { uses: { [id]: { ...use, optional: true } } });
       }
       r.plugin("needs-other", { uses: { old: { uses: ["y@1"] } } });
       r.plugin("needs-blocked", { uses: { "needs-nobody": { uses: ["x@1"] } } });
       r.plugin("ring-a", { uses: { "ring-b": { uses: ["x@1"] } }, provides: { x: [1] } });
       r.plugin("ring-b", { uses: { "ring-a": { uses: ["x@1"] } }, provides: { x: [1] } });
-      r.config_({ off: { enabled: false } });
+      r.plugin("off-too", { uses: { nobody: { uses: ["x@1"] } } });
+      r.config_({ off: { enabled: false }, "off-too": { enabled: false } });
       await r.boot();
       await r.does("a blocked plugin's provider asks who uses it", () => r.ctx.unserved!.provides!.dependents());
-      await r.does("one that can do without asks for what was never served", () => r.ctx["likes-unserved"]!.dependencies!.get("unserved", "x", 1));
+      for (const id of ["unserved", "old", "broken", "nobody"]) {
+        await r.does(`one that can do without ${id} asks for it all the same`, () => r.ctx[`likes-${id}`]!.dependencies!.get(id, "x", 1));
+      }
+      await r.call("setEnabled", "ring-a", false);
     },
     "a plugin that uses another": async (r) => {
       const heard: string[] = [];
@@ -381,7 +449,7 @@ export const STORIES: Record<string, Record<string, Story>> = {
           open: () => ({ send: (s: string) => `sent ${s}` }),
         };
       };
-      family(r, { base: { hooks: { activate: serving({ "machines@1": machines, "machines@2": throws("factory"), "logs@1": () => "not an object" as never }) } }, zeta: { caps: ["kv"] } });
+      family(r, { base: { hooks: { activate: serving({ "machines@1": machines, "machines@2": throws("factory"), "logs@1": () => "not an object" as never }) } }, zeta: { caps: ["kv"], manifest: { optionalCapabilities: ["events", "teleport"] } } });
       await r.boot();
       const use = (id: string, use = "machines", major = 1) => r.ctx[id]!.dependencies!.get<Record<string, () => unknown>>("base", use, major);
       await r.does("zeta gets it", () => Object.keys(use("zeta") ?? {}));
@@ -457,7 +525,8 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.wait(1);
     },
     "what a plugin takes down with it is over before the next one goes": async (r) => {
-      family(r, { zeta: { caps: ["terminals"], hooks: { ...quiet, activate: (ctx) => {
+      family(r, { zeta: { caps: ["terminals", "routes"], hooks: { ...quiet, activate: (ctx) => {
+        ctx.routes!((router) => router.get("/x", () => "x"));
         const api = ctx.dependencies!.get<{ list(): string[] }>("base", "machines", 1)!;
         const machines = () => {
           try {
@@ -470,6 +539,7 @@ export const STORIES: Record<string, Record<string, Story>> = {
       } } } });
       await r.boot();
       await r.call("setEnabled", "base", false);
+      await r.request("GET", "zeta", "x");
       await r.answer("the box closes");
     },
     "and when it never is, the next one waits only so long": async (r) => {
@@ -535,6 +605,11 @@ export const STORIES: Record<string, Record<string, Story>> = {
       // `far` reaches base only through `mid`, which has no hook of its own.
       r.plugin("mid", { uses: { base: { uses: ["logs@1"] } }, provides: { x: [1] }, hooks: { activate: serving({ "x@1": EMPTY }) } });
       r.plugin("far", { uses: { mid: { uses: ["x@1"] } }, hooks: { ...quiet, onShutdown: () => r.ctx.far!.log.info(`mid is ${r.ctx.far!.dependencies!.get("mid", "x", 1) ? "there" : "gone"}`) } });
+      // Counted last, and stands on nothing but base.
+      r.plugin("near", { uses: { base: { uses: ["logs@1"] } }, hooks: quiet });
+      // Would put `lone` after somebody, if it ran.
+      r.plugin("off", { uses: { lone: { uses: ["x@1"], optional: true } } });
+      r.config_({ off: { enabled: false } });
       await r.boot();
       await r.call("shutdown", "restart");
       await r.does("alpha asks for base", () => typeof r.ctx.alpha!.dependencies!.get("base", "machines", 1));
@@ -545,10 +620,15 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.call("shutdown", "stop");
     },
     "a loop closed by an optional use": async (r) => {
-      r.plugin("a", { uses: { b: { uses: ["x@1"], optional: true } }, provides: { x: [1] }, hooks: { ...quiet, activate: serving({ "x@1": EMPTY }) } });
+      r.plugin("a", { uses: { b: { uses: ["x@1"], optional: true } }, provides: { x: [1] }, hooks: { ...quiet, activate: (ctx) => {
+        serving({ "x@1": EMPTY })(ctx);
+        ctx.log.info(`b is ${ctx.dependencies!.get("b", "x", 1) ? "there" : "not there yet"}`);
+      } } });
       r.plugin("b", { uses: { a: { uses: ["x@1"] } }, provides: { x: [1] }, hooks: { ...quiet, activate: serving({ "x@1": EMPTY }) } });
       await r.boot();
       await r.call("shutdown", "stop");
+      // They have had their hook.
+      await r.call("setEnabled", "a", false);
     },
     "hooks that throw, and one that never comes back": async (r) => {
       r.plugin("a", { hooks: { onShutdown: throws("thrown"), deactivate: throws("thrown") } });
@@ -564,7 +644,7 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.answer("c.onShutdown");
     },
     "the second wave gets what is left of the time": async (r) => {
-      family(r, { base: { hooks: { ...quiet, onShutdown: HOLD } }, zeta: { hooks: { ...quiet, onShutdown: HOLD } } });
+      family(r, { base: { hooks: { ...quiet, onShutdown: HOLD } }, alpha: { hooks: { deactivate: HOLD } }, zeta: { hooks: { ...quiet, onShutdown: HOLD } } });
       await r.boot({ shutdownBudgetMs: 3000, deactivateBudgetMs: 500 });
       await r.call("shutdown", "restart");
       await r.wait(2000);
@@ -572,6 +652,15 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.answer("zeta.onShutdown");
       await r.does("alpha asks for base once its turn has come", () => typeof r.ctx.alpha!.dependencies!.get("base", "machines", 1));
       await r.wait(1000);
+      await r.call("dispose");
+      await r.wait(500);
+    },
+    "or none, when the first took all of it": async (r) => {
+      family(r, { zeta: { hooks: { ...quiet, onShutdown: HOLD } } });
+      await r.boot();
+      await r.call("shutdown", "restart");
+      await r.wait(5_000);
+      await r.wait(1);
     },
     "nothing is running": async (r) => {
       r.plugin("alpha", { hooks: { ...quiet, activate: new Error("no") } });

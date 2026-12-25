@@ -24,7 +24,7 @@ function hoarder(r: Rig, hooks = {}): void {
   r.plugin("alpha", {
     caps: ["routes", "secrets", "oauth", "process", "mcp"],
     manifest: { secrets: ["ALPHA_KEY", "SHARED_KEY", "NEVER_SET", "ALPHA_HOST_*", "ALPHA_HOST_2"], client: "./client/index.js", oauth: OAUTH },
-    contributes: { processes: [{ id: "worker", command: "node", autostart: true }] },
+    contributes: { processes: [{ id: "worker", command: "node", autostart: true, ports: [5001] }] },
     hooks: { ...quiet, ...hooks },
   });
   r.plugin("beta", { manifest: { secrets: ["SHARED_KEY"] } });
@@ -72,15 +72,18 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.call("setEnabled", "base", false);
     },
     "off before anything was started": async (r) => {
-      r.plugin("alpha", { hooks: quiet });
+      r.plugin("alpha", { provides: { x: [1] }, hooks: quiet });
+      r.plugin("beta", { uses: { alpha: { uses: ["x@1"] } }, hooks: quiet });
       r.open();
       await r.call("load");
       await r.call("setEnabled", "alpha", false);
       await r.call("activateAll");
     },
     "off after it failed, and when it was blocked": async (r) => {
-      r.plugin("broken", { hooks: { ...quiet, activate: new Error("no") } });
-      r.plugin("needs-broken", { uses: { broken: { uses: ["x@1"], optional: true } }, hooks: quiet });
+      r.plugin("broken", { provides: { x: [1] }, hooks: { ...quiet, activate: new Error("no") } });
+      r.plugin("likes-broken", { uses: { broken: { uses: ["x@1"], optional: true } }, hooks: {
+        ...quiet, activate: (ctx) => void ctx.dependencies!.onLost("broken", () => ctx.log.info("lost what it never had")),
+      } });
       r.plugin("blocked", { uses: { nobody: { uses: ["x@1"] } } });
       await r.boot();
       await r.call("setEnabled", "blocked", false);
@@ -178,6 +181,10 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       r.breaks("removePlugin");
       await r.call("uninstall", "alpha", { purge: true });
       await r.call("uninstall", "alpha", { purge: true });
+      r.plugin("blocked", { uses: { nobody: { uses: ["x@1"] } } });
+      await r.boot();
+      r.breaks("removePlugin");
+      await r.call("uninstall", "blocked");
     },
     "what an uninstall can do without": async (r) => {
       hoarder(r);
@@ -223,7 +230,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.call("setSettings", "alpha", { count: 3 });
     },
     "a schema nobody can read": async (r) => {
-      r.plugin("alpha", { found: { settingsSchema: "a string" } });
+      r.plugin("alpha", { found: { settingsSchema: "a string" }, contributes: { warnings: ["a typo"] }, manifest: { optionalCapabilities: ["teleport"] } });
       r.plugin("beta", { found: { settingsSchema: { type: "nonsense" } } });
       r.plugin("gamma", { found: { error: "settings schema ./settings.json could not be read" } });
       await r.boot();
@@ -289,7 +296,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
     "over one that is running": async (r) => {
       r.plugin("alpha", { manifest: { client: "./client/index.js" }, found: { linked: true }, hooks: quiet });
       await r.boot();
-      r.plugin("alpha", { manifest: { client: "./client/index.js", version: "2.0.0" }, provides: { x: [1] }, hooks: quiet });
+      r.plugin("alpha", { manifest: { client: "./client/index.js", version: "2.0.0" }, provides: { x: [1] }, uses: { nobody: { uses: ["x@1"], optional: true } }, hooks: quiet });
       await r.call("recordSource", "alpha", GIT);
       await r.call("noteInstalled", "alpha");
       await r.call("dependencyNodes");
@@ -325,8 +332,12 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
     },
     "and leave what it kept": async (r) => {
       hoarder(r);
+      r.plugin("gamma", { caps: ["runner"] });
       await r.boot();
+      await r.does("gamma asks for the ports", () => r.ctx.gamma!.runner!.reservedPorts());
       await r.call("uninstall", "alpha");
+      await r.does("gamma asks for the ports again", () => r.ctx.gamma!.runner!.reservedPorts());
+      await r.call("uninstallPreview", "beta");
       await r.call("uninstall", "beta");
       r.plugin("alpha", { manifest: { version: "2.0.0" } });
       await r.call("noteInstalled", "alpha");
@@ -461,9 +472,10 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
         hooks: { activate: (ctx) => void ctx.tools!.register({ name: "hello", description: "Says hello", handler: () => "" } as never) },
       });
       r.plugin("beta", { manifest: { oauth: OAUTH } });
+      r.plugin("future", { caps: ["oauth"], manifest: { oauth: OAUTH }, found: { incompatible: true, error: "built for another host" } });
       r.tokens.set("alpha", ["mail"]);
       await r.boot();
-      for (const id of ["alpha", "beta", "nobody"]) await r.call("oauthView", id);
+      for (const id of ["alpha", "beta", "future", "nobody"]) await r.call("oauthView", id);
       await r.call("setEnabled", "alpha", false);
       await r.call("oauthView", "alpha");
     },

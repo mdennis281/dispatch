@@ -12,7 +12,7 @@ boot: one of every kind
   dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = undefined
 
 boot: built-in plugins come up first
-  load(): read discover:shipped discover = undefined [alpha active] [codex active] [goose active] [helper active] [leans active] [unbuilt active] host(loaded) nodes(codex@1.0.0,goose@1.0.0,helper@1.0.0,leans@1.0.0,unbuilt@1.0.0,alpha@1.0.0)
+  load(): read discover:shipped discover = undefined [alpha active] [codex active] [goose active] [helper active] [leans active] [resting disabled] [unbuilt active] host(loaded) nodes(codex@1.0.0,goose@1.0.0,helper@1.0.0,leans@1.0.0,resting@1.0.0,unbuilt@1.0.0,alpha@1.0.0)
   activateShipped(): there import:codex/server/index.js timer:30000 unref clear codex.activate(instance,providers) timer:30000 unref clear log:info([plugin:codex] active (v1.0.0)) timer:120000 unref chats not-there there import:goose/src/main.ts timer:30000 unref timer:120000 unref codex.reconcile(2 chats,120000ms) clear×2 goose.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:goose] active (v1.0.0)) timer:120000 unref chats not-there×2 import:unbuilt/server/main.js timer:30000 unref timer:120000 unref goose.reconcile(2 chats,120000ms) clear×2 unbuilt.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:unbuilt] active (v1.0.0)) cleanups.retry = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats there import:helper/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×3 cleanups.retry start:worker@plugin:helper helper.activate(instance,processes,provides) timer:30000 unref clear log:info([plugin:helper] active (v1.0.0)) timer:120000 unref chats there import:leans/server/index.js timer:30000 unref timer:120000 unref helper.reconcile(2 chats,120000ms) clear×2 leans.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:leans] active (v1.0.0)) cleanups.retry = undefined
   dispose(): timer:5000 unref timer:5000 unref timer:5000 unref timer:5000 unref codex.onShutdown(stop,5000ms) goose.onShutdown(stop,5000ms) alpha.onShutdown(stop,5000ms) clear×3 timer:5000 unref helper.onShutdown(stop,5000ms) clear×2 abort:codex.onShutdown abort:goose.onShutdown abort:alpha.onShutdown abort:helper.onShutdown helper.deactivate timer:10000 unref clear stop:run1 goose.deactivate timer:10000 unref clear codex.deactivate timer:10000 unref clear alpha.deactivate timer:10000 unref clear = undefined
@@ -47,6 +47,21 @@ boot: nobody waits when no plugin could bring one
   activationSettled() + load(): read discover:shipped discover = undefined×2 [alpha active] [gone blocked "needs nobody (x@1): nobody is not installed"] host(loaded) nodes(alpha@1.0.0,gone@1.0.0)
   dispose(): = undefined
 
+boot: a chat waits no longer than for the built-in provider
+  load(): read discover:shipped discover = undefined [alpha active] [codex active] host(loaded) nodes(codex@1.0.0,alpha@1.0.0)
+  activationSettled():
+  activateShipped(): there import:codex/server/index.js timer:30000 unref clear codex.activate(instance,providers) timer:30000 unref clear log:info([plugin:codex] active (v1.0.0)) cleanups.retry = undefined×2
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref
+  dispose(): = undefined (1 timers left)
+
+boot: a chat still waits when the host goes away, and nothing starts after that
+  load(): read discover:shipped discover = undefined [alpha active] [codex active] host(loaded) nodes(codex@1.0.0,alpha@1.0.0)
+  activationSettled():
+  dispose(): = undefined×2
+  activateShipped(): = undefined
+  activateAll(): = undefined
+  dispose(): = undefined
+
 boot: started twice
   load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
   activateAll() + activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref
@@ -65,8 +80,17 @@ boot: the host goes away while a plugin is coming up
 boot: and while one that uses a running plugin is coming up
   load(): read discover:shipped discover = undefined [alpha active] [base active] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,zeta@1.0.0)
   activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,dependencies) timer:30000 unref clear cleanups.retry
-  dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear timer:5000 unref base.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown abort:base.onShutdown alpha.deactivate timer:10000 unref clear timer:10000 unref log:info([plugin:zeta] lost base while coming up) clear base.deactivate timer:10000 unref clear = undefined
-  zeta comes up answers undefined: clear = undefined
+  dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear timer:5000 unref base.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown abort:base.onShutdown alpha.deactivate timer:10000 unref clear timer:10000 unref log:info([plugin:zeta] lost base while coming up) clear base.deactivate timer:10000 unref
+  zeta comes up answers undefined: clear abort:base's caller zeta = undefined
+  base.deactivate answers undefined: clear = undefined
+  dispose(): = undefined
+
+boot: it is told to stop while a plugin is coming up, which is then switched off
+  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref
+  shutdown("restart"): = undefined
+  alpha.activate answers undefined: clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  setEnabled("alpha", false): read write timer:5000 unref timer:5000 unref alpha.onShutdown(disable,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = alpha disabled [alpha disabled]
   dispose(): = undefined
 
 boot: and while it is being imported
@@ -76,15 +100,16 @@ boot: and while it is being imported
   dispose(): = undefined
 
 boot: a restart on the same files
-  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  load(): read discover:shipped discover = undefined [alpha active] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,bus) bus.on timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry (bus: 1)
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,bus) bus.on timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined (bus: 1)
   shutdown("restart"): timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown = undefined
   dispose(): alpha.deactivate timer:10000 unref clear bus.off = undefined (bus: 0)
   load(): read discover:shipped discover = undefined
   activateShipped(): = undefined
-  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,bus) bus.on timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry (bus: 1)
-  load(): read discover:shipped discover = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,bus) bus.on timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined (bus: 1)
+  load(): read discover:shipped discover = undefined [beta gone] nodes(alpha@1.0.0)
+  setEnabled("alpha", false): read write = alpha disabled [alpha disabled]
   dispose(): = undefined
 
 activation: every way a module can export itself
@@ -102,10 +127,10 @@ activation: it throws, rejects, or cannot be imported
 activation: it is slow to start
   load(): read discover:shipped discover = undefined [alpha active] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,bus,terminals) bus.on timer:30000 unref (bus: 1)
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,bus,terminals,provides) bus.on timer:30000 unref (bus: 1)
   29999ms pass:
   1ms pass: fires clear log:error(plugin "alpha" failed to activate) bus.off import:beta/server/index.js timer:30000 unref clear beta.activate(instance) timer:30000 unref clear log:info([plugin:beta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref beta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry [alpha error "activate() did not finish within 30s"] (bus: 0)
-  alpha comes up answers undefined: backend:alpha/late
+  alpha comes up answers undefined: backend:alpha/late log:info([plugin:alpha] serve() is accepted only while activate() runs — x@1 was not served)
   dispose(): timer:5000 unref timer:5000 unref beta.onShutdown(stop,5000ms) clear×2 abort:beta.onShutdown beta.deactivate timer:10000 unref clear backend.off:alpha/late timer:10000 unref clear = undefined [alpha active]
 
 activation: it is slow to import
@@ -123,6 +148,12 @@ activation: what it registered before it threw is taken back
   GET alpha/x: = REJECTS HttpError 404 "plugin "alpha" is not active"
   the box closes answers undefined:
   dispose(): timer:10000 unref clear = undefined [alpha active]
+
+activation: and the link it had opened is closed
+  load(): read discover:shipped discover = undefined [alpha active] [base active] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,zeta@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,dependencies) log:error(plugin "zeta" failed to activate) abort:base's caller zeta clear cleanups.retry = undefined [zeta error "too late"]
+  dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear timer:5000 unref base.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown abort:base.onShutdown alpha.deactivate timer:10000 unref clear base.deactivate timer:10000 unref clear = undefined [zeta active]
 
 activation: what it says, and what it can do with its settings
   load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
@@ -213,6 +244,15 @@ reconcile: the host stops in the middle
   alpha.reconcile answers Error "cut short": clear log:error(plugin "alpha" reconcile failed) clear cleanups.retry
   dispose(): alpha.deactivate timer:10000 unref clear = undefined
 
+reconcile: the host goes away in the middle, and waits for something else
+  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) = undefined
+  dispose(): abort:alpha.reconcile timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms)
+  alpha.reconcile answers Error "cut short": clear×2
+  alpha.onShutdown answers undefined: clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = undefined
+  dispose(): = undefined
+
 reconcile: the owner tries the cleanups again, or forgets them
   load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
   activateShipped(): = undefined
@@ -263,24 +303,31 @@ links: a plugin starts after the one it uses, whatever their names
   base asks who uses it: = [{"id":"alpha","installed":true,"status":"active","uses":["machines@1","logs@1"]},{"id":"zeta","installed":true,"status":"active","uses":["machines@1"]}]
   alpha asks where base stands: = {"id":"base","uses":["machines@1","logs@1"],"optional":true,"state":"ok","detail":""}
   alpha asks about a plugin it never named: = THROWS Error ""alpha" does not declare a dependency on "zeta" in its plugin.yaml"
+  alpha scribbles on the answer: = undefined
+  base scribbles on its answer: = undefined
+  base asks again: = [{"id":"alpha","installed":true,"status":"active","uses":["machines@1","logs@1"]},{"id":"zeta","installed":true,"status":"active","uses":["machines@1"]}]
   dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear timer:5000 unref zeta.onShutdown(stop,5000ms) clear timer:5000 unref base.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown abort:zeta.onShutdown abort:base.onShutdown zeta.deactivate timer:10000 unref clear alpha.deactivate timer:10000 unref clear base.deactivate timer:10000 unref clear = undefined
 
 links: every reason a plugin is kept from starting
-  load(): read discover:shipped discover = undefined [broken active] [likes-broken active] [likes-nobody active] [likes-off active] [likes-old active] [likes-unread active] [likes-unserved active] [needs-blocked blocked "needs needs-nobody (x@1): needs-nobody 1.0.0 does not provide x@1"] [needs-broken active] [needs-nobody blocked "needs nobody (x@1): nobody is not installed"] [needs-off blocked "needs off (x@1): off is switched off"] [needs-old blocked "needs old (x@1): old 1.0.0 is installed; this needs >=2"] [needs-other blocked "needs old (y@1): old 1.0.0 does not provide y@1"] [needs-unread blocked "needs unread (x@1): unread is installed but cannot load (its manifest is invalid, or built for another Dispatch)"] [needs-unserved active] [off disabled] [old active] [ring-a blocked "needs ring-b (x@1): dependency cycle: ring-a → ring-b → ring-a"] [ring-b blocked "needs ring-a (x@1): dependency cycle: ring-b → ring-a → ring-b"] [unread invalid "bad yaml"] [unserved active] host(loaded) nodes(broken@1.0.0,likes-broken@1.0.0,likes-nobody@1.0.0,likes-off@1.0.0,likes-old@1.0.0,likes-unread@1.0.0,likes-unserved@1.0.0,needs-blocked@1.0.0,needs-broken@1.0.0,needs-nobody@1.0.0,needs-off@1.0.0,needs-old@1.0.0,needs-other@1.0.0,needs-unread@1.0.0,needs-unserved@1.0.0,off@1.0.0,old@1.0.0,ring-a@1.0.0,ring-b@1.0.0,unread@undefined,unserved@1.0.0)
+  load(): read discover:shipped discover = undefined [broken active] [future incompatible "built for another host"] [likes-broken active] [likes-future active] [likes-no-server active] [likes-nobody active] [likes-off active] [likes-old active] [likes-unread active] [likes-unserved active] [needs-blocked blocked "needs needs-nobody (x@1): needs-nobody 1.0.0 does not provide x@1"] [needs-broken active] [needs-future blocked "needs future (x@1): future is installed but cannot load (its manifest is invalid, or built for another Dispatch)"] [needs-no-server active] [needs-nobody blocked "needs nobody (x@1): nobody is not installed"] [needs-off blocked "needs off (x@1): off is switched off"] [needs-old blocked "needs old (x@1): old 1.0.0 is installed; this needs >=2"] [needs-other blocked "needs old (y@1): old 1.0.0 does not provide y@1"] [needs-unread blocked "needs unread (x@1): unread is installed but cannot load (its manifest is invalid, or built for another Dispatch)"] [needs-unserved active] [no-server active] [off disabled] [off-too disabled] [old active] [ring-a blocked "needs ring-b (x@1): dependency cycle: ring-a → ring-b → ring-a"] [ring-b blocked "needs ring-a (x@1): dependency cycle: ring-b → ring-a → ring-b"] [unread invalid "bad yaml"] [unserved active] host(loaded) nodes(broken@1.0.0,future@1.0.0,likes-broken@1.0.0,likes-future@1.0.0,likes-no-server@1.0.0,likes-nobody@1.0.0,likes-off@1.0.0,likes-old@1.0.0,likes-unread@1.0.0,likes-unserved@1.0.0,needs-blocked@1.0.0,needs-broken@1.0.0,needs-future@1.0.0,needs-no-server@1.0.0,needs-nobody@1.0.0,needs-off@1.0.0,needs-old@1.0.0,needs-other@1.0.0,needs-unread@1.0.0,needs-unserved@1.0.0,no-server@1.0.0,off@1.0.0,off-too@1.0.0,old@1.0.0,ring-a@1.0.0,ring-b@1.0.0,unread@undefined,unserved@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:broken/server/index.js timer:30000 unref clear broken.activate(instance,provides) timer:30000 unref clear log:error(plugin "broken" failed to activate) import:likes-broken/server/index.js timer:30000 unref clear likes-broken.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-broken] active (v1.0.0)) cleanups.retry import:likes-nobody/server/index.js timer:30000 unref clear likes-nobody.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-nobody] active (v1.0.0)) cleanups.retry log:warn([dispatch] plugin "needs-broken" is blocked: needs broken (x@1): broken failed to start: no) import:likes-off/server/index.js timer:30000 unref clear likes-off.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-off] active (v1.0.0)) cleanups.retry import:old/server/index.js timer:30000 unref clear old.activate(instance,provides) timer:30000 unref clear log:info([plugin:old] active (v1.0.0)) cleanups.retry import:likes-old/server/index.js timer:30000 unref clear likes-old.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-old] active (v1.0.0)) cleanups.retry import:likes-unread/server/index.js timer:30000 unref clear likes-unread.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-unread] active (v1.0.0)) cleanups.retry import:unserved/server/index.js timer:30000 unref clear unserved.activate(instance,provides) timer:30000 unref clear log:info([plugin:unserved] active (v1.0.0)) cleanups.retry import:likes-unserved/server/index.js timer:30000 unref clear likes-unserved.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-unserved] active (v1.0.0)) cleanups.retry log:warn([dispatch] plugin "needs-unserved" is blocked: needs unserved (x@1): unserved did not serve x@1) = undefined [broken error "no"] [needs-broken blocked "needs broken (x@1): broken failed to start: no"] [needs-unserved blocked "needs unserved (x@1): unserved did not serve x@1"]
+  activateAll(): import:broken/server/index.js timer:30000 unref clear broken.activate(instance,provides) timer:30000 unref clear log:error(plugin "broken" failed to activate) import:likes-broken/server/index.js timer:30000 unref clear likes-broken.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-broken] active (v1.0.0)) cleanups.retry import:likes-future/server/index.js timer:30000 unref clear likes-future.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-future] active (v1.0.0)) cleanups.retry import:likes-nobody/server/index.js timer:30000 unref clear likes-nobody.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-nobody] active (v1.0.0)) cleanups.retry log:warn([dispatch] plugin "needs-broken" is blocked: needs broken (x@1): broken failed to start: no) import:likes-no-server/server/index.js timer:30000 unref clear likes-no-server.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-no-server] active (v1.0.0)) cleanups.retry log:warn([dispatch] plugin "needs-no-server" is blocked: needs no-server (x@1): no-server did not serve x@1) import:likes-off/server/index.js timer:30000 unref clear likes-off.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-off] active (v1.0.0)) cleanups.retry import:old/server/index.js timer:30000 unref clear old.activate(instance,provides) timer:30000 unref clear log:info([plugin:old] active (v1.0.0)) cleanups.retry import:likes-old/server/index.js timer:30000 unref clear likes-old.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-old] active (v1.0.0)) cleanups.retry import:likes-unread/server/index.js timer:30000 unref clear likes-unread.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-unread] active (v1.0.0)) cleanups.retry import:unserved/server/index.js timer:30000 unref clear unserved.activate(instance,provides) timer:30000 unref clear log:info([plugin:unserved] active (v1.0.0)) cleanups.retry import:likes-unserved/server/index.js timer:30000 unref clear likes-unserved.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-unserved] active (v1.0.0)) cleanups.retry log:warn([dispatch] plugin "needs-unserved" is blocked: needs unserved (x@1): unserved did not serve x@1) = undefined [broken error "no"] [needs-broken blocked "needs broken (x@1): broken failed to start: no"] [needs-no-server blocked "needs no-server (x@1): no-server did not serve x@1"] [needs-unserved blocked "needs unserved (x@1): unserved did not serve x@1"]
   a blocked plugin's provider asks who uses it: = [{"id":"likes-unserved","installed":true,"status":"active","uses":["x@1"]},{"id":"needs-unserved","installed":true,"status":"blocked","uses":["x@1"]},{"id":"unread","installed":true,"status":"invalid","uses":[]}]
-  one that can do without asks for what was never served: = undefined
+  one that can do without unserved asks for it all the same: = undefined
+  one that can do without old asks for it all the same: = undefined
+  one that can do without broken asks for it all the same: = undefined
+  one that can do without nobody asks for it all the same: = undefined
+  setEnabled("ring-a", false): read write = ring-a disabled [ring-a disabled]
   dispose(): = undefined [broken active]
 
 links: a plugin that uses another
-  load(): read discover:shipped discover = undefined [alpha active] [base active] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,zeta@1.0.0)
+  load(): read discover:shipped discover = undefined [alpha active] [base active] [zeta active warnings] host(loaded) nodes(alpha@1.0.0,base@1.0.0,zeta@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,kv,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:zeta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref zeta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,bus,kv,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:zeta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref zeta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
   zeta gets it: = ["list","fail","later","open"]
   zeta gets the same one again: = true
   alpha gets its own: = false
-  who base was told of: = ["{\"id\":\"zeta\",\"name\":\"ZETA\",\"version\":\"1.0.0\",\"capabilities\":[\"kv\"]}","{\"id\":\"alpha\",\"name\":\"ALPHA\",\"version\":\"1.0.0\",\"capabilities\":[]}"]
+  who base was told of: = ["{\"id\":\"zeta\",\"name\":\"ZETA\",\"version\":\"1.0.0\",\"capabilities\":[\"kv\",\"events\"]}","{\"id\":\"alpha\",\"name\":\"ALPHA\",\"version\":\"1.0.0\",\"capabilities\":[]}"]
   zeta lists: = ["m1"]
   zeta fails: = THROWS PluginCallError "BASE: no such machine"
   zeta sends: = "sent a"
@@ -288,7 +335,7 @@ links: a plugin that uses another
   zeta asks a plugin it did not name: = THROWS Error ""zeta" does not declare a dependency on "alpha" in its plugin.yaml"
   alpha gets one that is not an object: = THROWS PluginCallError "BASE: the logs@1 factory must return the API object, synchronously"
   zeta waits for a machine:
-  setEnabled("zeta", false): read write timer:5000 unref timer:5000 unref zeta.onShutdown(disable,5000ms) clear×2 abort:zeta.onShutdown zeta.deactivate timer:10000 unref clear abort:base's caller zeta = zeta disabled [zeta disabled]
+  setEnabled("zeta", false): read write timer:5000 unref timer:5000 unref zeta.onShutdown(disable,5000ms) clear×2 abort:zeta.onShutdown zeta.deactivate timer:10000 unref clear abort:base's caller zeta = zeta disabled [zeta disabled warnings]
   a machine answers "m2": = REJECTS PluginRevokedError "ZETA is no longer running, and its link to BASE is closed"
   zeta lists after it is down: = THROWS PluginRevokedError "ZETA is no longer running, and its link to BASE is closed"
   zeta sends after it is down: = undefined
@@ -331,8 +378,9 @@ links: one that never lets go
 links: what a plugin takes down with it is over before the next one goes
   load(): read discover:shipped discover = undefined [alpha active] [base active] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,zeta@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,terminals,dependencies) backend:zeta/box timer:30000 unref clear cleanups.retry clear log:info([plugin:zeta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref zeta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,routes,terminals,dependencies) backend:zeta/box timer:30000 unref clear cleanups.retry clear log:info([plugin:zeta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref zeta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
   setEnabled("base", false): read write timer:5000 unref timer:5000 unref zeta.onShutdown(disable,5000ms) clear×2 abort:zeta.onShutdown zeta.deactivate timer:10000 unref clear backend.off:zeta/box timer:10000 unref [base disabled]
+  GET zeta/x: = REJECTS HttpError 404 "no GET /x in plugin "zeta""
   the box closes answers undefined: log:info([plugin:zeta] the box is closed, and base says m1) clear abort:base's caller zeta log:warn([dispatch] plugin "zeta" stopped: needs base, which was switched off) timer:5000 unref timer:5000 unref base.onShutdown(disable,5000ms) clear×2 abort:base.onShutdown base.deactivate timer:10000 unref clear = base disabled [zeta blocked "needs base, which was switched off"]
   dispose(): timer:5000 unref timer:5000 unref alpha.onShutdown(stop,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = undefined
 
@@ -395,24 +443,25 @@ a call fails: somebody else's listener, when settings change
   dispose(): = undefined
 
 going down: those that use another go first, the rest side by side
-  load(): read discover:shipped discover = undefined [alpha active] [base active] [far active] [lone active] [mid active] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,far@1.0.0,lone@1.0.0,mid@1.0.0,zeta@1.0.0)
+  load(): read discover:shipped discover = undefined [alpha active] [base active] [far active] [lone active] [mid active] [near active] [off disabled] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,far@1.0.0,lone@1.0.0,mid@1.0.0,near@1.0.0,off@1.0.0,zeta@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:lone/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 lone.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:lone] active (v1.0.0)) timer:120000 unref chats import:mid/server/index.js timer:30000 unref timer:120000 unref lone.reconcile(2 chats,120000ms) clear×2 mid.activate(instance,dependencies,provides) timer:30000 unref clear cleanups.retry clear log:info([plugin:mid] active (v1.0.0)) cleanups.retry import:far/server/index.js timer:30000 unref clear far.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:far] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref far.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:zeta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref zeta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
-  shutdown("restart"): timer:5000 unref timer:5000 unref timer:5000 unref timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) far.onShutdown(restart,5000ms) log:info([plugin:far] mid is there) lone.onShutdown(restart,5000ms) zeta.onShutdown(restart,5000ms) clear
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:lone/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 lone.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:lone] active (v1.0.0)) timer:120000 unref chats import:mid/server/index.js timer:30000 unref timer:120000 unref lone.reconcile(2 chats,120000ms) clear×2 mid.activate(instance,dependencies,provides) timer:30000 unref clear cleanups.retry clear log:info([plugin:mid] active (v1.0.0)) cleanups.retry import:far/server/index.js timer:30000 unref clear far.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:far] active (v1.0.0)) timer:120000 unref chats import:near/server/index.js timer:30000 unref timer:120000 unref far.reconcile(2 chats,120000ms) clear×2 near.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:near] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref near.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:zeta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref zeta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  shutdown("restart"): timer:5000 unref timer:5000 unref timer:5000 unref timer:5000 unref timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) far.onShutdown(restart,5000ms) log:info([plugin:far] mid is there) lone.onShutdown(restart,5000ms) near.onShutdown(restart,5000ms) zeta.onShutdown(restart,5000ms) clear×2
   alpha asks for base: = "object"
   alpha.onShutdown answers undefined: clear
   zeta.onShutdown answers undefined: clear
   alpha asks for base again: = "object"
-  lone.onShutdown answers undefined: clear timer:5000 unref base.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown abort:far.onShutdown abort:lone.onShutdown abort:zeta.onShutdown abort:base.onShutdown = undefined
+  lone.onShutdown answers undefined: clear timer:5000 unref base.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown abort:far.onShutdown abort:lone.onShutdown abort:near.onShutdown abort:zeta.onShutdown abort:base.onShutdown = undefined
   shutdown("stop"): = undefined
-  dispose(): zeta.deactivate timer:10000 unref clear abort:base's caller zeta far.deactivate timer:10000 unref clear lone.deactivate timer:10000 unref clear alpha.deactivate timer:10000 unref clear abort:base's caller alpha base.deactivate timer:10000 unref clear = undefined
+  dispose(): zeta.deactivate timer:10000 unref clear abort:base's caller zeta near.deactivate timer:10000 unref clear far.deactivate timer:10000 unref clear lone.deactivate timer:10000 unref clear alpha.deactivate timer:10000 unref clear abort:base's caller alpha base.deactivate timer:10000 unref clear = undefined
 
 going down: a loop closed by an optional use
   load(): read discover:shipped discover = undefined [a active] [b active] host(loaded) nodes(a@1.0.0,b@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:a/server/index.js timer:30000 unref clear a.activate(instance,dependencies,provides) timer:30000 unref clear log:info([plugin:a] active (v1.0.0)) timer:120000 unref chats import:b/server/index.js timer:30000 unref timer:120000 unref a.reconcile(2 chats,120000ms) clear×2 b.activate(instance,dependencies,provides) timer:30000 unref clear cleanups.retry clear log:info([plugin:b] active (v1.0.0)) timer:120000 unref chats timer:120000 unref b.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  activateAll(): import:a/server/index.js timer:30000 unref clear a.activate(instance,dependencies,provides) log:info([plugin:a] b is not there yet) timer:30000 unref clear log:info([plugin:a] active (v1.0.0)) timer:120000 unref chats import:b/server/index.js timer:30000 unref timer:120000 unref a.reconcile(2 chats,120000ms) clear×2 b.activate(instance,dependencies,provides) timer:30000 unref clear cleanups.retry clear log:info([plugin:b] active (v1.0.0)) timer:120000 unref chats timer:120000 unref b.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
   shutdown("stop"): timer:5000 unref timer:5000 unref b.onShutdown(stop,5000ms) clear timer:5000 unref a.onShutdown(stop,5000ms) clear×2 abort:b.onShutdown abort:a.onShutdown = undefined
-  dispose(): b.deactivate timer:10000 unref clear a.deactivate timer:10000 unref clear = undefined
+  setEnabled("a", false): read write b.deactivate timer:10000 unref clear log:warn([dispatch] plugin "b" stopped: needs a, which was switched off) a.deactivate timer:10000 unref clear = a disabled [a disabled] [b blocked "needs a, which was switched off"]
+  dispose(): = undefined
 
 going down: hooks that throw, and one that never comes back
   load(): read discover:shipped discover = undefined [a active] [b active] [c active] [d active] host(loaded) nodes(a@1.0.0,b@1.0.0,c@1.0.0,d@1.0.0)
@@ -436,7 +485,18 @@ going down: the second wave gets what is left of the time
   zeta.onShutdown answers undefined: clear timer:1000 unref base.onShutdown(restart,1000ms)
   alpha asks for base once its turn has come: = "undefined"
   1000ms pass: fires abort:alpha.onShutdown abort:zeta.onShutdown abort:base.onShutdown fires clear log:warn([dispatch] plugin "base" onShutdown(restart) overran its 3s budget — moving on without it) clear = undefined
-  dispose(): zeta.deactivate timer:500 unref clear alpha.deactivate timer:500 unref clear abort:base's caller alpha base.deactivate timer:500 unref clear = undefined
+  dispose(): zeta.deactivate timer:500 unref clear alpha.deactivate timer:500 unref
+  500ms pass: fires clear log:error(plugin "alpha" failed to deactivate) abort:base's caller alpha base.deactivate timer:500 unref clear = undefined
+  dispose(): = undefined
+
+going down: or none, when the first took all of it
+  load(): read discover:shipped discover = undefined [alpha active] [base active] [zeta active] host(loaded) nodes(alpha@1.0.0,base@1.0.0,zeta@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:alpha/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 alpha.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:zeta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 zeta.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:zeta] active (v1.0.0)) timer:120000 unref chats timer:120000 unref zeta.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  shutdown("restart"): timer:5000 unref timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) zeta.onShutdown(restart,5000ms) clear
+  5000ms pass: fires abort:alpha.onShutdown abort:zeta.onShutdown fires clear log:warn([dispatch] plugin "zeta" onShutdown(restart) overran its 5s budget — moving on without it) timer:0 unref base.onShutdown(restart,0ms) clear×2 = undefined
+  1ms pass:
+  dispose(): zeta.deactivate timer:10000 unref clear alpha.deactivate timer:10000 unref clear base.deactivate timer:10000 unref clear = undefined
 
 going down: nothing is running
   shutdown("stop"): = undefined host(not loaded)
@@ -472,20 +532,20 @@ switch: off while it, or one that uses it, is still starting
   dispose(): timer:5000 unref timer:5000 unref zz.onShutdown(stop,5000ms) clear×2 abort:zz.onShutdown zz.deactivate timer:10000 unref clear = undefined [zz disabled needsRestart]
 
 switch: off before anything was started
-  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
-  setEnabled("alpha", false): read write = alpha disabled [alpha disabled]
+  load(): read discover:shipped discover = undefined [alpha active] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0)
+  setEnabled("alpha", false): read write log:warn([dispatch] plugin "beta" stopped: needs alpha, which was switched off) = alpha disabled [alpha disabled] [beta blocked "needs alpha, which was switched off"]
   activateAll(): = undefined
   dispose(): = undefined
 
 switch: off after it failed, and when it was blocked
-  load(): read discover:shipped discover = undefined [blocked blocked "needs nobody (x@1): nobody is not installed"] [broken active] [needs-broken active] host(loaded) nodes(blocked@1.0.0,broken@1.0.0,needs-broken@1.0.0)
+  load(): read discover:shipped discover = undefined [blocked blocked "needs nobody (x@1): nobody is not installed"] [broken active] [likes-broken active] host(loaded) nodes(blocked@1.0.0,broken@1.0.0,likes-broken@1.0.0)
   activateShipped(): = undefined
-  activateAll(): import:broken/server/index.js timer:30000 unref clear broken.activate(instance) timer:30000 unref clear log:error(plugin "broken" failed to activate) import:needs-broken/server/index.js timer:30000 unref clear needs-broken.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:needs-broken] active (v1.0.0)) timer:120000 unref chats timer:120000 unref needs-broken.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry [broken error "no"]
+  activateAll(): import:broken/server/index.js timer:30000 unref clear broken.activate(instance,provides) timer:30000 unref clear log:error(plugin "broken" failed to activate) import:likes-broken/server/index.js timer:30000 unref clear likes-broken.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes-broken] active (v1.0.0)) timer:120000 unref chats timer:120000 unref likes-broken.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry [broken error "no"]
   setEnabled("blocked", false): read write = blocked disabled [blocked disabled]
   setEnabled("blocked", true): read write = blocked disabled [blocked disabled needsRestart]
   setEnabled("broken", false): read write = broken disabled [broken disabled]
   setEnabled("broken", true): read write = broken disabled [broken disabled needsRestart]
-  dispose(): timer:5000 unref timer:5000 unref needs-broken.onShutdown(stop,5000ms) clear×2 abort:needs-broken.onShutdown needs-broken.deactivate timer:10000 unref clear = undefined
+  dispose(): timer:5000 unref timer:5000 unref likes-broken.onShutdown(stop,5000ms) clear×2 abort:likes-broken.onShutdown likes-broken.deactivate timer:10000 unref clear = undefined
 
 switch: on for one that cannot run
   load(): read discover:shipped discover = undefined [bad invalid "bad yaml"] [future incompatible "built for another host"] host(loaded) nodes(bad@undefined,future@1.0.0)
@@ -574,6 +634,10 @@ a call fails: deleting its folder
   activateAll(): import:alpha/server/index.js timer:30000 unref clear start:worker@plugin:alpha alpha.activate(instance,routes,secrets,oauth,processes) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined [alpha active]
   uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 rm:alpha FAILS = REJECTS PluginLifecycleError 500 "could not remove <root>/config/plugins/alpha: EBUSY: resource busy or locked"
   uninstall("alpha", {"purge":true}): read db.get shared.count db.all secrets rm:alpha ssh.removed cleanups.drop read write db.run×2 shared.purge secret.rm:ALPHA_KEY secret.rm:ALPHA_HOST_2 secret.rm:ALPHA_HOST_1 = {"id":"alpha","removed":"directory","deactivated":false,"needsRestart":false,"purged":{"settings":true,"kvKeys":4,"sharedKeys":2,"secrets":["ALPHA_KEY","ALPHA_HOST_2","ALPHA_HOST_1"],"oauth":["mail"]}} [alpha gone] nodes(beta@1.0.0) client() oauth()
+  load(): read discover:shipped discover = undefined [blocked blocked "needs nobody (x@1): nobody is not installed"] nodes(beta@1.0.0,blocked@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:beta/server/index.js timer:30000 unref clear beta.activate(instance) timer:30000 unref clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined
+  uninstall("blocked"): read db.get shared.count db.all secrets rm:blocked FAILS = REJECTS PluginLifecycleError 500 "could not remove <root>/config/plugins/blocked: EBUSY: resource busy or locked" [blocked active]
   dispose(): = undefined
 
 a call fails: what an uninstall can do without
@@ -702,7 +766,7 @@ install: over one that is running
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
   recordSource("alpha", {"type":"git","url":"https://me:token@example.com/x/tree/main","cloneUrl":"https://me:token@example.com/x.git","ref":"main","refKind":"branch","subdir":"","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","installedAt":1}): read write = undefined
   noteInstalled("alpha"): read discover = alpha active [alpha active needsRestart] nodes(alpha@2.0.0) client()
-  dependencyNodes(): = [{"id":"alpha","name":"ALPHA","version":"2.0.0","valid":true,"enabled":true,"builtin":false,"provides":{"x":[1]}}]
+  dependencyNodes(): = [{"id":"alpha","name":"ALPHA","version":"2.0.0","valid":true,"enabled":true,"builtin":false,"dependencies":{"nobody":{"uses":["x@1"],"optional":true}},"provides":{"x":[1]}}]
   setSettings("alpha", {"a":1}): read write <plugin-settings> = alpha active
   setEnabled("alpha", false): read write timer:5000 unref timer:5000 unref alpha.onShutdown(disable,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear = alpha disabled [alpha disabled]
   dispose(): = undefined
@@ -735,12 +799,15 @@ uninstall: with all it kept
   dispose(): = undefined
 
 uninstall: and leave what it kept
-  load(): read discover:shipped discover = undefined [alpha active pendingCleanups] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0) client(alpha) oauth(alpha)
+  load(): read discover:shipped discover = undefined [alpha active pendingCleanups] [beta active] [gamma active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0,gamma@1.0.0) client(alpha) oauth(alpha)
   activateShipped(): = undefined
-  activateAll(): import:alpha/server/index.js timer:30000 unref clear start:worker@plugin:alpha alpha.activate(instance,routes,secrets,oauth,processes) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined [alpha active]
-  uninstall("alpha"): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 rm:alpha ssh.removed cleanups.drop read write = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload."} [alpha gone] nodes(beta@1.0.0) client() oauth()
-  uninstall("beta"): read db.get shared.count db.all secrets rm:beta ssh.removed cleanups.drop read write = {"id":"beta","removed":"directory","deactivated":true,"needsRestart":false} [beta gone] nodes()
-  noteInstalled("alpha"): read discover = alpha disabled [alpha disabled needsRestart] nodes(alpha@2.0.0)
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear start:worker@plugin:alpha alpha.activate(instance,routes,secrets,oauth,processes) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats import:beta/server/index.js timer:30000 unref timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 beta.activate(instance) timer:30000 unref clear cleanups.retry clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry import:gamma/server/index.js timer:30000 unref clear gamma.activate(instance,runner) timer:30000 unref clear log:info([plugin:gamma] active (v1.0.0)) cleanups.retry = undefined [alpha active]
+  gamma asks for the ports: = [{"port":4319,"owner":"dispatch","reason":"this one"},{"port":5001,"owner":"plugin:alpha","reason":"declared by plugin \"alpha\" for its process \"worker\""}]
+  uninstall("alpha"): read db.get shared.count db.all secrets timer:5000 unref timer:5000 unref alpha.onShutdown(uninstall,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear stop:run1 rm:alpha ssh.removed cleanups.drop read write = {"id":"alpha","removed":"directory","deactivated":true,"needsRestart":true,"note":"Its browser code stays loaded in tabs that are already open until they reload."} [alpha gone] nodes(beta@1.0.0,gamma@1.0.0) client() oauth()
+  gamma asks for the ports again: = [{"port":4319,"owner":"dispatch","reason":"this one"}]
+  uninstallPreview("beta"): read db.get shared.count db.all secrets = {"id":"beta","name":"BETA","origin":"local","dir":"<root>/config/plugins/beta","removes":"directory","active":true,"hasClient":false,"usedBy":[],"data":{"settings":false,"kvKeys":0,"secrets":["SHARED_KEY"],"sharedSecrets":[],"oauth":[]}}
+  uninstall("beta"): read db.get shared.count db.all secrets rm:beta ssh.removed cleanups.drop read write = {"id":"beta","removed":"directory","deactivated":true,"needsRestart":false} [beta gone] nodes(gamma@1.0.0)
+  noteInstalled("alpha"): read discover = alpha disabled [alpha disabled needsRestart] nodes(gamma@1.0.0,alpha@2.0.0)
   dispose(): = undefined
 
 uninstall: a link
@@ -847,11 +914,12 @@ contributions: what each plugin adds, in whatever state it is
   dispose(): = undefined [beta active warnings]
 
 contributions: sign-ins, capabilities it may do without, and tools
-  load(): read discover:shipped discover = undefined [alpha active warnings] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0) oauth(alpha)
+  load(): read discover:shipped discover = undefined [alpha active warnings] [beta active] [future incompatible "built for another host"] host(loaded) nodes(alpha@1.0.0,beta@1.0.0,future@1.0.0) oauth(alpha)
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance,bus,secrets,oauth,tools,provides) tool:hello timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry import:beta/server/index.js timer:30000 unref clear beta.activate(instance) timer:30000 unref clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined
   oauthView("alpha"): = {"clients":{"mail":{"authorizationUrl":"https://a.example/auth","tokenUrl":"https://a.example/token","clientId":"${secret:ALPHA_KEY}"}},"secretNames":["ALPHA_KEY"]}
   oauthView("beta"): = undefined
+  oauthView("future"): = undefined
   oauthView("nobody"): = undefined
   setEnabled("alpha", false): read write tools.off = alpha disabled [alpha disabled warnings] oauth()
   oauthView("alpha"): = undefined
