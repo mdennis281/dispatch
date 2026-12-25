@@ -16,20 +16,32 @@ import { processEvents } from "./events/processes.js";
 import { projectEvents } from "./events/projects.js";
 import type { Handlers } from "./events/handlers.js";
 
+type Handle = (evt: WsServerEvent) => void;
+
 /**
  * Put together on the first event and not while this file loads. The handlers
  * reach `lib/ws.ts`, which reaches back here, so a domain's table can still be
  * unset at that point, and spreading it then loses every handler in it.
+ *
+ * A `Map`, because a lookup in a plain object also finds what every object has:
+ * an unknown type named `hasOwnProperty` would be called, and throw.
  */
-let handlers: Handlers | undefined;
-const allHandlers = (): Handlers =>
-  (handlers ??= {
-    ...chatEvents,
-    ...attentionEvents,
-    ...projectEvents,
-    ...processEvents,
-    ...appEvents,
-  });
+let handlers: Map<string, Handle> | undefined;
+function handlerFor(type: string): Handle | undefined {
+  if (!handlers) {
+    const all: Handlers = {
+      ...chatEvents,
+      ...attentionEvents,
+      ...projectEvents,
+      ...processEvents,
+      ...appEvents,
+    };
+    // Each is filed under its own event's type, which the compiler cannot follow
+    // through a lookup.
+    handlers = new Map(Object.entries(all) as [string, Handle][]);
+  }
+  return handlers.get(type);
+}
 
 /**
  * The one reducer: apply a server event to the stores, then hand the frame to
@@ -37,9 +49,8 @@ const allHandlers = (): Handlers =>
  * so a listener reads the stores as they are once the event has landed.
  */
 export function applyServerEvent(evt: WsServerEvent): void {
-  // The table is keyed by the event's own type, which the compiler cannot follow
-  // through a lookup. Absent only for a type this build does not know.
-  const handle = allHandlers()[evt.type] as ((evt: WsServerEvent) => void) | undefined;
-  handle?.(evt);
+  const handle = handlerFor(evt.type);
+  // Absent only for a type this build does not know.
+  if (typeof handle === "function") handle(evt);
   publishServerEvent(evt);
 }

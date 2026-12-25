@@ -226,6 +226,12 @@ it("handles each event in one file", () => {
   expect(types.sort()).toEqual(Object.keys(ALL).sort());
 });
 
+// The first is on every object, so a lookup in a plain one finds it, and calling it throws.
+it.each(["hasOwnProperty", "from-the-future"])("ignores an event of the unknown type %s", async (type) => {
+  const { applyServerEvent } = await import("../index.js");
+  expect(() => applyServerEvent({ type } as never)).not.toThrow();
+});
+
 // The handler files and `lib/ws.ts` import each other in a circle. Loaded from the wrong end, a table that is
 // put together too early is missing handlers, with no error to say so.
 it.each(["../events/app.js", "../hydrate.js", "../navigation.js", "../serverEvents.js", "../../lib/ws.js"])(
