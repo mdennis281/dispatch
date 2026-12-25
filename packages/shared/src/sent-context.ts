@@ -17,6 +17,7 @@
  * start writes, on every runtime. Per-SESSION, matching where it actually
  * enters; a resume or a mode switch rebuilds the prompt and discloses again.
  */
+import { mcpSpelling } from "./mcp-spelling.js";
 
 /**
  * `system` row subtype for a turn of input Dispatch sent on its own — a guard
@@ -167,7 +168,7 @@ export function mcpToolCount(server: SentContextMcpServer): number | undefined {
  * Matching the configured name literally filed none of its tools under it.
  */
 export function mcpToolPrefix(serverName: string): string {
-  return `mcp__${serverName.replace(/[^A-Za-z0-9_-]/g, "_")}__`;
+  return `mcp__${mcpSpelling(serverName)}__`;
 }
 
 /**

@@ -4,9 +4,11 @@ import { accessGroups, dropRule, groupState, isServerLocked, patternOver, rulesW
 
 const catalog = { servers: [
   { name: "proxmox", kind: "external", tools: [{ name: "guests" }, { name: "delete" }] },
+  { name: "my.server", kind: "external", tools: [{ name: "list" }, { name: "delete" }] },
   { name: "dispatch-chat", kind: "custom", tools: [{ name: "chat_find" }] },
 ] } as unknown as McpCatalog;
-const groups = accessGroups([catalog], ["docs"], ["mcp__elsewhere__x", "mcp__gone", "Bash", "OddTool", "Ba*", "Bash(rm:*)", "mcp__hidden__x*", "mcp__dispatch-plugin-remote-host__fetch"]);
+// The first is how a permission card saves a tool of `my.server`: no second row.
+const groups = accessGroups([catalog], ["docs"], ["mcp__my_server__delete", "mcp__elsewhere__x", "mcp__gone", "Bash", "OddTool", "Ba*", "Bash(rm:*)", "mcp__hidden__x*", "mcp__dispatch-plugin-remote-host__fetch"]);
 const TOOLS = [...groups.flatMap((g) => g.tools.map((t) => t.name)), "mcp__proxmox__added_later", "mcp__proxmox2__x"];
 const inUse = (a: Access) => TOOLS.filter((t) => isToolAllowed(t, a));
 
@@ -15,6 +17,8 @@ const STARTS: Access[] = [
   { allowedTools: [] }, { allowedTools: ["Read", "mcp__proxmox__guests"] },
   { allowedTools: ["Read", "mcp__proxmox"], disallowedTools: ["mcp__proxmox__delete"] },
   { disallowedTools: ["mcp__proxmox__del*", "Bash(rm:*)", "Wr*"] }, { allowedTools: ["Read", "mcp__docs"], disallowedTools: ["mcp__*"] },
+  { disallowedTools: ["mcp__my_server__delete"] }, { disallowedTools: ["mcp__my_server"] }, { allowedTools: ["mcp__my_server__list"] },
+  { allowedTools: ["mcp__my_server"], disallowedTools: ["mcp__my.server__delete"] },
   { allowedTools: ["Read"], disallowedTools: ["mcp__proxmox"] }, { allowedTools: ["mcp__proxmox", "mcp__proxmox__delete"], disallowedTools: ["mcp__proxmox__*"] },
 ];
 
@@ -28,11 +32,11 @@ describe("switching", () => {
         const want = on && !patternOver(start, { tool }) && !(server && isServerLocked(start, server)) ? [...inUse(start), tool] : on ? inUse(start) : inUse(start).filter((t) => t !== tool);
         expect([start, tool, on, new Set(inUse(next))]).toEqual([start, tool, on, new Set(want)]);
       }
-      for (const on of [true, false]) {
-        const next = setServer(start, "proxmox", on);
-        const others = (a: Access) => inUse(a).filter((t) => !t.startsWith("mcp__proxmox__"));
+      for (const on of [true, false]) for (const server of ["proxmox", "my.server"]) {
+        const next = setServer(start, server, on);
+        const others = (a: Access) => inUse(a).filter((t) => !t.startsWith(`mcp__${server}__`));
         expect(others(next)).toEqual(others(start));
-        expect(isToolAllowed("mcp__proxmox__added_later", next)).toBe(on && !patternOver(start, { server: "proxmox" }));
+        expect(isToolAllowed(`mcp__${server}__added_later`, next)).toBe(on && !patternOver(start, { server }));
         // Whatever is switched, what no switch stands for is still there.
         expect(rulesWithoutSwitch(next)).toEqual(rulesWithoutSwitch(start));
       }
@@ -52,7 +56,8 @@ describe("switching", () => {
 
 it("has a row for everything on a list, whether or not its server is here", () => {
   const titles = (kind: string) => groups.filter((g) => g.kind === kind).map((g) => g.title);
-  expect(titles("mcp")).toEqual(["docs", "elsewhere", "gone", "proxmox"]);
+  expect(titles("mcp")).toEqual(["docs", "elsewhere", "gone", "my.server", "proxmox"]);
+  expect(groups.find((g) => g.server === "my.server")!.tools.map((t) => t.name)).toEqual(["mcp__my.server__list", "mcp__my.server__delete"]);
   expect(titles("plugin")).toEqual(["remote-host (plugin)"]);
   expect(groups[0]!.tools.map((t) => t.name)).toContain("OddTool");
   expect(groups.flatMap((g) => g.tools).filter((t) => t.name === "Bash" || t.name.includes("*"))).toHaveLength(1);

@@ -232,6 +232,9 @@ describe("a mode's tool policy", () => {
 
   it("knows which MCP servers a chat has any use for", () => {
     expect(isServerAllowed("pve", {})).toBe(true);
+    expect(isServerAllowed("my.pve", { disallowedTools: ["mcp__my.pve"] })).toBe(false);
+    expect(isServerAllowed("my.pve", { allowedTools: ["mcp__my.pve__guests"] })).toBe(true);
+    expect(isServerAllowed("my.pve", { allowedTools: ["mcp__my.pve"] })).toBe(true);
     expect(isServerAllowed("pve", { disallowedTools: ["mcp__pve"] })).toBe(false);
     expect(isServerAllowed("pve", { disallowedTools: ["mcp__pve__delete"] })).toBe(true);
     expect(isServerAllowed("pve", { disallowedTools: ["mcp__*"] })).toBe(false);

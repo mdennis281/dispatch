@@ -1,7 +1,7 @@
 /** The tools a person can pick from, and how a list of them reads. Pure. */
 import {
   autoAllowEntryMatches, BUILTIN_TOOLS, describeToolEntry, MANAGER_CATEGORIES, managerServerName, managerToolQualifiedName,
-  managerToolsInCategory, parseMcpToolName, wholeServerEntry, type McpCatalog,
+  managerToolsInCategory, mcpSpelling, parseMcpToolName, wholeServerEntry, type McpCatalog,
 } from "@dispatch/shared";
 
 export interface ToolOption {
@@ -33,9 +33,9 @@ export function toolOptions(catalog: McpCatalog | undefined, known: readonly str
   }
   const plugins = new Set(pluginTools.flatMap((t) => parseMcpToolName(t)?.server ?? []));
   for (const name of plugins) server(name, pluginTools.filter((t) => parseMcpToolName(t)?.server === name));
-  const seen = new Set(out.map((o) => o.entry));
+  const seen = new Set(out.map((o) => mcpSpelling(o.entry)));
   for (const entry of new Set(known)) {
-    if (seen.has(entry) || entry.includes("*") || (!patterns && wholeServerEntry(entry))) continue;
+    if (seen.has(mcpSpelling(entry)) || entry.includes("*") || (!patterns && wholeServerEntry(entry))) continue;
     out.push(option(entry));
   }
   return out;

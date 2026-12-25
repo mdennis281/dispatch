@@ -73,6 +73,7 @@ export * from "./secrets.js";
 export * from "./ssh-keys.js";
 export * from "./issues.js";
 export * from "./authoring.js";
+export * from "./mcp-spelling.js";
 export * from "./global-chat.js";
 export * from "./auto-allow.js";
 export * from "./builtin-modes.js";

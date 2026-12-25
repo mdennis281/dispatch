@@ -33,6 +33,7 @@
  * Dispatch's modes use for the opposite one collided, which is why this field
  * is called something else.
  */
+import { mcpSpelling } from "./mcp-spelling.js";
 
 /**
  * Prompt-free out of the box: Dispatch's own tools that only READ, plus the
@@ -135,10 +136,11 @@ export const PLAN_MODE_WRITE_TOOLS: readonly string[] = [
 export function autoAllowEntryMatches(entry: string, tool: string): boolean {
   const rule = entry.trim();
   if (!rule) return false;
-  if (rule === tool) return true;
-  if (rule.endsWith("*")) return tool.startsWith(rule.slice(0, -1));
+  const [wanted, called] = tool.startsWith("mcp__") ? [mcpSpelling(rule), mcpSpelling(tool)] : [rule, tool];
+  if (wanted === called) return true;
+  if (wanted.endsWith("*")) return called.startsWith(wanted.slice(0, -1));
   if (rule.startsWith("mcp__") && !rule.slice("mcp__".length).includes("__")) {
-    return tool.startsWith(`${rule}__`);
+    return called.startsWith(`${wanted}__`);
   }
   return false;
 }

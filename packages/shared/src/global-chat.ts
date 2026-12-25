@@ -32,6 +32,7 @@
  */
 import type { ModeConfig, Project } from "./domain.js";
 import type { PostureLayers, PostureProject } from "./chat-posture.js";
+import { mcpSpelling } from "./mcp-spelling.js";
 
 /* ----------------------------------------------------------- the pseudo-project */
 
@@ -355,12 +356,15 @@ export function wholeServerEntry(entry: string): string | null {
   return server && !server.includes("__") && !server.includes("*") ? server : null;
 }
 
-const covers = (list: readonly string[], tool: string): boolean =>
-  list.some((entry) => {
+const covers = (list: readonly string[], tool: string): boolean => {
+  const called = mcpSpelling(tool);
+  return list.some((entry) => {
     if (entry === tool) return true;
     const server = wholeServerEntry(entry);
-    return server !== null && tool.startsWith(`mcp__${server}__`);
+    if (server !== null) return called.startsWith(mcpSpelling(`mcp__${server}__`));
+    return entry.startsWith("mcp__") && mcpSpelling(entry) === called;
   });
+};
 
 /**
  * A blocked-list entry with a `*` that isn't one whole server: `mcp__*`,
@@ -379,7 +383,8 @@ const matchesPattern = (pattern: string, tool: string): boolean =>
 
 /** Is `tool` denied by this list: by name, with its whole MCP server, or by a pattern? */
 export function isToolDenied(tool: string, disallowed: readonly string[] | undefined): boolean {
-  return !!disallowed && (covers(disallowed, tool) || disallowed.some((e) => isBlockPattern(e) && matchesPattern(e, tool)));
+  const matches = (e: string) => matchesPattern(e, tool) || (tool.startsWith("mcp__") && matchesPattern(mcpSpelling(e), mcpSpelling(tool)));
+  return !!disallowed && (covers(disallowed, tool) || disallowed.some((e) => isBlockPattern(e) && matches(e)));
 }
 
 /**
@@ -444,7 +449,11 @@ export function isServerAllowed(
 ): boolean {
   // A tool no server has: blocked only by something that blocks whatever it adds.
   if (isToolDenied(`mcp__${server}__\0`, policy.disallowedTools)) return false;
-  return policy.allowedTools?.some((e) => wholeServerEntry(e) === server || e.startsWith(`mcp__${server}__`)) ?? true;
+  const prefix = mcpSpelling(`mcp__${server}__`);
+  return policy.allowedTools?.some((e) => {
+    const whole = wholeServerEntry(e);
+    return mcpSpelling(whole === null ? e : `mcp__${whole}__`).startsWith(prefix);
+  }) ?? true;
 }
 
 /** {@link toolGateRule} as a yes/no: may the mode's chats call this tool at all? */

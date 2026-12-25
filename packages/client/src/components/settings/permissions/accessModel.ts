@@ -6,7 +6,7 @@
  * switched ends up as asked, and nothing else moves.
  */
 import {
-  BUILTIN_GROUP, BUILTIN_TOOLS, describeToolEntry, HELPER_GROUP, HELPER_TOOLS, isBlockPattern, isToolAllowed, isToolDenied, MANAGER_CATEGORIES,
+  BUILTIN_GROUP, BUILTIN_TOOLS, describeToolEntry, HELPER_GROUP, HELPER_TOOLS, isBlockPattern, isToolAllowed, isToolDenied, MANAGER_CATEGORIES, mcpSpelling,
   managerServerName, managerToolQualifiedName, managerToolsInCategory, onlyListEntryFault, partialRuleTool, PLUGIN_TOOL_SERVER_PREFIX,
   toolServerLabel, wholeServerEntry,
   type McpCatalog, type ModeConfig,
@@ -34,10 +34,14 @@ const DISPATCH = new Set(MANAGER_CATEGORIES.map(managerServerName));
  * still has a row to switch it back with.
  */
 export function accessGroups(catalogs: readonly McpCatalog[], servers: readonly string[], known: readonly string[]): AccessGroup[] {
-  const mcp = new Map<string, Set<string>>();
+  // By Claude's spelling, which is what a permission card saves: `my.server` and
+  // `my_server` are one row, under whichever name came first (the configured one).
+  const found = new Map<string, { server: string; tools: Map<string, string> }>();
   const add = (server: string, tool?: string) => {
-    if (!mcp.has(server)) mcp.set(server, new Set());
-    if (tool) mcp.get(server)!.add(tool);
+    const key = mcpSpelling(server);
+    if (!found.has(key)) found.set(key, { server, tools: new Map() });
+    const { tools } = found.get(key)!;
+    if (tool && !tools.has(mcpSpelling(tool))) tools.set(mcpSpelling(tool), tool);
   };
   servers.forEach((s) => add(s));
   for (const c of catalogs) for (const s of c.servers) {
@@ -53,6 +57,7 @@ export function accessGroups(catalogs: readonly McpCatalog[], servers: readonly 
     else if (serverOf(entry)) add(serverOf(entry)!, entry);
     else loose.add(entry);
   }
+  const mcp = new Map([...found.values()].map((f) => [f.server, [...f.tools.values()]]));
   const named = (names: Iterable<string>) => [...names].map((name) => ({ name, label: describeToolEntry(name).label }));
   const served = (kind: "mcp" | "plugin") =>
     [...mcp].filter(([s]) => !DISPATCH.has(s) && s.startsWith(PLUGIN_TOOL_SERVER_PREFIX) === (kind === "plugin")).sort(([a], [b]) => a.localeCompare(b))
@@ -71,7 +76,10 @@ export function accessGroups(catalogs: readonly McpCatalog[], servers: readonly 
   ];
 }
 
-const names = (entry: string, server: string) => wholeServerEntry(entry) === server;
+const same = (a: string, b: string) => a === b || (a.startsWith("mcp__") && mcpSpelling(a) === mcpSpelling(b));
+const isServer = (name: string | null, server: string) => name !== null && mcpSpelling(name) === mcpSpelling(server);
+const names = (entry: string, server: string) => isServer(wholeServerEntry(entry), server);
+const inServer = (tool: string, server: string) => isServer(serverOf(tool), server);
 const without = (list: readonly string[] | undefined, drop: (e: string) => boolean) => (list ?? []).filter((e) => !drop(e));
 /** An empty blocked list says nothing. An empty "only these" list says "no tools", and has to stay. */
 const patch = (allowed: string[] | undefined, blocked: string[]): Access => ({
@@ -116,18 +124,18 @@ export const dropRule = (a: Access, rule: Rule): Access =>
 export const isServerLocked = (a: Access, server: string) => !a.allowedTools && (a.disallowedTools ?? []).some((e) => names(e, server));
 
 export function setTool(a: Access, tool: string, on: boolean): Access {
-  const blocked = without(a.disallowedTools, (e) => e === tool);
+  const blocked = without(a.disallowedTools, (e) => same(e, tool));
   const server = serverOf(tool);
   if (on && server && a.allowedTools && blocked.some((e) => names(e, server))) {
     // The block goes, and with it whatever it was holding back.
-    const others = without(a.allowedTools, (e) => names(e, server) || serverOf(e) === server);
+    const others = without(a.allowedTools, (e) => names(e, server) || inServer(e, server));
     return patch([...others, tool], without(blocked, (e) => names(e, server)));
   }
   if (on) {
     const next = patch(a.allowedTools, blocked);
     return isToolAllowed(tool, next) || !a.allowedTools ? next : patch([...a.allowedTools, tool], blocked);
   }
-  const allowed = a.allowedTools && without(a.allowedTools, (e) => e === tool);
+  const allowed = a.allowedTools && without(a.allowedTools, (e) => same(e, tool));
   // Still on through its server, or simply not blocked yet.
   return isToolAllowed(tool, patch(allowed, blocked)) ? patch(allowed, [...blocked, tool]) : patch(allowed, blocked);
 }
@@ -137,7 +145,7 @@ export function setServer(a: Access, server: string, on: boolean): Access {
   const blocked = without(a.disallowedTools, (e) => names(e, server));
   const entry = `mcp__${server}`;
   if (!a.allowedTools) return patch(undefined, on ? blocked : [...blocked, entry]);
-  const allowed = without(a.allowedTools, (e) => names(e, server) || e.startsWith(`${entry}__`));
+  const allowed = without(a.allowedTools, (e) => names(e, server) || inServer(e, server));
   return patch(on ? [...allowed, entry] : allowed, blocked);
 }
 
