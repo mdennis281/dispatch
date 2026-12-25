@@ -463,8 +463,9 @@ function prOwnersOf(chats: Chat[], prsByKey: Record<string, PrRosterRow>): Map<s
  * below is for rather than an assertion.
  *
  * Raising it takes one more entry in `ROW_INDENT` / `RAIL_INSET` /
- * `DISCLOSURE_INSET` in `Sidebar.tsx` — Tailwind scans for literal class names,
- * so the geometry cannot be computed from this number.
+ * `DISCLOSURE_INSET` in `sidebar/nesting.ts`, and in the two tables of
+ * `HomeChats.tsx`, which draws the same tree — Tailwind scans for literal class
+ * names, so the geometry cannot be computed from this number.
  */
 export const MAX_CHAT_NEST_DEPTH = 2;
 

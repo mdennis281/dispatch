@@ -300,7 +300,7 @@ interface RowContext {
 /**
  * Indent per depth, as LITERALS — Tailwind scans source for literal class
  * candidates, so a `pl-${n}` template compiles to no CSS and the failure mode is
- * a tree with no nesting at all. Same reason `Sidebar.tsx` writes its own three
+ * a tree with no nesting at all. Same reason `sidebar/nesting.ts` writes its three
  * tables longhand, and these are deliberately separate from those: this page is
  * wider than the rail and its rows are not the rail's rows.
  *
