@@ -45,7 +45,7 @@ import type {
   HarnessSession,
   HarnessSessionSpec,
 } from "@dispatch/shared";
-import { HarnessEventQueue } from "@dispatch/shared";
+import { HarnessEventQueue, runtimeDeath } from "@dispatch/shared";
 import { catchToolGuard, compactCommand, runtimeToolRule } from "@dispatch/shared";
 import { claudeCompactWindow } from "./compact.js";
 import { ClaudeStreamDecoder, QUESTION_TOOL } from "./stream.js";
@@ -446,9 +446,9 @@ export class ClaudeSession implements HarnessSession {
 
   /** The runtime died — see `HarnessSession.events` for why that is not a turn-end. */
   private fail(err: unknown): void {
-    this.fatal = new Error(
-      withStderrTail(err instanceof Error ? err.message : String(err), this.lastStderrTail),
-    );
+    const words = withStderrTail(err instanceof Error ? err.message : String(err), this.lastStderrTail);
+    // The CLI's answer to `resume` for a session it has no transcript of.
+    this.fatal = runtimeDeath(words, /No conversation found with session ID/);
     this.end();
   }
 

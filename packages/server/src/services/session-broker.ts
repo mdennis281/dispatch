@@ -157,7 +157,7 @@ import {
   SELF_GATED_TOOLS,
 } from "./broker/cards.js";
 import { CardRequests } from "./broker/card-requests.js";
-import { beginOpening, dropOutbox, stopStart } from "./broker/cold-start.js";
+import { beginOpening, dropOutbox, noteEvent, noteSent, runtimeEnded, stopStart, type StopStartDeps } from "./broker/cold-start.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
@@ -870,13 +870,7 @@ export class SessionBroker {
   async interrupt(chatId: string): Promise<boolean> {
     const session = this.sessions.get(chatId);
     if (!session?.turnOpen) return false;
-    if (!session.harnessSession || session.opening) {
-      return session.started && stopStart(session, {
-        bus: this.bus, cards: this.cards, slots: this.slots, usage: this.usage, genId: this.genId, now: this.now,
-        emit: (row) => this.emit(session, row), patchChat: (patch) => this.patchChat(chatId, patch),
-        onTurnEnd: () => this.onTurnEnd(session, { stopped: true }), parkForPause: () => this.parkForPause(session),
-      });
-    }
+    if (!session.harnessSession || session.opening) return session.started && stopStart(session, this.coldStart(session));
     // A late Codex guard and the Composer's Stop button both end as
     // `subtype: "interrupted"`. Remember the user's intent before awaiting the
     // provider so a queued guard event cannot turn Stop into an automatic resume.
@@ -1591,7 +1585,7 @@ export class SessionBroker {
     // screen down, for the same reason.
     session.resumeSessionId = session.sessionId;
     session.startToken = undefined;
-    dropOutbox(session, { usage: this.usage, patchChat: (patch) => this.patchChat(chatId, patch) });
+    dropOutbox(session, this.coldStart(session));
     // Already terminal — nothing to tear down. Never re-run onDone (that would
     // emit a duplicate "Session ended" attention item, e.g. from dispose()).
     if ((session.status === "done" || session.status === "error") && !session.started) {
@@ -2408,7 +2402,7 @@ export class SessionBroker {
           effort: session.effort,
         });
       }
-      session.opening?.sent.push(...session.outbox);
+      noteSent(session);
       session.outbox = [];
     }
   }
@@ -2500,7 +2494,7 @@ export class SessionBroker {
     // Delivering it whenever the provider happens to return — maybe tomorrow,
     // into a conversation that has moved on — would be a turn nobody asked for
     // at that moment. Its row stays in the transcript beside the notice.
-    dropOutbox(session, { usage: this.usage, patchChat: (patch) => this.patchChat(session.chatId, patch) });
+    dropOutbox(session, this.coldStart(session));
     this.onError(session, new ProviderUnavailableError(unavailable));
   }
 
@@ -2952,7 +2946,7 @@ export class SessionBroker {
 
   /** Neutral provider events → Dispatch's persisted transcript and live wire. */
   private async handleHarnessEvent(session: LiveSession, event: HarnessEvent): Promise<void> {
-    if (event.type !== "usage") session.opening = undefined; // Goose reports usage while it reloads a conversation.
+    noteEvent(session, event);
     const base = {
       id: this.genId(),
       chatId: session.chatId,
@@ -3678,18 +3672,25 @@ export class SessionBroker {
     });
   }
 
+  /** What `broker/cold-start.ts` needs of the broker. */
+  private coldStart(session: LiveSession): StopStartDeps {
+    return {
+      bus: this.bus, cards: this.cards, slots: this.slots, usage: this.usage, genId: this.genId, now: this.now,
+      emit: (row) => this.emit(session, row), patchChat: (patch) => this.patchChat(session.chatId, patch),
+      onTurnEnd: () => this.onTurnEnd(session, { stopped: true }), parkForPause: () => this.parkForPause(session),
+    };
+  }
+
   private onDone(session: LiveSession): void {
     // Idempotent: a session that already settled must not emit a second "done".
     if (!session.started && !session.harnessSession && !session.stopping) return;
     log.info("session ended", { chatId: session.chatId, ...(session.stopping ? { stopped: true } : {}) });
     session.started = false;
-    session.harnessSession = undefined;
+    runtimeEnded(session, this.coldStart(session));
     session.toolTurn.clear();
     session.guardRecoveries.length = 0;
     session.explicitInterruptPending = false;
     session.turnOpen = false;
-    // The runtime is gone, so the catalogue it owed a refresh on is gone too.
-    session.pendingPolicyRestart = false;
     session.managerGrant?.revoke();
     session.managerGrant = undefined;
     session.stopping = false;
@@ -3725,13 +3726,11 @@ export class SessionBroker {
     if (session.stopping) log.debug("session ended with an error while stopping", { chatId: session.chatId, err });
     else log.error("session error", { chatId: session.chatId, err });
     session.started = false;
-    session.harnessSession = undefined;
+    runtimeEnded(session, this.coldStart(session), err);
     session.toolTurn.clear();
     session.guardRecoveries.length = 0;
     session.explicitInterruptPending = false;
     session.turnOpen = false;
-    // The runtime is gone, so the catalogue it owed a refresh on is gone too.
-    session.pendingPolicyRestart = false;
     session.managerGrant?.revoke();
     session.managerGrant = undefined;
     // A crash after a completed turn leaves a live "Turn complete" item; clear it.

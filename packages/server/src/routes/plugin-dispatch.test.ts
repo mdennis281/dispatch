@@ -10,7 +10,6 @@ import { join } from "node:path";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
-import { QuietRegistry } from "../harness/registry.testkit.js";
 import { captureLogs } from "../log.js";
 import { Store } from "../store/index.js";
 import { removeTemp } from "../temp.testkit.js";
@@ -47,7 +46,7 @@ beforeAll(async () => {
   await plugin("needy", `${here}dependencies:\n  absent:\n    uses: [machines@1]\n`, ROUTES);
   await plugin("routeless", here);
   const store = new Store(join(dir, "data"), join(dir, "config"));
-  app = await buildApp({ store, bus: new EventBus(), serviceOverrides: { harnesses: new QuietRegistry() }, config: {
+  app = await buildApp({ store, bus: new EventBus(), config: {
     port: 0, host: "127.0.0.1", dataDir: join(dir, "data"), configDir: join(dir, "config"),
     maxActiveSessions: 1, idleSessionMinutes: 30,
   } });

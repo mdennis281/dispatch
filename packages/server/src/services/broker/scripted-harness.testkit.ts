@@ -22,6 +22,7 @@ export class ScriptedSession implements HarnessSession {
   private queue: HarnessEvent[] = [];
   private wake?: () => void;
   private ended = false;
+  private death?: Error;
   readonly sent: HarnessInput[] = [];
   contextUsage?: HarnessSession["contextUsage"];
   updateMcpServers?: HarnessSession["updateMcpServers"];
@@ -34,6 +35,7 @@ export class ScriptedSession implements HarnessSession {
             await new Promise<void>((resolve) => (this.wake = resolve));
           }
           const value = this.queue.shift();
+          if (!value && this.death) throw this.death;
           return value ? { value, done: false } : { value: undefined as never, done: true };
         },
       }),
@@ -43,6 +45,11 @@ export class ScriptedSession implements HarnessSession {
     this.queue.push(...events);
     this.wake?.();
     this.wake = undefined;
+  }
+  /** The runtime dies: with an error once everything emitted has been read, or without a word. */
+  die(err?: Error): void {
+    this.death = err;
+    void this.dispose();
   }
   send(input: HarnessInput): void {
     this.sent.push(input);
