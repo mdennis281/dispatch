@@ -88,15 +88,19 @@ jobs:
             | head -n 40 || true)"
 
           # A runner that is stopped mid-job leaves its step `cancelled`, not
-          # `failure`, so `--log-failed` returns nothing and the report used to
-          # blame the last merge for it (#743: an OS upgrade restarted the
-          # runner service). Only the raw job log says so. Asked only when no
-          # real failure was found, because a test that failed first is still
-          # the thing to fix. The log goes through a variable, not a pipe:
-          # `grep -q` exits on its first match, and `pipefail` would turn the
-          # SIGPIPE that gives `gh` into "not found".
+          # `failure`, and the report used to blame the last merge for it (#743:
+          # an OS upgrade restarted the runner service). `--log-failed` cannot
+          # be trusted to show it: depending on the shape of the log archive it
+          # returns either nothing or the whole job log, so ask the raw job log.
+          # The shutdown's own lines are not a real failure, but anything else
+          # in the excerpt is, and a test that failed first is still the thing
+          # to fix. The log goes through a variable, not a pipe: `grep -q` exits
+          # on its first match, and `pipefail` would turn the SIGPIPE that gives
+          # `gh` into "not found".
           runner_died=""
-          if [ -z "$excerpt" ]; then
+          real="$(grep -vE '^##\[error\](The runner has received a shutdown signal|The operation was canceled)' \
+            <<<"$excerpt" || true)"
+          if [ -z "$real" ]; then
             job_ids="$(gh run view "$RUN_ID" --json jobs \
               --jq '.jobs[] | select(.conclusion == "failure") | .databaseId' \
               2>/dev/null || true)"
