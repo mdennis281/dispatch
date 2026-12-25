@@ -2,9 +2,9 @@
  * The server log over HTTP, for Settings → Server log. Owner only on the
  * server (routes/logs.ts); everyone else gets a 403 the section explains.
  *
- * Its own module rather than another group in `api.ts`, which is past the
- * file-size ratchet: same `request`, so the same session and the same
- * `ApiError`.
+ * Its own object rather than a group in `lib/api`: it was written while that
+ * was one file past the size ratchet. Same `request`, so the same session and
+ * the same `ApiError`.
  */
 import type { LogFileInfo, LogLevelState, LogLevelUpdate, LogPage, LogTail } from "@dispatch/shared";
 import { request } from "./api.js";
