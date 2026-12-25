@@ -7,7 +7,6 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { DEFAULT_AUTO_ALLOW_TOOLS, pluginToolQualifiedName, type ModeCatalogEntry } from "@dispatch/shared";
 import { api } from "../lib/api.js";
-import { modesApi } from "../lib/modesApi.js";
 import { dismissLeftDrawer, useLayout } from "./layout.js";
 import { useProjects } from "./projects.js";
 import { openAppSettings, useView } from "./view.js";
@@ -69,7 +68,7 @@ export const usePermissions = create<PermissionsStore>((set) => ({
     set({ loading: true });
     reading = inTurn(async () => {
       try {
-        const [modes, settings, plugins] = await Promise.all([modesApi.catalog(), api.settings.get(), api.plugins.list()]);
+        const [modes, settings, plugins] = await Promise.all([api.modes.catalog(), api.settings.get(), api.plugins.list()]);
         const pluginTools = plugins.flatMap((p) => (p.tools ?? []).map((t) => pluginToolQualifiedName(p.id, t)));
         set({ modes, appTools: settings.autoAllowTools, defaultModeId: settings.defaultModeId, pluginTools, error: null });
       } catch (e) {
@@ -108,7 +107,7 @@ export function usePermissionsData(): PermissionsStore {
 /** After a mode is written: this page's list, and the one every mode picker reads. */
 export const reloadModes = (): Promise<void> =>
   inTurn(async () => {
-    const [modes, forPickers] = await Promise.all([modesApi.catalog(), api.modes.list()]);
+    const [modes, forPickers] = await Promise.all([api.modes.catalog(), api.modes.list()]);
     usePermissions.setState({ modes });
     useProjects.setState({ modes: forPickers });
   });

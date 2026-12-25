@@ -23,7 +23,7 @@ import { Switch } from "../../ui/Switch.js";
 import { InlineError, TextInput } from "../../sidebar/Modal.js";
 import { useAuth } from "../../../stores/auth.js";
 import { useLogFocus } from "../../../stores/logFocus.js";
-import { logsApi, type LogQuery } from "../../../lib/logsApi.js";
+import { api, type LogQuery } from "../../../lib/api.js";
 import {
   DEFAULT_FILTERS,
   LEVEL_TONE,
@@ -88,7 +88,7 @@ function LevelPanel() {
   const [now, setNow] = useState(() => Date.now());
 
   const load = useCallback(() => {
-    logsApi.level().then(
+    api.logs.level().then(
       (s) => {
         setState(s);
         setNow(Date.now());
@@ -113,7 +113,7 @@ function LevelPanel() {
     setBusy(true);
     setError(null);
     try {
-      setState(await logsApi.setLevel(body));
+      setState(await api.logs.setLevel(body));
       setNow(Date.now());
     } catch (e) {
       setError(message(e));
@@ -233,7 +233,7 @@ function LogViewer() {
   useEffect(() => {
     const ac = new AbortController();
     setLoading(true);
-    logsApi.page(query, ac.signal).then(
+    api.logs.page(query, ac.signal).then(
       (page) => {
         if (ac.signal.aborted) return;
         setRows(rowsFromPage(page.records, nextId));
@@ -265,7 +265,7 @@ function LogViewer() {
       if (inflight || !at || document.visibilityState !== "visible") return;
       inflight = true;
       try {
-        const tail = await logsApi.tail(at, queryRef.current, ac.signal);
+        const tail = await api.logs.tail(at, queryRef.current, ac.signal);
         if (ac.signal.aborted) return;
         cursorRef.current = tail.cursor;
         if (tail.records.length) setRows((r) => mergeTail(r, tail.records, nextId));
@@ -430,7 +430,7 @@ export function LogRowView({ record, now = new Date() }: { record: LogRecord; no
 function LogFiles({ dataDir }: { dataDir?: string }) {
   const [files, setFiles] = useState<LogFileInfo[] | null>(null);
   useEffect(() => {
-    logsApi.files().then(setFiles, () => setFiles(null));
+    api.logs.files().then(setFiles, () => setFiles(null));
   }, []);
   if (!dataDir) return null;
   return (

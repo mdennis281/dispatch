@@ -4,7 +4,9 @@ import type {
   Chat,
   AgentConfig,
   AgentConfigInput,
+  ModeCatalogEntry,
   ModeConfig,
+  ModeEdit,
   ModelOption,
   HarnessKind,
   Effort,
@@ -23,7 +25,7 @@ import {
   ModelOptionSchema,
   PersonaSchema,
 } from "@dispatch/shared";
-import { get, post, put, del, route } from "./http.js";
+import { get, post, put, del, qs, route } from "./http.js";
 
 export interface HarnessInfo {
   kind: HarnessKind;
@@ -68,10 +70,18 @@ export const agents = {
 
 export const modes = {
   list: () => get<ModeConfig[]>("/api/modes", ModeConfigSchema.array()),
-  create: (body: Partial<ModeConfig>) => post<ModeConfig>("/api/modes", body, ModeConfigSchema),
-  update: (id: string, body: Partial<ModeConfig>) =>
-    put<ModeConfig>(route`/api/modes/${id}`, body, ModeConfigSchema),
-  remove: (id: string) => del<void>(`/api/modes/${id}`),
+  /** Every definition of every mode and where it lives, for Settings → Permissions. `list` merges them. */
+  catalog: () => get<ModeCatalogEntry[]>("/api/mode-catalog"),
+  create: (mode: Omit<ModeConfig, "id" | "scope">) =>
+    post<ModeConfig>("/api/modes", { ...mode, scope: mode.projectId ? "project" : "global" }, ModeConfigSchema),
+  /**
+   * Takes a patch and not a mode: an absent field is unchanged and `null` clears
+   * it, so a caller can't empty a list by not knowing about it.
+   */
+  update: (id: string, edit: ModeEdit, projectId?: string) =>
+    put<ModeConfig>(route`/api/modes/${encodeURIComponent(id)}${qs({ project: projectId })}`, edit, ModeConfigSchema),
+  remove: (id: string, projectId?: string) =>
+    del<void>(`/api/modes/${encodeURIComponent(id)}${qs({ project: projectId })}`),
 };
 
 /* a provider's session models (live from its runtime, or its static seed) */
