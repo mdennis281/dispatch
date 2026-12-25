@@ -21,7 +21,9 @@ function saved(patch: Partial<Chat>): string[] {
   return [`save ${keys.map((k) => `${k}=${shown(patch[k])}`).join(" ")}`];
 }
 
-function published(event: WsServerEvent): string[] {
+function published(event: WsServerEvent, rows: boolean): string[] {
+  if (rows && event.type === "chat-message") return [`row ${event.message.kind}`];
+  if (rows && event.type === "attention-resolve") return ["attention resolved"];
   switch (event.type) {
     case "chat-status": return [`status ${event.status}`];
     case "chat-update": return ["chat-update"];
@@ -39,8 +41,11 @@ export interface Trace {
   settled(): Promise<void>;
 }
 
-/** Call `vi.restoreAllMocks()` afterwards: the runtime's methods are watched on their class. */
-export function traceOf(t: ScriptedBroker): Trace {
+/**
+ * Call `vi.restoreAllMocks()` afterwards: the runtime's methods are watched on their class. `rows` adds the transcript
+ * rows and the attention items taken back, for code that waits for its own row before it goes on.
+ */
+export function traceOf(t: ScriptedBroker, { rows = false } = {}): Trace {
   let steps: string[] = [];
   let busy = 0;
   // Every store call is counted, so "settled" is a fact about the store and not a guess at how long a disk takes.
@@ -66,7 +71,7 @@ export function traceOf(t: ScriptedBroker): Trace {
       return real.apply(this, args);
     } as never);
   }
-  t.bus.subscribe((event) => steps.push(...published(event)));
+  t.bus.subscribe((event) => steps.push(...published(event, rows)));
   const settled = async (): Promise<void> => {
     for (let quiet = 0; quiet < 10; ) {
       await new Promise((r) => setImmediate(r));
