@@ -7,9 +7,10 @@ import type {
   TerminalBeforeRunResult,
   TerminalPortForward,
 } from "@dispatch/shared";
+import { TERMINAL_BACKEND_ID_PATTERN, defaultForwardRemoteUrl } from "@dispatch/shared";
 import type { PluginContext } from "../../index.js";
 import type { TestContext } from "../context.js";
-import { testMcpProcess, testRemoteUrl } from "../terminals.js";
+import { testMcpProcess } from "../terminals.js";
 import { fakeTerminalRuns } from "./terminal-runs.js";
 
 /** What the plugin registers and publishes, with the host's refusals. */
@@ -22,9 +23,8 @@ function fakeBackends(id: string) {
   const api: NonNullable<PluginContext["terminals"]> = {
     // The host's refusals, so a plugin's test sees them before a real host does.
     registerBackend: (backend) => {
-      // Mirrors TERMINAL_BACKEND_ID_PATTERN (the SDK takes no values from
-      // shared): a bare name, or one qualified by this plugin's own id.
-      if (!/^(?:[a-z0-9][a-z0-9-]{0,39}\/)?[a-z0-9][a-z0-9-]{0,47}$/.test(backend.id) || backend.id === "local") {
+      // A bare name, or one qualified by this plugin's own id.
+      if (!TERMINAL_BACKEND_ID_PATTERN.test(backend.id) || backend.id === "local") {
         throw new Error(`terminal backend id "${backend.id}" is invalid or reserved`);
       }
       const slash = backend.id.indexOf("/");
@@ -49,12 +49,11 @@ function fakeBackends(id: string) {
         throw new Error("publishPort: remoteUrl must be an http(s) URL");
       }
       // As the host fills it: the forwarded url with host → localhost and
-      // port → the remote one. Duplicated, because the SDK takes no values
-      // from shared (`defaultForwardRemoteUrl` there).
+      // port → the remote one.
       const forward: TerminalPortForward = {
         ...port,
         backend: backendId,
-        remoteUrl: port.remoteUrl ?? testRemoteUrl(port.url, port.remotePort),
+        remoteUrl: port.remoteUrl ?? defaultForwardRemoteUrl(port.url, port.remotePort),
       };
       const at = terminalPorts.findIndex((p) => p.chatId === port.chatId && p.remotePort === port.remotePort);
       if (at >= 0) terminalPorts.splice(at, 1, forward);
