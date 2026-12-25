@@ -30,7 +30,7 @@ import { useModels } from "./models.js";
 import { useSettings } from "./settings.js";
 import { useHarnesses } from "./harnesses.js";
 import { loadExemptions, restorePendingPermissions } from "./liveSession.js";
-import { loadProjectPanels } from "./projectLoads.js";
+import { ensureProjectPanels, forgetLoadedPanels } from "./projectLoads.js";
 import { ensureChatMessages, forgetLoadedTranscripts } from "./transcriptLoads.js";
 
 /** The pending retry of a failed snapshot, if any. */
@@ -164,6 +164,7 @@ export async function hydrateFromServer(): Promise<boolean> {
   // unloaded — but DON'T drop the windows themselves (see below); the resident
   // rows are what `setForChat` splices the fresh snapshot into.
   forgetLoadedTranscripts();
+  forgetLoadedPanels();
   useProjects.getState().hydrate({ projects, agents, modes });
   // Best-effort: refresh the composer's model picker from the server, which
   // reads the live list off the Claude Code runtime. Kept out of the gating
@@ -281,7 +282,7 @@ export async function hydrateFromServer(): Promise<boolean> {
   if (firstHydrate) openPicker();
 
   const activeProject = useProjects.getState().activeProjectId;
-  if (activeProject) void loadProjectPanels(activeProject);
+  if (activeProject) void ensureProjectPanels(activeProject);
   const activeChat = useChats.getState().activeChatId;
   if (activeChat) void ensureChatMessages(activeChat);
   // …and re-read whether that chat is running with a guard lifted. The store

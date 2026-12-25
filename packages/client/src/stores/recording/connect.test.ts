@@ -2,9 +2,9 @@
  * What the app does each time the socket opens, and when that goes wrong.
  * How to read and rewrite the recordings: ./rig.testkit.ts.
  */
-import { it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { c1, c2, p1, prRecord, settingsHidingDone, settingsWithoutProvider, takeover } from "./fixtures.testkit.js";
-import { expectRecording, FIRST_CONNECT, type Scenario } from "./rig.testkit.js";
+import { App, expectRecording, FIRST_CONNECT, type Scenario } from "./rig.testkit.js";
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -17,6 +17,13 @@ const connects = (scenarios: Omit<Scenario, "once" | "unlike">[]): Scenario[] =>
 
 it("the first connect, with each of its requests failing and late", () =>
   expectRecording("connect", [FIRST_CONNECT]));
+
+// The connect and the subscription to the open project both load the panels, and each read of them starts git and gh.
+it("asks for nothing twice on the first connect, except the open cards", async () => {
+  const { sent } = await App.run(FIRST_CONNECT);
+  // Once for every chat, and once more when the open chat's rows are in.
+  expect(sent.filter((request) => request.nth > 0).map((request) => request.label)).toEqual(["attention.pendingPermissions()"]);
+});
 
 it("the connects that follow", () =>
   expectRecording("reconnect", connects([

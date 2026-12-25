@@ -1,6 +1,7 @@
 /**
  * Reads what a project shows beside its chats: worktrees, PRs, Actions runs,
- * memories, diffs. Owns the timer that reads the panels again after a turn.
+ * memories, diffs. Owns the timer that reads the panels again after a turn, and
+ * which project's were read since the last connect.
  *
  * The right panel shows one project at a time, and reading its lists from git and
  * GitHub can take seconds. So a load that writes worktrees, PRs or runs looks at
@@ -51,8 +52,25 @@ export function scheduleTurnEndRefresh(chatId: string): void {
   }, 400);
 }
 
+let readSinceConnect: string | null = null;
+
+/** The next `ensureProjectPanels` reads again. For a connect, after which every row may be behind. */
+export function forgetLoadedPanels(): void {
+  readSinceConnect = null;
+}
+
+/**
+ * What a connect calls. Where it also changed the open project, as the first one
+ * does, the subscription in liveData.ts has started this read by now, and a
+ * second one is git and two `gh` calls more for the same rows.
+ */
+export async function ensureProjectPanels(projectId: string): Promise<void> {
+  if (readSinceConnect !== projectId) await loadProjectPanels(projectId);
+}
+
 /** Load the right-panel views (worktrees, PRs, Actions) for a project. */
 export async function loadProjectPanels(projectId: string): Promise<void> {
+  readSinceConnect = projectId;
   // These reads can take seconds, so the human may be in another project by the
   // time one answers. Its rows would replace that project's.
   const left = () => useProjects.getState().activeProjectId !== projectId;

@@ -54,7 +54,6 @@
   panels.hydrate({worktrees: [], diffs: {}, prs: [], workflowRuns: []})
   navigation.reconcileActiveChat()
   navigation.openPicker()
-  -> worktrees.list("p1")
   messages.evictExcept(["c1"])
   -> chats.exemptions("c1")
   -> attention.pendingPermissions()
@@ -82,8 +81,6 @@
   -> chats.checkpoints("c1")
   <- terminals.backends()
   terminals.setBackends([], [])
-  <- worktrees.list("p1")
-  -> github.prs("p1", {state: "all", limit: 40})
   <- chats.exemptions("c1")
   chats.setExemptions("c1", [])
   <- attention.pendingPermissions()
@@ -97,16 +94,9 @@
   messages.upsertPermissionRequest("c1", <card ask-1>)
   <- chats.checkpoints("c1")
   checkpoints.hydrate("c1", ["checkpoint-of-c1"])
-  <- github.prs("p1", {state: "all", limit: 40})
-  -> github.runs("p1", {limit: 20})
   <- github.runs("p1", {limit: 20})
   panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
   -> memory.list("p1")
-  <- github.runs("p1", {limit: 20})
-  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-  -> memory.list("p1")
-  <- memory.list("p1")
-  memory.setForProject("p1", [<memory m1>])
   <- memory.list("p1")
   memory.setForProject("p1", [<memory m1>])
 
@@ -372,16 +362,11 @@
   @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
 - <- github.prs("p1", {state: "all", limit: 40})
 - -> github.runs("p1", {limit: 20})
-  @ -> memory.list("p1")
-+ <- memory.list("p1")
-+ memory.setForProject("p1", [<memory m1>])
+  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
 + <- worktrees.list("p1")
 + -> github.prs("p1", {state: "all", limit: 40})
 + <- github.prs("p1", {state: "all", limit: 40})
 + -> github.runs("p1", {limit: 20})
-  @ memory.setForProject("p1", [<memory m1>])
-- <- memory.list("p1")
-- memory.setForProject("p1", [<memory m1>])
 
 ### when it fails: chats.totals()
 
@@ -567,44 +552,16 @@
 + <- terminals.backends()
 + terminals.setBackends([], [])
 
-### when it fails: worktrees.list("p1") (request 2)
-
-  @ terminals.setBackends([], [])
-- <- worktrees.list("p1")
-+ <- worktrees.list("p1") FAILS 503
-  @ <- github.runs("p1", {limit: 20})
-- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-+ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-
-### when it answers last: worktrees.list("p1") (request 2)
-
-  @ terminals.setBackends([], [])
-- <- worktrees.list("p1")
-- -> github.prs("p1", {state: "all", limit: 40})
-  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
-- <- github.prs("p1", {state: "all", limit: 40})
-- -> github.runs("p1", {limit: 20})
-  @ -> memory.list("p1")
-+ <- memory.list("p1")
-+ memory.setForProject("p1", [<memory m1>])
-+ <- worktrees.list("p1")
-+ -> github.prs("p1", {state: "all", limit: 40})
-+ <- github.prs("p1", {state: "all", limit: 40})
-+ -> github.runs("p1", {limit: 20})
-  @ memory.setForProject("p1", [<memory m1>])
-- <- memory.list("p1")
-- memory.setForProject("p1", [<memory m1>])
-
 ### when it fails: chats.exemptions("c1")
 
-  @ -> github.prs("p1", {state: "all", limit: 40})
+  @ terminals.setBackends([], [])
 - <- chats.exemptions("c1")
 - chats.setExemptions("c1", [])
 + <- chats.exemptions("c1") FAILS 503
 
 ### when it answers last: chats.exemptions("c1")
 
-  @ -> github.prs("p1", {state: "all", limit: 40})
+  @ terminals.setBackends([], [])
 - <- chats.exemptions("c1")
 - chats.setExemptions("c1", [])
   @ memory.setForProject("p1", [<memory m1>])
@@ -644,14 +601,9 @@
   @ browserPreview.syncControlRequests([<card ask-1>], 1000000)
 - <- github.prs("p1", {state: "all", limit: 40})
 - -> github.runs("p1", {limit: 20})
-  @ -> memory.list("p1")
-+ <- memory.list("p1")
-+ memory.setForProject("p1", [<memory m1>])
+  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
 + <- github.prs("p1", {state: "all", limit: 40})
 + -> github.runs("p1", {limit: 20})
-  @ memory.setForProject("p1", [<memory m1>])
-- <- memory.list("p1")
-- memory.setForProject("p1", [<memory m1>])
 
 ### when it fails: models.list("claude")
 
@@ -702,73 +654,17 @@
 + <- chats.checkpoints("c1")
 + checkpoints.hydrate("c1", ["checkpoint-of-c1"])
 
-### when it fails: github.prs("p1", {state: "all", limit: 40}) (request 2)
-
-  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
-- <- github.prs("p1", {state: "all", limit: 40})
-+ <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
-  @ <- github.runs("p1", {limit: 20})
-- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-+ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
-
-### when it answers last: github.prs("p1", {state: "all", limit: 40}) (request 2)
-
-  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
-- <- github.prs("p1", {state: "all", limit: 40})
-- -> github.runs("p1", {limit: 20})
-  @ -> memory.list("p1")
-+ <- memory.list("p1")
-+ memory.setForProject("p1", [<memory m1>])
-+ <- github.prs("p1", {state: "all", limit: 40})
-+ -> github.runs("p1", {limit: 20})
-  @ memory.setForProject("p1", [<memory m1>])
-- <- memory.list("p1")
-- memory.setForProject("p1", [<memory m1>])
-
 ### when it fails: github.runs("p1", {limit: 20})
 
-  @ -> github.runs("p1", {limit: 20})
+  @ checkpoints.hydrate("c1", ["checkpoint-of-c1"])
 - <- github.runs("p1", {limit: 20})
 - panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
 + <- github.runs("p1", {limit: 20}) FAILS 503
 + panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
-
-### when it answers last: github.runs("p1", {limit: 20})
-
-  @ -> memory.list("p1")
-+ <- memory.list("p1")
-+ memory.setForProject("p1", [<memory m1>])
-  @ memory.setForProject("p1", [<memory m1>])
-- <- memory.list("p1")
-- memory.setForProject("p1", [<memory m1>])
-
-### when it fails: github.runs("p1", {limit: 20}) (request 2)
-
-  @ -> memory.list("p1")
-- <- github.runs("p1", {limit: 20})
-- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
-+ <- github.runs("p1", {limit: 20}) FAILS 503
-+ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
-
-### when it answers last: github.runs("p1", {limit: 20}) (request 2)
-
-  @ -> memory.list("p1")
-+ <- memory.list("p1")
-+ memory.setForProject("p1", [<memory m1>])
-  @ memory.setForProject("p1", [<memory m1>])
-- <- memory.list("p1")
-- memory.setForProject("p1", [<memory m1>])
 
 ### when it fails: memory.list("p1")
 
   @ -> memory.list("p1")
-- <- memory.list("p1")
-- memory.setForProject("p1", [<memory m1>])
-+ <- memory.list("p1") FAILS 503
-
-### when it fails: memory.list("p1") (request 2)
-
-  @ memory.setForProject("p1", [<memory m1>])
 - <- memory.list("p1")
 - memory.setForProject("p1", [<memory m1>])
 + <- memory.list("p1") FAILS 503
