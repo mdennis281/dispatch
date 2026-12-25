@@ -31,6 +31,8 @@ on:
 
 permissions:
   actions: read
+  # To list the commits merged since the workflow last passed.
+  contents: read
   issues: write
 
 jobs:
@@ -85,6 +87,18 @@ jobs:
             | awk '!seen[$0]++' \
             | head -n 40 || true)"
 
+          # What could have broken it: everything merged since this workflow last
+          # passed. `@` is dropped because a commit title naming a package such as
+          # `@types/node` would otherwise notify whoever holds that login.
+          good="$(gh run list --workflow "$WORKFLOW" --branch "$BRANCH" --status success \
+            --limit 1 --json headSha --jq '.[0].headSha // empty' 2>/dev/null || true)"
+          suspects=""
+          if [ -n "$good" ]; then
+            suspects="$(gh api "repos/$GH_REPO/compare/$good...$SHA" --jq \
+              '.commits | reverse | .[:30][] | "- \(.sha[:8]) \(.commit.message | split("\n")[0] | gsub("@"; ""))"' \
+              2>/dev/null || true)"
+          fi
+
           body="$(cat <<EOF
           **$WORKFLOW** failed on \`$BRANCH\` @ \`${SHA:0:12}\` (event: \`$EVENT\`, attempt $ATTEMPT).
 
@@ -98,6 +112,18 @@ jobs:
           \`\`\`
           ${excerpt:-(no error lines found in the failed logs — see the run)}
           \`\`\`
+
+          ### Who fixes it
+          Delegate the fix to the chat that broke it. It already has the context.
+
+          1. Find the change that caused this. The merges below are the suspects.
+          2. Find the chat that opened that PR: \`chat_find\` with the PR number.
+          3. Send it this issue's number and what broke, with \`chat_send\`. It fixes it in a new PR whose description says \`Fixes #N\`, N being this issue.
+
+          Fix it yourself only if no chat owns the cause: a flaky test, a runner problem, or a chat that no longer exists.
+
+          ### Merged since the last passing run
+          ${suspects:-_(nothing found: no new merges, or no earlier passing run)_}
 
           <sub>Filed by \`.github/workflows/failure-issue.yml\`. Repeat failures of this workflow comment here; close it once the cause is fixed.</sub>
           EOF
