@@ -420,6 +420,22 @@ describe("Stop while the chat's process is still starting", () => {
     expect([saved.sessionId, saved.costBaselineUsd]).toEqual([undefined, undefined]);
   });
 
+  it("leaves no skill folders behind when the next start overlaps the one it called off", async () => {
+    const copied = () => readdir(skillsTargetDir(t.repo, providerFor("codex").skillsDir)).catch(() => [] as string[]);
+    // Held after the copy, so the next start finds every folder in place and makes none.
+    const held = await heldAt(waits[2]!);
+    expect((await copied()).length).toBeGreaterThan(0);
+    await t.broker.interrupt("c1");
+    await t.broker.sendMessage("c1", "two");
+    await expect.poll(() => t.specs.length).toBe(1);
+    held.release();
+    await settle();
+    expect((await copied()).length).toBeGreaterThan(0);
+    await t.finish("c1");
+    await t.broker.stop("c1");
+    await expect.poll(copied).toEqual([]);
+  });
+
   it("takes back the credentials the start had already been given", async () => {
     const revoked: string[] = [];
     const held = await heldAt(waits[2]!, {
