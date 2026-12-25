@@ -57,7 +57,7 @@ describe("work starts", () => {
         [user(0), cut(2, "feat/one"), edit(4, "feat-one"), tool(20, "Read"), cut(22, "feat/two"), edit(25, "feat-two")],
         [pr("feat/two", 40), pr("feat/one", 18)],
       ),
-    ).toEqual({ "feat/one": [0, 4], "feat/two": [18, 25] });
+    ).toEqual({ "feat/one": [0, 4], "feat/two": [20, 25] });
   });
 
   it("does not charge a PR with the review loop of the one before", async () => {
@@ -68,7 +68,7 @@ describe("work starts", () => {
       user(103), cut(105, "feat/two"), edit(108, "feat-two"),
     ];
     // Landed first, then still open while the second one starts.
-    expect(await starts(rows, [pr("feat/one", 18, 102), pr("feat/two", 120)])).toMatchObject({ "feat/two": [102, 108] });
+    expect(await starts(rows, [pr("feat/one", 18, 102), pr("feat/two", 120)])).toMatchObject({ "feat/two": [103, 108] });
     expect(await starts(rows, [pr("feat/one", 18), pr("feat/two", 120)])).toMatchObject({ "feat/two": [100, 108] });
   });
 
@@ -93,6 +93,25 @@ describe("work starts", () => {
     for (const branch of ["feat/one", "feat/other"]) {
       const next = { ...pr(branch, 1460), key: "next" };
       expect(await starts(rows, [first, next])).toEqual({ "feat/one": [0, 2], next: [1440, 1445] });
+    }
+  });
+
+  it("does not count the wait between a merge and the next request", async () => {
+    const rows = [
+      user(0), cut(2, "feat/one"), edit(4, "feat-one"), tool(60, "mcp__dispatch-github__watch_pr", { number: 1 }),
+      user(125), cut(127, "feat/two"), edit(130, "feat-two"),
+    ];
+    expect(await starts(rows, [pr("feat/one", 18, 100), pr("feat/two", 140)])).toMatchObject({ "feat/two": [125, 130] });
+  });
+
+  it("finds edits made in an earlier PR's worktree before that one merged", async () => {
+    const rows = [
+      user(0), edit(4, "feat-one"), tool(26, "Bash", { command: "git checkout -b feat/two" }),
+      ...[30, 50, 75, 105].map((t) => edit(t, "feat-one")),
+      tool(109, "mcp__dispatch-github__create_pr", { cwd: "/r/.worktrees/repo/feat-one" }),
+    ];
+    for (const merged of [100, undefined]) {
+      expect(await starts(rows, [pr("feat/one", 18, merged), pr("feat/two", 110)])).toMatchObject({ "feat/two": [26, 30] });
     }
   });
 

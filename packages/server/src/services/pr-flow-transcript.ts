@@ -234,11 +234,14 @@ function findWork(rows: readonly FlowRow[], me: Identity, all: readonly Identity
   const signOf = (r: FlowRow, n: string) => r.ts >= usableFrom.get(n)! && names(r.text, n);
 
   const touch = calls.find((r) => needles.some((n) => signOf(r, n)));
+  const named = calls.find((r) => edits(r) && dirs.some((d) => signOf(r, d)));
   // Failing an edit that names the worktree, the first one after the branch
-  // appeared: a persistent shell names its directory once and never again.
-  const edit =
-    calls.find((r) => edits(r) && dirs.some((d) => signOf(r, d))) ??
-    (touch && calls.find((r) => edits(r) && r.ts >= touch.ts));
+  // appeared: a persistent shell names its directory once and never again. Also
+  // when the worktree was an earlier PR's, whose merge would otherwise hide
+  // every edit made for this one before it.
+  const shared = dirs.some((d) => usableFrom.get(d)! > 0);
+  const after = touch && (!named || shared) ? calls.find((r) => edits(r) && r.ts >= touch.ts) : undefined;
+  const edit = named && after ? (after.ts < named.ts ? after : named) : (named ?? after);
 
   // No trace of the PR: it was attributed to this chat, not made in it.
   if (!touch && createdTs === null) return { pr, anchor: null, editedAt: null };
@@ -275,11 +278,12 @@ function startOf(rows: readonly FlowRow[], work: Work, all: readonly Work[]): nu
   }
   let startedAt = anchor;
   for (let i = rows.length - 1; i >= 0; i--) {
-    const ts = Math.max(rows[i]!.ts, floor);
+    const { ts } = rows[i]!;
     if (ts >= startedAt) continue;
-    if (startedAt - ts > WORK_GAP_MS) break;
+    // Something the chat DID, never the floor itself: a merge nobody here made
+    // is not the start of anything.
+    if (ts < floor || startedAt - ts > WORK_GAP_MS) break;
     startedAt = ts;
-    if (ts === floor) break;
   }
   return startedAt;
 }
