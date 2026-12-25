@@ -72,11 +72,9 @@ import * as z from "zod";
 import {
   ProjectSchema, type Project, ChatSchema, type Chat, AgentConfigSchema, type AgentConfig, ModeConfigSchema,
   type ModeConfig, ChatMessageSchema, type ChatMessage, type RunnerInstance, type RunnerLogLine,
-  CheckpointSchema, type Checkpoint, type WorktreeRecord, type TerminalRecord, type TerminalLineRecord,
-  PrRecordSchema, type PrRecord, IssueClaimSchema, type IssueClaim, IssueWatchSchema, type IssueWatch,
-  ScheduleStateSchema, type ScheduleState, type PluginApprovalDecision, type McpPortLease,
-  type WebhookSubscription, type WebhookDelivery, GLOBAL_PROJECT_ID, globalProject, isGlobalProject,
-  LEGACY_HARNESS,
+  type Checkpoint, type WorktreeRecord, type TerminalRecord, type TerminalLineRecord, type PrRecord,
+  type IssueClaim, type IssueWatch, type ScheduleState, type McpPortLease, type WebhookSubscription,
+  type WebhookDelivery, GLOBAL_PROJECT_ID, globalProject, isGlobalProject, LEGACY_HARNESS,
 } from "@dispatch/shared";
 import { ReviewerCredentialSchema, type ReviewerCredential } from "@dispatch/shared";
 import {
@@ -93,32 +91,20 @@ import { assertEntityId, isEntityId, ReservedProjectError, ReservedProjectIdErro
 import { readFault } from "./read-fault.js";
 import { logger } from "../log.js";
 import { AppSettingsSchema, DEFAULT_SETTINGS, type AppSettings } from "./app-settings.js";
+import { ApprovalAuditTable, type ApprovalAuditRow } from "./approvals.js";
+import { CheckpointTable } from "./checkpoints.js";
+import { IssueTable } from "./issues.js";
 import { McpPortTable } from "./mcp-ports.js";
+import { PrTable } from "./prs.js";
 import { RunnerTable } from "./runners.js";
-import { decodeRow } from "./state-table.js";
+import { ScheduleTable } from "./schedules.js";
 import { TerminalTable } from "./terminals.js";
 import { WebhookTable } from "./webhooks.js";
 import { WorktreeTable } from "./worktrees.js";
 
 export { InvalidEntityIdError, isEntityId, ReservedProjectError, ReservedProjectIdError } from "./entity-id.js";
 export { AppSettingsSchema, type AppSettings } from "./app-settings.js";
-
-/** One settled plugin approval request — a row of the `approval_audit` table. */
-export interface ApprovalAuditRow {
-  requestId: string;
-  pluginId: string;
-  chatId: string;
-  projectId?: string;
-  title: string;
-  command?: string;
-  cwd?: string;
-  machine?: string;
-  decision: PluginApprovalDecision;
-  /** The account that answered; absent for `timeout`/`cancelled` and on installs without sign-in. */
-  by?: string;
-  requestedAt: number;
-  decidedAt: number;
-}
+export type { ApprovalAuditRow } from "./approvals.js";
 
 /**
  * Row id off a raw JSONL line WITHOUT parsing it. `id` is the first key of every
@@ -174,6 +160,11 @@ export class Store {
   private readonly mcpPorts: McpPortTable;
   private readonly worktrees: WorktreeTable;
   private readonly terminals: TerminalTable;
+  private readonly prs: PrTable;
+  private readonly issues: IssueTable;
+  private readonly schedules: ScheduleTable;
+  private readonly approvals: ApprovalAuditTable;
+  private readonly checkpoints: CheckpointTable;
 
   /**
    * @param dataDir   STATE root (`state.db` + chats) — per-instance.
@@ -192,6 +183,11 @@ export class Store {
     this.mcpPorts = new McpPortTable(this.db, this.mutex, { listMcpPortLeases: () => this.listMcpPortLeases() });
     this.worktrees = new WorktreeTable(this.db);
     this.terminals = new TerminalTable(this.db);
+    this.prs = new PrTable(this.db);
+    this.issues = new IssueTable(this.db);
+    this.schedules = new ScheduleTable(this.db);
+    this.approvals = new ApprovalAuditTable(this.db);
+    this.checkpoints = new CheckpointTable(this.db);
   }
 
   /**
@@ -222,15 +218,6 @@ export class Store {
    */
   get stateDb(): StateDb {
     return this.db;
-  }
-
-  /**
-   * `all()` typed as the loose row shape `node:sqlite` actually returns. Every
-   * caller here immediately narrows a known column, so a shared cast beats
-   * repeating it at three dozen call sites.
-   */
-  private rows(sql: string, ...params: Array<string | number>): Array<Record<string, unknown>> {
-    return this.db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
   }
 
   /* ------------------------------------------------------------ paths */
@@ -1470,314 +1457,122 @@ export class Store {
 
   /* --------------------------------------------------------------- PRs */
 
-  /**
-   * Tracked PULL REQUESTS, keyed `owner/repo#number`.
-   *
-   * Unlike worktrees — where git's `worktree list` is ground truth and the row
-   * only carries what git can't say — this row IS the state. Nothing else in the
-   * app remembers what a PR's CI, reviewers or threads looked like: `Chat.prs`
-   * holds a pointer, and every other read went straight to `gh` and kept
-   * nothing. So a row here outlives its PR deliberately, and a settled PR keeps
-   * its final state rather than being deleted.
-   *
-   * A malformed row is DROPPED rather than throwing, matching the MCP port
-   * leases: one bad row costs one PR from the roster until its next poll, where
-   * a throw would cost the entire catalog.
-   */
-  async listPrRecords(): Promise<PrRecord[]> {
-    return this.rows("SELECT body FROM pr ORDER BY seq").flatMap((r) => {
-      const pr = decodeRow(PrRecordSchema, r.body);
-      return pr ? [pr] : [];
-    });
+  /** Tracked PULL REQUESTS, keyed `owner/repo#number`. */
+  listPrRecords(): Promise<PrRecord[]> {
+    return this.prs.listPrRecords();
   }
-  async getPrRecord(key: string): Promise<PrRecord | null> {
-    const row = this.db.prepare("SELECT body FROM pr WHERE key = ?").get(key);
-    return row ? decodeRow(PrRecordSchema, row.body) : null;
+  getPrRecord(key: string): Promise<PrRecord | null> {
+    return this.prs.getPrRecord(key);
   }
 
   /**
-   * Upsert by key: `create` fields apply ONLY when the row is new, `update`
-   * always — the same split {@link upsertWorktreeRecord} uses, and here for the
-   * same hazard. The discovery sweep sees every open PR in a project including
-   * ones a chat opened; without the split it would restate an attributed row
-   * with no `chatId` and orphan it from the chat that owns it.
-   *
-   * The read and the write are one synchronous transaction: the discovery sweep
-   * and a `create_pr` land on this concurrently, and a hand-rolled
-   * get-then-save pair loses whichever attribution loses the race.
+   * Upsert by key: `create` fields apply ONLY when the row is new, `update` always — the same split
+   * {@link upsertWorktreeRecord} uses, and here for the same hazard.
    */
-  async upsertPrRecord(
-    key: string,
-    create: Omit<PrRecord, "key">,
-    update: Partial<Omit<PrRecord, "key">> = {},
-  ): Promise<PrRecord> {
-    return this.db.tx(() => {
-      const row = this.db.prepare("SELECT body FROM pr WHERE key = ?").get(key);
-      // Lenient, matching listPrRecords: a row this build can no longer read is
-      // replaced by the poll that's writing right now, rather than throwing and
-      // wedging that PR out of the roster for good.
-      const prev = row ? decodeRow(PrRecordSchema, row.body) : null;
-      const result = PrRecordSchema.parse({ ...(prev ?? create), ...update, key });
-      this.db
-        .prepare(
-          "INSERT INTO pr (key, body) VALUES (?, ?)" +
-            " ON CONFLICT(key) DO UPDATE SET body = excluded.body",
-        )
-        .run(key, JSON.stringify(result));
-      return result;
-    });
+  upsertPrRecord(...args: Parameters<PrTable["upsertPrRecord"]>): Promise<PrRecord> {
+    return this.prs.upsertPrRecord(...args);
   }
 
-  async deletePrRecord(key: string): Promise<void> {
-    this.db.prepare("DELETE FROM pr WHERE key = ?").run(key);
+  deletePrRecord(key: string): Promise<void> {
+    return this.prs.deletePrRecord(key);
   }
 
   /* ------------------------------------------------------------ issues */
 
-  async listIssueClaims(projectId?: string): Promise<IssueClaim[]> {
-    const rows = projectId
-      ? this.rows("SELECT body FROM issue WHERE project_id = ? ORDER BY seq", projectId)
-      : this.rows("SELECT body FROM issue ORDER BY seq");
-    return rows.flatMap((r) => {
-      const c = decodeRow(IssueClaimSchema, r.body);
-      return c ? [c] : [];
-    });
+  listIssueClaims(projectId?: string): Promise<IssueClaim[]> {
+    return this.issues.listIssueClaims(projectId);
   }
 
-  async getIssueClaim(key: string): Promise<IssueClaim | null> {
-    const row = this.db.prepare("SELECT body FROM issue WHERE key = ?").get(key);
-    return row ? decodeRow(IssueClaimSchema, row.body) : null;
+  getIssueClaim(key: string): Promise<IssueClaim | null> {
+    return this.issues.getIssueClaim(key);
   }
 
-  /**
-   * Take the issues that are not already on file, in ONE transaction, and say
-   * which ones were actually taken. Two polls landing together — a forced
-   * "poll now" during a scheduled pass — each get a disjoint set instead of
-   * both spawning a chat for the same issue.
-   */
-  async claimIssues(claims: IssueClaim[]): Promise<IssueClaim[]> {
-    return this.db.tx(() => {
-      const taken: IssueClaim[] = [];
-      const exists = this.db.prepare("SELECT 1 FROM issue WHERE key = ?");
-      const insert = this.db.prepare("INSERT INTO issue (key, project_id, body) VALUES (?, ?, ?)");
-      for (const claim of claims) {
-        if (exists.get(claim.key)) continue;
-        const parsed = IssueClaimSchema.parse(claim);
-        insert.run(parsed.key, parsed.projectId, JSON.stringify(parsed));
-        taken.push(parsed);
-      }
-      return taken;
-    });
+  /** Take the issues that are not already on file, in ONE transaction, and say which ones were actually taken. */
+  claimIssues(claims: IssueClaim[]): Promise<IssueClaim[]> {
+    return this.issues.claimIssues(claims);
   }
 
-  async updateIssueClaim(key: string, update: Partial<Omit<IssueClaim, "key">>): Promise<IssueClaim | null> {
-    return this.db.tx(() => {
-      const row = this.db.prepare("SELECT body FROM issue WHERE key = ?").get(key);
-      const prev = row ? decodeRow(IssueClaimSchema, row.body) : null;
-      if (!prev) return null;
-      const result = IssueClaimSchema.parse({ ...prev, ...update, key });
-      this.db.prepare("UPDATE issue SET body = ? WHERE key = ?").run(JSON.stringify(result), key);
-      return result;
-    });
+  updateIssueClaim(key: string, update: Partial<Omit<IssueClaim, "key">>): Promise<IssueClaim | null> {
+    return this.issues.updateIssueClaim(key, update);
   }
 
-  async deleteIssueClaim(key: string): Promise<void> {
-    this.db.prepare("DELETE FROM issue WHERE key = ?").run(key);
+  deleteIssueClaim(key: string): Promise<void> {
+    return this.issues.deleteIssueClaim(key);
   }
 
-  async getIssueWatch(projectId: string): Promise<IssueWatch | null> {
-    const row = this.db.prepare("SELECT body FROM issue_watch WHERE project_id = ?").get(projectId);
-    return row ? decodeRow(IssueWatchSchema, row.body) : null;
+  getIssueWatch(projectId: string): Promise<IssueWatch | null> {
+    return this.issues.getIssueWatch(projectId);
   }
 
-  async saveIssueWatch(watch: IssueWatch): Promise<IssueWatch> {
-    const parsed = IssueWatchSchema.parse(watch);
-    this.db
-      .prepare(
-        "INSERT INTO issue_watch (project_id, body) VALUES (?, ?)" +
-          " ON CONFLICT(project_id) DO UPDATE SET body = excluded.body",
-      )
-      .run(parsed.projectId, JSON.stringify(parsed));
-    return parsed;
+  saveIssueWatch(watch: IssueWatch): Promise<IssueWatch> {
+    return this.issues.saveIssueWatch(watch);
   }
 
-  async deleteIssueWatch(projectId: string): Promise<void> {
-    this.db.prepare("DELETE FROM issue_watch WHERE project_id = ?").run(projectId);
+  deleteIssueWatch(projectId: string): Promise<void> {
+    return this.issues.deleteIssueWatch(projectId);
   }
 
   /* ---------------------------------------------------- schedule state */
 
-  async listScheduleStates(projectId: string): Promise<ScheduleState[]> {
-    return this.rows("SELECT body FROM schedule_state WHERE project_id = ?", projectId)
-      .map((r) => decodeRow(ScheduleStateSchema, r.body))
-      .filter((s): s is ScheduleState => s !== null);
+  listScheduleStates(projectId: string): Promise<ScheduleState[]> {
+    return this.schedules.listScheduleStates(projectId);
   }
 
-  async getScheduleState(projectId: string, scheduleId: string): Promise<ScheduleState | null> {
-    const row = this.db
-      .prepare("SELECT body FROM schedule_state WHERE project_id = ? AND schedule_id = ?")
-      .get(projectId, scheduleId);
-    return row ? decodeRow(ScheduleStateSchema, row.body) : null;
+  getScheduleState(projectId: string, scheduleId: string): Promise<ScheduleState | null> {
+    return this.schedules.getScheduleState(projectId, scheduleId);
   }
 
-  async saveScheduleState(state: ScheduleState): Promise<ScheduleState> {
-    const parsed = ScheduleStateSchema.parse(state);
-    this.db
-      .prepare(
-        "INSERT INTO schedule_state (project_id, schedule_id, body) VALUES (?, ?, ?)" +
-          " ON CONFLICT(project_id, schedule_id) DO UPDATE SET body = excluded.body",
-      )
-      .run(parsed.projectId, parsed.scheduleId, JSON.stringify(parsed));
-    return parsed;
+  saveScheduleState(state: ScheduleState): Promise<ScheduleState> {
+    return this.schedules.saveScheduleState(state);
   }
 
-  async deleteScheduleState(projectId: string, scheduleId: string): Promise<void> {
-    this.db
-      .prepare("DELETE FROM schedule_state WHERE project_id = ? AND schedule_id = ?")
-      .run(projectId, scheduleId);
+  deleteScheduleState(projectId: string, scheduleId: string): Promise<void> {
+    return this.schedules.deleteScheduleState(projectId, scheduleId);
   }
 
   /* ---------------------------------------------------- approval audit */
 
-  /** Record how one plugin approval request ended. A second write for the same request is ignored. */
-  async appendApprovalAudit(row: ApprovalAuditRow): Promise<void> {
-    this.db
-      .prepare(
-        "INSERT INTO approval_audit (request_id, plugin, chat_id, project_id, title, command, cwd, machine," +
-          " decision, by, requested_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" +
-          " ON CONFLICT(request_id) DO NOTHING",
-      )
-      .run(
-        row.requestId,
-        row.pluginId,
-        row.chatId,
-        row.projectId ?? null,
-        row.title,
-        row.command ?? null,
-        row.cwd ?? null,
-        row.machine ?? null,
-        row.decision,
-        row.by ?? null,
-        row.requestedAt,
-        row.decidedAt,
-      );
+  /** Record how one plugin approval request ended. */
+  appendApprovalAudit(row: ApprovalAuditRow): Promise<void> {
+    return this.approvals.appendApprovalAudit(row);
   }
 
   /** The audit trail, newest first. */
-  async listApprovalAudit(q: { pluginId?: string; chatId?: string; limit?: number } = {}): Promise<ApprovalAuditRow[]> {
-    const where: string[] = [];
-    const params: Array<string | number> = [];
-    if (q.pluginId) {
-      where.push("plugin = ?");
-      params.push(q.pluginId);
-    }
-    if (q.chatId) {
-      where.push("chat_id = ?");
-      params.push(q.chatId);
-    }
-    params.push(Math.max(1, Math.min(q.limit ?? 200, 1000)));
-    return this.rows(
-      `SELECT * FROM approval_audit${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY seq DESC LIMIT ?`,
-      ...params,
-    ).map((r) => ({
-      requestId: r.request_id as string,
-      pluginId: r.plugin as string,
-      chatId: r.chat_id as string,
-      ...(r.project_id != null ? { projectId: r.project_id as string } : {}),
-      title: r.title as string,
-      ...(r.command != null ? { command: r.command as string } : {}),
-      ...(r.cwd != null ? { cwd: r.cwd as string } : {}),
-      ...(r.machine != null ? { machine: r.machine as string } : {}),
-      decision: r.decision as PluginApprovalDecision,
-      ...(r.by != null ? { by: r.by as string } : {}),
-      requestedAt: Number(r.requested_at),
-      decidedAt: Number(r.decided_at),
-    }));
+  listApprovalAudit(q?: { pluginId?: string; chatId?: string; limit?: number }): Promise<ApprovalAuditRow[]> {
+    return this.approvals.listApprovalAudit(q);
   }
 
   /* ------------------------------------------------------- checkpoints */
 
-  async getCheckpoints(chatId: string): Promise<Checkpoint[]> {
-    return this.rows(
-      "SELECT body FROM checkpoint WHERE chat_id = ? ORDER BY seq",
-      chatId,
-    ).map((r) => CheckpointSchema.parse(JSON.parse(r.body as string)));
+  getCheckpoints(chatId: string): Promise<Checkpoint[]> {
+    return this.checkpoints.getCheckpoints(chatId);
   }
-  async getCheckpoint(chatId: string, messageId: string): Promise<Checkpoint | null> {
-    const row = this.db
-      .prepare("SELECT body FROM checkpoint WHERE chat_id = ? AND message_id = ?")
-      .get(chatId, messageId);
-    return row ? CheckpointSchema.parse(JSON.parse(row.body as string)) : null;
+  getCheckpoint(chatId: string, messageId: string): Promise<Checkpoint | null> {
+    return this.checkpoints.getCheckpoint(chatId, messageId);
   }
-  /**
-   * One row, one INSERT. This is the write that motivated the whole move: it
-   * used to read all 2.4 MB of `checkpoints.json`, splice one entry in and write
-   * every byte back — once per turn, against a map that only ever grew.
-   */
-  async saveCheckpoint(cp: Checkpoint): Promise<Checkpoint> {
-    const validated = CheckpointSchema.parse(cp);
-    this.db
-      .prepare(
-        "INSERT INTO checkpoint (chat_id, message_id, body) VALUES (?, ?, ?)" +
-          " ON CONFLICT(chat_id, message_id) DO UPDATE SET body = excluded.body",
-      )
-      .run(validated.chatId, validated.messageId, JSON.stringify(validated));
-    return validated;
+  /** Add a rollback point, or replace the one this message already has. */
+  saveCheckpoint(cp: Checkpoint): Promise<Checkpoint> {
+    return this.checkpoints.saveCheckpoint(cp);
   }
-  /**
-   * Drop ONE rollback point.
-   *
-   * Exists for the per-chat cap in CheckpointService: retiring a checkpoint
-   * means deleting its git ref, and leaving the row behind would put a rollback
-   * button in the UI whose ref resolves to nothing.
-   */
-  async deleteCheckpoint(chatId: string, messageId: string): Promise<void> {
-    this.db
-      .prepare("DELETE FROM checkpoint WHERE chat_id = ? AND message_id = ?")
-      .run(chatId, messageId);
+  /** Drop ONE rollback point. */
+  deleteCheckpoint(chatId: string, messageId: string): Promise<void> {
+    return this.checkpoints.deleteCheckpoint(chatId, messageId);
   }
-  async deleteCheckpoints(chatId: string): Promise<void> {
-    this.db.prepare("DELETE FROM checkpoint WHERE chat_id = ?").run(chatId);
+  deleteCheckpoints(chatId: string): Promise<void> {
+    return this.checkpoints.deleteCheckpoints(chatId);
   }
 
-  /**
-   * Every (chat, worktree) pair the checkpoint rows name, with a row count.
-   *
-   * Grouped rather than listed because the retention sweep only needs to ask
-   * "does this directory still exist?" once per directory — on stable that is a
-   * few hundred questions, against 24k rows. Rows with no `worktreePath` are
-   * left out: they can never be rolled back, and nothing here could say which
-   * repository their ref lives in.
-   */
-  async listCheckpointWorktrees(): Promise<
-    Array<{ chatId: string; worktreePath: string; count: number }>
-  > {
-    return this.rows(
-      "SELECT chat_id, json_extract(body, '$.worktreePath') AS path, COUNT(*) AS n" +
-        " FROM checkpoint WHERE path IS NOT NULL GROUP BY chat_id, path",
-    ).map((r) => ({
-      chatId: String(r.chat_id),
-      worktreePath: String(r.path),
-      count: Number(r.n),
-    }));
+  /** Every (chat, worktree) pair the checkpoint rows name, with a row count. */
+  listCheckpointWorktrees(): Promise<Array<{ chatId: string; worktreePath: string; count: number }>> {
+    return this.checkpoints.listCheckpointWorktrees();
   }
   /** One chat's checkpoints taken in one worktree, oldest first. */
-  async getCheckpointsIn(chatId: string, worktreePath: string): Promise<Checkpoint[]> {
-    return this.rows(
-      "SELECT body FROM checkpoint WHERE chat_id = ? AND json_extract(body, '$.worktreePath') = ?" +
-        " ORDER BY seq",
-      chatId,
-      worktreePath,
-    ).map((r) => CheckpointSchema.parse(JSON.parse(r.body as string)));
+  getCheckpointsIn(chatId: string, worktreePath: string): Promise<Checkpoint[]> {
+    return this.checkpoints.getCheckpointsIn(chatId, worktreePath);
   }
-  /** Drop one chat's checkpoints taken in one worktree. Returns the rows removed. */
-  async deleteCheckpointsIn(chatId: string, worktreePath: string): Promise<number> {
-    const res = this.db
-      .prepare(
-        "DELETE FROM checkpoint WHERE chat_id = ? AND json_extract(body, '$.worktreePath') = ?",
-      )
-      .run(chatId, worktreePath);
-    return Number(res.changes);
+  /** Drop one chat's checkpoints taken in one worktree. */
+  deleteCheckpointsIn(chatId: string, worktreePath: string): Promise<number> {
+    return this.checkpoints.deleteCheckpointsIn(chatId, worktreePath);
   }
 
   /* ---------------------------------------------------------- settings */
