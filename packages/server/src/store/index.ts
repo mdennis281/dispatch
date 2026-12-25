@@ -70,66 +70,15 @@ import { existsSync, createReadStream, type Dirent } from "node:fs";
 import type { Readable } from "node:stream";
 import * as z from "zod";
 import {
-  ProjectSchema,
-  type Project,
-  ChatSchema,
-  type Chat,
-  AgentConfigSchema,
-  type AgentConfig,
-  ModeConfigSchema,
-  type ModeConfig,
-  ChatMessageSchema,
-  type ChatMessage,
-  RunnerInstanceSchema,
-  type RunnerInstance,
-  RunnerLogLineSchema,
-  type RunnerLogLine,
-  CheckpointSchema,
-  type Checkpoint,
-  WorktreeRecordSchema,
-  type WorktreeRecord,
-  TerminalRecordSchema,
-  type TerminalRecord,
-  TerminalLineSchema,
-  type TerminalLineRecord,
-  PrRecordSchema,
-  type PrRecord,
-  IssueClaimSchema,
-  type IssueClaim,
-  IssueWatchSchema,
-  type IssueWatch,
-  ScheduleStateSchema,
-  type ScheduleState,
-  type PluginApprovalDecision,
-  McpPortLeaseSchema,
-  type McpPortLease,
-  WebhookSubscriptionSchema,
-  type WebhookSubscription,
-  WebhookDeliverySchema,
-  type WebhookDelivery,
-  ShellTranscriptFilterSchema,
-  TerminalLocationsSchema,
-  McpEnabledMapSchema,
-  ProjectConfigLocationSchema,
-  SendModeSchema,
-  PluginCatalogSettingsSchema,
-  PluginSettingsEntrySchema,
-  GLOBAL_PROJECT_ID,
-  globalProject,
-  isGlobalProject,
+  ProjectSchema, type Project, ChatSchema, type Chat, AgentConfigSchema, type AgentConfig, ModeConfigSchema,
+  type ModeConfig, ChatMessageSchema, type ChatMessage, type RunnerInstance, type RunnerLogLine,
+  CheckpointSchema, type Checkpoint, type WorktreeRecord, type TerminalRecord, type TerminalLineRecord,
+  PrRecordSchema, type PrRecord, IssueClaimSchema, type IssueClaim, IssueWatchSchema, type IssueWatch,
+  ScheduleStateSchema, type ScheduleState, type PluginApprovalDecision, type McpPortLease,
+  type WebhookSubscription, type WebhookDelivery, GLOBAL_PROJECT_ID, globalProject, isGlobalProject,
   LEGACY_HARNESS,
 } from "@dispatch/shared";
-import {
-  AgentContextSettingsSchema,
-  AppReviewAgentDefaultsSchema,
-  RetentionSettingsSchema,
-  AttentionFilterSchema,
-  HarnessSettingsSchema,
-  SubscriptionListSchema,
-  ReviewerCredentialSchema,
-  UpdateChannelSchema,
-  type ReviewerCredential,
-} from "@dispatch/shared";
+import { ReviewerCredentialSchema, type ReviewerCredential } from "@dispatch/shared";
 import {
   KeyedMutex,
   readJson,
@@ -143,381 +92,16 @@ import { StateDb, assertStateMigrated } from "./db.js";
 import { assertEntityId, isEntityId, ReservedProjectError, ReservedProjectIdError } from "./entity-id.js";
 import { readFault } from "./read-fault.js";
 import { logger } from "../log.js";
+import { AppSettingsSchema, DEFAULT_SETTINGS, type AppSettings } from "./app-settings.js";
+import { McpPortTable } from "./mcp-ports.js";
+import { RunnerTable } from "./runners.js";
+import { decodeRow } from "./state-table.js";
+import { TerminalTable } from "./terminals.js";
+import { WebhookTable } from "./webhooks.js";
+import { WorktreeTable } from "./worktrees.js";
 
 export { InvalidEntityIdError, isEntityId, ReservedProjectError, ReservedProjectIdError } from "./entity-id.js";
-
-/** Global app settings (config.json). Kept permissive by design. */
-export const AppSettingsSchema = z.object({
-  /** `system` defers to the browser's `prefers-color-scheme`; the client
-   *  resolves it and caches the result in localStorage so the first paint has
-   *  an answer before this endpoint can respond (see client stores/theme.ts). */
-  theme: z.enum(["dark", "dim", "light", "system"]).default("dark"),
-  defaultModeId: z.string().optional(),
-  /** The global chat's "project default" mode. Unset = the built-in `global`
-   *  (spawn and observe only). See `projectPostureLayer` in shared. */
-  globalChatModeId: z.string().optional(),
-  /**
-   * Tools that run without a permission prompt, in every chat, project and mode
-   * (a mode can add to it, never subtract). Unset means the shared
-   * `DEFAULT_AUTO_ALLOW_TOOLS`; the permission card's "Always allow" appends.
-   * Owned by PUT /api/settings/auto-allow — the settings PUT preserves it, because
-   * an "Always allow" clicked while Settings was open must survive that draft's save.
-   */
-  autoAllowTools: z.array(z.string()).optional(),
-  /** App-wide runtime selection, per-runtime defaults, and context budgets. */
-  harness: HarnessSettingsSchema.optional(),
-  /**
-   * Named login accounts, several per provider (see shared `subscriptions.ts`).
-   * Unset = one implicit account per provider at its default config dir, which
-   * is exactly how every install before this field ran. Owned by
-   * PUT /api/subscriptions; the settings PUT preserves it.
-   */
-  subscriptions: SubscriptionListSchema.optional(),
-  /**
-   * How many chats may hold an execution slot at once — running, waiting on a
-   * tool, or awaiting input (idle chats are free). Over the cap a new turn parks
-   * in a visible `queued` state and drains FIFO; see SessionBroker.
-   *
-   * It lives here rather than only in the env because it is a thing you retune
-   * while working — a review round is two chats per PR (the reviewer Dispatch
-   * spawns, and the author chat parked in `watch_pr` holding its slot), so a few
-   * PRs in flight is the whole default cap, and "why is everything queued" was
-   * answerable only by editing an env var and restarting the server.
-   *
-   * Optional rather than `.default(...)`: unset does NOT mean "no cap", it means
-   * fall back to `DISPATCH_MAX_ACTIVE_SESSIONS` and then to the shared default.
-   * The env var still starts the process, so it stays the floor of the chain
-   * instead of being silently overwritten by an untouched field.
-   */
-  maxActiveSessions: z.number().int().positive().optional(),
-  /**
-   * When on, a PR reviewer chat (one with `Chat.reviewOf`) never counts against
-   * `maxActiveSessions` and is never queued behind it.
-   *
-   * A review round is two chats for one piece of work — the author parked in
-   * `watch_pr` and the reviewer Dispatch spawned — and the PR cannot land until
-   * the reviewer runs. The lent-slot machinery gets the reviewer in eventually;
-   * this switch makes it unconditional for installs that would rather spend the
-   * extra parallelism than wait. Off (unset) by default so the cap stays a hard
-   * bound unless somebody chooses otherwise.
-   */
-  reviewersSkipCap: z.boolean().optional(),
-  /**
-   * Minutes a chat may sit idle before its runtime subprocess (and every MCP
-   * server under it) is retired. `0` switches the sweep off.
-   *
-   * Safe to be automatic in a way eviction generally is not, because nothing is
-   * lost: `SessionBroker.stop()` re-arms `resumeSessionId`, so the next message
-   * resumes the SDK session with its context. The cost is that message's
-   * spin-up. Background shells are NOT touched — a chat parked for someone to
-   * test against a dev server it started still has the dev server.
-   *
-   * `nonnegative`, not `positive`, precisely so `0` can mean "never purge";
-   * optional so a cleared field falls back to `DISPATCH_IDLE_SESSION_MINUTES`
-   * and then to the shared default, the same chain as `maxActiveSessions`.
-   */
-  idleSessionMinutes: z.number().int().nonnegative().optional(),
-  /**
-   * What Dispatch puts in front of an agent before the task: the house-rules cap
-   * and how much durable memory surfaces per turn (see
-   * {@link AgentContextSettingsSchema}). The app layer — a project may override
-   * any of it in its `project.yaml`.
-   *
-   * Optional, and every field inside it optional too, so an untouched install
-   * gets the shipped defaults rather than having whatever they were on the day
-   * the field was introduced frozen into its config.json.
-   */
-  agentContext: AgentContextSettingsSchema.optional(),
-  webhook: z
-    .object({
-      kind: z.enum(["ntfy", "pushover"]).optional(),
-      url: z.string().optional(),
-      enabled: z.boolean().default(false),
-    })
-    .optional(),
-  /**
-   * Native SDK auto-compaction: when the context window fills, the session
-   * summarizes itself and continues (rather than erroring). Enabled by default;
-   * `window` optionally overrides the SDK's compaction reserve (tokens). Applied
-   * per session via `Options.settings` (see SessionBroker.buildOptions).
-   */
-  autoCompact: z
-    .object({
-      enabled: z.boolean().default(true),
-      window: z.number().int().positive().optional(),
-      /**
-       * Per-model compaction thresholds (tokens), keyed by the picker id the
-       * chat was started with ("opus[1m]", "gpt-6-astra"). Unset for a model
-       * means "compact at its own maximum" — i.e. leave the runtime's native
-       * trigger alone. A set value overrides `harness.contextLimits.perChatTokens`
-       * for that model, and reaches both providers: Codex as
-       * `model_auto_compact_token_limit` on the thread, and every provider via
-       * the broker's own turn-end check.
-       */
-      perModel: z.record(z.string(), z.number().int().positive()).optional(),
-      /**
-       * Standing focus for every compaction Dispatch itself triggers (the
-       * meter button and `compact_context` when no focus is given, and the
-       * threshold check above). Also appended to a Claude session's system
-       * prompt as a "Compact Instructions" section, which is how Claude Code's
-       * NATIVE auto-compaction reads it — the SDK offers no other hook for it.
-       */
-      instructions: z.string().trim().max(2000).optional(),
-    })
-    .optional(),
-  /**
-   * App-wide default for showing the context Dispatch attaches on your behalf
-   * (surfaced memories, repo snapshots) in a transcript. The bottom of a
-   * three-level fallback — chat, then project manifest, then this, then off.
-   * Off by default: most turns carry some injected context, and a disclosure
-   * row on every one of them is noise until you go looking for it.
-   *
-   * Optional rather than `.default(false)` so every existing AppSettings
-   * literal (tests, DEFAULT_SETTINGS) stays valid — and because "unset" and
-   * "false" mean the same thing at the bottom of a fallback chain.
-   */
-  showInjectedContext: z.boolean().optional(),
-  /** App-wide transcript-shell defaults. Unset resolves to every category on. */
-  shellFilter: ShellTranscriptFilterSchema.optional(),
-  /**
-   * Terminal locations the agent may pick PER TERMINAL (`local` and/or plugin
-   * backend ids) — the bottom layer under project.yaml `defaults.terminalLocations`.
-   * Unset (or `[]`) means no choice: every shell goes where the chat → project →
-   * local rule sends it, which is how an install that never touches this keeps
-   * behaving exactly as before.
-   */
-  terminalLocations: TerminalLocationsSchema.optional(),
-  /**
-   * Per-server MCP on/off pins for THIS install, across every project — the
-   * layer under a project's own `mcpEnabled` (see `mcp-enablement.ts`).
-   *
-   * It lives here rather than in `.dispatch/` precisely because it is NOT
-   * committed: "don't run chrome-devtools on this machine" is a fact about the
-   * machine, and putting it in the repo would impose one person's setup on
-   * everyone who checks it out.
-   *
-   * Optional rather than `.default({})` so every existing AppSettings literal
-   * (tests, DEFAULT_SETTINGS) stays valid; unset and `{}` both mean "nothing
-   * pinned", which is not the same as "everything off".
-   */
-  mcpEnabled: McpEnabledMapSchema.optional(),
-  /**
-   * The same pins, narrowed to a RUNTIME — keyed by `"goose"` for every chat on
-   * a provider, or `"goose/qwen3-coder:30b"` for one model.
-   *
-   * Flat keys rather than a nested record because the provider-wide pin and the
-   * model pin are the same kind of statement; nesting would make the common
-   * case ("none of goose") the awkward one to write.
-   *
-   * Never committed, for the reason `mcpEnabled` isn't: "this model can't carry
-   * the browser tools" is a fact about the box and the weights, not the repo.
-   *
-   * Optional for the same reason as `mcpEnabled` — unset and `{}` both mean
-   * nothing pinned.
-   */
-  mcpEnabledFor: z.record(z.string(), McpEnabledMapSchema).optional(),
-  /**
-   * Which release stream this install follows. Lives here rather than in the
-   * payload because `config/` is the one directory install and upgrade never
-   * touch — a subscription that reset on every update would be no subscription.
-   *
-   * Optional rather than `.default("stable")` so every existing AppSettings
-   * literal (tests, DEFAULT_SETTINGS) stays valid; unset reads as `stable`,
-   * which is also what every install predating channels was on.
-   */
-  updateChannel: UpdateChannelSchema.optional(),
-  /**
-   * Where a NEW project's config dir goes when the project itself hasn't said
-   * and its repo carries no committed one — `external` (the default) keeps
-   * Dispatch's files out of the working tree entirely; `repo` restores the
-   * older behaviour of scaffolding a committable `.dispatch/` into every repo.
-   *
-   * It belongs here rather than in a manifest for the obvious reason: it decides
-   * WHERE the manifest is read from, so a manifest could never carry it.
-   *
-   * Optional rather than `.default("external")` so every existing AppSettings
-   * literal (tests, DEFAULT_SETTINGS) stays valid — and note that changing it
-   * moves nothing. It is consulted only when a config dir is being placed for
-   * the first time; a project that already has one keeps it either way.
-   */
-  projectConfigLocation: ProjectConfigLocationSchema.optional(),
-  /**
-   * What the composer's Send does to a turn that is already running — the
-   * app-wide default behind Ctrl/⌘↵ and the button, overridden per-send by the
-   * dropup beside it. Unset reads as `DEFAULT_SEND_MODE` ("steer").
-   *
-   * Owned by `PUT /api/settings/send-mode` and PRESERVED by the full-replace
-   * `PUT /api/settings`, because the Settings modal does not carry the field: the
-   * dropup is the only UI for it, so a modal save would otherwise reset it every
-   * time someone changed their theme.
-   */
-  defaultSendMode: SendModeSchema.optional(),
-  /**
-   * Policy for `mcp__dispatch-chat__spawn_chat` — an agent starting ANOTHER chat.
-   * `autoApprove` off (the default, and the reason this is opt-in rather than
-   * opt-out) means every spawn stops for a permission prompt the human answers;
-   * the tool itself takes no bypass argument, so this setting is the ONLY way
-   * past the gate. A project's manifest may override it for that project.
-   */
-  spawnChat: z
-    .object({
-      autoApprove: z.boolean().default(false),
-    })
-    .optional(),
-  /**
-   * How much history this install LOADS, and how long it KEEPS — see
-   * `@dispatch/shared/retention.ts`, which owns the chain and spells out why the
-   * load cap and the deletion windows are different fields.
-   *
-   * Optional, and every field inside it optional too, so an untouched install
-   * gets the shipped defaults rather than having whatever they were on the day
-   * the field was introduced frozen into its config.json. In particular
-   * `chatDeleteDays` is OFF unless someone sets it: upgrading into a release is
-   * not consent to start deleting transcripts.
-   */
-  retention: RetentionSettingsSchema.optional(),
-  /**
-   * Automatic worktree cleanup (see WorktreeReaper).
-   *
-   * ON by default, unlike `spawnChat` above — and the asymmetry is the point.
-   * A spawn does something new and unbounded on your behalf; the reaper only
-   * removes a directory whose branch has already merged, is clean, is fully
-   * pushed, and which nothing is standing in. Left off by default it would keep
-   * the problem it exists to fix: 91 worktrees nobody remembered to remove.
-   *
-   * `deleteBranch` is the second half — `git worktree remove` leaves the local
-   * branch behind, so without it a drained backlog leaves one dead ref per tree.
-   *
-   * Optional rather than `.default(...)` so every existing AppSettings literal
-   * (tests, DEFAULT_SETTINGS) stays valid; unset reads as fully enabled.
-   */
-  worktreeCleanup: z
-    .object({
-      enabled: z.boolean().default(true),
-      /** Also delete the local branch when the tree's work has landed. */
-      deleteBranch: z.boolean().default(true),
-      /** Minutes a tree must sit untouched before the unattended sweep takes it. */
-      graceMinutes: z.number().int().positive().optional(),
-    })
-    .optional(),
-  /**
-   * Issue-triggered chats (see IssueWatcher) — the master switch.
-   *
-   * ON by default, because enrolment is per project: nothing polls until a
-   * project authors `issues.enabled: true`, so this switch only ever turns OFF
-   * something a human already asked for. It exists so one flip stops every
-   * project at once — an agent spawning on somebody's issue text is the kind of
-   * thing you want a single, findable off switch for.
-   */
-  issueWatcher: z
-    .object({
-      enabled: z.boolean().default(true),
-    })
-    .optional(),
-  /**
-   * App-wide defaults for Dispatch's own reviewer — currently just how many
-   * rounds a PR gets, and whether that number is fixed or sized to the diff.
-   *
-   * The bottom of a two-level chain: a project's `workflow.pr.reviewAgent`
-   * overrides any field it authors, and anything neither names falls through to
-   * the shipped default (see `applyReviewAgentDefaults`). Here rather than in a
-   * manifest because "how much of my quota may a review loop spend" is a fact
-   * about this install, not about the repository — and a committed answer would
-   * be spending somebody else's.
-   *
-   * Optional rather than `.default({})` so every existing AppSettings literal
-   * (tests, DEFAULT_SETTINGS) stays valid; unset means every project keeps the
-   * behaviour it had before this existed.
-   */
-  reviewAgent: AppReviewAgentDefaultsSchema.optional(),
-  /**
-   * Which attention kinds are allowed into the Attention Queue — the inbox's own
-   * filter, separate from the per-device notification filter.
-   *
-   * It is app-wide (and so lives here) rather than per-device because the queue
-   * is one list the server owns and every surface reads: the popover, the
-   * sidebar's "Needs input" marker, the app badge. A device-local answer would
-   * have the phone and the desktop disagreeing about how many chats are waiting.
-   *
-   * Muting is a DISPLAY decision, deliberately: the server keeps every item, so
-   * turning a kind back on shows what arrived while it was off instead of a gap.
-   *
-   * Optional, and unset reads as nothing muted — a kind added in a later version
-   * must not arrive invisible on an install whose config.json predates it.
-   */
-  attentionQueue: AttentionFilterSchema.optional(),
-  /**
-   * First-run setup wizard state.
-   *
-   * Three states, and the third is the one that needs the nesting: ABSENT means
-   * "nobody has decided yet", which is what every config.json written before the
-   * wizard existed says. `ensureSetupState` resolves that exactly once at boot,
-   * off `Store.isFreshInstall()`, and writes a concrete answer — so an UPGRADE
-   * is marked complete without ever seeing the wizard, and a genuinely new
-   * install is marked pending and keeps showing it until it is finished.
-   *
-   * Resolving it at boot rather than deriving it per request is what makes the
-   * wizard survive a restart. `isFreshInstall()` is a snapshot taken before
-   * seeding, so it flips to false the moment the seeded modes hit disk; a wizard
-   * gated on it directly would vanish if you restarted the server halfway
-   * through setup, leaving an install with no project and no way back to the
-   * screen that makes one.
-   */
-  setup: z
-    .object({
-      completed: z.boolean().default(false),
-      completedAt: z.number().int().positive().optional(),
-    })
-    .optional(),
-  /**
-   * Authentication is deliberately optional. Existing config.json files have no
-   * auth key, and that absence MUST keep an upgraded installation open.
-   */
-  auth: z
-    .object({
-      enabled: z.boolean().default(false),
-      firstRunDismissed: z.boolean().default(false),
-      canonicalUrl: z.string().url().optional(),
-      rpId: z.string().min(1).optional(),
-      /**
-       * Whether a session's PUBLIC ip may be sent to the geolocation provider
-       * that fills in ISP and city on the Active sessions list. Opt-OUT: unset
-       * reads as on, which keeps every existing config.json meaning what it did.
-       * Private and loopback addresses are never looked up whatever this says.
-       */
-      ipLookup: z.boolean().optional(),
-      /**
-       * Which upstreams may set `X-Forwarded-For`, overriding
-       * `DISPATCH_TRUST_PROXY`. Empty/unset falls back to that variable; `off`
-       * is how you countermand it from here. See `trust-proxy.ts`.
-       *
-       * A plain string rather than an array because that is the shape Fastify,
-       * the environment variable and the text box all already speak — parsing
-       * it in one place keeps the three from disagreeing.
-       */
-      trustedProxies: z.string().optional(),
-    })
-    .optional(),
-  /**
-   * Per-plugin state, keyed by plugin id: the enable toggle (absent = on) and
-   * the plugin's own settings as its JSON Schema describes them.
-   *
-   * Owned by `PUT /api/plugins/:id/enabled` and `PUT /api/plugins/:id/settings`,
-   * which are targeted patches; the full-replace `PUT /api/settings` preserves
-   * this key by hand, exactly as it does `auth` and `updateChannel`, because a
-   * draft loaded before a toggle was flipped must not flip it back on save.
-   * In `config/` rather than the state database because both instances load
-   * the same plugin and should agree on whether it is on.
-   */
-  plugins: z.record(z.string(), PluginSettingsEntrySchema).optional(),
-  /**
-   * Plugin catalogs the owner added, and which (the built-in one included)
-   * are switched off — see plugin-catalog.ts. Owned by `/api/plugin-catalogs/*`
-   * and preserved by the full-replace `PUT /api/settings`, like `plugins`.
-   */
-  pluginCatalogs: PluginCatalogSettingsSchema.optional(),
-});
-export type AppSettings = z.infer<typeof AppSettingsSchema>;
+export { AppSettingsSchema, type AppSettings } from "./app-settings.js";
 
 /** One settled plugin approval request — a row of the `approval_audit` table. */
 export interface ApprovalAuditRow {
@@ -535,8 +119,6 @@ export interface ApprovalAuditRow {
   requestedAt: number;
   decidedAt: number;
 }
-
-const DEFAULT_SETTINGS: AppSettings = { theme: "dark" };
 
 /**
  * Row id off a raw JSONL line WITHOUT parsing it. `id` is the first key of every
@@ -576,51 +158,6 @@ function parseMessageLines(lines: string[]): ChatMessage[] {
   return out;
 }
 
-/**
- * Decode a row body LENIENTLY: `null` when it doesn't parse as JSON, and `null`
- * when it doesn't satisfy the schema.
- *
- * The two failures have to be treated alike. As one JSON document per file, a
- * malformed row could not exist — the whole file parsed or it didn't. Row by
- * row, a body this build can't even `JSON.parse` is exactly the case the
- * tolerant readers below exist for, and letting it throw would cost the entire
- * PR roster (or every session's port lease) for one corrupt record.
- */
-function decodeRow<T>(schema: z.ZodType<T>, body: unknown): T | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(String(body));
-  } catch {
-    return null;
-  }
-  const parsed = schema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
-}
-
-/** Rebuild a WebhookDelivery from its columns; NULLs become absent fields. */
-function toWebhookDelivery(row: Record<string, unknown>): WebhookDelivery {
-  return WebhookDeliverySchema.parse({
-    id: row.id,
-    subscriptionId: row.subscription_id,
-    eventType: row.event_type,
-    chatId: row.chat_id ?? undefined,
-    projectId: row.project_id ?? undefined,
-    status: row.status,
-    attempts: row.attempts,
-    nextAttemptAt: row.next_at ?? undefined,
-    lastStatus: row.last_status ?? undefined,
-    lastError: row.last_error ?? undefined,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    body: row.body,
-  });
-}
-
-/** Rebuild a TerminalLineRecord from its three columns (see the schema). */
-function toTerminalLine(row: Record<string, unknown>): TerminalLineRecord {
-  return TerminalLineSchema.parse({ ts: row.ts, stream: row.stream, chunk: row.chunk });
-}
-
 export class Store {
   private readonly mutex = new KeyedMutex();
   /**
@@ -631,6 +168,12 @@ export class Store {
   private readonly configDir: string;
   private readonly db: StateDb;
   private freshInstall = true;
+  /* One module per domain. Each public method below that belongs to one only passes the call on. */
+  private readonly runners: RunnerTable;
+  private readonly webhooks: WebhookTable;
+  private readonly mcpPorts: McpPortTable;
+  private readonly worktrees: WorktreeTable;
+  private readonly terminals: TerminalTable;
 
   /**
    * @param dataDir   STATE root (`state.db` + chats) — per-instance.
@@ -644,6 +187,11 @@ export class Store {
   ) {
     this.configDir = configDir ?? dataDir;
     this.db = new StateDb(dataDir, { optimizeOnClose: true });
+    this.runners = new RunnerTable(this.db);
+    this.webhooks = new WebhookTable(this.db);
+    this.mcpPorts = new McpPortTable(this.db, this.mutex, { listMcpPortLeases: () => this.listMcpPortLeases() });
+    this.worktrees = new WorktreeTable(this.db);
+    this.terminals = new TerminalTable(this.db);
   }
 
   /**
@@ -1793,502 +1341,131 @@ export class Store {
 
   /* ----------------------------------------------------------- runners */
 
-  async listRunners(): Promise<RunnerInstance[]> {
-    return this.rows("SELECT body FROM runner ORDER BY seq").map((r) =>
-      RunnerInstanceSchema.parse(JSON.parse(r.body as string)),
-    );
+  listRunners(): Promise<RunnerInstance[]> {
+    return this.runners.listRunners();
   }
-  async getRunner(id: string): Promise<RunnerInstance | null> {
-    const row = this.db.prepare("SELECT body FROM runner WHERE id = ?").get(id);
-    return row ? RunnerInstanceSchema.parse(JSON.parse(row.body as string)) : null;
+  getRunner(id: string): Promise<RunnerInstance | null> {
+    return this.runners.getRunner(id);
   }
-  async saveRunner(runner: RunnerInstance): Promise<RunnerInstance> {
-    const validated = RunnerInstanceSchema.parse(runner);
-    // ON CONFLICT leaves `seq` alone, so re-saving a runner doesn't move it to
-    // the end of the roster the way a rewritten JSON array would.
-    this.db
-      .prepare(
-        "INSERT INTO runner (id, body) VALUES (?, ?)" +
-          " ON CONFLICT(id) DO UPDATE SET body = excluded.body",
-      )
-      .run(validated.id, JSON.stringify(validated));
-    return validated;
+  saveRunner(runner: RunnerInstance): Promise<RunnerInstance> {
+    return this.runners.saveRunner(runner);
   }
-  async appendRunnerLog(
-    runnerId: string,
-    line: RunnerLogLine,
-    maxLines = 2000,
-  ): Promise<void> {
-    const validated = RunnerLogLineSchema.parse(line);
-    this.db.tx(() => {
-      this.db
-        .prepare("INSERT INTO runner_line (runner_id, ts, stream, line) VALUES (?, ?, ?, ?)")
-        .run(runnerId, validated.ts, validated.stream, validated.line);
-      // Bound each transcript in the database just like the old memory ring.
-      // The OFFSET row is the first one we must discard; a run below the cap
-      // makes the subquery empty and the DELETE a no-op.
-      this.db
-        .prepare(
-          "DELETE FROM runner_line WHERE runner_id = ? AND seq <= (" +
-            "SELECT seq FROM runner_line WHERE runner_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?" +
-            ")",
-        )
-        .run(runnerId, runnerId, maxLines);
-    });
+  appendRunnerLog(runnerId: string, line: RunnerLogLine, maxLines?: number): Promise<void> {
+    return this.runners.appendRunnerLog(runnerId, line, maxLines);
   }
-  async listRunnerLogs(runnerId: string): Promise<RunnerLogLine[]> {
-    return this.rows(
-      "SELECT ts, stream, line FROM runner_line WHERE runner_id = ? ORDER BY seq",
-      runnerId,
-    ).map((row) => RunnerLogLineSchema.parse(row));
+  listRunnerLogs(runnerId: string): Promise<RunnerLogLine[]> {
+    return this.runners.listRunnerLogs(runnerId);
   }
-  async deleteRunner(id: string): Promise<void> {
-    this.db.tx(() => {
-      this.db.prepare("DELETE FROM runner_line WHERE runner_id = ?").run(id);
-      this.db.prepare("DELETE FROM runner WHERE id = ?").run(id);
-    });
+  deleteRunner(id: string): Promise<void> {
+    return this.runners.deleteRunner(id);
   }
 
   /* ------------------------------------------------- outbound webhooks */
 
-  async listWebhookSubscriptions(): Promise<WebhookSubscription[]> {
-    // A row that fails to parse costs one subscription, not the whole list —
-    // the Settings pane and the service both read this on every change.
-    return this.rows("SELECT body FROM webhook_subscription ORDER BY seq").flatMap((r) => {
-      const sub = decodeRow(WebhookSubscriptionSchema, r.body);
-      return sub ? [sub] : [];
-    });
+  listWebhookSubscriptions(): Promise<WebhookSubscription[]> {
+    return this.webhooks.listWebhookSubscriptions();
   }
-  async getWebhookSubscription(id: string): Promise<WebhookSubscription | null> {
-    const row = this.db.prepare("SELECT body FROM webhook_subscription WHERE id = ?").get(id);
-    return row ? decodeRow(WebhookSubscriptionSchema, row.body) : null;
+  getWebhookSubscription(id: string): Promise<WebhookSubscription | null> {
+    return this.webhooks.getWebhookSubscription(id);
   }
-  async saveWebhookSubscription(sub: WebhookSubscription): Promise<WebhookSubscription> {
-    const validated = WebhookSubscriptionSchema.parse(sub);
-    // ON CONFLICT leaves `seq` alone: a toggle must not move the row to the
-    // bottom of the Settings list.
-    this.db
-      .prepare(
-        "INSERT INTO webhook_subscription (id, body) VALUES (?, ?)" +
-          " ON CONFLICT(id) DO UPDATE SET body = excluded.body",
-      )
-      .run(validated.id, JSON.stringify(validated));
-    return validated;
+  saveWebhookSubscription(sub: WebhookSubscription): Promise<WebhookSubscription> {
+    return this.webhooks.saveWebhookSubscription(sub);
   }
   /** Drops the subscription AND its delivery log in one transaction. */
-  async deleteWebhookSubscription(id: string): Promise<boolean> {
-    return this.db.tx(() => {
-      this.db.prepare("DELETE FROM webhook_delivery WHERE subscription_id = ?").run(id);
-      const res = this.db.prepare("DELETE FROM webhook_subscription WHERE id = ?").run(id);
-      return Number(res.changes) > 0;
-    });
+  deleteWebhookSubscription(id: string): Promise<boolean> {
+    return this.webhooks.deleteWebhookSubscription(id);
   }
 
-  /**
-   * Insert or overwrite a delivery row by id.
-   *
-   * Bounded per subscription the way `runner_line` is bounded per runner, but
-   * only over SETTLED rows: a pending delivery past the cap is still owed to the
-   * receiver, and the seven-day sweep is what retires it once it settles.
-   */
-  async saveWebhookDelivery(d: WebhookDelivery, maxSettledRows = 1000): Promise<WebhookDelivery> {
-    const v = WebhookDeliverySchema.parse(d);
-    this.db.tx(() => {
-      this.db
-        .prepare(
-          "INSERT INTO webhook_delivery (id, subscription_id, event_type, chat_id, project_id, status," +
-            " attempts, next_at, last_status, last_error, created_at, updated_at, body)" +
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" +
-            " ON CONFLICT(id) DO UPDATE SET status = excluded.status, attempts = excluded.attempts," +
-            " next_at = excluded.next_at, last_status = excluded.last_status," +
-            " last_error = excluded.last_error, updated_at = excluded.updated_at",
-        )
-        .run(
-          v.id,
-          v.subscriptionId,
-          v.eventType,
-          v.chatId ?? null,
-          v.projectId ?? null,
-          v.status,
-          v.attempts,
-          v.nextAttemptAt ?? null,
-          v.lastStatus ?? null,
-          v.lastError ?? null,
-          v.createdAt,
-          v.updatedAt,
-          v.body,
-        );
-      this.db
-        .prepare(
-          "DELETE FROM webhook_delivery WHERE subscription_id = ? AND status != 'pending' AND seq <= (" +
-            "SELECT seq FROM webhook_delivery WHERE subscription_id = ? AND status != 'pending'" +
-            " ORDER BY seq DESC LIMIT 1 OFFSET ?)",
-        )
-        .run(v.subscriptionId, v.subscriptionId, maxSettledRows);
-    });
-    return v;
+  /** Insert or overwrite a delivery row by id. */
+  saveWebhookDelivery(d: WebhookDelivery, maxSettledRows?: number): Promise<WebhookDelivery> {
+    return this.webhooks.saveWebhookDelivery(d, maxSettledRows);
   }
-  async getWebhookDelivery(id: string): Promise<WebhookDelivery | null> {
-    const row = this.db.prepare("SELECT * FROM webhook_delivery WHERE id = ?").get(id) as
-      | Record<string, unknown>
-      | undefined;
-    return row ? toWebhookDelivery(row) : null;
+  getWebhookDelivery(id: string): Promise<WebhookDelivery | null> {
+    return this.webhooks.getWebhookDelivery(id);
   }
   /** Newest first — the Settings log reads top-down from "what just happened". */
-  async listWebhookDeliveries(subscriptionId: string, limit = 100): Promise<WebhookDelivery[]> {
-    return this.rows(
-      "SELECT * FROM webhook_delivery WHERE subscription_id = ? ORDER BY seq DESC LIMIT ?",
-      subscriptionId,
-      limit,
-    ).map(toWebhookDelivery);
+  listWebhookDeliveries(subscriptionId: string, limit?: number): Promise<WebhookDelivery[]> {
+    return this.webhooks.listWebhookDeliveries(subscriptionId, limit);
   }
   /** Every delivery still owed — what a boot picks back up. */
-  async listPendingWebhookDeliveries(): Promise<WebhookDelivery[]> {
-    return this.rows("SELECT * FROM webhook_delivery WHERE status = 'pending' ORDER BY next_at").map(
-      toWebhookDelivery,
-    );
+  listPendingWebhookDeliveries(): Promise<WebhookDelivery[]> {
+    return this.webhooks.listPendingWebhookDeliveries();
   }
-  /**
-   * Retire settled rows created before `cutoff`. Pending rows are never swept:
-   * a delivery nobody has given up on is not a log entry yet.
-   */
-  async sweepWebhookDeliveries(cutoff: number): Promise<number> {
-    const res = this.db
-      .prepare("DELETE FROM webhook_delivery WHERE status != 'pending' AND created_at < ?")
-      .run(cutoff);
-    return Number(res.changes);
+  /** Retire settled rows created before `cutoff`. */
+  sweepWebhookDeliveries(cutoff: number): Promise<number> {
+    return this.webhooks.sweepWebhookDeliveries(cutoff);
   }
 
   /* ---------------------------------------------------- MCP port leases */
 
-  async listMcpPortLeases(): Promise<McpPortLease[]> {
-    // Tolerate a partially-corrupt store: a bad row costs one lease (re-leased on
-    // next use), where a throw would cost every session in every project.
-    return this.rows("SELECT body FROM mcp_port_lease ORDER BY seq").flatMap((r) => {
-      const lease = decodeRow(McpPortLeaseSchema, r.body);
-      return lease ? [lease] : [];
-    });
+  listMcpPortLeases(): Promise<McpPortLease[]> {
+    return this.mcpPorts.listMcpPortLeases();
   }
 
-  /**
-   * Replace the whole lease list under one lock. Allocation must see a
-   * consistent view — two concurrent sessions each picking "the lowest free
-   * port" from a stale read would pick the SAME one.
-   *
-   * Still a whole-list replace rather than a row diff, because that is genuinely
-   * the shape of the operation: `fn` is handed every lease and returns the set
-   * that should exist afterwards. The rows are tiny and there are a handful of
-   * them; inventing a per-row key the allocator doesn't have would buy nothing.
-   *
-   * The MUTEX survives here where every other map dropped it, because `fn` is
-   * allowed to be async (the allocator probes sockets) and a synchronous
-   * transaction cannot be held across an await. So the transaction covers only
-   * the replace, and the mutex covers the read/compute/write triple.
-   */
-  async updateMcpPortLeases<T>(
+  /** Replace the whole lease list under one lock. */
+  updateMcpPortLeases<T>(
     fn: (leases: McpPortLease[]) => { leases: McpPortLease[]; result: T } | Promise<{ leases: McpPortLease[]; result: T }>,
   ): Promise<T> {
-    return this.mutex.run("mcp-ports", async () => {
-      const current = await this.listMcpPortLeases();
-      const { leases, result } = await fn(current);
-      const validated = leases.map((l) => McpPortLeaseSchema.parse(l));
-      this.db.tx(() => {
-        this.db.prepare("DELETE FROM mcp_port_lease").run();
-        const ins = this.db.prepare("INSERT INTO mcp_port_lease (body) VALUES (?)");
-        for (const lease of validated) ins.run(JSON.stringify(lease));
-      });
-      return result;
-    });
+    return this.mcpPorts.updateMcpPortLeases(fn);
   }
 
   /* --------------------------------------------------------- worktrees */
 
-  /**
-   * How stale a worktree's `lastSeenAt` may get before a sighting rewrites it.
-   *
-   * Because of this, `lastSeenAt` is never much older than the last `list()`,
-   * so it can't tell you how long a tree has sat idle. WorktreeReaper's grace
-   * gate once read it that way and blocked every tree, forever.
-   */
-  private static readonly LAST_SEEN_REFRESH_MS = 5 * 60_000;
-
-  /** Upsert by path, preserving `seq` (and therefore roster order). */
-  private putWorktreeRow(rec: WorktreeRecord): void {
-    this.db
-      .prepare(
-        "INSERT INTO worktree (path, project_id, body) VALUES (?, ?, ?)" +
-          " ON CONFLICT(path) DO UPDATE SET project_id = excluded.project_id, body = excluded.body",
-      )
-      .run(rec.path, rec.projectId, JSON.stringify(rec));
+  /** Worktree ATTRIBUTION records, keyed by canonical path. */
+  listWorktreeRecords(): Promise<WorktreeRecord[]> {
+    return this.worktrees.listWorktreeRecords();
+  }
+  getWorktreeRecord(path: string): Promise<WorktreeRecord | null> {
+    return this.worktrees.getWorktreeRecord(path);
+  }
+  saveWorktreeRecord(rec: WorktreeRecord): Promise<WorktreeRecord> {
+    return this.worktrees.saveWorktreeRecord(rec);
+  }
+  deleteWorktreeRecord(path: string): Promise<void> {
+    return this.worktrees.deleteWorktreeRecord(path);
   }
 
-  private worktreeRows(): WorktreeRecord[] {
-    return this.rows("SELECT body FROM worktree ORDER BY seq").map((r) =>
-      WorktreeRecordSchema.parse(JSON.parse(r.body as string)),
-    );
+  /** Reconcile one project's rows against what git currently reports. */
+  syncWorktreeRecords(...args: Parameters<WorktreeTable["syncWorktreeRecords"]>): Promise<WorktreeRecord[]> {
+    return this.worktrees.syncWorktreeRecords(...args);
   }
 
-  /**
-   * Worktree ATTRIBUTION records, keyed by canonical path.
-   *
-   * Deliberately not a cache of `git worktree list` — existence is git's
-   * answer, re-read on every list. What lives here is what git can't tell us:
-   * which chat cut the tree, how (ui/tool/harness/external), and when. Callers
-   * canonicalize the path before it gets here; the store treats it as opaque.
-   */
-  async listWorktreeRecords(): Promise<WorktreeRecord[]> {
-    return this.worktreeRows();
-  }
-  async getWorktreeRecord(path: string): Promise<WorktreeRecord | null> {
-    const row = this.db.prepare("SELECT body FROM worktree WHERE path = ?").get(path);
-    return row ? WorktreeRecordSchema.parse(JSON.parse(row.body as string)) : null;
-  }
-  async saveWorktreeRecord(rec: WorktreeRecord): Promise<WorktreeRecord> {
-    const validated = WorktreeRecordSchema.parse(rec);
-    this.putWorktreeRow(validated);
-    return validated;
-  }
-  async deleteWorktreeRecord(path: string): Promise<void> {
-    this.db.prepare("DELETE FROM worktree WHERE path = ?").run(path);
-  }
-
-  /**
-   * Reconcile one project's rows against what git currently reports.
-   *
-   * The plan is computed from a READ and only then applied, so a sync that
-   * changes nothing takes no write lock at all — `list()` runs on every panel
-   * refresh, branch lookup and subApp launch, and grabbing the database's write
-   * lock dozens of times a minute to change nothing would contend with the other
-   * instance for no reason. Nothing awaits between the read and the apply, so no
-   * other in-process caller can interleave with it.
-   *
-   * A path git has never reported before is back-filled as `external`
-   * (unattributed, but VISIBLE — the whole point). A row for this project that
-   * git no longer reports is DELETED: git is the authority on existence, and a
-   * tombstone would only accumulate and then collide with a path that gets
-   * reused. `live` is always the parse of a SUCCESSFUL `git worktree list`, so
-   * a repo we merely failed to read never reaches this method.
-   */
-  async syncWorktreeRecords(
-    projectId: string,
-    live: Array<{ path: string; branch: string }>,
-    opts: { now?: number; key?: (p: string) => string } = {},
-  ): Promise<WorktreeRecord[]> {
-    const now = opts.now ?? Date.now();
-    const key = opts.key ?? ((p: string) => p);
-    // Every project's rows, not just this one's: the match below is by
-    // NORMALIZED path across the whole roster, so a tree already attributed to
-    // another project is found and updated in place rather than duplicated.
-    const existing = this.worktreeRows();
-    const byKey = new Map(existing.map((r) => [key(r.path), r] as const));
-    const liveKeys = new Set(live.map((w) => key(w.path)));
-
-    const upserts: WorktreeRecord[] = [];
-    for (const w of live) {
-      const prev = byKey.get(key(w.path));
-      if (!prev) {
-        const rec = WorktreeRecordSchema.parse({
-          path: w.path,
-          projectId,
-          branch: w.branch,
-          origin: "external",
-          createdAt: now,
-          lastSeenAt: now,
-        });
-        upserts.push(rec);
-        byKey.set(key(w.path), rec);
-        continue;
-      }
-      // Bumping `lastSeenAt` on every sighting would make every list() a write.
-      // Refresh it only when the row is stale or has changed branch (a worktree
-      // can be re-pointed with `git switch`).
-      const stale = now - prev.lastSeenAt > Store.LAST_SEEN_REFRESH_MS;
-      if (prev.branch !== w.branch || stale) {
-        const next = WorktreeRecordSchema.parse({ ...prev, branch: w.branch, lastSeenAt: now });
-        upserts.push(next);
-        byKey.set(key(w.path), next);
-      }
-    }
-    const gone = existing
-      .filter((r) => r.projectId === projectId && !liveKeys.has(key(r.path)))
-      .map((r) => r.path);
-
-    if (upserts.length === 0 && gone.length === 0) return existing;
-    this.db.tx(() => {
-      for (const rec of upserts) this.putWorktreeRow(rec);
-      const del = this.db.prepare("DELETE FROM worktree WHERE path = ?");
-      for (const path of gone) del.run(path);
-    });
-    return this.worktreeRows();
-  }
-
-  /**
-   * Upsert by path: `create` fields apply ONLY when the row is new, `update`
-   * always.
-   *
-   * The split is what stops the detector's sweep from downgrading a row it
-   * didn't write — a tree created through the tool is `origin: "tool"` with a
-   * known chat, and a later reconcile pass that merely re-saw it in
-   * `git worktree list` must not restate it as `external` and orphan it.
-   *
-   * The read and the write are ONE synchronous transaction; the read-then-save
-   * shape a caller would otherwise hand-roll interleaves with that same sweep
-   * and loses whichever attribution lost the race.
-   */
-  async upsertWorktreeRecord(
-    path: string,
-    create: Omit<WorktreeRecord, "path" | "createdAt" | "lastSeenAt">,
-    update: Partial<Omit<WorktreeRecord, "path">> = {},
-  ): Promise<WorktreeRecord> {
-    return this.db.tx(() => {
-      const row = this.db.prepare("SELECT body FROM worktree WHERE path = ?").get(path);
-      const prev = row ? WorktreeRecordSchema.parse(JSON.parse(row.body as string)) : undefined;
-      const now = Date.now();
-      const result = WorktreeRecordSchema.parse({
-        ...(prev ?? { ...create, createdAt: now }),
-        lastSeenAt: now,
-        ...update,
-        path,
-      });
-      this.putWorktreeRow(result);
-      return result;
-    });
+  /** Upsert by path: `create` fields apply ONLY when the row is new, `update` always. */
+  upsertWorktreeRecord(...args: Parameters<WorktreeTable["upsertWorktreeRecord"]>): Promise<WorktreeRecord> {
+    return this.worktrees.upsertWorktreeRecord(...args);
   }
 
   /* --------------------------------------------------------- terminals */
 
-  /**
-   * Terminal ROWS. The output lines live in their own table (see
-   * {@link appendTerminalLines}) rather than inside the row, because output is
-   * high-volume and the row is small and changes rarely.
-   */
-  async listTerminalRecords(): Promise<TerminalRecord[]> {
-    return this.rows("SELECT body FROM terminal ORDER BY seq").map((r) =>
-      TerminalRecordSchema.parse(JSON.parse(r.body as string)),
-    );
+  /** The terminal roster. Output lines are separate: {@link readTerminalLines}. */
+  listTerminalRecords(): Promise<TerminalRecord[]> {
+    return this.terminals.listTerminalRecords();
   }
-  async saveTerminalRecord(rec: TerminalRecord): Promise<TerminalRecord> {
-    const validated = TerminalRecordSchema.parse(rec);
-    this.db
-      .prepare(
-        "INSERT INTO terminal (id, log_id, body) VALUES (?, ?, ?)" +
-          " ON CONFLICT(id) DO UPDATE SET log_id = excluded.log_id, body = excluded.body",
-      )
-      .run(validated.id, validated.logId, JSON.stringify(validated));
-    return validated;
+  saveTerminalRecord(rec: TerminalRecord): Promise<TerminalRecord> {
+    return this.terminals.saveTerminalRecord(rec);
   }
-  /**
-   * Drop a row AND its transcript. Returns the row that was removed, if any.
-   *
-   * Both in ONE transaction. As two file operations this was a whole-file
-   * rewrite and an unlink with a crash window between them, and a crash there
-   * left a `terminals/<logId>.jsonl` no roster row referenced — an orphan
-   * nothing would ever read, list or clean up.
-   */
-  async deleteTerminalRecord(id: string): Promise<TerminalRecord | null> {
-    return this.db.tx(() => {
-      const row = this.db.prepare("SELECT body FROM terminal WHERE id = ?").get(id);
-      if (!row) return null;
-      const removed = TerminalRecordSchema.parse(JSON.parse(row.body as string));
-      this.db.prepare("DELETE FROM terminal WHERE id = ?").run(id);
-      this.db.prepare("DELETE FROM terminal_line WHERE log_id = ?").run(removed.logId);
-      return removed;
-    });
+  /** Drop a row AND its transcript. */
+  deleteTerminalRecord(id: string): Promise<TerminalRecord | null> {
+    return this.terminals.deleteTerminalRecord(id);
   }
 
   /** Append output lines to a terminal's transcript. */
-  async appendTerminalLines(logId: string, lines: TerminalLineRecord[]): Promise<void> {
-    if (lines.length === 0) return;
-    // ONE transaction for the whole batch. A write-behind flush of a dev
-    // server's output is routinely hundreds of lines, and a commit each would
-    // make the batching pointless — the same reason this used to be one
-    // appendFile rather than a loop of them.
-    this.db.tx(() => {
-      const ins = this.db.prepare(
-        "INSERT INTO terminal_line (log_id, ts, stream, chunk) VALUES (?, ?, ?, ?)",
-      );
-      for (const line of lines) {
-        const v = TerminalLineSchema.parse(line);
-        ins.run(logId, v.ts, v.stream, v.chunk);
-      }
-    });
+  appendTerminalLines(logId: string, lines: TerminalLineRecord[]): Promise<void> {
+    return this.terminals.appendTerminalLines(logId, lines);
   }
 
-  /**
-   * Read a transcript back, filtered.
-   *
-   * The filters are here rather than in the caller because this is also the
-   * programmatic read — `terminal_output({ grep, since })` and the Workspace
-   * view's search both land on it, and a `tail` that windows AFTER filtering is
-   * the only one that means "the last 50 lines that matched".
-   *
-   * `since` and `stream` go into the WHERE clause, but `q` does NOT: SQLite's
-   * `lower()` folds ASCII only, and pushing the substring test down would
-   * quietly stop matching the non-ASCII output `String.toLowerCase()` handles
-   * today. A `q` scan has to read the candidate rows anyway. Without `q` the
-   * tail becomes `ORDER BY seq DESC LIMIT n` — which is the whole point, since
-   * "the last 50 lines" no longer means reading a 40 MB log to get to them.
-   */
-  async readTerminalLines(
-    logId: string,
-    opts: {
-      tail?: number;
-      since?: number;
-      q?: string;
-      stream?: TerminalLineRecord["stream"];
-    } = {},
-  ): Promise<TerminalLineRecord[]> {
-    const where = ["log_id = ?"];
-    const params: Array<string | number> = [logId];
-    if (opts.since !== undefined) {
-      where.push("ts >= ?");
-      params.push(opts.since);
-    }
-    if (opts.stream) {
-      where.push("stream = ?");
-      params.push(opts.stream);
-    }
-    const select = `SELECT ts, stream, chunk FROM terminal_line WHERE ${where.join(" AND ")}`;
-    const tail = opts.tail && opts.tail > 0 ? opts.tail : undefined;
-
-    if (!opts.q && tail !== undefined) {
-      const rows = this.rows(`${select} ORDER BY seq DESC LIMIT ?`, ...params, tail);
-      return rows.reverse().map((r) => toTerminalLine(r));
-    }
-    let lines = this.rows(`${select} ORDER BY seq`, ...params).map((r) => toTerminalLine(r));
-    if (opts.q) {
-      const needle = opts.q.toLowerCase();
-      lines = lines.filter((l) => l.chunk.toLowerCase().includes(needle));
-    }
-    return tail !== undefined ? lines.slice(-tail) : lines;
+  /** Read a transcript back, filtered. */
+  readTerminalLines(...args: Parameters<TerminalTable["readTerminalLines"]>): Promise<TerminalLineRecord[]> {
+    return this.terminals.readTerminalLines(...args);
   }
 
-  /**
-   * Drop transcript lines older than `cutoff`, returning what's left.
-   *
-   * `bytes` is SQLite's `length()`, which counts CHARACTERS where the old
-   * `chunk.length` counted UTF-16 units — they differ only on astral-plane
-   * codepoints, and this number exists to drive a retention sweep, not to
-   * reconcile against anything.
-   */
-  async pruneTerminalLog(
-    logId: string,
-    cutoff: number,
-  ): Promise<{ lines: number; bytes: number }> {
-    return this.db.tx(() => {
-      this.db.prepare("DELETE FROM terminal_line WHERE log_id = ? AND ts < ?").run(logId, cutoff);
-      const row = this.db
-        .prepare(
-          "SELECT COUNT(*) AS lines, COALESCE(SUM(LENGTH(chunk)), 0) AS bytes" +
-            " FROM terminal_line WHERE log_id = ?",
-        )
-        .get(logId)!;
-      return { lines: Number(row.lines), bytes: Number(row.bytes) };
-    });
+  /** Drop transcript lines older than `cutoff`, returning what's left. */
+  pruneTerminalLog(logId: string, cutoff: number): Promise<{ lines: number; bytes: number }> {
+    return this.terminals.pruneTerminalLog(logId, cutoff);
   }
 
-  async deleteTerminalLog(logId: string): Promise<void> {
-    this.db.prepare("DELETE FROM terminal_line WHERE log_id = ?").run(logId);
+  deleteTerminalLog(logId: string): Promise<void> {
+    return this.terminals.deleteTerminalLog(logId);
   }
 
   /* --------------------------------------------------------------- PRs */
