@@ -527,6 +527,15 @@ export function ChatView({ chat }: { chat: Chat }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-check per loaded window
   }, [chat.id, hasMore, loadingOlder, messages]);
 
+  // A chat switch re-anchors: the new transcript's first row isn't a "prepend".
+  // Before the restore below, which would otherwise act on an anchor taken for a
+  // page the PREVIOUS chat was still loading, and open this one mid-history.
+  useLayoutEffect(() => {
+    firstRowIdRef.current = undefined;
+    anchorRef.current = null;
+    autoChainRef.current = 0;
+  }, [chat.id]);
+
   // Prepending rows above the viewport shifts everything down by the new
   // content's height; without this the reader gets yanked back to the top on
   // every page (and on iOS, which has no native scroll anchoring before Safari
@@ -535,12 +544,10 @@ export function ChatView({ chat }: { chat: Chat }) {
     const firstId = messages[0]?.id;
     const prevFirstId = firstRowIdRef.current;
     firstRowIdRef.current = firstId;
-    if (!prevFirstId || firstId === prevFirstId) {
-      // A page that failed or came back empty never changes the first row. Drop
-      // its anchor, or a later trim (which does) would "restore" to it.
-      if (!loadingOlder) anchorRef.current = null;
-      return;
-    }
+    // Still waiting. A page that came back empty never changes the first row but
+    // does restore: it takes the loader grid away from above the reader. Either
+    // way the anchor is spent, or a later trim would "restore" to it.
+    if (!prevFirstId || (firstId === prevFirstId && loadingOlder)) return;
     const el = scrollRef.current;
     const anchor = anchorRef.current;
     anchorRef.current = null;
@@ -564,13 +571,6 @@ export function ChatView({ chat }: { chat: Chat }) {
     });
     el.scrollTop = next;
   }, [messages, loadingOlder]);
-
-  // A chat switch re-anchors: the new transcript's first row isn't a "prepend".
-  useEffect(() => {
-    firstRowIdRef.current = undefined;
-    anchorRef.current = null;
-    autoChainRef.current = 0;
-  }, [chat.id]);
 
   // Which body the pane shows, and whether a failure needs saying beside the
   // rows. Extracted and unit-tested — see `transcriptView.ts` for the two cases
@@ -874,11 +874,15 @@ export function ChatView({ chat }: { chat: Chat }) {
               awaitingMessages && "flex min-h-full flex-col",
             )}
           >
-            {view === "loading" ? (
+            {/* One place for both states: a row arriving turns "loading" into
+                "partial", and a second loader mounting there blinked. */}
+            {awaitingMessages && (
               <TranscriptSkeleton size="fill" active>
-                <Spinner size={11} /> Loading messages…
+                <Spinner size={11} />
+                {partial ? "Loading the rest of the messages…" : "Loading messages…"}
               </TranscriptSkeleton>
-            ) : view === "failed" ? (
+            )}
+            {view === "loading" ? null : view === "failed" ? (
               <FailedTranscript onRetry={() => void reloadChatMessages(chat.id)} />
             ) : view === "empty" ? (
               <EmptyTranscript />
@@ -892,11 +896,6 @@ export function ChatView({ chat }: { chat: Chat }) {
                     scrollTop 0 the browser emits no scroll event however hard you
                     scroll up, so an explicit control is the one affordance that
                     can never leave the reader stranded at the top. */}
-                {partial && (
-                  <TranscriptSkeleton size="fill" active>
-                    <Spinner size={11} /> Loading the rest of the messages…
-                  </TranscriptSkeleton>
-                )}
                 {hasMore && !partial && (
                   <TranscriptSkeleton size="older" active={loadingOlder}>
                     <button
