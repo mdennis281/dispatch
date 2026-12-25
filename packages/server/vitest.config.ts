@@ -25,7 +25,13 @@ for (const name of Object.keys(process.env)) {
 export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
-    exclude: ["dist/**", "node_modules/**", "spikes/**"],
+    // `*.long.test.ts` runs nightly and before a promotion, not on every PR.
+    // See vitest.long.config.ts for what belongs there.
+    exclude: ["dist/**", "node_modules/**", "spikes/**", "src/**/*.long.test.ts"],
+    // On a person's machine, leave most of the cores alone. Vitest's default is
+    // one worker per core, and with several agents testing at once that held a
+    // 16-core box at 100%. CI has nobody else to be polite to.
+    maxWorkers: process.env.CI ? undefined : "25%",
     // No test starts a real `claude` or `codex` unless it says so.
     setupFiles: ["src/real-providers.setup.ts"],
     /**

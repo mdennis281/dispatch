@@ -13,6 +13,7 @@
     "start": "pnpm --filter @dispatch/server start",
     "dev": "pnpm --filter @dispatch/server dev",
     "test": "pnpm --filter @dispatch/shared exec vitest run && pnpm --filter @dispatch/cli exec vitest run && pnpm --filter @dispatch/server exec vitest run && pnpm --filter @dispatch/plugin-sdk exec vitest run && pnpm -r --filter \"./packages/plugins/**\" test && pnpm -r --filter \"./examples/plugins/**\" test && node --test tools/install.test.mjs tools/app/migrate-config.test.mjs tools/app/autostart.test.mjs tools/app/migrate-home.test.mjs tools/app/failed-retention.test.mjs tools/release/lockfile.test.mjs tools/verify/file-size-ratchet.test.mjs",
+    "test:long": "pnpm --filter @dispatch/server run test:long",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint --pass-on-unpruned-suppressions",
     "lint:prune": "eslint --prune-suppressions",

@@ -11,5 +11,9 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.{ts,tsx}"],
     environment: "node",
+    // On a person's machine, leave most of the cores alone. Vitest's default is
+    // one worker per core, and with several agents testing at once that held a
+    // 16-core box at 100%. CI has nobody else to be polite to.
+    maxWorkers: process.env.CI ? undefined : "25%",
   },
 });
