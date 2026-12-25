@@ -327,6 +327,40 @@
   <- memory.list("p1")
   memory.setForProject("p1", [<memory m1>])
 
+## chat-status: a turn ends in the project opened since the last one did, whose panels are the ones read
+
+* chat-status, in p1
+  chats.setStatus("c1", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "idle"})
+* open project p2
+  projects.setActiveProject("p2")
+  -> worktrees.list("p2")
+* chat-status, in p2
+  chats.setStatus("c3", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c3")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c3", status: "idle"})
+  <- worktrees.list("p2")
+  -> github.prs("p2", {state: "all", limit: 40})
+  <- github.prs("p2", {state: "all", limit: 40})
+  -> github.runs("p2", {limit: 20})
+  <- github.runs("p2", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p2")
+  <- memory.list("p2")
+  memory.setForProject("p2", [<memory m1>])
+  .. 400 ms
+  -> worktrees.list("p2")
+  <- worktrees.list("p2")
+  -> github.prs("p2", {state: "all", limit: 40})
+  <- github.prs("p2", {state: "all", limit: 40})
+  -> github.runs("p2", {limit: 20})
+  <- github.runs("p2", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p2")
+  <- memory.list("p2")
+  memory.setForProject("p2", [<memory m1>])
+
 ## chat-status: a turn ends in a project that is not open
 
 * chat-status

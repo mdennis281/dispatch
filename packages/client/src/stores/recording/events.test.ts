@@ -60,6 +60,16 @@ const CHATS = {
       },
       once: true,
     },
+    {
+      title: "chat-status: a turn ends in the project opened since the last one did, whose panels are the ones read",
+      given: (app) => app.connect(),
+      when: async (app) => {
+        await app.start("chat-status, in p1", () => app.send(status("c1", "idle")));
+        await app.start("open project p2", () => app.stores.projects.getState().setActiveProject("p2"));
+        await app.step("chat-status, in p2", () => app.send(status("c3", "idle")));
+      },
+      once: true,
+    },
     on("chat-status: a turn ends in a project that is not open", status("c3", "idle")),
     on("chat-status: a turn ends in a chat nobody has heard of", status("nobody", "idle")),
     {

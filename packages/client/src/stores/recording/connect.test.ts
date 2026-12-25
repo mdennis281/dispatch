@@ -32,6 +32,15 @@ it("the connects that follow", () =>
       when: hello,
     },
     {
+      title: "a project opened while the lists are still being read stays open",
+      given: (app) => app.connect(),
+      when: async (app) => {
+        await app.start("hello", () => app.hello());
+        await app.start("open project p2", () => app.stores.projects.getState().setActiveProject("p2"));
+        await app.step("the lists are answered", () => {});
+      },
+    },
+    {
       title: "the project and chat that were open are gone",
       given: async (app) => {
         await app.connect();
@@ -108,6 +117,13 @@ it("a connect that does not land", () =>
         await app.settle({ timers: false });
         app.down.clear();
         await hello(app);
+      },
+    },
+    {
+      title: "a second connect before the first has landed: both land, and only the first opens the chat list",
+      when: async (app) => {
+        await app.start("hello", () => app.hello());
+        await app.step("hello again, with the first still unanswered", () => app.hello());
       },
     },
     {
