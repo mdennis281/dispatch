@@ -602,7 +602,7 @@ export class SessionBroker {
       // either way. So an interrupt the provider can't honour (no streaming input,
       // a turn that ended in the same tick) degrades to a queue, and so does one of
       // a turn still starting: a stop there drops messages nobody asked to drop.
-      if (sendMode === "interrupt" && session.harnessSession && !session.opening) await this.interrupt(chatId);
+      if (sendMode === "interrupt" && session.harnessSession && !session.opening) await this.interrupt(chatId, true);
       // Re-publish so the composer's "N waiting" chip appears now rather than at
       // this session's next status change of its own — same reason `schedule`
       // re-publishes for the steering chip.
@@ -866,8 +866,11 @@ export class SessionBroker {
     return { sentContext: { ...pending, mcpServers } };
   }
 
-  /** Interrupt the running turn (streaming-input only), or end one that is still starting. False: nothing to stop. */
-  async interrupt(chatId: string): Promise<boolean> {
+  /**
+   * Interrupt the running turn (streaming-input only), or end one that is still starting. False: nothing to stop.
+   * Messages the runtime still holds go with it, unless `keepWaiting`: they would be answered after "Interrupted.".
+   */
+  async interrupt(chatId: string, keepWaiting = false): Promise<boolean> {
     const session = this.sessions.get(chatId);
     if (!session?.turnOpen) return false;
     if (!session.harnessSession || session.opening) return session.started && stopStart(session, this.coldStart(session));
@@ -876,6 +879,7 @@ export class SessionBroker {
     // provider so a queued guard event cannot turn Stop into an automatic resume.
     session.explicitInterruptPending = true;
     try {
+      if (!keepWaiting) session.harnessSession.dropPending?.();
       await session.harnessSession.interrupt();
       // Interrupting abandons any tool blocked on a permission answer; clear the
       // pending prompts (+ their cards / attention items) so they don't strand.
@@ -886,12 +890,8 @@ export class SessionBroker {
       // No terminal event follows a rejected interrupt. Let a separately-owned
       // guard interrupt recover normally if it still completes afterward.
       session.explicitInterruptPending = false;
-      this.bus.publish({
-        type: "error",
-        chatId,
-        message: "interrupt failed",
-        detail: err instanceof Error ? err.message : String(err),
-      });
+      const detail = err instanceof Error ? err.message : String(err);
+      this.bus.publish({ type: "error", chatId, message: "interrupt failed", detail });
       return false;
     }
   }
@@ -1992,7 +1992,7 @@ export class SessionBroker {
     await Promise.allSettled(
       live.map((s) =>
         Promise.race([
-          this.interrupt(s.chatId),
+          this.interrupt(s.chatId, true),
           new Promise<void>((resolve) => setTimeout(resolve, this.stopTimeoutMs).unref?.()),
         ]),
       ),
