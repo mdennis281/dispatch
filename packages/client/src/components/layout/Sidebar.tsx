@@ -2,12 +2,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import {
   ChevronRight,
   Plus,
-  Play,
-  Square,
-  Gamepad2,
-  Database,
-  Clapperboard,
-  Circle,
   Trash2,
   Pencil,
   MessagesSquare,
@@ -25,12 +19,10 @@ import {
   Skull,
   Copy,
   Loader2,
-  type LucideIcon,
 } from "lucide-react";
 import { isGlobalProject, parsePrRecordKey, reviewTargetKey } from "@dispatch/shared";
-import type { Chat, PrRosterRow, SubApp, RunnerRow, Project } from "@dispatch/shared";
+import type { Chat, PrRosterRow, RunnerRow } from "@dispatch/shared";
 import { Popover, MenuItem } from "../ui/Popover.js";
-import { Button } from "../ui/Button.js";
 import { IconButton } from "../ui/IconButton.js";
 import { SectionLabel } from "../ui/Panel.js";
 import { StatusDot, statusMeta, toneText } from "../ui/StatusDot.js";
@@ -44,15 +36,12 @@ import {
   processTint,
   processTitle,
 } from "./rowMarkers.js";
-import { Chip } from "../ui/Chip.js";
 import { Tooltip } from "../ui/Tooltip.js";
-import { Spinner } from "../ui/Spinner.js";
 import { ScrollArea } from "../ui/ScrollArea.js";
 import { useActiveProject } from "../../stores/projects.js";
 import {
   useChats,
   useProjectChatTree,
-  useUnloadedChatCount,
   isChatWorking,
   isReviewerChat,
   CHAT_SECTIONS,
@@ -78,7 +67,7 @@ import { useGit, useGitChangeCount } from "../../stores/git.js";
 import { useRunners } from "../../stores/runners.js";
 import { useDisplayStatus } from "../../stores/scheduler.js";
 import { useAttention } from "../../stores/attention.js";
-import { actions, loadOlderChats } from "../../lib/actions.js";
+import { actions } from "../../lib/actions.js";
 import { createChatAndFocus, usePendingChat } from "../../stores/pendingChat.js";
 import { cn } from "../../lib/cn.js";
 import { relTimeShort } from "../../lib/format.js";
@@ -92,16 +81,14 @@ import { PauseChatMenuItem } from "../chat/PauseChatMenuItem.js";
 import { ProjectSwitcher } from "./ProjectSwitcher.js";
 import { useChatRename } from "../chat/useChatRename.js";
 import { BranchWorktreePicker } from "../panels/BranchWorktreePicker.js";
-import { SubAppRunsPopover } from "../panels/SubAppRunsPopover.js";
 import { useReadOnly } from "../../stores/auth.js";
 import { READ_ONLY_HINT, ReadOnlyDisabled } from "../ui/ReadOnly.js";
-import {
-  useLaunchTargets,
-  useLaunchBranch,
-  launchSubApp,
-  findRunner,
-  type LaunchTarget,
-} from "../panels/useLauncher.js";
+import { useLaunchTargets, useLaunchBranch, findRunner } from "../panels/useLauncher.js";
+import { ActiveRail } from "../sidebar/ActiveRail.js";
+import { NavButton } from "../sidebar/NavButton.js";
+import { OlderChatsFooter } from "../sidebar/OlderChatsFooter.js";
+import { PendingChatRow } from "../sidebar/PendingChatRow.js";
+import { SubAppRow } from "../sidebar/SubAppRow.js";
 
 /**
  * The build stamp Vite's `define` inlines (see vite.config.ts). The `typeof`
@@ -115,130 +102,6 @@ import {
  * word "dev", and `vdev` would be nonsense.
  */
 const BUILD_VERSION = typeof __BUILD_VERSION__ === "string" ? `v${__BUILD_VERSION__}` : "dev";
-
-const SUBAPP_ICON: Record<string, LucideIcon> = {
-  game: Gamepad2,
-  "metrics-server": Database,
-  "studio-director": Clapperboard,
-};
-
-/* ------------------------------------------------------------------ subApp */
-
-function SubAppRow({
-  app,
-  project,
-  target,
-  runner,
-}: {
-  app: SubApp;
-  project: Project;
-  target: LaunchTarget | undefined;
-  runner?: RunnerRow;
-}) {
-  const Icon = SUBAPP_ICON[app.id] ?? Circle;
-  const [busy, setBusy] = useState(false);
-
-  // The server publishes runner-update on start/stop; clear the local pending
-  // flag the moment a fresh status lands so the control settles on truth.
-  useEffect(() => {
-    setBusy(false);
-  }, [runner?.status]);
-
-  const running = runner?.status === "running";
-  const transitioning = busy || runner?.status === "starting" || runner?.status === "stopping";
-
-  const start = () => {
-    if (!target) return;
-    setBusy(true);
-    launchSubApp(target, app.id, project.id);
-  };
-  const stop = () => {
-    if (!runner) return;
-    setBusy(true);
-    actions.stopRunner(runner.id);
-  };
-
-  return (
-    <div className="group flex items-center gap-2 px-2.5 py-1.5 pr-2 transition-colors hover:bg-hover">
-      <Icon className={cn("size-3.5 shrink-0", running ? "text-accent-hi" : "text-muted")} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm text-secondary group-hover:text-primary">
-          {app.name}
-        </span>
-      </span>
-      {running && runner?.port && (
-        <Chip tone="success" mono>
-          :{runner.port}
-        </Chip>
-      )}
-      {runner?.status === "crashed" && (
-        <Chip tone="danger" mono={runner.exitCode != null}>
-          {runner.exitCode !== undefined && runner.exitCode !== null
-            ? `exit ${runner.exitCode}`
-            : runner.exitSignal ?? "failed"}
-        </Chip>
-      )}
-      <SubAppRunsPopover app={app} projectId={project.id} latest={runner} />
-      {transitioning ? (
-        <span className="flex size-6 items-center justify-center">
-          <Spinner size={12} />
-        </span>
-      ) : running ? (
-        <IconButton size="sm" tip="Stop" onClick={stop}>
-          <Square />
-        </IconButton>
-      ) : (
-        <IconButton
-          size="sm"
-          tip="Run"
-          onClick={start}
-          disabled={!target}
-          // `cm-touch-reveal` (index.css): always visible on a coarse pointer,
-          // where there is no hover to reveal it with.
-          className="cm-touch-reveal opacity-0 group-hover:opacity-100"
-        >
-          <Play />
-        </IconButton>
-      )}
-    </div>
-  );
-}
-
-/**
- * The 3px bar marking the selected row.
- *
- * Always mounted, never conditionally rendered: it has to be here to animate
- * OUT of, and a rail that only exists while selected can only ever pop. Active
- * plays `cm-rail-in` (slide from the edge, overshoot, recover — see index.css);
- * inactive is a plain transition back to nothing, so clicking down the list
- * reads as one selection travelling rather than two unrelated bars blinking.
- */
-function ActiveRail({ active }: { active: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        // `cm-rail` is the hook reduced-motion needs: the retract is a Tailwind
-        // transition on the inactive branch below, which a rule naming only
-        // `cm-rail-in` cannot reach.
-        "cm-rail pointer-events-none absolute inset-y-0 left-0 w-[3px] origin-left bg-accent",
-        active
-          ? "cm-rail-in scale-x-100 opacity-100"
-          // `scale`, NOT `transform`, and the difference is the whole retract.
-          // Tailwind v4 compiles `scale-x-*` to the independent `scale`
-          // property (`scale: var(--tw-scale-x) var(--tw-scale-y)`), so a
-          // hand-written `transition-[transform,opacity]` covers nothing here:
-          // `scale` snapped 100% → 0% on one frame and the fade had a
-          // zero-width bar left to fade. The named `transition-transform` would
-          // work — v4 expands it to `transform, translate, scale, rotate` — but
-          // it can't carry opacity too, so the list stays explicit and names
-          // `scale` itself. The entry keyframes are unaffected: they animate
-          // `transform`, which composes with `scale` independently.
-          : "scale-x-0 opacity-0 transition-[scale,opacity] duration-200 ease-[var(--ease-out)]",
-      )}
-    />
-  );
-}
 
 /* -------------------------------------------------------------------- chat */
 
@@ -1385,113 +1248,7 @@ function SpawnRow({
   );
 }
 
-/* -------------------------------------------------------------- top-level nav */
-
-/** A chat-independent, project-scoped surface toggle (Memory, Source Control). */
-function NavButton({
-  icon: Icon,
-  label,
-  count,
-  active,
-  onClick,
-}: {
-  icon: LucideIcon;
-  label: string;
-  /** Right-aligned tally; hidden when undefined (never rendered as "0"). */
-  count?: number;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "relative flex w-full items-center gap-2 px-2.5 py-1.5 text-sm font-medium transition-colors [&_svg]:size-3.5",
-        active ? "bg-accent-ghost text-primary" : "text-secondary hover:bg-hover hover:text-primary",
-      )}
-    >
-      {/* The same rail the selected chat row wears — one marker for "this is
-          what you are looking at", wherever the selection happens to be. */}
-      <ActiveRail active={active} />
-      <Icon className={active ? "text-accent" : "text-muted"} />
-      <span className="flex-1 text-left">{label}</span>
-      {count !== undefined && (
-        <span className="cm-mono !text-2xs text-faint">{count}</span>
-      )}
-    </button>
-  );
-}
-
 /* ----------------------------------------------------------------- sidebar */
-
-/**
- * The row a New chat will land in, drawn the instant the create is sent.
- *
- * Highlighted as the selected row, because it IS what you just selected — the
- * real row replaces it in the same commit and keeps the highlight. No
- * `data-flip-id`: FLIP would track it as a row of its own and slide the real
- * chat in from wherever the placeholder had been measured. Left untracked, the
- * swap is one row becoming another in place.
- *
- * Same box model as `ChatRow` (`py-1.5`, a 15px marker slot, `gap-2.5`, two
- * text lines), so the rows beneath don't jump when it is swapped for the real
- * one.
- */
-function PendingChatRow() {
-  return (
-    <div
-      data-testid="pending-chat-row"
-      role="status"
-      aria-label="Creating chat"
-      className="relative flex w-full items-center gap-2.5 bg-accent-ghost/70 py-1.5 pl-2.5 pr-8"
-    >
-      <ActiveRail active />
-      <span className="flex size-[15px] shrink-0 items-center justify-center text-accent [&_svg]:size-3 [&_svg]:animate-spin">
-        <Loader2 />
-      </span>
-      {/* Two lines, mirroring ChatRow's title + `text-2xs` caption. A one-line
-          placeholder is ~14px shorter, so every row below it jumped on the
-          swap — the one jank this row exists to avoid. */}
-      <span className="min-w-0 flex-1 animate-pulse">
-        <span className="block truncate text-base font-semibold text-muted">New chat…</span>
-        <span className="mt-px block truncate text-2xs text-faint">Starting</span>
-      </span>
-    </div>
-  );
-}
-
-/**
- * "N older chats" — the one thing that keeps the load cap honest.
- *
- * The cap bounds what hydrates to the newest N per project (200 by default), and
- * without this the list just ends: on the install this was built for that is 674
- * chats of one project silently absent, which is indistinguishable from having
- * lost them. So the sidebar states the number and loads them on request.
- *
- * Renders nothing when there is nothing held back — see
- * {@link useUnloadedChatCount} for the four ways that happens.
- */
-function OlderChatsFooter({ projectId }: { projectId: string | null }) {
-  const hidden = useUnloadedChatCount(projectId);
-  const [loading, setLoading] = useState(false);
-  if (!projectId || hidden === 0) return null;
-  return (
-    <Button
-      variant="ghost"
-      disabled={loading}
-      onClick={() => {
-        setLoading(true);
-        // No catch-and-report: the footer simply stays, which is the honest
-        // outcome of a failed load and re-offers the action. A notice for a
-        // read that can be retried by clicking again is noise.
-        void loadOlderChats(projectId).finally(() => setLoading(false));
-      }}
-      className="w-full justify-start px-2.5 text-xs !text-faint hover:!text-primary"
-    >
-      {loading ? "Loading…" : `${hidden} older chat${hidden === 1 ? "" : "s"}`}
-    </Button>
-  );
-}
 
 export function Sidebar() {
   // Below `md` this whole column lives inside an off-canvas `Drawer`, so it
