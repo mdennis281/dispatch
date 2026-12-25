@@ -982,6 +982,33 @@ describe("TerminalService — durable roster and transcripts", () => {
     expect(chunks).toContain("after");
   });
 
+  // The try that failed took the place of the dead shell, and being no shell itself it had nothing to say.
+  it("still says the shell is new when the first tries at replacing the old one failed", async () => {
+    let refused: Error | undefined;
+    const shells: FakeShell[] = [];
+    const { svc } = makeService({
+      spawn: (cwd) => {
+        if (refused) throw refused;
+        shells.push(new FakeShell(cwd));
+        return shells.at(-1)!;
+      },
+    });
+    const run = (command: string) => svc.run({ chatId: "c1", name: "main", command, cwd: "C:\\repo" });
+    await run("cd sub");
+    shells[0]!.emit("exit", 0);
+
+    refused = new Error("the host has too many open files");
+    expect((await run("printout hi")).error).toContain("too many open files");
+    svc.create("c1", "main", "C:\\repo");
+
+    refused = undefined;
+    expect(await run("printout hi")).toMatchObject({
+      output: "hi",
+      cwd: "C:\\repo",
+      notice: expect.stringMatching(/NEW shell: the one before it under this name exited/),
+    });
+  });
+
   it("re-opening an archived name — after a restart — tells the agent it is a NEW shell", async () => {
     const { svc } = makeService({ store });
     await svc.run({ chatId: "c1", name: "build", command: "printout before", cwd: "C:\\repo" });

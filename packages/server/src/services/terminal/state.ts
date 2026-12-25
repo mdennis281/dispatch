@@ -64,6 +64,8 @@ export interface Terminal {
    * Delivered (with `notice`) on the next result, then cleared.
    */
   respawnNotice?: string;
+  /** How the shell this one replaces ended. Handed on by one that never started, until one does. */
+  replaced?: string;
   /** Stops waiting on an in-flight `beforeRun` when the shell goes away under it. */
   hookStop?: () => void;
   /** Set while a `background` command holds this shell (see `run`). */
