@@ -44,9 +44,7 @@ import type {
 } from "@dispatch/shared";
 import { CodexStreamDecoder, codexToolCall, legacySubagentToolUseId, questionsOf } from "./stream.js";
 import { toCodexPosture, toDeveloperInstructions, clampEffort } from "./options.js";
-import { HarnessEventQueue, runtimeDeath } from "@dispatch/shared";
-import { catchToolGuard } from "@dispatch/shared";
-import { codexCompactNote, normalizeCompactFocus } from "@dispatch/shared";
+import { HarnessEventQueue, catchToolGuard, codexCompactNote, normalizeCompactFocus, runtimeDeath } from "@dispatch/shared";
 import type { CodexConnection, RpcFrame, ServerRequest } from "./rpc.js";
 
 /** A server→client request we owe an answer to. */
@@ -314,6 +312,8 @@ export class CodexSession implements HarnessSession {
     this.model = result.model ?? this.model;
 
     this.unsubscribes.push(
+      // With a turn running and no call waiting for an answer, nothing else says that the server is gone.
+      this.conn.onClose((why) => void this.die(why)),
       this.conn.onThread(id, (f) => this.onNotification(f)),
       this.conn.onRequest(id, (r) => this.onServerRequest(r)),
     );

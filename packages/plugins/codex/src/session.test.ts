@@ -24,6 +24,7 @@ function fakeConn() {
   const refusals = new Map<string, unknown[]>();
 
   const conn = {
+    onClose: () => () => {},
     call: async (method: string, params: unknown) => {
       calls.push({ method, params: (params ?? {}) as Record<string, unknown> });
       const refusal = refusals.get(method)?.shift();

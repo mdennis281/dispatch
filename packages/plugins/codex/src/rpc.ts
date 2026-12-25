@@ -72,6 +72,9 @@ export interface CodexConnectionOpts {
 /** How long to wait for the initialize handshake before giving up. */
 const INIT_TIMEOUT_MS = 30_000;
 
+/** How long a process whose output has ended gets to exit, and so to say how it ended. */
+const EXIT_GRACE_MS = 1_000;
+
 /**
  * A live connection to one `codex app-server`.
  *
@@ -97,10 +100,13 @@ export class CodexConnection {
   private closed = false;
   private exitError?: Error;
 
-  /** Emits "close" when the process dies, so sessions can fail loudly. */
+  /** Emits "close" once, with the reason, when the process goes away by itself. See {@link onClose}. */
   readonly events = new EventEmitter();
 
-  constructor(private readonly opts: CodexConnectionOpts) {}
+  constructor(private readonly opts: CodexConnectionOpts) {
+    // Every chat on the account listens. Past ten, Node calls that a leak.
+    this.events.setMaxListeners(0);
+  }
 
   /** Spawn + handshake, at most once. Safe to await from many callers. */
   ready(): Promise<void> {
@@ -122,13 +128,21 @@ export class CodexConnection {
     // A process that never started is an "error" with no "exit". Unheard, it was an uncaught
     // exception, and the chat waited out the handshake timeout. A failed kill is one too, but
     // only `dispose` kills, and by then this is closed.
-    proc.on("error", (err) => {
-      if (!this.closed) this.lost(new Error(`codex app-server could not start: ${err.message}`));
-    });
+    proc.on("error", (err) => this.lost(new Error(`codex app-server could not start: ${err.message}`)));
     // Writing to a process that is dying is an error on the pipe, and as uncaught. "exit" says why.
     proc.stdin.on?.("error", () => {});
 
-    createInterface({ input: proc.stdout }).on("line", (line) => this.onLine(line));
+    const output = createInterface({ input: proc.stdout }).on("line", (line) => this.onLine(line));
+    // Normally the process is on its way out, and "exit" gives the better reason. One that lives on can answer
+    // nobody, and is stopped here: a closed connection is no longer shared, so no release would.
+    output.on("close", () => {
+      if (this.closed) return;
+      setTimeout(() => {
+        if (this.closed) return;
+        this.lost(new Error("codex app-server closed its output"));
+        proc.kill();
+      }, EXIT_GRACE_MS).unref();
+    });
     if (proc.stderr) {
       createInterface({ input: proc.stderr }).on("line", (l) => this.opts.onStderr?.(l));
     }
@@ -161,8 +175,9 @@ export class CodexConnection {
     this.notify("initialized", {});
   }
 
-  /** The process is gone, or never came. */
+  /** The process is gone, or never came. The first reason stands, and after `dispose` there is nothing to tell. */
   private lost(why: Error): void {
+    if (this.closed) return;
     this.closed = true;
     this.exitError = why;
     // Nothing in flight can ever be answered now — fail them rather than
@@ -307,6 +322,17 @@ export class CodexConnection {
       set!.delete(listener);
       if (!set!.size) this.threadListeners.delete(threadId);
     };
+  }
+
+  /**
+   * Told why, once, when the process goes away by itself. Returns an unsubscribe fn.
+   *
+   * Not told of a `dispose`. A shutdown lets go of the provider before it records which chats were interrupted, and a
+   * chat that had just been ended by this would count as finished, and not be resumed.
+   */
+  onClose(listener: (why: Error) => void): () => void {
+    this.events.once("close", listener);
+    return () => this.events.off("close", listener);
   }
 
   /** Subscribe to account-level notifications. Returns an unsubscribe fn. */
