@@ -441,6 +441,8 @@ export function PluginUninstallDialog({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       onFailed();
+      // Part of it is done, so what this dialog lists is no longer what is left.
+      api.plugins.uninstallPreview(plugin.id).then(setPreview).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -499,7 +501,9 @@ export function PluginUninstallDialog({
           <div>
             <p className="mb-1 text-xs font-medium text-secondary">This removes</p>
             <ul className="list-disc space-y-0.5 pl-4 text-xs">
-              {link ? (
+              {plugin.status === "uninstalled" ? (
+                <Bullet>what the last try could not; its files are gone already</Bullet>
+              ) : link ? (
                 <Bullet>
                   the link <code className="cm-mono !text-2xs break-all">{preview.dir}</code> — the directory it points at
                   {preview.linkTarget ? (

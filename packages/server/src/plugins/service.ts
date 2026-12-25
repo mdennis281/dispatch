@@ -537,11 +537,12 @@ export class PluginService implements PluginContributionSource {
   }
 
   list(): PluginInfo[] {
-    return [...this.records.values()].sort((a, b) => a.id.localeCompare(b.id)).map((r) => this.info(r));
+    const recs = [...this.records.values(), ...this.uninstaller.leftovers()];
+    return recs.sort((a, b) => a.id.localeCompare(b.id)).map((r) => this.info(r));
   }
 
   get(id: string): PluginInfo | undefined {
-    const rec = this.records.get(id);
+    const rec = this.records.get(id) ?? this.uninstaller.leftovers().find((r) => r.id === id);
     return rec && this.info(rec);
   }
 

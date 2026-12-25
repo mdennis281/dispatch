@@ -493,7 +493,10 @@ export const PluginUninstallPreviewSchema = z.object({
   origin: PluginOriginSchema,
   /** The entry under `<configDir>/plugins/`. */
   dir: z.string(),
-  /** `link` — only the junction goes; `linkTarget` is never touched. */
+  /**
+   * `link` — only the junction goes; `linkTarget` is never touched. For a plugin whose
+   * status is `uninstalled` it has gone already, and only `data` is left to remove.
+   */
   removes: z.enum(["directory", "link"]),
   linkTarget: z.string().optional(),
   /** Its server half is running now — Uninstall deactivates it first. */

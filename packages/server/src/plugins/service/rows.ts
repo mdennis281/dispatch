@@ -20,10 +20,35 @@ export interface PluginRowsDeps {
   cleanups: Pick<PluginCleanupQueue, "summary"> | undefined;
 }
 
+/**
+ * The row of a plugin whose files are gone and whose uninstall has yet to finish.
+ * It offers nothing: no capability a key could be granted for, no source an update
+ * could be fetched from. It reads nothing either, because a locked database is one
+ * of the reasons to be here, and the row has to be there while it is locked.
+ */
+function uninstalledRow(rec: PluginRecord, error: string): PluginInfo {
+  const m = rec.manifest;
+  return {
+    id: rec.id,
+    name: m?.name ?? rec.id,
+    ...(m?.version ? { version: m.version } : {}),
+    ...(m?.description ? { description: m.description } : {}),
+    dir: rec.dir,
+    status: "uninstalled",
+    error,
+    enabled: false,
+    capabilities: [],
+    hasServer: false,
+    settings: {},
+    origin: "unknown",
+  };
+}
+
 export class PluginRows {
   constructor(private readonly deps: PluginRowsDeps) {}
 
   info(rec: PluginRecord): PluginInfo {
+    if (rec.uninstallFailed?.folderGone) return uninstalledRow(rec, rec.uninstallFailed.error);
     const m = rec.manifest;
     const error =
       rec.uninstallFailed?.error ??

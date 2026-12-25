@@ -26,10 +26,23 @@ export interface PluginUninstallerDeps {
 }
 
 export class PluginUninstaller {
+  /**
+   * Plugins whose folder is gone while something they left behind is not, because
+   * a step after the folder failed. Kept so that the uninstall can be run again:
+   * without a record it answered 404, and the data had no way to be removed.
+   * Apart from `records`, which is what is installed. Not kept over a restart.
+   */
+  private readonly unfinished = new Map<string, PluginRecord>();
+
   constructor(private readonly deps: PluginUninstallerDeps) {}
 
+  /** Those of {@link unfinished} that nothing has been installed over since. */
+  leftovers(): PluginRecord[] {
+    return [...this.unfinished.values()].filter((rec) => !this.deps.records.has(rec.id));
+  }
+
   private uninstallable(id: string): PluginRecord {
-    const rec = this.deps.records.get(id);
+    const rec = this.deps.records.get(id) ?? this.unfinished.get(id);
     if (!rec) throw new PluginNotFound(id);
     if (rec.builtin) throw new PluginLifecycleError(`"${id}" is built into Dispatch — switch it off instead`, 409);
     return rec;
@@ -79,7 +92,7 @@ export class PluginUninstaller {
       hasClient: !!rec.manifest?.client,
       // Named up front, so the dialog can say why Uninstall is refused before
       // the owner clicks it rather than after.
-      usedBy: this.deps.dependencies.dependentsOf(id).map((r) => r.id),
+      usedBy: rec.uninstallFailed?.folderGone ? [] : this.deps.dependencies.dependentsOf(id).map((r) => r.id),
       data: {
         settings: entry?.enabled !== undefined || Object.keys(entry?.settings ?? {}).length > 0,
         kvKeys,
@@ -103,9 +116,44 @@ export class PluginUninstaller {
    *
    * Without `purge` the toggle and settings stay, so reinstalling the same id
    * picks up where it left off.
+   *
+   * One that failed can be run again, and does what is left to do.
    */
   async uninstall(id: string, opts: { purge?: boolean } = {}): Promise<PluginUninstallResult> {
     const rec = this.uninstallable(id);
+    // Then a folder of that name is not this plugin's: someone has put it there since.
+    const folderGone = !!rec.uninstallFailed?.folderGone;
+    if (!folderGone) this.refuseIfNeeded(rec);
+    const preview = await this.uninstallPreview(id);
+    const wasRunning = rec.phase === "active" || rec.phase === "error" || !!rec.uninstallFailed?.wasRunning;
+    if (!folderGone) await this.removeFolder(rec, wasRunning);
+    let purged: PluginUninstallResult["purged"];
+    try {
+      purged = await this.removeLeftovers(id, opts.purge ? preview.data : undefined);
+    } catch (err) {
+      const error = `Uninstalled, but not everything it left behind was removed: ${describe(err)}. Uninstall it again to finish.`;
+      rec.uninstallFailed = { error, wasRunning, folderGone: true };
+      this.unfinished.set(id, rec);
+      throw new PluginLifecycleError(error, 500);
+    }
+    this.unfinished.delete(id);
+    // The server half is gone. The browser half is not: a bundle an open tab
+    // already imported has no unload hook (the same limit a toggle-off has),
+    // so it lingers there until the tab reloads.
+    const clientLoaded = preview.hasClient && rec.enabled && wasRunning;
+    return {
+      id,
+      removed: preview.removes,
+      deactivated: wasRunning,
+      needsRestart: clientLoaded,
+      ...(clientLoaded ? { note: "Its browser code stays loaded in tabs that are already open until they reload." } : {}),
+      ...(purged ? { purged } : {}),
+    };
+  }
+
+  /** Throws while it is coming up, or while another plugin declares that it uses it. */
+  private refuseIfNeeded(rec: PluginRecord): void {
+    const { id } = rec;
     if (rec.phase === "activating") {
       throw new PluginLifecycleError(`"${id}" is still activating — try again in a moment`, 409);
     }
@@ -125,13 +173,15 @@ export class PluginUninstaller {
         409,
       );
     }
-    const preview = await this.uninstallPreview(id);
-    const running = rec.phase === "active" || rec.phase === "error";
-    const wasRunning = running || !!rec.uninstallFailed?.wasRunning;
+  }
+
+  /** Take it down, then delete its folder and its record. */
+  private async removeFolder(rec: PluginRecord, wasRunning: boolean): Promise<void> {
+    const { id } = rec;
     // Down BEFORE the files go: a process it started may hold its directory
     // open (Windows refuses to delete a process's cwd), and a `pending` record
     // must not be picked up by an `activateAll` still walking its snapshot.
-    const goesDown = running || rec.phase === "pending";
+    const goesDown = rec.phase === "active" || rec.phase === "error" || rec.phase === "pending";
     if (goesDown) await this.deps.stopper.deactivateOne(rec, "uninstall");
     // A blocked one was never up, and stays blocked if its files cannot be deleted.
     if (rec.phase !== "blocked") rec.phase = "inactive";
@@ -148,6 +198,13 @@ export class PluginUninstaller {
     }
     this.deps.records.delete(id);
     this.deps.dependencies.resolve();
+  }
+
+  /** What it kept outside its folder. With `purge`, its data too. Every step can be run again. */
+  private async removeLeftovers(
+    id: string,
+    purge: PluginUninstallPreview["data"] | undefined,
+  ): Promise<PluginUninstallResult["purged"]> {
     // SSH key grants go on EVERY uninstall, purge or not. Settings and secrets
     // stay so a reinstall picks up where it left off; a credential stays with
     // the code it was handed to, and whatever is installed under this id next
@@ -161,7 +218,7 @@ export class PluginUninstaller {
     this.deps.cleanups?.dropPlugin(id);
     await this.deps.store.updateSettings((current) => {
       const plugins = { ...current.plugins };
-      if (opts.purge) {
+      if (purge) {
         delete plugins[id];
       } else if (plugins[id]) {
         const { source: _dropped, ...rest } = plugins[id]!;
@@ -170,44 +227,30 @@ export class PluginUninstaller {
       }
       return { ...current, plugins };
     });
-    let purged: PluginUninstallResult["purged"];
-    if (opts.purge) {
-      const db = this.deps.store.stateDb;
-      db.prepare("DELETE FROM plugin_kv WHERE plugin = ?").run(id);
-      db.prepare("DELETE FROM plugin_oauth_token WHERE plugin = ?").run(id);
-      try {
-        this.deps.ctxDeps.sharedState?.purge(id);
-      } catch (err) {
-        this.deps.fault(`plugin "${id}" uninstall: its shared state was not deleted`, err);
-      }
-      const deleted: string[] = [];
-      for (const name of preview.data.secrets) {
-        try {
-          await this.deps.ctxDeps.secrets.delete({ scope: "global", name });
-          deleted.push(name);
-        } catch (err) {
-          this.deps.fault(`plugin "${id}" uninstall: secret ${name} was not deleted`, err);
-        }
-      }
-      purged = {
-        settings: preview.data.settings,
-        kvKeys: preview.data.kvKeys,
-        ...(preview.data.sharedKeys !== undefined ? { sharedKeys: preview.data.sharedKeys } : {}),
-        secrets: deleted,
-        oauth: preview.data.oauth,
-      };
+    if (!purge) return undefined;
+    const db = this.deps.store.stateDb;
+    db.prepare("DELETE FROM plugin_kv WHERE plugin = ?").run(id);
+    db.prepare("DELETE FROM plugin_oauth_token WHERE plugin = ?").run(id);
+    try {
+      this.deps.ctxDeps.sharedState?.purge(id);
+    } catch (err) {
+      this.deps.fault(`plugin "${id}" uninstall: its shared state was not deleted`, err);
     }
-    // The server half is gone. The browser half is not: a bundle an open tab
-    // already imported has no unload hook (the same limit a toggle-off has),
-    // so it lingers there until the tab reloads.
-    const clientLoaded = preview.hasClient && rec.enabled && wasRunning;
+    const deleted: string[] = [];
+    for (const name of purge.secrets) {
+      try {
+        await this.deps.ctxDeps.secrets.delete({ scope: "global", name });
+        deleted.push(name);
+      } catch (err) {
+        this.deps.fault(`plugin "${id}" uninstall: secret ${name} was not deleted`, err);
+      }
+    }
     return {
-      id,
-      removed: preview.removes,
-      deactivated: wasRunning,
-      needsRestart: clientLoaded,
-      ...(clientLoaded ? { note: "Its browser code stays loaded in tabs that are already open until they reload." } : {}),
-      ...(purged ? { purged } : {}),
+      settings: purge.settings,
+      kvKeys: purge.kvKeys,
+      ...(purge.sharedKeys !== undefined ? { sharedKeys: purge.sharedKeys } : {}),
+      secrets: deleted,
+      oauth: purge.oauth,
     };
   }
 }
