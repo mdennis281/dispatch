@@ -4,7 +4,6 @@
  */
 import * as z from "zod";
 
-/** Result of `git worktree` inspection + diff-vs-base stats. */
 /**
  * How a worktree came to exist — the field that makes attribution auditable.
  *
@@ -48,7 +47,10 @@ export const WorktreeRecordSchema = z.object({
 });
 export type WorktreeRecord = z.infer<typeof WorktreeRecordSchema>;
 
-/** A worktree as rendered: git's live view merged with its {@link WorktreeRecordSchema}. */
+/**
+ * Result of `git worktree` inspection + diff-vs-base stats. A worktree as
+ * rendered: git's live view merged with its {@link WorktreeRecordSchema}.
+ */
 export const WorktreeInfoSchema = z.object({
   path: z.string(),
   branch: z.string(),
