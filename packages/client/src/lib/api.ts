@@ -1,14 +1,17 @@
 /**
- * Typed REST client for the @dispatch/server API (everything under /api). Thin
- * wrappers over fetch that speak the @dispatch/shared domain types. The shell feeds
- * stores from mock data today; 2b swaps these in for the live backend without
- * changing call sites.
+ * The typed REST client for the @dispatch/server API (everything under /api),
+ * speaking the @dispatch/shared domain types. This file only composes it: the
+ * calls live in `lib/api/`, one module per domain, because every feature used to
+ * add its own here and parallel branches kept colliding in one 2,000-line file.
+ *
+ * To add a call, put it in its domain's module. A new group also goes in `api`
+ * below, and a new exported type in the re-exports, so the rest of the client
+ * keeps importing from `lib/api` alone (tests mock that one path).
  */
 import type {
   AuthoredItem,
   AuthoredKind,
   AuthoredScope,
-  CommitMessageAvailability,
   Persona,
   ScheduleInput,
   SchedulesResponse,
@@ -33,13 +36,6 @@ import type {
   SetupStatus,
   Project,
   Chat,
-  ChatMediaItem,
-  ArtifactContent,
-  ArtifactHead,
-  ArtifactMeta,
-  ArtifactStorage,
-  ArtifactStoragePatch,
-  ChatMessage,
   AgentConfig,
   AgentConfigInput,
   ModeConfig,
@@ -52,9 +48,6 @@ import type {
   RegistryQuery,
   TerminalInfo,
   WorktreeInfo,
-  BranchInfo,
-  ReapPlan,
-  ReapResult,
   PRInfo,
   PrRecord,
   WorkflowDef,
@@ -70,10 +63,7 @@ import type {
   CiRunPage,
   CiSummary,
   CiWorkflow,
-  ImageRef,
-  Checkpoint,
   ProjectMemory,
-  SlashCommandCatalog,
   MemoryType,
   HouseRules,
   HouseRulesFile,
@@ -85,12 +75,6 @@ import type {
   ClaudeMemoryListing,
   McpCatalog,
   McpEnablementScope,
-  GitStatus,
-  GitBranch,
-  GitCommit,
-  GitCommitFile,
-  GitStash,
-  GitResetSummary,
   ProjectConfigResult,
   ProjectConfigLocation,
   UsageSnapshot,
@@ -123,24 +107,14 @@ import type {
   SchedulerSnapshot,
   PauseState,
   UpdateChannel,
-  ContextUsage,
   ModelOption,
   WorkflowConfig,
-  WorkflowExemption,
   LaunchAgentTaskInput,
   MessagePart,
   HarnessKind,
   Effort,
   ShellTranscriptFilter,
   SendMode,
-  FsEntry,
-  FsListing,
-  FsDetails,
-  FsRoot,
-  FsPlatform,
-  FsSelectKind,
-  FsMutation,
-  FsMutationResult,
   ReviewerStatus,
   SecretDelete,
   SecretPut,
@@ -157,53 +131,45 @@ import type {
   SystemResources,
   ChatProcessDetail,
   GrowthFrame,
-  ChatSearchFrame,
   GrowthProgress,
   GrowthReport,
   RetentionSettings,
   TerminalBackendInfo,
   TerminalPortForward,
-} from "@dispatch/shared";
-import {
-  providerIds,
-  registerProvider,
-  unregisterProvider,
-  type HarnessDefaults,
-  type ProviderDescriptor,
-  type Subscription,
-  type SubscriptionStatus,
-  type AccountLoginFlow,
-} from "@dispatch/shared";
-import type { BrowserPreviewStatus } from "@dispatch/shared";
-import { sessionFetch } from "../stores/auth.js";
-import { ApiError, failureOf } from "./apiError.js";
-export { ApiError };
-import type {
+  HarnessDefaults,
+  ProviderDescriptor,
+  Subscription,
+  SubscriptionStatus,
+  AccountLoginFlow,
   SshKeyCreate,
   SshKeyGrant,
   SshKeyPluginGrant,
   SshKeyPluginOption,
   SshKeysListing,
   SshKeySummary,
-} from "@dispatch/shared";
-import type {
   WebhookDelivery,
   WebhookSubscription,
   WebhookSubscriptionInput,
   WebhookSubscriptionPublic,
 } from "@dispatch/shared";
+import { providerIds, registerProvider, unregisterProvider } from "@dispatch/shared";
+import { chats, commands } from "./api/chats.js";
+import { files, fs } from "./api/files.js";
+import { worktrees, git } from "./api/git.js";
+import { BASE, get, stream, post, put, patch, del, qs } from "./api/http.js";
 
-/** The pins on a chat that `null` un-sets — see `api.chats.update`. */
-export type ChatTriState =
-  | "shellFilter"
-  | "showInjectedContext"
-  | "effort"
-  | "model"
-  | "modeId"
-  | "terminalBackend";
-export type ChatPatch = Omit<Partial<Chat>, ChatTriState> & {
-  [K in ChatTriState]?: Chat[K] | null;
-};
+export { ApiError } from "./apiError.js";
+export { request } from "./api/http.js";
+export type { ChatTriState, ChatPatch, UploadAssetBody } from "./api/chats.js";
+export { assetUrl, fsAssetUrl } from "./api/chats.js";
+export type { IndexedFile, FileSearchResult, PathProbe } from "./api/files.js";
+export type {
+  ServerFileDiff,
+  ServerWorktreeDiff,
+  WorktreeFileContent,
+  WorktreeImageContent,
+} from "./api/git.js";
+export { gitFileRawUrl } from "./api/git.js";
 
 /**
  * The project layer of every layered setting, as ONE patch to the manifest:
@@ -468,217 +434,12 @@ export interface KillResult {
   error?: string;
 }
 
-/** One file's structured change vs a base ref (mirrors the server FileDiff). */
-export interface ServerFileDiff {
-  path: string;
-  oldPath?: string;
-  status: string;
-  additions: number;
-  deletions: number;
-  binary: boolean;
-  patch: string;
-}
-
-/** Full worktree-vs-base diff (mirrors the server WorktreeDiff). */
-export interface ServerWorktreeDiff {
-  base: string;
-  additions: number;
-  deletions: number;
-  files: ServerFileDiff[];
-}
-
-/** One candidate from the file-path picker (mirrors the server IndexedFile). */
-export interface IndexedFile {
-  /** Repo-relative, forward-slashed — what the picker SHOWS. */
-  rel: string;
-  /** Absolute, server-native separators — what gets inserted. */
-  abs: string;
-}
-
-/** Response of the file-path search (mirrors the server /api/files payload). */
-export interface FileSearchResult {
-  /** The chat's working directory the paths are rooted at. */
-  root: string;
-  files: IndexedFile[];
-}
-
-/**
- * What's at a filesystem path right now (mirrors the server /api/fs/probe
- * payload). The new-project form asks before it lets you create anything: an
- * existing checkout, an empty directory and a path that doesn't exist yet are
- * three different setups, and only the server can tell them apart.
- */
-export interface PathProbe {
-  /** The path as resolved by the server (absolute, forward-slashed). */
-  path: string;
-  /** The text sent was already absolute; a relative one resolves against the server. */
-  absolute: boolean;
-  exists: boolean;
-  isDirectory: boolean;
-  /** Inside a git repo — resolved by walking up, so a nested path counts. */
-  isGit: boolean;
-  /** The enclosing repo's top level, when `isGit`. */
-  repoRoot: string | null;
-  /** No code here yet: empty, or holding only `.git`/`.dispatch`. */
-  empty: boolean;
-  /** The immediate parent exists — i.e. only this directory has to be created. */
-  parentExists: boolean;
-  /** Nearest existing ancestor — null when even the drive/root is missing. */
-  existingParent: string | null;
-  /** The repo's already-committed `.dispatch/project.yaml`, verbatim, if it has one. */
-  dispatchConfig: string | null;
-  /** That manifest's `name:` / `worktreeRoot:` — what the project will actually have. */
-  dispatchName: string | null;
-  dispatchWorktreeRoot: string | null;
-}
-
-/** A single file's content for the Monaco viewer/diff (mirrors WorktreeFile). */
-export interface WorktreeFileContent {
-  path: string;
-  ref?: string;
-  content: string;
-  encoding: "utf8" | "base64";
-  binary: boolean;
-  size: number;
-  exists: boolean;
-  truncated: boolean;
-}
-
-export interface WorktreeImageContent {
-  blob: Blob;
-  size: number;
-  limit: number;
-  truncated: boolean;
-}
-
-/** Body accepted by POST /api/chats/:id/assets. */
-export interface UploadAssetBody {
-  /** Base64 or a `data:<mime>;base64,<…>` URL. */
-  data: string;
-  mimeType?: string;
-  alt?: string;
-  width?: number;
-  height?: number;
-  filename?: string;
-}
-
-/**
- * Resolve an ImageRef to its serve endpoint. `data:`/`http(s)`/`blob:` pass
- * through; a stored relative asset path maps to `/api/chats/:id/assets/:name`.
- *
- * NOT a `src=` you can hand to an `<img>`: that endpoint is behind the bearer
- * auth gate and a subresource request carries no token. Use `useAssetSrc` /
- * `AssetImage` (lib/assetSrc.ts), which fetch it through the session.
- */
-export function assetUrl(chatId: string, image: { path: string }): string {
-  const p = image.path;
-  if (/^(https?:|data:|blob:)/i.test(p)) return p;
-  const name = p.split(/[\\/]/).pop() ?? p;
-  return `${BASE}/api/chats/${chatId}/assets/${encodeURIComponent(name)}`;
-}
-
-/**
- * The endpoint that serves a file from the PROJECT filesystem — what an agent's
- * `![chart](out/chart.png)` resolves to.
- *
- * Separate from `assetUrl` because the two answer different questions.
- * `assets/<name>` is content-addressed and immutable; a working-tree path is
- * live, relative to the chat's worktree, and confined server-side. Conflating
- * them would mean either caching a live file forever or re-fetching an
- * immutable one on every scroll.
- */
-export function fsAssetUrl(chatId: string, path: string): string {
-  return `${BASE}/api/chats/${chatId}/fs-asset?path=${encodeURIComponent(path)}`;
-}
-
-/** Raw bytes for an image at a git snapshot, fetched with the active session. */
-export function gitFileRawUrl(repoPath: string, relPath: string, rev: string): string {
-  return `${BASE}/api/git/file/raw${qs({ repoPath, relPath, rev })}`;
-}
-
-/** Base for all requests. Same-origin in prod; Vite proxies /api in dev. */
-const BASE = "";
-
 /** One authored item's editable content. A skill's frontmatter is split out. */
 export interface AuthoredBody {
   scope: AuthoredScope;
   path: string;
   description?: string;
   body: string;
-}
-
-export async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  /** `keepalive` lets a request outlive the page — see `artifactStoragePatch`.
-   *  `signal` cancels it — see `lib/latestLoad.ts`. */
-  init?: Pick<RequestInit, "keepalive" | "signal">,
-): Promise<T> {
-  const res = await sessionFetch(`${BASE}${path}`, {
-    method,
-    headers: body !== undefined ? { "content-type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    ...init,
-  });
-  if (!res.ok) throw await failureOf(res, { method });
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
-}
-
-const get = <T>(path: string) => request<T>("GET", path);
-
-/**
- * A GET whose body is newline-delimited JSON, read frame by frame as it
- * arrives. The one consumer is the growth walk, which reports progress for
- * the seconds-to-minutes a long history takes and would otherwise be a
- * spinner the whole way. A non-2xx status is still the ordinary `ApiError`,
- * because the server only starts streaming once it has agreed to the walk.
- */
-async function stream<T>(
-  path: string,
-  onFrame: (frame: T) => void,
-  signal?: AbortSignal,
-): Promise<void> {
-  const res = await sessionFetch(`${BASE}${path}`, { method: "GET", signal });
-  if (!res.ok) throw await failureOf(res);
-  if (!res.body) return;
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let carry = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    carry += decoder.decode(value, { stream: true });
-    // A chunk boundary can land mid-frame, so only whole lines are parsed and
-    // the tail waits for the next read.
-    let nl: number;
-    while ((nl = carry.indexOf("\n")) >= 0) {
-      const line = carry.slice(0, nl);
-      carry = carry.slice(nl + 1);
-      if (line.trim()) onFrame(JSON.parse(line) as T);
-    }
-  }
-  if (carry.trim()) onFrame(JSON.parse(carry) as T);
-}
-const post = <T>(path: string, body?: unknown, signal?: AbortSignal) =>
-  request<T>("POST", path, body, signal ? { signal } : undefined);
-const put = <T>(path: string, body?: unknown) => request<T>("PUT", path, body);
-const patch = <T>(path: string, body?: unknown) => request<T>("PATCH", path, body);
-const del = <T>(path: string, body?: unknown) => request<T>("DELETE", path, body);
-
-// `boolean` is in the union for the registry's facet flags: `false` is a real
-// filter ("only the ones that aren't"), so it must serialize rather than be
-// mistaken for "unset" — which is why the guard below tests `undefined`, not
-// falsiness.
-function qs(params: Record<string, string | number | boolean | undefined>): string {
-  const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== "") p.set(k, String(v));
-  }
-  const s = p.toString();
-  return s ? `?${s}` : "";
 }
 
 /** The typed REST surface, grouped by resource. */
@@ -724,181 +485,7 @@ export const api = {
     worktrees: (id: string) =>
       get<WorktreeInfo[]>(`/api/projects/${id}/worktrees`),
   },
-
-  /* chats + transcript */
-  chats: {
-    /**
-     * Chats, newest activity first, CAPPED per project (see the server's
-     * `services/chat-load-cap.ts`). `all` fetches past the cap — what the
-     * sidebar's "show older" does — and is the only way to get the whole set.
-     */
-    list: (projectId?: string, opts?: { all?: boolean }) =>
-      get<Chat[]>(`/api/chats${qs({ projectId, all: opts?.all ? 1 : undefined })}`),
-    /**
-     * How many chats each project HAS, against the cap that is loading them.
-     * Both numbers, because a project sitting exactly at its cap is otherwise
-     * indistinguishable from one that has nothing more to show.
-     */
-    totals: () =>
-      get<{ totals: Record<string, number>; limit: number }>("/api/chats/totals"),
-    /**
-     * Search every chat's transcript, newest first, a day at a time — one frame
-     * per page as the server's walk reaches it. Abort `signal` to stop it: the
-     * server cancels its scan when the connection closes.
-     */
-    search: (q: string, onFrame: (frame: ChatSearchFrame) => void, signal?: AbortSignal) =>
-      stream<ChatSearchFrame>(`/api/chats/search${qs({ q })}`, onFrame, signal),
-    get: (id: string) => get<Chat>(`/api/chats/${id}`),
-    create: (body: { projectId: string; title?: string; modeId?: string; agentId?: string }) =>
-      post<Chat>("/api/chats", body),
-    /**
-     * Merge metadata onto a chat. Every tri-state field — the pins that inherit
-     * project → app when absent — takes `null` to CLEAR the pin; JSON has no
-     * `undefined`, so absence alone can only mean "leave it".
-     */
-    update: (id: string, body: ChatPatch) => put<Chat>(`/api/chats/${id}`, body),
-    remove: (id: string) => del<void>(`/api/chats/${id}`),
-    /**
-     * Every image in the chat, in transcript order.
-     *
-     * Deliberately NOT derived from `messages` above: that is a 150-row window,
-     * so a gallery built from it silently reports a total that measures how far
-     * the human scrolled rather than how many pictures the chat holds.
-     */
-    media: async (id: string) =>
-      (await get<{ items: ChatMediaItem[] }>(`/api/chats/${id}/media`)).items,
-    /** The chat's artifacts, most recently edited first. */
-    /**
-     * The browser live preview probe — which bundled browser servers have a
-     * browser up for this chat, and their pages. See shared/browser-preview.ts.
-     */
-    browser: (id: string) => get<BrowserPreviewStatus>(`/api/chats/${encodeURIComponent(id)}/browser`),
-    artifacts: (id: string) => get<ArtifactMeta[]>(`/api/chats/${id}/artifacts`),
-    /**
-     * One version of an artifact (default: the newest). Content comes back as
-     * JSON on purpose — it is rendered into a sandboxed `srcdoc`, never loaded
-     * from a URL on this origin. A 410 means retention deleted it.
-     */
-    artifact: (id: string, artifactId: string, version?: number) =>
-      get<ArtifactContent>(
-        `/api/chats/${id}/artifacts/${encodeURIComponent(artifactId)}${qs({ version })}`,
-      ),
-    /**
-     * Which version "latest" is right now, plus project and expiry — no
-     * content. The browser cache asks this first and only downloads a version
-     * it does not already hold. A 410 means retention deleted it.
-     */
-    artifactHead: (id: string, artifactId: string, version?: number) =>
-      get<ArtifactHead>(`/api/chats/${id}/artifacts/${encodeURIComponent(artifactId)}/head${qs({ version })}`),
-    /** The artifact's persisted `localStorage` (per artifact, every version). */
-    artifactStorage: (id: string, artifactId: string) =>
-      get<ArtifactStorage>(`/api/chats/${id}/artifacts/${encodeURIComponent(artifactId)}/storage`),
-    /**
-     * One batch of the page's writes: `clear` first, then `set` (null removes).
-     * `keepalive` for the flush on `pagehide`, the one call that must outlive
-     * the page it was made from.
-     */
-    artifactStoragePatch: (
-      id: string,
-      artifactId: string,
-      body: ArtifactStoragePatch,
-      opts?: { keepalive?: boolean },
-    ) =>
-      request<{ chars: number }>(
-        "PATCH",
-        `/api/chats/${id}/artifacts/${encodeURIComponent(artifactId)}/storage`,
-        body,
-        opts?.keepalive ? { keepalive: true } : undefined,
-      ),
-    /**
-     * One asset's bytes, by content hash, as a Blob of `type` — reporting bytes
-     * as they arrive, since a 200 MB bundle is a long wait and a bar beats a
-     * spinner for it. A Blob, not an ArrayBuffer: it crosses `postMessage` into
-     * the frame by reference, where a buffer would be copied or, transferred,
-     * gone for the next Reload. Immutable, so the browser cache serves a re-open.
-     */
-    artifactBlob: async (
-      id: string,
-      sha256: string,
-      type: string,
-      onBytes?: (n: number) => void,
-      signal?: AbortSignal,
-    ): Promise<Blob> => {
-      const res = await sessionFetch(`${BASE}/api/chats/${id}/artifact-blobs/${sha256}`, { signal });
-      if (!res.ok) throw await failureOf(res, { message: `Asset download failed (HTTP ${res.status}).` });
-      if (!res.body || !onBytes) return new Blob([await res.arrayBuffer()], { type });
-      const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        onBytes(value.byteLength);
-      }
-      return new Blob(chunks as BlobPart[], { type });
-    },
-    /** Runtime errors the viewer caught, so `artifact_read` can tell the agent. */
-    artifactErrors: (id: string, artifactId: string, version: number, errors: string[]) =>
-      post<void>(`/api/chats/${id}/artifacts/${encodeURIComponent(artifactId)}/errors`, { version, errors }),
-    /**
-     * A WINDOW of a chat's transcript, newest-first-biased and LEAN: bulky tool
-     * payloads the collapsed cards don't render arrive clipped + flagged (see
-     * `messagesFull` for hydrate-on-expand). Page backwards with `beforeId`.
-     */
-    messages: (
-      id: string,
-      opts?: { limit?: number; afterId?: string; beforeId?: string },
-    ) =>
-      get<ChatMessage[]>(
-        `/api/chats/${id}/messages${qs({
-          limit: opts?.limit,
-          afterId: opts?.afterId,
-          beforeId: opts?.beforeId,
-        })}`,
-      ),
-    /** Verbatim rows by id — the full payload behind a clipped (lean) row. */
-    messagesFull: (id: string, ids: string[]) =>
-      get<ChatMessage[]>(
-        `/api/chats/${id}/messages/full${qs({ ids: ids.join(",") })}`,
-      ),
-    /**
-     * OS processes held per chat — its runtime subprocess, every MCP server
-     * under it, and its background shells. One answer for every chat, because
-     * the sidebar labels every row from one poll.
-     */
-    processes: () =>
-      get<{ byChat: Record<string, { session: number; shells: number }>; at: number }>(
-        "/api/chats/processes",
-      ),
-    /**
-     * Reap those processes for a BRANCH — a chat plus the reviewer chats folded
-     * under it, which is what the row's number counts. The session records
-     * survive; each chat simply starts a fresh subprocess on its next message.
-     */
-    killProcesses: (chatIds: string[]) =>
-      post<{ chatIds: string[]; freed: number }>("/api/chats/processes/kill", { chatIds }),
-    checkpoints: (id: string) => get<Checkpoint[]>(`/api/chats/${id}/checkpoints`),
-    /**
-     * Human-approved guard lifts live on this chat's session. Live-session
-     * state, so a chat that isn't running answers `[]` — there is nowhere for an
-     * exemption to persist, by design.
-     */
-    exemptions: (id: string) => get<WorkflowExemption[]>(`/api/chats/${id}/exemptions`),
-    /** Revoke one (the header chip's action). 404 when it's already gone. */
-    revokeExemption: (id: string, exemptionId: string) =>
-      del<void>(`/api/chats/${id}/exemptions/${exemptionId}`),
-    /** Cancel the auto-resume scheduled after a usage limit (409 if none). */
-    cancelResume: (id: string) => post<Chat>(`/api/chats/${id}/resume/cancel`),
-    /** Newest session start that recorded its sent context (lean), or null. */
-    sentContext: (id: string) =>
-      get<{ row: ChatMessage | null }>(`/api/chats/${id}/sent-context`),
-    /** Live context-window breakdown (null when the subprocess isn't live). */
-    contextUsage: (id: string) =>
-      get<{ usage: ContextUsage | null }>(`/api/chats/${id}/context-usage`),
-    /** Upload a pasted/dropped image; returns an ImageRef usable in send-message. */
-    uploadAsset: (id: string, body: UploadAssetBody) =>
-      post<ImageRef>(`/api/chats/${id}/assets`, body),
-  },
+  chats,
 
   /* agents + modes */
   agents: {
@@ -1064,14 +651,7 @@ export const api = {
         input,
       ),
   },
-
-  /**
-   * The composer's `/` menu for one chat: every skill it can run plus the
-   * runtime's built-ins. Per-chat because it depends on the chat's working
-   * directory — see `routes/commands.ts`.
-   */
-  commands: (chatId: string) =>
-    get<SlashCommandCatalog>(`/api/chats/${chatId}/commands`),
+  commands,
 
   /* per-project agent memory (durable, cross-chat facts) */
   memory: {
@@ -1354,259 +934,10 @@ export const api = {
     /** Poll one PR now, rather than waiting out its adaptive cadence. */
     refresh: (key: string) => post<PrRecord>("/api/prs/refresh", { key }),
   },
-
-  /* file-path picker (the browser can't see the filesystem; the server can) */
-  files: {
-    /**
-     * Files in the chat's working directory matching `q`, ranked. `root` is that
-     * directory, echoed back so a caller can tell repo-relative from absolute.
-     */
-    search: (chatId: string, q = "", limit?: number) =>
-      get<FileSearchResult>(`/api/files${qs({ chatId, q, limit })}`),
-    /**
-     * The same search rooted at a PROJECT's checkout, for the command palette —
-     * which is reachable with no chat open, and is the first thing you touch
-     * after switching projects.
-     */
-    searchProject: (projectId: string, q = "", limit?: number) =>
-      get<FileSearchResult>(`/api/files${qs({ projectId, q, limit })}`),
-  },
-
-  /* the filesystem itself — listings, stats, drives, and writes */
-  fs: {
-    /**
-     * Where to start. `home`/`projectsRoot`/`sep` are what the new-project form
-     * has always read; `platform` and `roots` are what the explorer needs.
-     *
-     * `platform` is the SERVER's, and the client must use it for every path
-     * computation — the browser's own platform is irrelevant to a disk it
-     * cannot see, and a Windows browser pointed at a Linux Dispatch would
-     * otherwise compute `C:`-shaped breadcrumbs for `/home/me`.
-     */
-    roots: () =>
-      get<{
-        home: string;
-        projectsRoot: string;
-        sep: string;
-        platform: FsPlatform;
-        roots: FsRoot[];
-      }>("/api/fs/roots"),
-    /** What's at a path right now: exists / directory / git repo / has code. */
-    probe: (path: string) => get<PathProbe>(`/api/fs/probe${qs({ path })}`),
-    /** One directory's contents, with the stats every row shows. */
-    list: (path: string, limit?: number) =>
-      get<FsListing>(`/api/fs/list${qs({ path, limit })}`),
-    /** The expensive facts for ONE path — ownership, mode, git authorship. */
-    details: (path: string) => get<FsDetails>(`/api/fs/details${qs({ path })}`),
-    /**
-     * Walk `root` for names matching `q`. Bounded (results, visits, depth and
-     * wall-clock) and never follows symlinks — see the service for why each
-     * bound exists.
-     */
-    search: (
-      root: string,
-      q = "",
-      opts: {
-        limit?: number;
-        select?: FsSelectKind;
-        /** Dot-less, e.g. `["png","jpg"]`. */
-        ext?: string[];
-        showHidden?: boolean;
-        includeIgnored?: boolean;
-      } = {},
-    ) =>
-      get<{ root: string; results: FsEntry[] }>(
-        `/api/fs/search${qs({
-          root,
-          q,
-          limit: opts.limit,
-          select: opts.select,
-          ext: opts.ext?.join(","),
-          showHidden: opts.showHidden ? "true" : undefined,
-          includeIgnored: opts.includeIgnored ? "true" : undefined,
-        })}`,
-      ),
-    /**
-     * Every write, behind one call. Resolves even when the mutation failed —
-     * the result carries per-path errors, because "two of five files were
-     * locked" is information a thrown error would destroy.
-     */
-    mutate: (m: FsMutation) => post<FsMutationResult>("/api/fs/mutate", m),
-  },
-
-  /* worktrees */
-  worktrees: {
-    /**
-     * The catalog. A bare `projectId` keeps its original meaning (that project's
-     * trees); a full query widens to the chat or the whole app, through the same
-     * predicate the server applies to the `worktree` MCP tool's `list`.
-     */
-    list: (query: string | Partial<RegistryQuery>) =>
-      get<WorktreeInfo[]>(
-        `/api/worktrees${qs(typeof query === "string" ? { projectId: query } : { ...query })}`,
-      ),
-    /** Local branches (recency-sorted) for the launch picker. */
-    branches: (projectId: string) =>
-      get<BranchInfo[]>(`/api/branches${qs({ projectId })}`),
-    create: (body: { projectId: string; branch: string; chatId?: string; base?: string }) =>
-      post<WorktreeInfo>("/api/worktrees", body),
-    remove: (body: { worktreePath: string; chatId?: string; force?: boolean }) =>
-      del<void>("/api/worktrees", body),
-    diff: (worktreePath: string, base = "main") =>
-      get<ServerWorktreeDiff>(`/api/worktrees/diff${qs({ worktreePath, base })}`),
-    /**
-     * Read one file (working tree, or at `ref` for the diff editor's base side).
-     * `mergeBase` reads it at the fork point with `ref` instead of at its tip —
-     * the same history point `diff` uses, so the viewer and the changed-file
-     * list can't disagree about what this branch changed.
-     */
-    file: (worktreePath: string, relPath: string, ref?: string, mergeBase?: boolean) =>
-      get<WorktreeFileContent>(
-        `/api/worktrees/file${qs({ worktreePath, relPath, ref, mergeBase: mergeBase ? "1" : undefined })}`,
-      ),
-    /**
-     * Fetch a worktree image as a Blob. Keeping it out of the JSON file reader
-     * avoids base64's extra copy; the caller must revoke its Blob URL on close.
-     */
-    image: async (
-      worktreePath: string,
-      relPath: string,
-      signal?: AbortSignal,
-    ): Promise<WorktreeImageContent> => {
-      const res = await sessionFetch(
-        `${BASE}/api/worktrees/image${qs({ worktreePath, relPath })}`,
-        { signal },
-      );
-      if (!res.ok) throw await failureOf(res, { message: `Image preview request failed (HTTP ${res.status}).` });
-      return {
-        blob: await res.blob(),
-        size: Number(res.headers.get("x-dispatch-file-size") ?? 0),
-        limit: Number(res.headers.get("x-dispatch-preview-limit") ?? 0),
-        truncated: res.headers.get("x-dispatch-truncated") === "1",
-      };
-    },
-    /** Save edited working-tree file content (editable Monaco). */
-    writeFile: (worktreePath: string, relPath: string, content: string) =>
-      put<{ path: string; size: number }>("/api/worktrees/file", {
-        worktreePath,
-        relPath,
-        content,
-      }),
-    /**
-     * What the cleanup panel opens with. TWO calls on purpose, not one.
-     *
-     * `probe: false` answers every gate but "is the working tree dirty" from
-     * batched git and in-memory state — instant, even for ninety trees. The
-     * probe pass then enters each surviving tree, which costs ~35s PER TREE on
-     * this repo, so it runs behind a progress indicator instead of holding the
-     * first paint hostage.
-     */
-    cleanupPlan: (opts: { projectId?: string; probe?: boolean } = {}) =>
-      get<ReapPlan>(
-        `/api/worktrees/cleanup${qs({
-          projectId: opts.projectId,
-          probe: opts.probe ? "1" : undefined,
-        })}`,
-      ),
-    /** Remove the approved trees. Each is re-judged server-side first. */
-    cleanup: (paths: string[], deleteBranch: boolean) =>
-      post<ReapResult>("/api/worktrees/cleanup", { paths, deleteBranch }),
-  },
-
-  /**
-   * Working-copy git for the Source Control view. Every call is scoped to ONE
-   * repo directory (`repoPath`) — the project checkout or any of its worktrees.
-   * Mutations return the FRESH status so the UI never has to guess what a stage
-   * or commit did; a couple also return the list they changed (branches/stashes).
-   */
-  git: {
-    status: (repoPath: string) => get<GitStatus>(`/api/git/status${qs({ repoPath })}`),
-    branches: (repoPath: string) =>
-      get<GitBranch[]>(`/api/git/branches${qs({ repoPath })}`),
-    log: (repoPath: string, opts?: { limit?: number; ref?: string }) =>
-      get<GitCommit[]>(
-        `/api/git/log${qs({ repoPath, limit: opts?.limit, ref: opts?.ref })}`,
-      ),
-    commitFiles: (repoPath: string, rev: string) =>
-      get<GitCommitFile[]>(`/api/git/commit-files${qs({ repoPath, rev })}`),
-    stashes: (repoPath: string) => get<GitStash[]>(`/api/git/stashes${qs({ repoPath })}`),
-    /** One file at a snapshot: `WORKTREE`, `INDEX`, or any git rev. */
-    file: (repoPath: string, relPath: string, rev?: string) =>
-      get<WorktreeFileContent>(`/api/git/file${qs({ repoPath, relPath, rev })}`),
-
-    stage: (repoPath: string, paths: string[]) =>
-      post<GitStatus>("/api/git/stage", { repoPath, paths }),
-    stageAll: (repoPath: string) => post<GitStatus>("/api/git/stage", { repoPath, all: true }),
-    unstage: (repoPath: string, paths: string[]) =>
-      post<GitStatus>("/api/git/unstage", { repoPath, paths }),
-    unstageAll: (repoPath: string) =>
-      post<GitStatus>("/api/git/unstage", { repoPath, all: true }),
-    /** DESTRUCTIVE — deletes untracked files, reverts tracked ones. Confirm first. */
-    discard: (repoPath: string, paths: string[]) =>
-      post<GitStatus>("/api/git/discard", { repoPath, paths }),
-    /** DESTRUCTIVE — every unstaged change and untracked file at once. */
-    discardAll: (repoPath: string) =>
-      post<GitStatus>("/api/git/discard", { repoPath, all: true }),
-
-    commit: (repoPath: string, message: string, opts?: { amend?: boolean }) =>
-      post<{ commit: GitCommit; status: GitStatus }>("/api/git/commit", {
-        repoPath,
-        message,
-        amend: opts?.amend,
-      }),
-    /** One-shot AI draft from the staged diff (throws when nothing is staged). */
-    commitMessage: (repoPath: string, hint?: string) =>
-      post<{ message: string }>("/api/git/commit-message", { repoPath, hint }),
-    /** Whether a draft can be made at all — and on which provider, or why not. */
-    commitMessageAvailability: () => get<CommitMessageAvailability>("/api/git/commit-message"),
-
-    checkout: (repoPath: string, branch: string, opts?: { create?: boolean; from?: string }) =>
-      post<GitStatus>("/api/git/checkout", {
-        repoPath,
-        branch,
-        create: opts?.create,
-        from: opts?.from,
-      }),
-    deleteBranch: (repoPath: string, branch: string, force?: boolean) =>
-      del<GitBranch[]>("/api/git/branch", { repoPath, branch, force }),
-
-    stash: (repoPath: string, opts?: { message?: string; includeUntracked?: boolean }) =>
-      post<{ message: string; stashes: GitStash[]; status: GitStatus }>("/api/git/stash", {
-        repoPath,
-        message: opts?.message,
-        includeUntracked: opts?.includeUntracked,
-      }),
-    stashApply: (repoPath: string, index: number, pop?: boolean) =>
-      post<{ message: string; stashes: GitStash[]; status: GitStatus }>(
-        "/api/git/stash/apply",
-        { repoPath, index, pop },
-      ),
-    stashDrop: (repoPath: string, index: number) =>
-      del<{ message: string; stashes: GitStash[] }>("/api/git/stash", { repoPath, index }),
-
-    sync: (
-      repoPath: string,
-      op: "fetch" | "pull" | "push",
-      opts?: { setUpstream?: boolean; branch?: string },
-    ) =>
-      post<{ message: string; status: GitStatus }>("/api/git/sync", {
-        repoPath,
-        op,
-        setUpstream: opts?.setUpstream,
-        branch: opts?.branch,
-      }),
-    /**
-     * DESTRUCTIVE — fetch, throw away every uncommitted change, switch to
-     * `branch` and bring it level with origin. Local-only commits are replayed
-     * unless `dropLocalCommits`, in which case they go too.
-     */
-    resetToOrigin: (repoPath: string, branch: string, opts?: { dropLocalCommits?: boolean }) =>
-      post<{ summary: GitResetSummary; status: GitStatus }>("/api/git/reset-to-origin", {
-        repoPath,
-        branch,
-        dropLocalCommits: opts?.dropLocalCommits,
-      }),
-  },
+  files,
+  fs,
+  worktrees,
+  git,
 
   /* github control plane */
   github: {

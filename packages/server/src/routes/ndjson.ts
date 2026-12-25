@@ -1,7 +1,7 @@
 /**
  * A route whose body is newline-delimited JSON, written frame by frame as the
  * work produces it — the palette's transcript search and the growth walk. The
- * client half is `stream()` in the SPA's lib/api.ts.
+ * client half is `stream()` in the SPA's lib/api/http.ts.
  *
  * Call it only once the request has been accepted: every refusal before it is
  * an ordinary JSON reply, so a 400/404 stays a 400/404 to the client instead
