@@ -603,6 +603,40 @@ scenario(
   `-${process.platform}`,
 );
 
+scenario("narrowed", "Tab past Send, before and after the window narrows", {}, async (rig) => {
+  const pastSend = async () => {
+    await rig.tool("Send").focus();
+    await rig.page.keyboard.press("Tab");
+  };
+  await rig.step("wide: on into the side panel, which is a column here", pastSend);
+  // Below 1280 that panel is a drawer, parked shut off the edge of the window.
+  await rig.step("narrowed: past the shut drawer", async () => {
+    await rig.resize(1100);
+    await pastSend();
+  });
+  await rig.step("opened at that width: the same", async () => {
+    await rig.reload();
+    await pastSend();
+  });
+  // Back to a column. Coming from a phone, React turns the drawer's own element into it.
+  await rig.step("down to a phone and wide again: into the side panel", async () => {
+    await rig.resize(600);
+    await rig.settle();
+    await rig.resize(1440);
+    await rig.settle();
+    await pastSend();
+  });
+  await rig.step("opened as a phone, then widened: the same", async () => {
+    await rig.resize(600);
+    await rig.reload();
+    await rig.openChat(ALPHA); // a phone starts on the list, with no chat open
+    await rig.settle();
+    await rig.resize(1440);
+    await rig.settle();
+    await pastSend();
+  });
+});
+
 /* ---------------------------------------------------- standing down for a question */
 
 scenario("question", "stepping aside while a question is open", { chat: ECHO }, async (rig) => {
