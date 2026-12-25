@@ -410,6 +410,8 @@ scenario("slash", "the slash menu", {}, async (rig) => {
     await press("Tab");
     await rig.openChat(BRAVO);
     await rig.openChat(ALPHA);
+    // The caret lands a frame or two after the chat opens. On a busy machine the key came first.
+    await expect(rig.editor).toBeFocused();
     await type("x");
   });
   await rig.step("send it", () => press("Control+Enter"));
