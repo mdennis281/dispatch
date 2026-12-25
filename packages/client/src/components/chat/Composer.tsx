@@ -81,7 +81,7 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
   const { appSendMode, pinSendMode } = useDefaultSendMode(setError);
 
   const box = useComposerEditor({ chatId: chat.id, running, appSendMode, keybinds });
-  const { editor, dictation, isEmpty } = box;
+  const { editor, dictation, isEmpty, isBlank } = box;
   const files = useComposerAttachments({ chatId: chat.id, box, setError });
   const { attachments, uploading, editing, editingSrc, setEditing } = files;
   const drop = useComposerDrop({ box, files, setError });
@@ -106,7 +106,7 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
   // A chat whose provider cannot run is not sendable: the server refuses that
   // turn anyway, and refusing here keeps the draft instead of losing it to a
   // round trip that ends in an error toast.
-  const canSend = (!isEmpty || attachments.length > 0) && uploading === 0 && !unavailable;
+  const canSend = (!isBlank || attachments.length > 0) && uploading === 0 && !unavailable;
 
   const { deferred, deferBoxRef, deferHeight, reclaimHint, onStubTap } = useQuestionStandDown({
     chatId: chat.id,

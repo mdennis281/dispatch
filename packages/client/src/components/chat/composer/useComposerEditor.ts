@@ -8,12 +8,18 @@
  * assigns them on every render.
  */
 import { useCallback, useRef, useState } from "react";
-import { useEditor } from "@tiptap/react";
+import { useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import type { ImageRef } from "@dispatch/shared";
 import { saveDraft } from "../../../lib/composerDrafts.js";
-import { pathsText, richPasteToText, spokenText, textToContent } from "../../../lib/composerText.js";
+import {
+  messageText,
+  pathsText,
+  richPasteToText,
+  spokenText,
+  textToContent,
+} from "../../../lib/composerText.js";
 import { filesFrom } from "../../../lib/dropFiles.js";
 import { sendModeFromKey, type SendMode } from "../../../lib/sendMode.js";
 import { composerPlaceholder } from "../../../lib/submitHint.js";
@@ -34,6 +40,14 @@ export function useComposerEditor({
   keybinds: ReturnType<typeof useKeybindMap>;
 }) {
   const [isEmpty, setIsEmpty] = useState(true);
+  // Nothing but spaces and line breaks. Still a draft, so `isEmpty` is false, but not
+  // a message: sending refuses it, so the Send button must not offer it.
+  const [isBlank, setIsBlank] = useState(true);
+  /** Call after changing the text without an update event (`onUpdate` covers the rest). */
+  const syncText = (from: Editor) => {
+    setIsEmpty(from.isEmpty);
+    setIsBlank(!messageText(from));
+  };
   // Latest submit/upload closures, so the (once-configured) TipTap key/paste
   // handlers always call through to fresh state.
   const submitRef = useRef<(mode?: SendMode) => void>(() => {});
@@ -97,7 +111,7 @@ export function useComposerEditor({
     enableInputRules: false,
     enablePasteRules: false,
     onUpdate: ({ editor }) => {
-      setIsEmpty(editor.isEmpty);
+      syncText(editor);
       slashTextRef.current(editor.getText());
       // Persist the live draft so it survives a chat switch, an unmount, and a
       // reload. Attachments ride along: a text-only edit must not drop them.
@@ -191,7 +205,8 @@ export function useComposerEditor({
     editor,
     dictation,
     isEmpty,
-    setIsEmpty,
+    isBlank,
+    syncText,
     insertPaths,
     insertRichRef,
     submitRef,

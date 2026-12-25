@@ -2,7 +2,18 @@
  * Text that reaches the composer without being typed: pasted, dictated, or a file path.
  * The box is plain text, so all of it ends up as literal characters.
  */
-import type { JSONContent } from "@tiptap/react";
+import type { Editor, JSONContent } from "@tiptap/react";
+
+/**
+ * The message in the box, as Send would send it. Paragraphs join with a single newline
+ * (the default is "\n\n", which doubled every newline) and hard breaks, which getText
+ * otherwise drops entirely, also become "\n".
+ */
+export function messageText(editor: Editor): string {
+  return editor
+    .getText({ blockSeparator: "\n", textSerializers: { hardBreak: () => "\n" } })
+    .trim();
+}
 
 /** Literal text as editor content, newlines becoming hard breaks. */
 export function textToContent(text: string): JSONContent[] {

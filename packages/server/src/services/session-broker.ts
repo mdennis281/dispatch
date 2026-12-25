@@ -106,7 +106,6 @@ import { configPathsFor } from "./config-location.js";
 import type { AuthoredConfigService } from "./authored-config.js";
 import type { HouseRulesService } from "./house-rules.js";
 import type { SlashCommandService } from "./slash-commands.js";
-import { cleanupMaterializedSkills } from "./skill-materializer.js";
 import { inspectCwd } from "./workflow.js";
 import type {
   HarnessEvent,
@@ -158,6 +157,7 @@ import {
   SELF_GATED_TOOLS,
 } from "./broker/cards.js";
 import { CardRequests } from "./broker/card-requests.js";
+import { stopStart } from "./broker/cold-start.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { buildManagerContext } from "./broker/manager-context.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
@@ -168,7 +168,7 @@ import { PluginApprovals } from "./broker/plugin-approvals.js";
 import { PostureLookup } from "./broker/posture.js";
 import { sessionDirs } from "./broker/repo-resolver.js";
 import { SecretCards } from "./broker/secret-cards.js";
-import { exposeSkills } from "./broker/session-skills.js";
+import { cleanupSkills, exposeSkills } from "./broker/session-skills.js";
 import { SlotRules } from "./broker/slot-rules.js";
 import { ToolGuards } from "./broker/tool-guards.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
@@ -599,10 +599,10 @@ export class SessionBroker {
         opts: { ...(typeof opts === "string" ? { priority: opts } : opts), sendMode: undefined },
       });
       // Cutting in is queueing plus a stop — the flush hangs off settlement
-      // either way. So an interrupt the provider can't honour (no streaming
-      // input, a turn that ended in the same tick) degrades to a queue rather
-      // than stranding the message: the turn still settles on its own.
-      if (sendMode === "interrupt") await this.interrupt(chatId);
+      // either way. So an interrupt the provider can't honour (no streaming input,
+      // a turn that ended in the same tick) degrades to a queue, and so does one of
+      // a turn still starting: a stop there drops messages nobody asked to drop.
+      if (sendMode === "interrupt" && session.harnessSession) await this.interrupt(chatId);
       // Re-publish so the composer's "N waiting" chip appears now rather than at
       // this session's next status change of its own — same reason `schedule`
       // re-publishes for the steering chip.
@@ -866,10 +866,18 @@ export class SessionBroker {
     return { sentContext: { ...pending, mcpServers } };
   }
 
-  /** Interrupt the running turn (streaming-input only). */
+  /** Interrupt the running turn (streaming-input only), or one whose process is still starting. False: nothing to stop. */
   async interrupt(chatId: string): Promise<boolean> {
     const session = this.sessions.get(chatId);
-    if (!session?.harnessSession || !session.turnOpen) return false;
+    if (!session?.turnOpen) return false;
+    if (!session.harnessSession) {
+      return session.started && stopStart(session, {
+        bus: this.bus, cards: this.cards, slots: this.slots, usage: this.usage, genId: this.genId, now: this.now,
+        emit: (row) => this.emit(session, row), patchChat: (patch) => this.patchChat(chatId, patch),
+        onTurnEnd: () => this.onTurnEnd(session, { stopped: true }),
+        parkForPause: () => this.parkForPause(session),
+      });
+    }
     // A late Codex guard and the Composer's Stop button both end as
     // `subtype: "interrupted"`. Remember the user's intent before awaiting the
     // provider so a queued guard event cannot turn Stop into an automatic resume.
@@ -2351,7 +2359,7 @@ export class SessionBroker {
   private calledOff(session: LiveSession, start: object): boolean {
     if (session.startToken === start) return false;
     // `stop` cleaned up before this start copied its skills in. A newer start shares them.
-    if (!session.startToken) this.cleanupSkills(session);
+    if (!session.startToken) cleanupSkills(session);
     return true;
   }
 
@@ -3685,7 +3693,7 @@ export class SessionBroker {
     session.managerGrant?.revoke();
     session.managerGrant = undefined;
     session.stopping = false;
-    this.cleanupSkills(session);
+    cleanupSkills(session);
     this.resolveIdleAttention(session);
     // The runtime is gone, so there is no settling turn left to flush behind.
     this.dropPendingSends(session);
@@ -3736,7 +3744,7 @@ export class SessionBroker {
       this.onDone(session);
       return;
     }
-    this.cleanupSkills(session);
+    cleanupSkills(session);
     this.setStatus(session, "error");
     // The adapter has already stapled its runtime's stderr onto a crash (see
     // the Claude adapter's `fail()`), so the message is the whole account.
@@ -4046,14 +4054,6 @@ ${placedNote}`);
       agent: agentSpec,
       mcpServers: mcp.externalMcp,
     };
-  }
-
-  /** Remove ONLY the skill dirs we materialized for this session's query (never a
-   *  repo-owned skill). Idempotent — clears the tracked list so it runs once. */
-  private cleanupSkills(session: LiveSession): void {
-    const dirs = session.materializedSkillDirs;
-    session.materializedSkillDirs = undefined;
-    if (dirs?.length) void cleanupMaterializedSkills(dirs);
   }
 
   /* ------------------------------------------------------ persistence */

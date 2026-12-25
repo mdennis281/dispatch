@@ -2,6 +2,7 @@ import type { Chat } from "@dispatch/shared";
 import { actions } from "../../../lib/actions.js";
 import { api } from "../../../lib/api.js";
 import { clearDraft } from "../../../lib/composerDrafts.js";
+import { messageText } from "../../../lib/composerText.js";
 import { DEFAULT_SEND_MODE, type SendMode } from "../../../lib/sendMode.js";
 import { useSettings } from "../../../stores/settings.js";
 import type { ComposerAttachments } from "./useComposerAttachments.js";
@@ -60,7 +61,7 @@ export function useSubmit({
   unavailable: boolean;
   setError: (error: string | null) => void;
 }) {
-  const { editor, dictation, setIsEmpty, submitRef } = box;
+  const { editor, dictation, syncText, submitRef } = box;
   const { attachments, uploading } = files;
 
   /**
@@ -74,13 +75,7 @@ export function useSubmit({
    * the message lands.
    */
   const submit = (mode: SendMode = appSendMode) => {
-    // Serialize with single-newline separators: paragraph breaks join with "\n"
-    // (not the default "\n\n", which doubled every newline) and hard breaks — which
-    // getText otherwise drops entirely — also become "\n".
-    const text =
-      editor
-        ?.getText({ blockSeparator: "\n", textSerializers: { hardBreak: () => "\n" } })
-        .trim() ?? "";
+    const text = editor ? messageText(editor) : "";
     if ((!text && attachments.length === 0) || uploading > 0) return;
     // Here, not just on the button: Send is only aria-disabled (it stays
     // clickable) and Ctrl/⌘↵ lands here too. Past this line the editor, draft
@@ -105,7 +100,7 @@ export function useSubmit({
     editor?.commands.clearContent();
     clearDraft(chat.id);
     files.clear();
-    setIsEmpty(true);
+    if (editor) syncText(editor);
     setError(null);
   };
   submitRef.current = submit;

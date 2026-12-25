@@ -13,126 +13,82 @@
  *   GET  /api/github/runs?projectId=&workflow=&branch= → WorkflowRun[]
  *   POST /api/github/action { GhAction body }   → 202 (events stream over WS)
  */
-import type { FastifyInstance, FastifyReply } from "fastify";
-import { GhActionSchema } from "@dispatch/shared";
+import type { FastifyInstance } from "fastify";
+import * as z from "zod";
+import { GhActionSchema, HttpError, type PRInfo } from "@dispatch/shared";
+import { projectOr404 } from "../http/lookups.js";
+import { optionalText, parseBody, parseParams, parseQuery, queryNumber, requiredText } from "../http/validate.js";
 import { runGhAction } from "./dispatch.js";
 
-async function repoFor(
-  app: FastifyInstance,
-  projectId: string | undefined,
-): Promise<string | null> {
-  if (!projectId) return null;
-  const project = await app.cm.store.getProject(projectId);
-  if (!project) return null;
-  return app.services.github.repoForProject(project);
-}
+const PR_STATES = ["open", "closed", "merged", "all"] as const;
+const limit = queryNumber({ min: 1, int: true });
 
-/** A `gh` failure is GitHub's (or the CLI's) problem, not the request's. */
-function sendGhFailure(reply: FastifyReply, err: unknown): FastifyReply {
-  return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
-}
+const RepoQuery = z.object({ projectId: requiredText });
+const PrsQuery = RepoQuery.extend({
+  // Empty reads as absent here, as it does everywhere else a query is read.
+  state: optionalText.pipe(z.enum(PR_STATES).default("open")),
+  base: optionalText,
+  limit,
+});
+const InputsQuery = RepoQuery.extend({ workflow: requiredText });
+const RunsQuery = RepoQuery.extend({ workflow: optionalText, branch: optionalText, limit });
+const PrParams = z.object({
+  number: z.coerce.number({ error: "must be a PR number" })
+    .int({ error: "must be a PR number" })
+    .positive({ error: "must be a PR number" }),
+});
+const ActionBody = GhActionSchema.omit({ type: true });
 
-/**
- * The frame every read endpoint shares: no resolvable repo is the caller's 400,
- * anything `gh` throws is a 502. Eight routes each spelled this out by hand.
- */
-async function withRepo(
-  app: FastifyInstance,
-  projectId: string | undefined,
-  reply: FastifyReply,
-  read: (repo: string) => Promise<unknown>,
-): Promise<unknown> {
-  const repo = await repoFor(app, projectId);
-  if (!repo) return reply.code(400).send({ error: "valid projectId required" });
-  try {
-    return await read(repo);
-  } catch (err) {
-    return sendGhFailure(reply, err);
-  }
-}
+const found = (pr: PRInfo | null): PRInfo => {
+  if (!pr) throw new HttpError(404, "PR not found");
+  return pr;
+};
 
 export function registerGithubRoutes(app: FastifyInstance): void {
   const { github } = app.services;
+  const repoOf = async ({ projectId }: { projectId: string }): Promise<string> =>
+    github.repoForProject(await projectOr404(app.cm.store, projectId));
 
-  app.get<{
-    Querystring: { projectId?: string; state?: string; base?: string; limit?: string };
-  }>("/api/github/prs", (req, reply) =>
-    withRepo(app, req.query.projectId, reply, (repo) =>
-      github.prList(repo, {
-        state: (req.query.state as never) ?? "open",
-        base: req.query.base,
-        limit: req.query.limit ? Number(req.query.limit) : undefined,
-      }),
-    ),
-  );
+  app.get("/api/github/prs", async (req) => {
+    const { state, base, limit, ...of } = parseQuery(req, PrsQuery);
+    return github.prList(await repoOf(of), { state, base, limit });
+  });
 
   // ALL open PRs for the project — the global (not per-chat) PR view.
-  app.get<{ Querystring: { projectId?: string } }>("/api/github/project-prs", (req, reply) =>
-    withRepo(app, req.query.projectId, reply, (repo) => github.projectOpenPrs(repo)),
-  );
+  app.get("/api/github/project-prs", async (req) =>
+    github.projectOpenPrs(await repoOf(parseQuery(req, RepoQuery))));
 
-  app.get<{
-    Params: { number: string };
-    Querystring: { projectId?: string };
-  }>("/api/github/pr/:number", (req, reply) =>
-    withRepo(app, req.query.projectId, reply, async (repo) => {
-      const pr = await github.refreshPr(repo, Number(req.params.number));
-      return pr ?? reply.code(404).send({ error: "PR not found" });
-    }),
-  );
+  app.get("/api/github/pr/:number", async (req) => {
+    const { number } = parseParams(req, PrParams);
+    return found(await github.refreshPr(await repoOf(parseQuery(req, RepoQuery)), number));
+  });
 
   // Rich detail for one PR (checks rollup + review decision + threads + counts).
-  app.get<{
-    Params: { number: string };
-    Querystring: { projectId?: string };
-  }>("/api/github/pr/:number/detail", (req, reply) =>
-    withRepo(app, req.query.projectId, reply, async (repo) => {
-      const pr = await github.prDetail(repo, Number(req.params.number));
-      return pr ?? reply.code(404).send({ error: "PR not found" });
-    }),
-  );
+  app.get("/api/github/pr/:number/detail", async (req) => {
+    const { number } = parseParams(req, PrParams);
+    return found(await github.prDetail(await repoOf(parseQuery(req, RepoQuery)), number));
+  });
 
-  app.get<{ Querystring: { projectId?: string } }>("/api/github/workflows", (req, reply) =>
-    withRepo(app, req.query.projectId, reply, (repo) => github.listWorkflows(repo)),
-  );
+  app.get("/api/github/workflows", async (req) =>
+    github.listWorkflows(await repoOf(parseQuery(req, RepoQuery))));
 
   // Each workflow + its latest run — the default Actions view.
-  app.get<{ Querystring: { projectId?: string } }>("/api/github/workflows/status", (req, reply) =>
-    withRepo(app, req.query.projectId, reply, (repo) => github.workflowsWithLastRun(repo)),
-  );
+  app.get("/api/github/workflows/status", async (req) =>
+    github.workflowsWithLastRun(await repoOf(parseQuery(req, RepoQuery))));
 
   // The workflow_dispatch input schema for a workflow (for the Run form).
-  app.get<{ Querystring: { projectId?: string; workflow?: string } }>(
-    "/api/github/workflows/inputs",
-    (req, reply) =>
-      withRepo(app, req.query.projectId, reply, async (repo) => {
-        const { workflow } = req.query;
-        if (!workflow) return reply.code(400).send({ error: "workflow required" });
-        return github.workflowInputs(repo, workflow);
-      }),
-  );
+  app.get("/api/github/workflows/inputs", async (req) => {
+    const { workflow, ...of } = parseQuery(req, InputsQuery);
+    return github.workflowInputs(await repoOf(of), workflow);
+  });
 
-  app.get<{
-    Querystring: { projectId?: string; workflow?: string; branch?: string; limit?: string };
-  }>("/api/github/runs", (req, reply) =>
-    withRepo(app, req.query.projectId, reply, (repo) =>
-      github.listRuns(repo, req.query.workflow, {
-        branch: req.query.branch,
-        limit: req.query.limit ? Number(req.query.limit) : undefined,
-      }),
-    ),
-  );
+  app.get("/api/github/runs", async (req) => {
+    const { workflow, branch, limit, ...of } = parseQuery(req, RunsQuery);
+    return github.listRuns(await repoOf(of), workflow, { branch, limit });
+  });
 
   app.post("/api/github/action", async (req, reply) => {
-    const parsed = GhActionSchema.safeParse({ type: "gh-action", ...(req.body ?? {}) });
-    if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.message });
-    }
-    try {
-      await runGhAction(app.services, parsed.data);
-      return reply.code(202).send({ ok: true });
-    } catch (err) {
-      return sendGhFailure(reply, err);
-    }
+    await runGhAction(app.services, { type: "gh-action", ...parseBody(req, ActionBody) });
+    return reply.code(202).send({ ok: true });
   });
 }

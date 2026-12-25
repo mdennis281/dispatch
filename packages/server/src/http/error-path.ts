@@ -58,7 +58,9 @@ function frameworkRefusal(err: unknown): { status: number; error: string } | nul
 /** The status and body for anything a request can throw. */
 export function answerFor(err: unknown): { status: number; body: ApiErrorBody } {
   if (err instanceof HttpError && err.status >= 400 && err.status <= 599) {
-    return { status: err.status, body: { ...err.detail, error: err.message } };
+    // `error` first, as every hand-written reply had it, and still the message
+    // if a class ever names its own `error` in the detail.
+    return { status: err.status, body: Object.assign({ error: "" }, err.detail, { error: err.message }) };
   }
   const refused = frameworkRefusal(err);
   if (refused) return { status: refused.status, body: { error: refused.error } };

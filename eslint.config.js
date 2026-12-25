@@ -44,6 +44,82 @@ import tseslint from "typescript-eslint";
 const root = import.meta.dirname;
 
 /**
+ * Forbidden in all server source. A const, because a later block that sets the
+ * same rule for some of those files REPLACES the list and has to repeat it.
+ *
+ * `getChat`/`getProject` already answer null for a missing record, so a bare
+ * `.catch(() => null)` on one only hides a FAULT (a locked file, a corrupt
+ * record) as "does not exist". 154 sites did, and in a few of them that null
+ * released an issue claim or deleted at the wrong retention window. All are
+ * converted; packages/server/src/store/read-fault.ts says which read to call.
+ * Matches only a handler that ignores its error, so `.catch(log.fallback(…))`
+ * and `.catch((err) => …)` stay allowed. The second half is for a `.then()`
+ * between the read and the catch, which is how two sites got past the first draft.
+ * The second selector covers every other call on the store and the PR catalog,
+ * converted the same way: a list read that fails turns a whole sweep into a pass
+ * that found nothing, and a write that fails is simply lost.
+ */
+const LOST_STORE_FAULTS = [
+  {
+    selector:
+      "CallExpression[callee.property.name='catch']" +
+      "[arguments.0.type='ArrowFunctionExpression'][arguments.0.params.length=0]" +
+      ":matches([callee.object.callee.property.name=/^get(Chat|Project|Settings)$/], " +
+      "[callee.object.callee.property.name='then']" +
+      "[callee.object.callee.object.callee.property.name=/^get(Chat|Project|Settings)$/])",
+    message:
+      "This hides a store fault as \"not found\". Use store.chatOrNull / projectOrNull / " +
+      "settingsOrNull (they log it), or let it throw if absence decides something.",
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='catch']" +
+      "[arguments.0.type='ArrowFunctionExpression'][arguments.0.params.length=0]" +
+      ":matches([callee.object.callee.object.name=/^(store|registry|prRegistry)$/], " +
+      "[callee.object.callee.object.property.name=/^(store|registry|prRegistry)$/])",
+    message:
+      "This loses a store or PR-catalog fault. Use readFault(…) for a read, catalogFault(…) for " +
+      "the PR catalog or log.swallow(…) for a write, or let it throw if the answer decides something.",
+  },
+];
+
+/**
+ * Forbidden in route files. A route used to turn its own failures into replies,
+ * about 195 handlers each in its own way, and what that cost was always the same:
+ * a bug answered as a 400 with its raw message and no line in any log, or a zod
+ * issue list shown to a person as the error. Now a handler throws and
+ * packages/server/src/http/error-path.ts answers, and input goes through
+ * http/validate.ts.
+ *
+ * Allowed on purpose, and why:
+ *  - 416, which has no body to put a sentence in (a byte range that cannot be met).
+ *  - `err.body()` in oauth.ts: RFC 6749 gives an OAuth error its own shape.
+ *  - Whatever is written after `reply.hijack()` (NDJSON, the event stream) or to
+ *    a WebSocket: the status is already sent, so there is nothing left to throw to.
+ */
+const HAND_ROLLED_REFUSALS = [
+  {
+    selector: "CallExpression[callee.property.name='send'] > ObjectExpression > Property[key.name='error']",
+    message: "Throw instead: an HttpError(status, sentence), or a class that extends it. The central handler answers it.",
+  },
+  {
+    selector: "CallExpression[callee.property.name=/^(code|status)$/][arguments.0.value>=400][arguments.0.value!=416]",
+    message: "Throw instead: an HttpError(status, sentence), or a class that extends it. The central handler answers it.",
+  },
+  {
+    // A cast to a shape, or Fastify's `Body`/`Querystring` generic, is a claim
+    // nobody checked. A cast to Record stays allowed: that is how a query is
+    // handed to a parser of its own (parseRegistryQuery).
+    selector:
+      ":matches(CallExpression[callee.property.name=/^(safeP|p)arse$/], " +
+      "TSAsExpression:not([typeAnnotation.typeName.name='Record'])) " +
+      "MemberExpression[object.name=/^req(uest)?$/][property.name=/^(body|query)$/], " +
+      "TSPropertySignature[key.name=/^(Body|Querystring)$/]",
+    message: "Read the request with parseBody / parseQuery / parseParams from http/validate.js: they refuse in a sentence.",
+  },
+];
+
+/**
  * Every .gitignore in the repo, not only the root one. The provider plugins
  * and example plugins each ignore their own build output (server/, client/)
  * in a .gitignore beside them, and CI's `pnpm build` creates those dirs before
@@ -177,45 +253,14 @@ export default defineConfig(
     rules: { "no-console": "error" },
   },
 
-  // `getChat`/`getProject` already answer null for a missing record, so a bare
-  // `.catch(() => null)` on one only hides a FAULT (a locked file, a corrupt
-  // record) as "does not exist". 154 sites did, and in a few of them that null
-  // released an issue claim or deleted at the wrong retention window. All are
-  // converted; packages/server/src/store/read-fault.ts says which read to call.
-  // Matches only a handler that ignores its error, so `.catch(log.fallback(…))`
-  // and `.catch((err) => …)` stay allowed. The second half is for a `.then()`
-  // between the read and the catch, which is how two sites got past the first draft.
-  // The second selector covers every other call on the store and the PR catalog,
-  // converted the same way: a list read that fails turns a whole sweep into a pass
-  // that found nothing, and a write that fails is simply lost.
   {
     files: ["packages/server/src/**/*.ts"],
     ignores: ["**/*.test.ts"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            "CallExpression[callee.property.name='catch']" +
-            "[arguments.0.type='ArrowFunctionExpression'][arguments.0.params.length=0]" +
-            ":matches([callee.object.callee.property.name=/^get(Chat|Project|Settings)$/], " +
-            "[callee.object.callee.property.name='then']" +
-            "[callee.object.callee.object.callee.property.name=/^get(Chat|Project|Settings)$/])",
-          message:
-            "This hides a store fault as \"not found\". Use store.chatOrNull / projectOrNull / " +
-            "settingsOrNull (they log it), or let it throw if absence decides something.",
-        },
-        {
-          selector:
-            "CallExpression[callee.property.name='catch']" +
-            "[arguments.0.type='ArrowFunctionExpression'][arguments.0.params.length=0]" +
-            ":matches([callee.object.callee.object.name=/^(store|registry|prRegistry)$/], " +
-            "[callee.object.callee.object.property.name=/^(store|registry|prRegistry)$/])",
-          message:
-            "This loses a store or PR-catalog fault. Use readFault(…) for a read, catalogFault(…) for " +
-            "the PR catalog or log.swallow(…) for a write, or let it throw if the answer decides something.",
-        },
-      ],
-    },
+    rules: { "no-restricted-syntax": ["error", ...LOST_STORE_FAULTS] },
+  },
+  {
+    files: ["packages/server/src/routes/**/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: { "no-restricted-syntax": ["error", ...LOST_STORE_FAULTS, ...HAND_ROLLED_REFUSALS] },
   },
 );
