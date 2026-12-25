@@ -1,6 +1,5 @@
 /**
- * Core's side of a terminal backend: the process a backend starts, and the url
- * it forwards a port to.
+ * Core's side of a process a terminal backend starts.
  */
 import type { TerminalProcessHandle } from "@dispatch/shared";
 
@@ -28,20 +27,6 @@ export interface TestMcpProcess {
 }
 
 export type TestMcpProcessEvent = "stalled" | "resumed" | "exit" | "error";
-
-/** Mirror of shared `defaultForwardRemoteUrl`. */
-export function testRemoteUrl(url: string, remotePort: number): string {
-  const head = url.slice(0, 8).toLowerCase();
-  const scheme = head.startsWith("https://") ? "https:" : head.startsWith("http://") ? "http:" : null;
-  if (!scheme) return `http://localhost:${remotePort}`;
-  const rest = url.slice(scheme.length + 2);
-  let end = rest.length;
-  for (const stop of ["/", "?", "#"]) {
-    const at = rest.indexOf(stop);
-    if (at !== -1 && at < end) end = at;
-  }
-  return `${scheme}//localhost:${remotePort}${rest.slice(end)}`;
-}
 
 /** Core's side of a `spawnProcess` handle: line framing, request ids, the contract events. */
 export function testMcpProcess(handle: TerminalProcessHandle): TestMcpProcess {
