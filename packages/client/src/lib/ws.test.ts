@@ -70,6 +70,7 @@ class FakeSocket {
 const globals = globalThis as unknown as Record<string, unknown>;
 let savedWebSocket: unknown;
 let savedLocation: unknown;
+let savedSessionStorage: unknown;
 
 function resetStore(): void {
   useConnection.setState({
@@ -103,8 +104,13 @@ function connected(): { client: WsClient; socket: FakeSocket } {
 beforeEach(() => {
   savedWebSocket = globals.WebSocket;
   savedLocation = globals.location;
+  savedSessionStorage = globals.sessionStorage;
   globals.WebSocket = FakeSocket;
   globals.location = { protocol: "http:", host: "dispatch.test" };
+  // Node 25 has a real one and Node 24 has none. With one, a `hello` from a newer
+  // server reloads the tab, and this `location` has no `reload`: every test
+  // passed, but the unhandled rejection made vitest exit 1 on Node 25 only.
+  globals.sessionStorage = undefined;
   FakeSocket.last = null;
   resetStore();
 });
@@ -112,6 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   globals.WebSocket = savedWebSocket;
   globals.location = savedLocation;
+  globals.sessionStorage = savedSessionStorage;
 });
 
 describe("WsClient — handshake", () => {
