@@ -1,0 +1,281 @@
+## opening a chat
+
+* ensureChatMessages("c2")
+  messages.evictExcept(["c2"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150})
+  pendingSends.reconcile("c2", [<first of c2>, <second of c2>])
+  messages.setForChat("c2", [<first of c2>, <second of c2>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c2")
+  <- attention.pendingPermissions()
+  <- chats.checkpoints("c2")
+  checkpoints.hydrate("c2", ["checkpoint-of-c2"])
+  returned
+
+### when it fails: chats.messages("c2", {limit: 150})
+
+  @ -> chats.messages("c2", {limit: 150})
++ <- chats.messages("c2", {limit: 150}) FAILS 503
++ .. 300 ms
++ -> chats.messages("c2", {limit: 150})
+
+### when it fails: attention.pendingPermissions()
+
+  @ -> chats.checkpoints("c2")
+- <- attention.pendingPermissions()
++ <- attention.pendingPermissions() FAILS 503
+
+### when it answers last: attention.pendingPermissions()
+
+  @ -> chats.checkpoints("c2")
+- <- attention.pendingPermissions()
+  @ returned
++ <- attention.pendingPermissions()
+
+### when it fails: chats.checkpoints("c2")
+
+  @ <- attention.pendingPermissions()
+- <- chats.checkpoints("c2")
+- checkpoints.hydrate("c2", ["checkpoint-of-c2"])
++ <- chats.checkpoints("c2") FAILS 503
++ checkpoints.hydrate("c2", [])
+
+## opening it again reads nothing, until three others pushed it out
+
+* ensureChatMessages("c1")
+  messages.evictExcept(["c1"])
+  messages.setPage("c1", {load: "loading"})
+  -> chats.messages("c1", {limit: 150})
+  <- chats.messages("c1", {limit: 150})
+  pendingSends.reconcile("c1", [<first of c1>, <second of c1>])
+  messages.setForChat("c1", [<first of c1>, <second of c1>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c1")
+  <- attention.pendingPermissions()
+  messages.upsertPermissionRequest("c1", <card ask-1>)
+  <- chats.checkpoints("c1")
+  checkpoints.hydrate("c1", ["checkpoint-of-c1"])
+  returned
+* ensureChatMessages("c1")
+  messages.evictExcept(["c1"])
+  returned
+* ensureChatMessages("c2")
+  messages.evictExcept(["c2", "c1"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150})
+  pendingSends.reconcile("c2", [<first of c2>, <second of c2>])
+  messages.setForChat("c2", [<first of c2>, <second of c2>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c2")
+  <- attention.pendingPermissions()
+  <- chats.checkpoints("c2")
+  checkpoints.hydrate("c2", ["checkpoint-of-c2"])
+  returned
+* ensureChatMessages("c3")
+  messages.evictExcept(["c3", "c2", "c1"])
+  messages.setPage("c3", {load: "loading"})
+  -> chats.messages("c3", {limit: 150})
+  <- chats.messages("c3", {limit: 150})
+  pendingSends.reconcile("c3", [<first of c3>, <second of c3>])
+  messages.setForChat("c3", [<first of c3>, <second of c3>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c3")
+  <- attention.pendingPermissions()
+  <- chats.checkpoints("c3")
+  checkpoints.hydrate("c3", ["checkpoint-of-c3"])
+  returned
+* ensureChatMessages("c4")
+  messages.evictExcept(["c4", "c3", "c2"])
+  messages.setPage("c4", {load: "loading"})
+  -> chats.messages("c4", {limit: 150})
+  <- chats.messages("c4", {limit: 150})
+  pendingSends.reconcile("c4", [<first of c4>, <second of c4>])
+  messages.setForChat("c4", [<first of c4>, <second of c4>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c4")
+  <- attention.pendingPermissions()
+  <- chats.checkpoints("c4")
+  checkpoints.hydrate("c4", ["checkpoint-of-c4"])
+  returned
+* ensureChatMessages("c2")
+  messages.evictExcept(["c2", "c4", "c3"])
+  returned
+* ensureChatMessages("c1")
+  messages.evictExcept(["c1", "c2", "c4"])
+  messages.setPage("c1", {load: "loading"})
+  -> chats.messages("c1", {limit: 150})
+  <- chats.messages("c1", {limit: 150})
+  pendingSends.reconcile("c1", [<first of c1>, <second of c1>])
+  messages.setForChat("c1", [<first of c1>, <second of c1>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c1")
+  <- attention.pendingPermissions()
+  messages.upsertPermissionRequest("c1", <card ask-1>)
+  <- chats.checkpoints("c1")
+  checkpoints.hydrate("c1", ["checkpoint-of-c1"])
+  returned
+
+## a server that stays too busy, the chat opened again, and the reader's Retry
+
+* ensureChatMessages("c2")
+  messages.evictExcept(["c2"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS 503
+  .. 300 ms
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS 503
+  .. 900 ms
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS 503
+  messages.setPage("c2", {load: "failed"})
+  returned
+* ensureChatMessages("c2")
+  messages.evictExcept(["c2"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS 503
+  .. 300 ms
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS 503
+  .. 900 ms
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS 503
+  messages.setPage("c2", {load: "failed"})
+  returned
+* reloadChatMessages("c2")
+  messages.evictExcept(["c2"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150})
+  pendingSends.reconcile("c2", [<first of c2>, <second of c2>])
+  messages.setForChat("c2", [<first of c2>, <second of c2>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c2")
+  <- attention.pendingPermissions()
+  <- chats.checkpoints("c2")
+  checkpoints.hydrate("c2", ["checkpoint-of-c2"])
+  returned
+
+## a chat that is gone is not asked for twice
+
+* ensureChatMessages("c2")
+  messages.evictExcept(["c2"])
+  messages.setPage("c2", {load: "loading"})
+  -> chats.messages("c2", {limit: 150})
+  <- chats.messages("c2", {limit: 150}) FAILS 404
+  messages.setPage("c2", {load: "failed"})
+  returned
+
+## a chat waiting on a takeover raises it when opened
+
+* ensureChatMessages("c1")
+  messages.evictExcept(["c1"])
+  messages.setPage("c1", {load: "loading"})
+  -> chats.messages("c1", {limit: 150})
+  <- chats.messages("c1", {limit: 150})
+  pendingSends.reconcile("c1", [<first of c1>, <second of c1>])
+  messages.setForChat("c1", [<first of c1>, <second of c1>], {hasMore: false, load: "ready"})
+  -> attention.pendingPermissions()
+  -> chats.checkpoints("c1")
+  <- attention.pendingPermissions()
+  messages.upsertPermissionRequest("c1", <card take-1>)
+  browserPreview.requestControl("c1", {reason: "log in", server: "playwright", requestId: "take-1"})
+  <- chats.checkpoints("c1")
+  checkpoints.hydrate("c1", ["checkpoint-of-c1"])
+  returned
+
+## the page above the oldest row
+
+* loadOlderMessages("long")
+  messages.setPage("long", {loadingOlder: true})
+  -> chats.messages("long", {limit: 150, beforeId: "row 150"})
+  <- chats.messages("long", {limit: 150, beforeId: "row 150"})
+  messages.prependForChat("long", [<row 0 of long>, 38 more, <row 39 of long>], {hasMore: false, loadingOlder: false})
+  returned
+
+### when it fails: chats.messages("long", {limit: 150, beforeId: "row 150"})
+
+  @ -> chats.messages("long", {limit: 150, beforeId: "row 150"})
+- <- chats.messages("long", {limit: 150, beforeId: "row 150"})
+- messages.prependForChat("long", [<row 0 of long>, 38 more, <row 39 of long>], {hasMore: false, loadingOlder: false})
++ <- chats.messages("long", {limit: 150, beforeId: "row 150"}) FAILS 503
++ messages.setPage("long", {loadingOlder: false})
+
+## the page above is asked for once at a time, and not past the first row
+
+* loadOlderMessages, twice
+  messages.setPage("long", {loadingOlder: true})
+  -> chats.messages("long", {limit: 150, beforeId: "row 150"})
+  <- chats.messages("long", {limit: 150, beforeId: "row 150"})
+  messages.prependForChat("long", [<row 0 of long>, 38 more, <row 39 of long>], {hasMore: false, loadingOlder: false})
+* loadOlderMessages("long")
+  returned
+
+## rows the transcript only had a preview of
+
+* hydrateFullRows, with no ids
+  returned
+* hydrateFullRows
+  -> chats.messagesFull("c1", ["a", "b"])
+  <- chats.messagesFull("c1", ["a", "b"])
+  messages.replaceRows("c1", [<a of c1>, <b of c1>])
+  returned
+* hydrateToolCall, nothing left out
+  returned
+* hydrateToolCall, the input left out
+  -> chats.messagesFull("c1", ["use"])
+  <- chats.messagesFull("c1", ["use"])
+  messages.replaceRows("c1", [<use of c1>])
+  returned
+* hydrateToolCall, both left out
+  -> chats.messagesFull("c1", ["use", "result"])
+  <- chats.messagesFull("c1", ["use", "result"])
+  messages.replaceRows("c1", [<use of c1>, <result of c1>])
+  returned
+
+### when it fails: chats.messagesFull("c1", ["a", "b"])
+
+  @ -> chats.messagesFull("c1", ["a", "b"])
+- <- chats.messagesFull("c1", ["a", "b"])
+- messages.replaceRows("c1", [<a of c1>, <b of c1>])
++ <- chats.messagesFull("c1", ["a", "b"]) FAILS 503
+
+### when it answers last: chats.messagesFull("c1", ["a", "b"])
+
+  @ -> chats.messagesFull("c1", ["a", "b"])
+- <- chats.messagesFull("c1", ["a", "b"])
+- messages.replaceRows("c1", [<a of c1>, <b of c1>])
+- returned
+  @ returned
++ <- chats.messagesFull("c1", ["a", "b"])
++ messages.replaceRows("c1", [<a of c1>, <b of c1>])
++ returned
+
+### when it fails: chats.messagesFull("c1", ["use"])
+
+  @ -> chats.messagesFull("c1", ["use"])
+- <- chats.messagesFull("c1", ["use"])
+- messages.replaceRows("c1", [<use of c1>])
++ <- chats.messagesFull("c1", ["use"]) FAILS 503
+
+### when it answers last: chats.messagesFull("c1", ["use"])
+
+  @ -> chats.messagesFull("c1", ["use"])
+- <- chats.messagesFull("c1", ["use"])
+- messages.replaceRows("c1", [<use of c1>])
+- returned
+  @ returned
++ <- chats.messagesFull("c1", ["use"])
++ messages.replaceRows("c1", [<use of c1>])
++ returned
+
+### when it fails: chats.messagesFull("c1", ["use", "result"])
+
+  @ -> chats.messagesFull("c1", ["use", "result"])
+- <- chats.messagesFull("c1", ["use", "result"])
+- messages.replaceRows("c1", [<use of c1>, <result of c1>])
++ <- chats.messagesFull("c1", ["use", "result"]) FAILS 503

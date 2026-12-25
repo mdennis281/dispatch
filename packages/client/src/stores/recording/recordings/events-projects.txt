@@ -1,0 +1,74 @@
+## project-update
+
+* project-update
+  projects.upsertProject(<project p2>)
+  eventTap.publishServerEvent({type: "project-update", project: <project p2>})
+
+## project-config-update
+
+* project-config-update
+  config.set("p1", {sourceDir: "/repos/p1/.dispatch", config: <config of p1>, errors: []})
+  -> agents.list()
+  -> modes.list()
+  eventTap.publishServerEvent({type: "project-config-update", projectId: "p1", sourceDir: "/repos/p1/.dispatch", config: <config of p1>, errors: []})
+  <- agents.list()
+  <- modes.list()
+  projects.setConfigLists({agents: [<agent>], modes: [<mode>]})
+
+### when it fails: agents.list()
+
+  @ eventTap.publishServerEvent({type: "project-config-update", projectId: "p1", sourceDir: "/repos/p1/.dispatch", config: <config of p1>, errors: []})
+- <- agents.list()
++ <- agents.list() FAILS 503
+  @ <- modes.list()
+- projects.setConfigLists({agents: [<agent>], modes: [<mode>]})
+
+### when it answers last: agents.list()
+
+  @ eventTap.publishServerEvent({type: "project-config-update", projectId: "p1", sourceDir: "/repos/p1/.dispatch", config: <config of p1>, errors: []})
+- <- agents.list()
+  @ <- modes.list()
++ <- agents.list()
+
+### when it fails: modes.list()
+
+  @ <- agents.list()
+- <- modes.list()
+- projects.setConfigLists({agents: [<agent>], modes: [<mode>]})
++ <- modes.list() FAILS 503
+
+## memory-update
+
+* memory-update
+  memory.upsert(<memory m1>)
+  eventTap.publishServerEvent({type: "memory-update", projectId: "p1", memory: <memory m1>})
+
+## memory-deleted
+
+* memory-deleted
+  memory.remove("p1", "m1")
+  eventTap.publishServerEvent({type: "memory-deleted", projectId: "p1", name: "m1"})
+
+## worktree-update
+
+* worktree-update
+  panels.upsertWorktree(<worktree a>)
+  eventTap.publishServerEvent({type: "worktree-update", chatId: "c1", worktree: <worktree a>})
+
+## pr-update
+
+* pr-update
+  panels.upsertPr(<PR 7>)
+  eventTap.publishServerEvent({type: "pr-update", chatId: "c1", pr: <PR 7>})
+
+## pr-record-update
+
+* pr-record-update
+  prs.upsert(<PR record 7>)
+  eventTap.publishServerEvent({type: "pr-record-update", record: <PR record 7>})
+
+## workflow-update
+
+* workflow-update
+  panels.upsertRun(<run 5>)
+  eventTap.publishServerEvent({type: "workflow-update", chatId: "c1", run: <run 5>})

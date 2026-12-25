@@ -1,0 +1,422 @@
+## chat-message: a reply in the open chat
+
+* chat-message
+  messages.append("c1", <a live reply of c1>)
+  chats.bumpActivity("c1", 950)
+  eventTap.publishServerEvent({type: "chat-message", chatId: "c1", message: <a live reply of c1>})
+
+## chat-message: a reply in another chat, whose window is trimmed here
+
+* chat-message
+  messages.append("c2", <a live reply of c2>)
+  messages.trimWindow("c2")
+  chats.bumpActivity("c2", 950)
+  eventTap.publishServerEvent({type: "chat-message", chatId: "c2", message: <a live reply of c2>})
+
+## chat-message: the echo of something sent from here
+
+* chat-message
+  pendingSends.settle("c1", "client-1")
+  messages.append("c1", <my own message of c1>)
+  chats.bumpActivity("c1", 950)
+  eventTap.publishServerEvent({type: "chat-message", chatId: "c1", message: <my own message of c1>})
+
+## message-chunk
+
+* message-chunk
+  messages.chunk("c1", "m", "Hel", "text")
+  chats.bumpActivity("c1")
+  eventTap.publishServerEvent({type: "message-chunk", chatId: "c1", messageId: "m", delta: "Hel", channel: "text"})
+
+## chat-status: queued
+
+* chat-status
+  chats.setStatus("c1", "queued", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  chats.bumpActivity("c1")
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "queued"})
+
+## chat-status: running
+
+* chat-status
+  chats.setStatus("c1", "running", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  chats.bumpActivity("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "running"})
+
+## chat-status: waiting
+
+* chat-status
+  chats.setStatus("c1", "waiting", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  chats.bumpActivity("c1")
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "waiting"})
+
+## chat-status: awaiting-input
+
+* chat-status
+  chats.setStatus("c1", "awaiting-input", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  chats.bumpActivity("c1")
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "awaiting-input"})
+
+## chat-status: failed
+
+* chat-status
+  chats.setStatus("c1", "failed", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  chats.bumpActivity("c1")
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "failed"})
+
+## chat-status: with everything it can carry
+
+* chat-status
+  chats.setStatus("c1", "running", {state: "tool", toolName: "Bash"}, {queued: 2, pending: 1, prSettled: true})
+  chats.bumpActivity("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "running", activity: {state: "tool", toolName: "Bash"}, queued: 2, pending: 1, prSettled: true})
+
+## chat-status: idle, so the panels are read again
+
+* chat-status
+  chats.setStatus("c1", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "idle"})
+  .. 400 ms
+  -> worktrees.list("p1")
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
+  <- github.prs("p1", {state: "all", limit: 40})
+  -> github.runs("p1", {limit: 20})
+  <- github.runs("p1", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p1")
+  <- memory.list("p1")
+  memory.setForProject("p1", [<memory m1>])
+
+### when it fails: worktrees.list("p1")
+
+  @ -> worktrees.list("p1")
+- <- worktrees.list("p1")
++ <- worktrees.list("p1") FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+
+### when it fails: github.prs("p1", {state: "all", limit: 40})
+
+  @ -> github.prs("p1", {state: "all", limit: 40})
+- <- github.prs("p1", {state: "all", limit: 40})
++ <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
+
+### when it fails: github.runs("p1", {limit: 20})
+
+  @ -> github.runs("p1", {limit: 20})
+- <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ <- github.runs("p1", {limit: 20}) FAILS 503
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
+
+### when it fails: memory.list("p1")
+
+  @ -> memory.list("p1")
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
++ <- memory.list("p1") FAILS 503
+
+## chat-status: done, so the panels are read again
+
+* chat-status
+  chats.setStatus("c1", "done", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "done"})
+  .. 400 ms
+  -> worktrees.list("p1")
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
+  <- github.prs("p1", {state: "all", limit: 40})
+  -> github.runs("p1", {limit: 20})
+  <- github.runs("p1", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p1")
+  <- memory.list("p1")
+  memory.setForProject("p1", [<memory m1>])
+
+### when it fails: worktrees.list("p1")
+
+  @ -> worktrees.list("p1")
+- <- worktrees.list("p1")
++ <- worktrees.list("p1") FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+
+### when it fails: github.prs("p1", {state: "all", limit: 40})
+
+  @ -> github.prs("p1", {state: "all", limit: 40})
+- <- github.prs("p1", {state: "all", limit: 40})
++ <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
+
+### when it fails: github.runs("p1", {limit: 20})
+
+  @ -> github.runs("p1", {limit: 20})
+- <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ <- github.runs("p1", {limit: 20}) FAILS 503
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
+
+### when it fails: memory.list("p1")
+
+  @ -> memory.list("p1")
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
++ <- memory.list("p1") FAILS 503
+
+## chat-status: error, so the panels are read again
+
+* chat-status
+  chats.setStatus("c1", "error", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  chats.bumpActivity("c1")
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "error"})
+  .. 400 ms
+  -> worktrees.list("p1")
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
+  <- github.prs("p1", {state: "all", limit: 40})
+  -> github.runs("p1", {limit: 20})
+  <- github.runs("p1", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p1")
+  <- memory.list("p1")
+  memory.setForProject("p1", [<memory m1>])
+
+### when it fails: worktrees.list("p1")
+
+  @ -> worktrees.list("p1")
+- <- worktrees.list("p1")
++ <- worktrees.list("p1") FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+
+### when it fails: github.prs("p1", {state: "all", limit: 40})
+
+  @ -> github.prs("p1", {state: "all", limit: 40})
+- <- github.prs("p1", {state: "all", limit: 40})
++ <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
+
+### when it fails: github.runs("p1", {limit: 20})
+
+  @ -> github.runs("p1", {limit: 20})
+- <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ <- github.runs("p1", {limit: 20}) FAILS 503
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
+
+### when it fails: memory.list("p1")
+
+  @ -> memory.list("p1")
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
++ <- memory.list("p1") FAILS 503
+
+## chat-status: turns that end together read the panels once
+
+* chat-status, chat-status
+  chats.setStatus("c1", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "idle"})
+  chats.setStatus("c2", "done", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c2")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c2", status: "done"})
+  .. 400 ms
+  -> worktrees.list("p1")
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
+  <- github.prs("p1", {state: "all", limit: 40})
+  -> github.runs("p1", {limit: 20})
+  <- github.runs("p1", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p1")
+  <- memory.list("p1")
+  memory.setForProject("p1", [<memory m1>])
+
+### when it fails: worktrees.list("p1")
+
+  @ -> worktrees.list("p1")
+- <- worktrees.list("p1")
++ <- worktrees.list("p1") FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+
+### when it fails: github.prs("p1", {state: "all", limit: 40})
+
+  @ -> github.prs("p1", {state: "all", limit: 40})
+- <- github.prs("p1", {state: "all", limit: 40})
++ <- github.prs("p1", {state: "all", limit: 40}) FAILS 503
+  @ <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [], workflowRuns: [<run 5>]})
+
+### when it fails: github.runs("p1", {limit: 20})
+
+  @ -> github.runs("p1", {limit: 20})
+- <- github.runs("p1", {limit: 20})
+- panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
++ <- github.runs("p1", {limit: 20}) FAILS 503
++ panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: []})
+
+### when it fails: memory.list("p1")
+
+  @ -> memory.list("p1")
+- <- memory.list("p1")
+- memory.setForProject("p1", [<memory m1>])
++ <- memory.list("p1") FAILS 503
+
+## chat-status: turns that end apart, before and after the panels were read
+
+* chat-status
+  chats.setStatus("c1", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "idle"})
+  .. 200 ms
+* chat-status, 200 ms later
+  chats.setStatus("c2", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c2")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c2", status: "idle"})
+  .. 200 ms
+  -> worktrees.list("p1")
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
+  <- github.prs("p1", {state: "all", limit: 40})
+  -> github.runs("p1", {limit: 20})
+  <- github.runs("p1", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p1")
+  <- memory.list("p1")
+  memory.setForProject("p1", [<memory m1>])
+* chat-status, later still
+  chats.setStatus("c1", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "idle"})
+  .. 400 ms
+  -> worktrees.list("p1")
+  <- worktrees.list("p1")
+  -> github.prs("p1", {state: "all", limit: 40})
+  <- github.prs("p1", {state: "all", limit: 40})
+  -> github.runs("p1", {limit: 20})
+  <- github.runs("p1", {limit: 20})
+  panels.hydrate({worktrees: [<worktree a>], diffs: {}, prs: [<PR 7>], workflowRuns: [<run 5>]})
+  -> memory.list("p1")
+  <- memory.list("p1")
+  memory.setForProject("p1", [<memory m1>])
+
+## chat-status: a turn ends in a project that is not open
+
+* chat-status
+  chats.setStatus("c3", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c3")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c3", status: "idle"})
+
+## chat-status: a turn ends in a chat nobody has heard of
+
+* chat-status
+  chats.setStatus("nobody", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("nobody")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "nobody", status: "idle"})
+
+## chat-status: the project changes between the end of the turn and the reading
+
+* chat-status
+  chats.setStatus("c1", "idle", undefined, {queued: undefined, pending: undefined, prSettled: undefined})
+  messages.clearStreaming("c1")
+  eventTap.publishServerEvent({type: "chat-status", chatId: "c1", status: "idle"})
+* open project p2
+  projects.setActiveProject("p2")
+  .. 400 ms
+  -> worktrees.list("p1")
+  <- worktrees.list("p1")
+
+### when it fails: worktrees.list("p1")
+
+  @ -> worktrees.list("p1")
+- <- worktrees.list("p1")
++ <- worktrees.list("p1") FAILS 503
+
+## chat-context
+
+* chat-context
+  messages.setContext("c1", 10, 200)
+  eventTap.publishServerEvent({type: "chat-context", chatId: "c1", contextTokens: 10, contextWindow: 200})
+
+## chat-exemptions
+
+* chat-exemptions
+  chats.setExemptions("c1", [])
+  eventTap.publishServerEvent({type: "chat-exemptions", chatId: "c1", exemptions: []})
+
+## chat-browser
+
+* chat-browser
+  browserPreview.notePresence("c1", ["playwright"])
+  eventTap.publishServerEvent({type: "chat-browser", chatId: "c1", servers: ["playwright"]})
+
+## chat-update
+
+* chat-update
+  chats.upsertChat(<chat c1, renamed>)
+  eventTap.publishServerEvent({type: "chat-update", chat: <chat c1, renamed>})
+
+## chat-deleted: the open one
+
+* chat-deleted
+  browserNotify.closeChatNotification("c1")
+  attention.clearChat("c1")
+  chats.removeChat("c1")
+  browserPreview.forget("c1")
+  browserNotify.setAttentionBadge(1)
+  eventTap.publishServerEvent({type: "chat-deleted", chatId: "c1", projectId: "p1"})
+
+## chat-deleted: one that was waiting for the human
+
+* chat-deleted
+  browserNotify.closeChatNotification("c2")
+  attention.clearChat("c2")
+  chats.removeChat("c2")
+  browserPreview.forget("c2")
+  browserNotify.setAttentionBadge(0)
+  eventTap.publishServerEvent({type: "chat-deleted", chatId: "c2"})
+
+## checkpoint
+
+* checkpoint
+  checkpoints.add("c1", "m")
+  eventTap.publishServerEvent({type: "checkpoint", chatId: "c1", messageId: "m", ref: "r"})
+
+## send-ack
+
+* send-ack
+  pendingSends.settle("c1", "client-1")
+  eventTap.publishServerEvent({type: "send-ack", chatId: "c1", clientId: "client-1"})
+
+## send-ack: refused
+
+* send-ack
+  pendingSends.fail("c1", "client-1", "no such chat")
+  eventTap.publishServerEvent({type: "send-ack", chatId: "c1", clientId: "client-1", error: "no such chat"})
+
+## artifact-updated
+
+* artifact-updated
+  artifacts.noteLatest("c1", "x1", 2)
+  artifactPreload.preloadOnArtifactUpdated({type: "artifact-updated", chatId: "c1", projectId: "p1", artifactId: "x1", version: 2, meta: <artifact x1>, expiresAt: 5})
+  eventTap.publishServerEvent({type: "artifact-updated", chatId: "c1", projectId: "p1", artifactId: "x1", version: 2, meta: <artifact x1>, expiresAt: 5})
