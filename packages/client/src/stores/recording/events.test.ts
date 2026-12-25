@@ -219,6 +219,29 @@ it("has a scenario for every event the schema knows", () => {
   expect(Object.keys(ALL).sort()).toEqual([...known].sort());
 });
 
+// The tables are spread into one, where the second of two handlers for a type would replace the first in silence.
+it("handles each event in one file", () => {
+  const files = import.meta.glob<Record<string, object>>("../events/*.ts", { eager: true });
+  const types = Object.values(files).flatMap((file) => Object.values(file)).flatMap((table) => Object.keys(table));
+  expect(types.sort()).toEqual(Object.keys(ALL).sort());
+});
+
+// The handler files and `lib/ws.ts` import each other in a circle. Loaded from the wrong end, a table that is
+// put together too early is missing handlers, with no error to say so.
+it.each(["../events/app.js", "../hydrate.js", "../navigation.js", "../serverEvents.js", "../../lib/ws.js"])(
+  "handles a hello when %s is the first module loaded",
+  async (first) => {
+    vi.resetModules();
+    await import(/* @vite-ignore */ first);
+    const { applyServerEvent, useConnection, useUpdate } = await import("../index.js");
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    useUpdate.setState({ flight: {} as never });
+    applyServerEvent({ type: "hello", serverTime: 7 });
+    expect(useConnection.getState()).toMatchObject({ serverTime: 7, hydrating: true });
+    vi.unstubAllGlobals();
+  },
+);
+
 it.each([
   ["events-chats", CHATS],
   ["events-attention", ATTENTION],
