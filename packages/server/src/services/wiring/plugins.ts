@@ -180,6 +180,7 @@ export function wirePlugins(
     new PluginInspector({
       configDir: config.configDir ?? config.dataDir,
       hostInfo: (id) => plugins.get(id),
+      prepareInstall: (id, over) => plugins.prepareInstall(id, over),
       noteInstalled: (id) => plugins.noteInstalled(id),
       recordSource: (id, source) => plugins.recordSource(id, source),
       dependencyNodes: () => plugins.dependencyNodes(),

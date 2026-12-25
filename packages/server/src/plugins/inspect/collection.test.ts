@@ -58,6 +58,7 @@ async function inspector(fetchDeps: FetchDeps, recorded: Array<[string, PluginGi
   return new PluginInspector({
     configDir: await tmp(),
     hostInfo: () => undefined,
+    prepareInstall: async () => {},
     noteInstalled: async () => undefined,
     recordSource: async (id, source) => void recorded.push([id, source]),
     fetchDeps,

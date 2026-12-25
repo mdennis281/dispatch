@@ -83,7 +83,7 @@ import { logger } from "../log.js";
 import { PluginActivator } from "./service/activation.js";
 import { PluginsContributed } from "./service/contributed.js";
 import { PluginDependencies } from "./service/dependencies.js";
-import { PluginLifecycleError, PluginNotFound } from "./service/errors.js";
+import { describe, PluginLifecycleError, PluginNotFound } from "./service/errors.js";
 import { PluginLinks } from "./service/links.js";
 import { type PluginRecord } from "./service/record.js";
 import { PluginRows } from "./service/rows.js";
@@ -683,6 +683,34 @@ export class PluginService implements PluginContributionSource {
   /** Do so whenever that file changes, until `dispose()`. */
   watchSettings(): void {
     this.settingsFile.watchSettings();
+  }
+
+  /**
+   * Before an install copies anything: a plugin starts with none of the SSH keys that another
+   * had under its id. `over` says whether there is a folder to replace.
+   *
+   * Only an update of a plugin that is still installed keeps its grants. An uninstall removes
+   * them, but it can fail before it gets there, and a folder deleted by hand takes nothing with
+   * it. Whatever was installed under that id next then got the keys, unasked.
+   *
+   * First and not last, because a refusal has to leave nothing behind. With the files in place,
+   * the next start would load the plugin with the grants that could not be revoked.
+   */
+  async prepareInstall(id: string, over: boolean): Promise<void> {
+    const rec = this.records.get(id);
+    if (rec && over && !rec.uninstallFailed) return;
+    let keys: string[] | undefined;
+    try {
+      keys = await this.ctxDeps.ssh?.pluginRemoved(id);
+    } catch (err) {
+      throw new PluginLifecycleError(
+        `"${id}" was not installed, because SSH key grants left by an earlier plugin with this id could not be revoked: ${describe(err)}`,
+        500,
+      );
+    }
+    if (keys?.length) {
+      pluginLog.warn("revoked the SSH key grants an earlier plugin left under the id of one being installed", { plugin: id, keys });
+    }
   }
 
   /**

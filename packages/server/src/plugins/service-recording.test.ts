@@ -69,7 +69,7 @@ const METHODS: Record<Exclude<Method, "info">, true> = {
   whenReconciled: true, retryCleanups: true, discardCleanups: true, list: true, get: true, instance: true, oauthView: true,
   dependencyNodes: true, skills: true, instructions: true, personas: true, modes: true, mcpServers: true, clientRoot: true,
   setEnabled: true, setAutoUpdate: true, setSettings: true, patchSettings: true, reconcileSettings: true, watchSettings: true,
-  noteInstalled: true, recordSource: true, uninstallPreview: true, uninstall: true, handle: true,
+  prepareInstall: true, noteInstalled: true, recordSource: true, uninstallPreview: true, uninstall: true, handle: true,
 };
 
 const everyStory = [...Object.entries(STORIES), ...Object.entries(OWNER_STORIES)].flatMap(([group, stories]) =>

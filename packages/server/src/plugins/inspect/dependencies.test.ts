@@ -61,6 +61,7 @@ async function host() {
     new PluginInspector({
       configDir,
       hostInfo: () => undefined,
+      prepareInstall: async () => {},
       noteInstalled: async () => {
         await reread();
         return undefined;

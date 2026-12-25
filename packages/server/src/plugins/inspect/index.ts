@@ -55,6 +55,11 @@ export interface PluginInspectorOptions {
   configDir: string;
   /** The host's view of a plugin — status, the restart flag, origin and recorded source — when one is loaded. */
   hostInfo: (id: string) => PluginInfo | undefined;
+  /**
+   * The last thing before the files are copied: throws to refuse the install. `over` says
+   * whether there is a folder of that id to replace.
+   */
+  prepareInstall: (id: string, over: boolean) => Promise<void>;
   /** Tell the host a directory changed under it, so the pane can say "restart to load it". */
   noteInstalled: (id: string) => Promise<PluginInfo | undefined>;
   /**
@@ -318,7 +323,7 @@ export class PluginInspector {
 
   /**
    * The one install path, shared by Install and Update: report, refuse,
-   * `addPlugin`, record the source, tell the host. `expectId` is Update's
+   * let the host prepare, `addPlugin`, record the source, tell the host. `expectId` is Update's
    * guard against a repository whose plugin at the new commit has a
    * different id — that would install a second plugin, not update this one.
    */
@@ -357,6 +362,7 @@ export class PluginInspector {
       if (this.opts.hostInfo(id)?.origin === "builtin") {
         throw new PluginInspectError(`"${id}" is built into Dispatch and updates with it`, 409);
       }
+      await this.opts.prepareInstall(id, !!report.installed);
       let result;
       try {
         result = await addPlugin(this.opts.configDir, f.dir, { force: opts.replace });

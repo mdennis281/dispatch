@@ -629,6 +629,14 @@ a call fails: after an install
   noteInstalled("alpha"): read discover FAILS = alpha active [alpha active needsRestart]
   dispose(): = undefined [alpha disabled needsRestart]
 
+a call fails: revoking SSH keys before an install
+  load(): read discover:shipped discover = undefined host(loaded)
+  activateShipped(): = undefined
+  activateAll(): = undefined
+  prepareInstall("beta", false): ssh.removed FAILS = REJECTS PluginLifecycleError 500 ""beta" was not installed, because SSH key grants left by an earlier plugin with this id could not be revoked: database is locked"
+  prepareInstall("beta", false): ssh.removed log:warn(revoked the SSH key grants an earlier plugin left under the id of one being installed) = undefined
+  dispose(): = undefined
+
 a call fails: before an uninstall has begun
   load(): read discover:shipped discover = undefined [alpha active pendingCleanups] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0) client(alpha) oauth(alpha)
   activateShipped(): = undefined
@@ -799,6 +807,27 @@ install: over one that is off, and over one whose files then vanish
   noteInstalled("alpha"): read discover = alpha disabled
   noteInstalled("beta"): read discover = beta active [beta active needsRestart]
   dispose(): = undefined [beta disabled needsRestart]
+
+install: with SSH keys granted under its id
+  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry = undefined
+  prepareInstall("alpha", true): = undefined
+  prepareInstall("beta", true): ssh.removed log:warn(revoked the SSH key grants an earlier plugin left under the id of one being installed) = undefined
+  prepareInstall("beta", false): ssh.removed = undefined
+  prepareInstall("alpha", false): ssh.removed log:warn(revoked the SSH key grants an earlier plugin left under the id of one being installed) = undefined
+  dispose(): = undefined
+
+install: with SSH keys, over an uninstall that did not finish
+  load(): read discover:shipped discover = undefined [alpha active] [beta active] host(loaded) nodes(alpha@1.0.0,beta@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry import:beta/server/index.js timer:30000 unref clear beta.activate(instance) timer:30000 unref clear log:info([plugin:beta] active (v1.0.0)) cleanups.retry = undefined
+  uninstall("alpha"): read db.get shared.count db.all secrets rm:alpha FAILS = REJECTS PluginLifecycleError 500 "could not remove <root>/config/plugins/alpha: EBUSY: resource busy or locked" [alpha disabled needsRestart "Uninstall did not finish: could not remove <root>/config/plugins/alpha: EBUSY: resource busy or locked. Uninstall it again to finish."]
+  prepareInstall("alpha", true): ssh.removed log:warn(revoked the SSH key grants an earlier plugin left under the id of one being installed) = undefined
+  noteInstalled("alpha"): read discover = alpha disabled [alpha disabled needsRestart]
+  uninstall("beta"): read db.get shared.count db.all secrets rm:beta ssh.removed FAILS log:warn(an uninstall left something behind) cleanups.drop read write = REJECTS PluginLifecycleError 500 "Uninstalled, but not everything it left behind was removed: its SSH key grants (database is locked). Uninstall it again to finish." [beta uninstalled "Uninstalled, but not everything it left behind was removed: its SSH key grants (database is locked). Uninstall it again to finish."] nodes(alpha@1.0.0)
+  prepareInstall("beta", false): ssh.removed log:warn(revoked the SSH key grants an earlier plugin left under the id of one being installed) = undefined
+  dispose(): = undefined
 
 install: where it came from
   load(): read discover:shipped discover = undefined [alpha active] [codex active] [linked active] host(loaded) nodes(codex@1.0.0,alpha@1.0.0,linked@1.0.0)

@@ -842,6 +842,7 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^PluginService\[0\]\.context\.providers\.register$/, [[{ kind: "claude" }, { id: "claude" }]]],
   [/^PluginService\[0\]\.context\.providers\.unregister$/, [["claude"]]],
   [/^PluginInspector\[0\]\.(hostInfo|noteInstalled)$/, [["plug"]]],
+  [/^PluginInspector\[0\]\.prepareInstall$/, [["plug", false]]],
   [/^PluginInspector\[0\]\.recordSource$/, [["plug", { kind: "git" }]]],
   [/^PluginUpdateWatcher\[0\]\.notice$/, [["info", "text"]]],
   [/^PluginCatalogService\[0\]\.settings\.update$/, [[(s: unknown) => s]]],

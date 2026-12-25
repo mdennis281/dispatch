@@ -171,6 +171,13 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       r.breaks("discoverPlugins");
       await r.call("noteInstalled", "alpha");
     },
+    "revoking SSH keys before an install": async (r) => {
+      r.sshKeys.set("beta", ["laptop"]);
+      await r.boot();
+      r.breaks("ssh.pluginRemoved");
+      await r.call("prepareInstall", "beta", false);
+      await r.call("prepareInstall", "beta", false);
+    },
     "before an uninstall has begun": async (r) => {
       hoarder(r);
       await r.boot();
@@ -319,6 +326,29 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.call("noteInstalled", "alpha");
       r.disk.delete("beta");
       await r.call("noteInstalled", "beta");
+    },
+    "with SSH keys granted under its id": async (r) => {
+      r.sshKeys.set("alpha", ["laptop"]).set("beta", ["laptop", "server"]);
+      r.plugin("alpha");
+      await r.boot();
+      // An update keeps them. The next two are new here, though one has a folder the other
+      // instance made, and the last has a record but no folder any more.
+      await r.call("prepareInstall", "alpha", true);
+      await r.call("prepareInstall", "beta", true);
+      await r.call("prepareInstall", "beta", false);
+      await r.call("prepareInstall", "alpha", false);
+    },
+    "with SSH keys, over an uninstall that did not finish": async (r) => {
+      r.plugin("alpha").plugin("beta");
+      r.sshKeys.set("alpha", ["laptop"]).set("beta", ["laptop"]);
+      await r.boot();
+      r.breaks("removePlugin");
+      await r.call("uninstall", "alpha");
+      await r.call("prepareInstall", "alpha", true);
+      await r.call("noteInstalled", "alpha");
+      r.breaks("ssh.pluginRemoved");
+      await r.call("uninstall", "beta");
+      await r.call("prepareInstall", "beta", false);
     },
     "where it came from": async (r) => {
       r.plugin("alpha").plugin("linked", { found: { linked: true } }).plugin("codex", { builtin: true });
