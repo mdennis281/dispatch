@@ -161,6 +161,8 @@ export class CodexSession implements HarnessSession {
   private outbox: HarnessInput[] = [];
   /** Messages in a `turn/steer` / `turn/start` call that hasn't answered yet. */
   private inflight = 0;
+  /** That call. Until a `turn/start` answers, its turn has no id to stop it by. */
+  private submitting?: Promise<boolean>;
   /**
    * The active (or just-requested) turn is a compaction, which Codex will
    * neither steer nor start a turn beside. Both RPCs refuse it with
@@ -297,6 +299,7 @@ export class CodexSession implements HarnessSession {
       result = await this.conn.call("thread/start", base);
     }
 
+    if (this.disposed) return; // Listening now would run the guard a second time on the chat's next session.
     const id = result.thread?.id;
     if (!id) throw new Error("codex returned a thread with no id");
     this.threadId = id;
@@ -334,7 +337,7 @@ export class CodexSession implements HarnessSession {
     this.inflight = batch.length;
     let sent: boolean;
     try {
-      sent = await this.submit(input);
+      sent = await (this.submitting = this.submit(input));
     } catch (err) {
       this.inflight = 0;
       this.releaseHeld();
@@ -878,13 +881,10 @@ export class CodexSession implements HarnessSession {
   /* --------------------------------------------------------- control */
 
   async interrupt(signal?: AbortSignal): Promise<void> {
+    if (!this.turnId) await this.submitting?.catch(() => {});
     if (!this.threadId || !this.turnId) return;
     try {
-      await this.conn.call(
-        "turn/interrupt",
-        { threadId: this.threadId, turnId: this.turnId },
-        signal,
-      );
+      await this.conn.call("turn/interrupt", { threadId: this.threadId, turnId: this.turnId }, signal);
     } catch {
       // Already finished — nothing to interrupt.
     }

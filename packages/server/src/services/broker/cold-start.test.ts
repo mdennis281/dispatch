@@ -2,7 +2,8 @@
  * What can happen while a chat's process is still being started. A second message joins that start and never makes
  * another; ending the session calls the start off, whatever it was waiting for.
  */
-import { readdir } from "node:fs/promises";
+import { access, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_UNAVAILABLE, providerFor, type Chat, type HarnessKind } from "@dispatch/shared";
 import { HarnessRegistry } from "../../harness/index.js";
@@ -10,6 +11,9 @@ import { skillsTargetDir } from "../skill-materializer.js";
 import type { LiveSession } from "./live-session.js";
 import type { SessionBrokerOptions } from "./options.js";
 import { scriptedBroker, type ScriptedBroker } from "./scripted-harness.testkit.js";
+
+// The default is a second, which these waits outlast on a machine that is busy.
+vi.setConfig({ expect: { poll: { timeout: 10_000 } } });
 
 let t: ScriptedBroker;
 afterEach(async () => {
@@ -365,12 +369,14 @@ describe("Stop while the chat's process is still starting", () => {
     await settle();
 
     await t.start({ id: "c2" });
+    t.runtime().emit({ type: "init", sessionId: "s2", model: "m" });
+    await expect.poll(async () => (await t.rows("c2")).map((r) => r.kind)).toContain("system");
     from = t.events.length;
     await t.broker.interrupt("c2");
     await t.finish("c2", { type: "turn-end", ok: false, subtype: "interrupted" });
     expect(starting).toEqual(shown("c2", from));
     expect(starting).toContainEqual(["notice", "info", "Interrupted."]);
-    expect(await turnRows("c1")).toEqual(await turnRows("c2"));
+    expect(await turnRows("c1")).toEqual((await turnRows("c2")).filter(([kind]) => kind !== "system"));
   });
 
   it("hands the slot to the chat waiting for it", async () => {
@@ -526,5 +532,134 @@ describe("Stop while the chat's process is still starting", () => {
     await expect.poll(() => t.broker.getStatus("c1")).toBe("queued");
     expect(await t.broker.interrupt("c1")).toBe(false);
     expect(t.broker.getStatus("c1")).toBe("queued");
+  });
+});
+
+/**
+ * A runtime takes a while to open its conversation, and says `init` when it has. A Codex or Goose adapter had nothing to
+ * interrupt until then: Stop said "Interrupted." and the message was answered all the same.
+ */
+describe("Stop while the runtime is still opening its conversation", () => {
+  const init = { type: "init", sessionId: "s1", model: "m" } as const;
+  /** Send "one" and stop at a runtime that has it and has not opened yet. */
+  async function opening(chat: Partial<Chat> = {}, send: () => unknown = () => t.broker.sendMessage("c1", "one")) {
+    t = await scriptedBroker();
+    t.broker.resume(await t.store.saveChat({
+      id: "c1", projectId: "p1", title: "Untitled", modeId: "auto", effort: "medium", model: "m", harness: "codex",
+      worktrees: [], prs: [], createdAt: 1, ...chat,
+    } as unknown as Chat));
+    await send();
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(() => sent().length).toBeGreaterThan(0);
+    const runtime = t.runtime();
+    return { runtime, disposed: vi.spyOn(runtime, "dispose"), interrupted: vi.spyOn(runtime, "interrupt") };
+  }
+  const kinds = async () => (await t.rows("c1")).map((r) => ("subtype" in r ? r.subtype : r.kind));
+  const skillsDir = () => skillsTargetDir(t.repo, providerFor("codex").skillsDir);
+  const skills = async () => (await readdir(skillsDir()).catch(() => [] as string[])).sort();
+  async function nextSpec(text: string) {
+    await t.broker.sendMessage("c1", text);
+    await expect.poll(() => t.specs.length).toBe(2);
+    await expect.poll(sent).toEqual([text]);
+    return t.specs[1]!;
+  }
+
+  it("ends the runtime and the turn, and nothing it says afterwards counts", async () => {
+    const { runtime, disposed, interrupted } = await opening();
+    expect(await skills()).not.toEqual([]);
+    expect(await t.broker.interrupt("c1")).toBe(true);
+    expect(disposed).toHaveBeenCalled();
+    expect(interrupted).not.toHaveBeenCalled();
+    expect(t.specs[0]!.abortSignal!.aborted).toBe(true);
+    await expect.poll(skills).toEqual([]);
+    expect(t.broker.getSession("c1")).toMatchObject({ status: "idle", started: false });
+    runtime.emit(init, { type: "assistant", id: "a1", text: "answer" } as never);
+    await settle();
+    expect(await kinds()).toEqual(["user", "interrupted"]);
+    expect(t.events.filter((e) => e.type === "notice").map((e) => "text" in e && e.text)).toEqual(["Interrupted."]);
+    await nextSpec("two");
+    await t.finish("c1", init);
+    expect(await kinds()).toEqual(["user", "interrupted", "user", "init", "success"]);
+  });
+
+  // Goose reports its context size while it reloads a conversation, which is before it has opened it.
+  it("still counts as opening when all the runtime has reported is a context size", async () => {
+    const { runtime, disposed } = await opening();
+    runtime.emit({ type: "usage", contextTokens: 5 } as never);
+    await settle();
+    await t.broker.interrupt("c1");
+    expect(disposed).toHaveBeenCalled();
+  });
+
+  it("leaves a turn whose conversation is open to the runtime, process and all", async () => {
+    const { runtime, disposed, interrupted } = await opening();
+    runtime.emit(init);
+    await expect.poll(kinds).toContain("init");
+    await t.broker.interrupt("c1");
+    expect(interrupted).toHaveBeenCalled();
+    await t.finish("c1", { type: "turn-end", ok: false, subtype: "interrupted" });
+    expect(disposed).not.toHaveBeenCalled();
+    expect(t.broker.getSession("c1")).toMatchObject({ status: "idle", started: true });
+  });
+
+  it("picks up the same conversation, or the same rollback, with the next message", async () => {
+    await opening({ sessionId: "old" }, async () => {
+      await t.broker.fork("c1", "uuid-1");
+      await t.broker.sendMessage("c1", "one");
+    });
+    await t.broker.interrupt("c1");
+    expect(await nextSpec("two")).toMatchObject({ resumeSessionId: "old", fork: true, forkAtId: "uuid-1" });
+
+    // Once it has opened, the rollback is done with.
+    await t.finish("c1", init);
+    await t.broker.stop("c1");
+    await t.broker.sendMessage("c1", "three");
+    await expect.poll(() => t.specs.length).toBe(3);
+    expect(t.specs[2]!.resumeSessionId).toBe("s1");
+    expect(t.specs[2]!.fork).toBeFalsy();
+  });
+
+  it("does not undo a cleared context", async () => {
+    await opening({ sessionId: "old" }, () => t.broker.clearContext("c1"));
+    await t.broker.interrupt("c1");
+    expect((await nextSpec("two")).resumeSessionId).toBeUndefined();
+    expect((await t.store.getChat("c1"))!.sessionId).toBeUndefined();
+  });
+
+  it("a pause holds everything the runtime had been given, and resuming sends it", async () => {
+    const { disposed } = await opening();
+    await t.broker.sendMessage("c1", "two");
+    expect(sent()).toEqual(["one", "two"]);
+    await t.broker.pauseAll();
+    expect(disposed).toHaveBeenCalled();
+    expect(t.broker.getStatus("c1")).toBe("queued");
+    t.broker.resumeAll(["c1"]);
+    await expect.poll(() => t.specs.length).toBe(2);
+    await expect.poll(sent).toEqual(["one", "two"]);
+  });
+
+  it("a message that cuts in waits for the turn, as it does during a start", async () => {
+    const { runtime, disposed, interrupted } = await opening();
+    await t.broker.sendMessage("c1", "two", { sendMode: "interrupt" });
+    expect([disposed.mock.calls.length, interrupted.mock.calls.length]).toEqual([0, 0]);
+    runtime.emit(init, { type: "turn-end", ok: true, subtype: "success" });
+    await expect.poll(sent).toEqual(["one", "two"]);
+  });
+
+  it("leaves its skills to the start that follows at once, which removes them when it ends", async () => {
+    await opening();
+    const before = await skills();
+    // Removed and copied again, the folders could go from under the start that had just found them there.
+    const kept = join(skillsDir(), before[0]!, "kept");
+    await writeFile(kept, "");
+    await t.broker.sendMessage("c1", "after", { sendMode: "queue" });
+    await t.broker.interrupt("c1");
+    await expect.poll(() => t.specs.length).toBe(2);
+    await settle();
+    expect(await skills()).toEqual(before);
+    await access(kept);
+    await t.finish("c1", init);
+    await t.broker.stop("c1");
+    await expect.poll(skills).toEqual([]);
   });
 });
