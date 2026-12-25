@@ -1,6 +1,5 @@
 ## ask for them, and the read fails: the offer stays
   GET /api/chats?projectId=proj&all=1 -> 500
-  POST /api/client-errors {"kind":"unhandledrejection","name":"ApiError","message":""} -> 200
   in the main area:
     Alpha parent
   drawer:
