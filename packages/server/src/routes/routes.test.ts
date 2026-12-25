@@ -17,6 +17,7 @@ import { buildApp } from "../app.js";
 import { loadConfig, type ServerConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
+import { GhError } from "../services/gh-fault.js";
 import { SessionBroker } from "../services/session-broker.js";
 import type { QueryFn } from "@dispatch/plugin-claude/harness";
 import { GitHubService, type ExecaLike } from "../services/github.js";
@@ -1402,7 +1403,7 @@ describe("routes — CI/CD", () => {
     const gone = await app.inject({ url: `/api/projects/${projectId}/ci/runs/404` });
     expect(gone.statusCode).toBe(404);
 
-    vi.spyOn(app.services.github, "repoForProject").mockRejectedValue(new Error("no git remotes found"));
+    vi.spyOn(app.services.github, "repoForProject").mockRejectedValue(new GhError("no git remotes found"));
     // A second project, so the first one's cached repo isn't what answers.
     const res = await app.inject({
       method: "POST",

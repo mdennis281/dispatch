@@ -52,7 +52,7 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
-import { githubLog, graphqlFailed, notJson } from "./gh-fault.js";
+import { ghFailure, GhError, GhInputError, githubLog, graphqlFailed, howItFailed, parseGhJson } from "./gh-fault.js";
 
 /* ------------------------------------------------------------------ execa seam */
 
@@ -62,6 +62,9 @@ export interface ExecResult {
   stderr?: string;
   exitCode?: number | null;
   failed?: boolean;
+  timedOut?: boolean;
+  signal?: string;
+  code?: string;
 }
 
 /** The execa-shaped function this service calls. Injectable for tests. */
@@ -897,7 +900,7 @@ export class GitHubService {
   /** Validate + return an owner/repo slug, throwing on anything malformed. */
   assertRepo(repo: string): string {
     if (!REPO_RE.test(repo)) {
-      throw new Error(`GitHubService: invalid repo "${repo}" (expected owner/repo)`);
+      throw new GhInputError(`invalid repo "${repo}" (expected owner/repo)`);
     }
     return repo;
   }
@@ -1234,10 +1237,7 @@ export class GitHubService {
     opts: { cwd?: string; allowFail?: boolean } = {},
   ): Promise<string> {
     const res = await this.exec("gh", args, { cwd: opts.cwd, reject: false });
-    if (!opts.allowFail && res.exitCode !== 0) {
-      const detail = (res.stderr || res.stdout || "").trim();
-      throw new Error(`gh ${args.join(" ")} failed (exit ${res.exitCode}): ${detail}`);
-    }
+    if (!opts.allowFail && res.exitCode !== 0) throw ghFailure(args, res);
     return (res.stdout ?? "").trim();
   }
 
@@ -1247,13 +1247,7 @@ export class GitHubService {
     opts: { cwd?: string; allowFail?: boolean } = {},
   ): Promise<T | null> {
     const out = await this.gh(args, opts);
-    if (!out) return null;
-    try {
-      return JSON.parse(out) as T;
-    } catch (e) {
-      notJson(args);
-      throw new Error(`gh ${args.slice(0, 2).join(" ")}: invalid JSON (${String(e)})`);
-    }
+    return out ? parseGhJson<T>(`gh ${args.slice(0, 2).join(" ")}`, out) : null;
   }
 
   /* ------------------------------------------------------------------- READ */
@@ -2227,7 +2221,8 @@ export class GitHubService {
     opts: { limit?: number; chatId?: string } = {},
   ): Promise<number> {
     const pr = await this.getPr(repo, prNumber);
-    if (!pr) throw new Error(`rerunFailedChecks: PR #${prNumber} not found`);
+    // Not "not found": `getPr` reads a `gh` that failed the same as a PR that is not there.
+    if (!pr) throw new GhError(`could not read PR #${prNumber} from GitHub`);
     const runs = await this.listRuns(repo, undefined, {
       branch: pr.branch,
       limit: opts.limit ?? 20,
@@ -2607,7 +2602,7 @@ export class GitHubService {
     const r = this.assertRepo(repo);
     // Reject a leading `-` so the value can't be reinterpreted by gh as a flag.
     if (!workflowFile || workflowFile.startsWith("-")) {
-      throw new Error(`workflowInputs: invalid workflow "${workflowFile}"`);
+      throw new GhInputError(`invalid workflow "${workflowFile}"`);
     }
     const yamlText = await this.gh(
       ["workflow", "view", workflowFile, "--repo", r, "--yaml"],
@@ -2629,7 +2624,7 @@ export class GitHubService {
     // `workflow` is the first positional; reject a leading `-` so a value like
     // `--help` / `-R other/repo` can't be reinterpreted by gh as a flag.
     if (workflow.startsWith("-")) {
-      throw new Error(`dispatch: invalid workflow "${workflow}"`);
+      throw new GhInputError(`invalid workflow "${workflow}"`);
     }
     const args = ["workflow", "run", workflow, "--repo", r, "--ref", ref];
     for (const [k, v] of Object.entries(inputs)) args.push("-f", `${k}=${v}`);
@@ -2689,7 +2684,7 @@ export class GitHubService {
     const res = await this.exec(cmd, args, { cwd, reject: false, timeout: 0 }); // 0: see gh-exec.ts
     if (res.exitCode !== 0) {
       const detail = (res.stderr || res.stdout || "").trim().slice(0, 500);
-      throw new Error(`command \`${cmdline}\` failed (exit ${res.exitCode}): ${detail}`);
+      throw new GhError(`command \`${cmdline}\` ${howItFailed(res)}: ${detail}`);
     }
   }
 

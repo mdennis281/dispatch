@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { providerFor, type SentContextSkill } from "@dispatch/shared";
 import { bundledSkills } from "../bundled-skills.js";
-import { materializeSkills, skillsTargetDir } from "../skill-materializer.js";
+import { cleanupMaterializedSkills, materializeSkills, skillsTargetDir } from "../skill-materializer.js";
 import type { LiveSession } from "./live-session.js";
 import type { SessionServices } from "./options.js";
 
@@ -45,11 +45,16 @@ export async function exposeSkills(input: SessionSkillsInput): Promise<SentConte
       : [...projectSkills, ...bundledSkills()];
     if (skills.length) {
       try {
-        session.materializedSkillDirs = await materializeSkills(
+        const made = await materializeSkills(
           cwd,
           skills,
           providerFor(session.harnessKind).skillsDir,
         );
+        // Added to the list, never replacing it. A start that was called off and the
+        // one after it can both be here, and whichever comes second finds the
+        // folders in place and makes none. Its empty list, written over the other's,
+        // left them in the checkout until the server restarted.
+        session.materializedSkillDirs = [...new Set([...(session.materializedSkillDirs ?? []), ...made])];
       } catch {
         /* best-effort: a copy failure must never block a turn from starting */
       }
@@ -66,4 +71,12 @@ export async function exposeSkills(input: SessionSkillsInput): Promise<SentConte
     }
   }
   return sentSkills;
+}
+
+/** Remove ONLY the skill dirs we materialized for this session's query (never a
+ *  repo-owned skill). Idempotent — clears the tracked list so it runs once. */
+export function cleanupSkills(session: LiveSession): void {
+  const dirs = session.materializedSkillDirs;
+  session.materializedSkillDirs = undefined;
+  if (dirs?.length) void cleanupMaterializedSkills(dirs);
 }

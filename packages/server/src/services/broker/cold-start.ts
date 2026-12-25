@@ -1,0 +1,79 @@
+/** Stopping a turn whose process is still being started. */
+import type { Chat, ChatMessage } from "@dispatch/shared";
+import type { EventBus } from "../../bus.js";
+import type { LiveSession } from "./live-session.js";
+import type { OpenCards } from "./open-cards.js";
+import type { SlotRules } from "./slot-rules.js";
+import type { UsageLedger } from "./usage-ledger.js";
+
+export interface StopStartDeps {
+  bus: Pick<EventBus, "publish">;
+  cards: Pick<OpenCards, "drainPendingPermissions">;
+  slots: Pick<SlotRules, "holdsForPause">;
+  usage: Pick<UsageLedger, "resetBaseline">;
+  genId: () => string;
+  now: () => number;
+  emit: (message: ChatMessage) => Promise<void>;
+  patchChat: (patch: Partial<Chat>) => Promise<void>;
+  onTurnEnd: () => void;
+  parkForPause: () => void;
+}
+
+/**
+ * Stop, pressed before there is a runtime to interrupt. No turn-end event will
+ * ever come for this turn, so it is settled here, as that event settles one that
+ * was stopped: the same notice, transcript row, status and queue.
+ *
+ * Its messages are dropped, as `stop` drops them. Kept, they would be answered
+ * along with whatever is sent next, which is what Stop was pressed to prevent.
+ * A pause is the exception: it owes the chat the rest of its turn, and the
+ * messages ARE the turn.
+ *
+ * Nothing is awaited. A message sent during a wait here would start the next
+ * turn, and the settling below would then end that one.
+ */
+export function stopStart(session: LiveSession, deps: StopStartDeps): true {
+  // The start sees this after its current wait, and removes the skills it copied.
+  session.startToken = undefined;
+  session.started = false;
+  // The next start builds its tool catalogue from scratch, so none is stale.
+  session.pendingPolicyRestart = false;
+  session.managerGrant?.revoke();
+  session.managerGrant = undefined;
+  const held = deps.slots.holdsForPause(session, 0);
+  const cleared = !held && session.outbox.some((item) => item.command?.kind === "clear");
+  if (!held) session.outbox = [];
+  deps.cards.drainPendingPermissions(session, "Interrupted.");
+  deps.bus.publish({ type: "notice", chatId: session.chatId, level: "info", text: "Interrupted." });
+  const at = deps.now();
+  session.activity.turnEnd({}, at);
+  void deps.emit({
+    id: deps.genId(),
+    chatId: session.chatId,
+    ts: at,
+    turn: session.turn,
+    sessionId: session.sessionId,
+    kind: "result",
+    subtype: "interrupted",
+    isError: false,
+  });
+  session.turn += 1;
+  if (cleared) forgetConversation(session, deps);
+  deps.onTurnEnd();
+  if (held) deps.parkForPause();
+  return true;
+}
+
+/**
+ * A `/clear` dropped with the rest had already been announced in the transcript,
+ * and the next message would have resumed everything it said was gone. With no
+ * runtime to give it to, resuming nothing comes to the same.
+ */
+function forgetConversation(session: LiveSession, deps: StopStartDeps): void {
+  session.sessionId = undefined;
+  session.resumeSessionId = undefined;
+  session.forkAtUuid = undefined;
+  session.fork = false;
+  deps.usage.resetBaseline(session);
+  void deps.patchChat({ sessionId: undefined, costBaselineUsd: undefined, tokenBaseline: undefined });
+}

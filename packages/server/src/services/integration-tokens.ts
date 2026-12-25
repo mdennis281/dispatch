@@ -19,7 +19,7 @@
  */
 import { stat } from "node:fs/promises";
 import { safeEqual } from "./safe-equal.js";
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyRequest } from "fastify";
 import {
   HttpError,
   INTEGRATION_RATE_LIMIT_PER_MINUTE,
@@ -384,11 +384,4 @@ export function projectAllowed(req: FastifyRequest, projectId: string | undefine
   const id = integrationIdentity(req);
   if (!id?.projectIds) return true;
   return projectId !== undefined && id.projectIds.includes(projectId);
-}
-
-/** Send a {@link ScopeFailure} as its status, with the scope named. */
-export function sendScopeFailure(reply: FastifyReply, error: ScopeFailure): FastifyReply {
-  return reply
-    .code(error.status)
-    .send({ error: error.message, ...(error.scope ? { scope: error.scope } : {}) });
 }

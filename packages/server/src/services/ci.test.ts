@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Project } from "@dispatch/shared";
 import { CiService, CiNotFoundError, CiUnavailableError, LOG_CAP_BYTES } from "./ci.js";
+import { GhError } from "./gh-fault.js";
 import type { ExecResult, ExecaLike } from "./github.js";
 
 /* ---------------------------------------------------------------- harness */
@@ -84,11 +85,16 @@ describe("CiService repo resolution", () => {
     expect(resolves).toBe(2);
   });
 
+  it("does not call a project unavailable because of a bug in here", async () => {
+    const ci = service(makeExec([]).exec, async () => { throw new TypeError("x is not a function"); });
+    await expect(ci.runs(project)).rejects.toThrow(TypeError);
+  });
+
   it("reports a project with no GitHub remote as unavailable, and doesn't cache the failure", async () => {
     let fail = true;
     const { exec } = makeExec([[/actions\/runs\/100$/, json(rawRun())]]);
     const ci = service(exec, async () => {
-      if (fail) throw new Error("no git remotes found");
+      if (fail) throw new GhError("no git remotes found");
       return REPO;
     });
     await expect(ci.summary(project)).rejects.toBeInstanceOf(CiUnavailableError);

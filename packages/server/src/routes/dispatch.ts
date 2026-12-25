@@ -14,6 +14,7 @@
  */
 import { resolve as resolvePath } from "node:path";
 import {
+  HttpError,
   prRecordKey,
   composeMessageText,
   type WsClientAction,
@@ -30,6 +31,7 @@ import type { PermissionActor } from "../services/session-broker.js";
 import { ProviderUnavailableError } from "../harness/index.js";
 import { logger } from "../log.js";
 import { catalogFault } from "../services/pr-registry.js";
+import { GhError, GhInputError } from "../services/gh-fault.js";
 
 /* ----------------------------------------------------------------- helpers */
 
@@ -71,17 +73,17 @@ async function resolveProject(
   const { store } = services;
   if (a.projectId) {
     const p = await store.getProject(a.projectId);
-    if (!p) throw new Error(`project "${a.projectId}" not found`);
+    if (!p) throw new HttpError(404, `project "${a.projectId}" not found`);
     return p;
   }
   if (a.chatId) {
     const chat = await store.getChat(a.chatId);
-    if (!chat) throw new Error(`chat "${a.chatId}" not found`);
+    if (!chat) throw new HttpError(404, `chat "${a.chatId}" not found`);
     const p = await store.getProject(chat.projectId);
-    if (!p) throw new Error(`project "${chat.projectId}" not found`);
+    if (!p) throw new HttpError(404, `project "${chat.projectId}" not found`);
     return p;
   }
-  throw new Error("gh-action requires a projectId or chatId");
+  throw new GhInputError("gh-action requires a projectId or chatId");
 }
 
 /** Best-effort: the branch of a chat's first worktree (for `ship`). */
@@ -138,7 +140,7 @@ export async function runGhAction(
   const ctx = { chatId: action.chatId };
   const needPr = (): number => {
     if (action.prNumber === undefined) {
-      throw new Error(`gh-action "${action.op}" requires a prNumber`);
+      throw new GhInputError(`gh-action "${action.op}" requires a prNumber`);
     }
     return action.prNumber;
   };
@@ -163,7 +165,7 @@ export async function runGhAction(
       const chat = action.chatId ? await store.getChat(action.chatId) : null;
       const { branch, cwd } = await chatBranch(services, chat, project);
       if (!branch) {
-        throw new Error("ship requires a chat with a worktree branch");
+        throw new GhInputError("ship requires a chat with a worktree branch");
       }
       const shipped = await github.ship(project, branch, { cwd, chatId: action.chatId });
       // `ship` runs the project's own command, which may open a PR Dispatch has
@@ -205,12 +207,12 @@ export async function runGhAction(
       await recatalog(needPr());
       return;
     case "label":
-      if (!action.label) throw new Error("label op requires a label");
+      if (!action.label) throw new GhInputError("label op requires a label");
       await github.setLabel(repo, needPr(), action.label, true, ctx);
       await recatalog(needPr());
       return;
     case "unlabel":
-      if (!action.label) throw new Error("unlabel op requires a label");
+      if (!action.label) throw new GhInputError("unlabel op requires a label");
       await github.setLabel(repo, needPr(), action.label, false, ctx);
       await recatalog(needPr());
       return;
@@ -220,7 +222,7 @@ export async function runGhAction(
       return;
     case "resolve-thread":
       if (!action.threadId) {
-        throw new Error("resolve-thread op requires a threadId");
+        throw new GhInputError("resolve-thread op requires a threadId");
       }
       {
         const reviewer = await resolveReviewer(store, project);
@@ -229,7 +231,7 @@ export async function runGhAction(
           reviewAgentLogin: reviewer.policy.enabled ? reviewer.policy.login : undefined,
         });
         if (outcome.dismissalError) {
-          throw new Error(
+          throw new GhError(
             `Review thread resolved, but Dispatch's changes-requested review could not be ` +
               `cleared: ${outcome.dismissalError}`,
           );
@@ -246,7 +248,7 @@ export async function runGhAction(
       await recatalog(needPr());
       return;
     case "dispatch": {
-      if (!action.workflow) throw new Error("dispatch op requires a workflow");
+      if (!action.workflow) throw new GhInputError("dispatch op requires a workflow");
       const ref = action.ref ?? project.defaultBranch ?? "main";
       await github.dispatch(repo, action.workflow, ref, action.inputs ?? {}, ctx);
       return;
