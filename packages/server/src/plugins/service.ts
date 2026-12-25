@@ -47,7 +47,6 @@ import {
   compilePluginSettingsSchema,
   manifestPathDir,
   sameSettingsValue,
-  type CompiledSettingsSchema,
   pluginSecretAllowed,
   type ModeConfig,
   type PluginInfo,
@@ -60,26 +59,13 @@ import {
   type PluginSource,
   type PluginAutoUpdate,
   DEFAULT_PLUGIN_AUTO_UPDATE,
-  type PluginStatus,
   type PluginUninstallPreview,
   type PluginUninstallResult,
   type SkillConfig,
   grantedPluginCapabilities,
   optionalPluginCapabilities,
   ignoredOptionalCapabilitiesNote,
-  blockedReason,
-  liveDependencyState,
-  resolvePluginDependencies,
-  type PluginDependencyInfo,
-  type PluginDependencyResolution,
   type PluginDependencyNode,
-  type PluginManifest,
-  openPluginLink,
-  pluginLinkClosedReason,
-  PluginRevokedError,
-  type PluginDependent,
-  type PluginExportFactory,
-  type PluginMembrane,
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { PluginContext } from "@dispatch/shared";
@@ -100,18 +86,23 @@ import {
   pluginsRoot,
   removePlugin,
   withoutCredentials,
-  type DiscoveredPlugin,
 } from "./manifest.js";
 import { pluginOAuthManifestView, type PluginOAuthManifestView } from "./oauth.js";
 import {
   EMPTY_CONTRIBUTIONS,
   readPluginContributions,
-  type PluginContributions,
   type PluginMcpDeclaration,
 } from "./contributions.js";
 import { PluginProcessHost, type PluginProcessRunner } from "./processes.js";
 import type { PluginCleanupQueue } from "./cleanup.js";
 import { logger } from "../log.js";
+import { BudgetExceeded, withBudget } from "./service/budget.js";
+import { PluginDependencies } from "./service/dependencies.js";
+import { describe, PluginLifecycleError, PluginNotFound, PluginSettingsInvalid } from "./service/errors.js";
+import { PluginLinks } from "./service/links.js";
+import { statusOf, type PluginRecord } from "./service/record.js";
+
+export { PluginLifecycleError, PluginNotFound, PluginSettingsInvalid } from "./service/errors.js";
 
 const pluginLog = logger("plugins");
 /** The wording `PluginService`'s own problem lines use — see the `this.log` default. */
@@ -124,95 +115,6 @@ const RUNNING_FROM_SOURCE = fileURLToPath(import.meta.url).endsWith(".ts");
 export const ACTIVATE_BUDGET_MS = 30_000;
 /** Shorter on the way down: a deactivate that hangs must not hold a shutdown. */
 export const DEACTIVATE_BUDGET_MS = 10_000;
-
-/** Where a plugin is in its life, as the host tracks it. */
-type Phase =
-  /** Valid and enabled, not yet activated this process (boot, or toggled on). */
-  | "pending"
-  | "activating"
-  | "active"
-  | "error"
-  /** Deactivated, or never eligible (disabled / invalid / incompatible). */
-  | "inactive"
-  /**
-   * Valid and enabled, but a REQUIRED dependency is not usable (missing, off,
-   * failed, out of range, on a cycle) — never activated this process, or
-   * deactivated because the plugin it needs went down. Its own phase, not a
-   * flavour of `pending`: `activateAll` activates every `pending` record it
-   * meets, and a blocked one must be skipped by construction, not by a check
-   * someone can forget.
-   */
-  | "blocked";
-
-interface PluginRecord extends DiscoveredPlugin {
-  enabled: boolean;
-  /** Loaded from the shipped root, not `<configDir>/plugins/`. */
-  builtin: boolean;
-  phase: Phase;
-  /** The `activate` failure, when `phase` is `error`. */
-  activationError?: string;
-  /** Why it is `blocked` — the dependency that is not there to use. */
-  blockedReason?: string;
-  /** Toggled on in this process: the pane says "restart to apply". */
-  needsRestart: boolean;
-  /**
-   * Its directory was replaced under it by an install while its old code is
-   * still loaded. The client bundle is NOT served from then on: the files on
-   * disk are the new version, and a new client talking to the old in-memory
-   * server half (old routes, old `ctx` behaviour) is a skew nobody tested.
-   */
-  filesReplaced?: boolean;
-  settings: Record<string, unknown>;
-  /** The manifest's settings schema, compiled once at discovery; absent when it declares none. */
-  settingsCheck?: CompiledSettingsSchema;
-  /** `AppSettings.plugins[id].source` — what install recorded; absent for hand-installed plugins. */
-  source?: PluginSource;
-  /** `AppSettings.plugins[id].autoUpdate`, as stored (unset = the default). */
-  autoUpdate?: PluginAutoUpdate;
-  module?: PluginModule;
-  owned?: OwnedResources;
-  /** `onShutdown` already ran for this activation — a later deactivate must not run it again. */
-  shutDown?: boolean;
-  /** Aborts the `reconcile` in flight when the plugin goes down under it. */
-  reconcileAbort?: AbortController;
-  /** The post-activation reconcile + cleanup retry, so tests (and nothing else) can wait for it. */
-  reconciling?: Promise<void>;
-  /** Snapshot of the plugin's static contributions, read once at `load()`. */
-  contributions: PluginContributions;
-  /**
-   * The manifest of the files an install put on disk while this one's old
-   * code is still loaded (`filesReplaced`) — what {@link PluginService.dependencyNodes}
-   * judges the next install against. The running code keeps `manifest`.
-   */
-  installedManifest?: PluginManifest;
-  /** What it serves (`ctx.provides.serve`), by `name@major`. Accepted only while its `activate` runs. */
-  exports?: Map<string, PluginExportFactory>;
-  /** Its `activate` resolved: `exports` is final, and a declared export missing from it reads `not-served`. */
-  exportsSealed?: boolean;
-  /**
-   * It is going down and its optional dependents have been told (`onLost`):
-   * `ctx.dependencies.get` of it hands out nothing new from here on, though
-   * the links already open stay open until its teardown is done.
-   */
-  withdrawing?: boolean;
-  /** This activation's `ctx.dependencies.onLost` listeners, by provider id. */
-  lostListeners?: Map<string, Set<() => unknown>>;
-}
-
-/** One consumer's link to one export of one provider. */
-interface PluginLink {
-  provider: string;
-  caller: string;
-  use: string;
-  membrane: PluginMembrane;
-  /** The provider's API as the consumer holds it — the same object for every `get` until the link closes. */
-  api: unknown;
-  /** `caller.signal`. */
-  abort: AbortController;
-}
-
-/** A provider that came up serving nothing. */
-const NOTHING_SERVED: ReadonlySet<string> = new Set();
 
 export interface PluginServiceOptions {
   /** The config root — plugins live under `<configDir>/plugins/`. */
@@ -258,35 +160,8 @@ export interface PluginServiceOptions {
   log?: (line: string) => void;
 }
 
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** A settings write refused by the plugin's schema — every reason, for the 400 and for `ctx.settings.set`'s throw. */
-export class PluginSettingsInvalid extends HttpError {
-  constructor(
-    readonly pluginId: string,
-    readonly errors: string[],
-  ) {
-    super(400, `settings for "${pluginId}" do not match its schema — ${errors.join("; ")}`, { detail: { errors } });
-  }
-}
-
 /** How often the shared config.json is polled for the other instance's writes — the secrets watcher's interval. */
 const SETTINGS_WATCH_MS = 2_000;
-
-/** What {@link withBudget} rejects with on a timeout — so a caller can tell "too slow" from "threw". */
-class BudgetExceeded extends Error {}
-
-/** Await `p` for at most `ms`; a timeout rejects with a message naming the budget. */
-function withBudget<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new BudgetExceeded(`${what} did not finish within ${ms / 1000}s`)), ms);
-    timer.unref?.();
-  });
-  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
-}
 
 /** `activate` from a module namespace, a default export, or a `plugin` export — whichever the author reached for. */
 function moduleOf(ns: unknown): PluginModule | undefined {
@@ -301,6 +176,8 @@ function moduleOf(ns: unknown): PluginModule | undefined {
 
 export class PluginService implements PluginContributionSource {
   private readonly records = new Map<string, PluginRecord>();
+  private readonly dependencies = new PluginDependencies(this.records);
+  private readonly links: PluginLinks;
   private readonly configDir: string;
   private readonly shippedRoot: string | undefined;
   private readonly store: Store;
@@ -325,15 +202,6 @@ export class PluginService implements PluginContributionSource {
   private activating: Promise<void> | undefined;
   /** `activateAll` has walked every record — after this, `pending` means "never reached", not "about to be". */
   private activationDone = false;
-  /**
-   * Every plugin's dependencies, resolved against the others (shared
-   * `resolvePluginDependencies`). Recomputed after every change to the set or
-   * a toggle, so a row always says where its dependencies stand; the
-   * activation ORDER is taken from the one computed at `load()`.
-   */
-  private resolution: PluginDependencyResolution = { order: [], dependencies: new Map(), blocked: new Map(), dependents: new Map() };
-  /** Open consumer → provider links, by provider, caller and `name@major`. */
-  private readonly links = new Map<string, PluginLink>();
   /**
    * Settles once no plugin that could still register a PROVIDER is waiting to
    * activate. Created up front rather than derived from `activating`, which
@@ -376,6 +244,14 @@ export class PluginService implements PluginContributionSource {
     // that report a problem say so in words, and go out at warn.
     this.log = opts.log ??
       ((line) => (PROBLEM_LINE.test(line) ? pluginLog.warn(line) : pluginLog.info(line)));
+    // The parts get `fault` and `log` as calls, not as what they are right now:
+    // tests replace `fault` on a service that is already built.
+    this.links = new PluginLinks({
+      records: this.records,
+      dependencyInfo: (rec) => this.dependencies.dependencyInfo(rec),
+      deactivateBudgetMs: this.deactivateBudgetMs,
+      fault: (kind, err) => this.fault(kind, err),
+    });
     this.processHost = opts.runner
       ? new PluginProcessHost({ runner: opts.runner, portFree: opts.portFree, log: this.log })
       : undefined;
@@ -457,10 +333,10 @@ export class PluginService implements PluginContributionSource {
         this.processHost?.register(found.id, found.dir, contributions.processes);
       }
     }
-    this.resolve();
+    this.dependencies.resolve();
     // A plugin whose required dependency is not there is decided before
     // anything runs: it is never activated, and its row says which and why.
-    for (const [id, reason] of this.resolution.blocked) {
+    for (const [id, reason] of this.dependencies.resolution.blocked) {
       const rec = this.records.get(id);
       if (rec?.phase !== "pending") continue;
       rec.phase = "blocked";
@@ -469,113 +345,9 @@ export class PluginService implements PluginContributionSource {
     this.loaded = true;
   }
 
-  /** Re-resolve every plugin's dependencies against what is installed and switched on now. */
-  private resolve(): void {
-    this.resolution = resolvePluginDependencies([...this.records.values()].map((r) => this.nodeOf(r, r.manifest)));
-  }
-
-  private nodeOf(r: PluginRecord, manifest: PluginManifest | undefined): PluginDependencyNode & { name?: string } {
-    return {
-      id: r.id,
-      ...(manifest?.name ? { name: manifest.name } : {}),
-      ...(manifest?.version ? { version: manifest.version } : {}),
-      valid: !!manifest && !r.incompatible,
-      enabled: r.enabled,
-      builtin: r.builtin,
-      ...(manifest?.dependencies ? { dependencies: manifest.dependencies } : {}),
-      ...(manifest?.provides ? { provides: manifest.provides } : {}),
-    };
-  }
-
-  /**
-   * Every installed plugin as the NEXT boot will read it — what an install
-   * or update is judged against (inspect/dependencies.ts). The files on disk,
-   * not the code still loaded: right after the pane replaces remote-host
-   * 0.9.2 with 0.10.0, the proxmox-terminal it installs next needs ">=0.10"
-   * and must find 0.10.0, though 0.9.2 runs until the restart.
-   */
+  /** See `PluginDependencies.dependencyNodes`. */
   dependencyNodes(): Array<PluginDependencyNode & { name?: string }> {
-    return [...this.records.values()].map((r) => this.nodeOf(r, r.installedManifest ?? r.manifest));
-  }
-
-  /**
-   * Records in activation order: each after everything it depends on,
-   * required or optional (ties by id), from the resolution. A record the
-   * resolution has not seen (installed since boot) goes last, by id.
-   */
-  private ordered(): PluginRecord[] {
-    const out: PluginRecord[] = [];
-    const seen = new Set<string>();
-    for (const id of this.resolution.order) {
-      const rec = this.records.get(id);
-      if (!rec) continue;
-      out.push(rec);
-      seen.add(id);
-    }
-    const rest = [...this.records.values()].filter((r) => !seen.has(r.id)).sort((a, b) => a.id.localeCompare(b.id));
-    return [...out, ...rest];
-  }
-
-  /** Each declared dependency of `rec`, the resolver's verdict folded with what is actually running. */
-  private dependencyInfo(rec: PluginRecord): PluginDependencyInfo[] {
-    return (this.resolution.dependencies.get(rec.id) ?? []).map((d) => {
-      const p = this.records.get(d.id);
-      return liveDependencyState(
-        d,
-        p && { phase: p.phase, enabled: p.enabled, error: p.phase === "error" ? p.activationError : p.blockedReason },
-        p?.exportsSealed ? (p.exports ?? NOTHING_SERVED) : undefined,
-      );
-    });
-  }
-
-  /**
-   * The first REQUIRED dependency of `rec` that cannot be used right now, or
-   * undefined. A provider that is not `active` yet (still pending — only
-   * possible for a built-in waiting on `activateAll`) counts as unmet: the
-   * consumer is left for a later pass rather than started early.
-   */
-  private unmetDependency(rec: PluginRecord): PluginDependencyInfo | undefined {
-    for (const d of this.dependencyInfo(rec)) {
-      if (d.optional) continue;
-      if (d.state !== "ok") return d;
-      if (this.records.get(d.id)?.phase !== "active") return { ...d, state: "failed", detail: `${d.id} has not started` };
-    }
-    return undefined;
-  }
-
-  /** Mark `rec` blocked by `dep` (it was not, or is no longer, activated). */
-  private block(rec: PluginRecord, dep: PluginDependencyInfo): void {
-    rec.phase = "blocked";
-    rec.blockedReason = blockedReason(dep);
-  }
-
-  /**
-   * Installed plugins that need `id` to run — a REQUIRED dependency on it,
-   * directly or through another plugin that has one — deepest first, so a
-   * cascade takes each one down before what it stands on.
-   */
-  private requiredDependentsOf(id: string): PluginRecord[] {
-    const needs = new Set<string>();
-    const walk = (provider: string): void => {
-      for (const r of this.records.values()) {
-        if (needs.has(r.id) || r.id === id) continue;
-        const spec = r.manifest?.dependencies?.[provider];
-        if (!spec || spec.optional) continue;
-        needs.add(r.id);
-        walk(r.id);
-      }
-    };
-    walk(id);
-    return this.ordered()
-      .filter((r) => needs.has(r.id))
-      .reverse();
-  }
-
-  /** Every installed plugin that declares a dependency on `id`, required or optional, by id. */
-  private dependentsOf(id: string): PluginRecord[] {
-    return [...this.records.values()]
-      .filter((r) => r.id !== id && r.manifest?.dependencies && Object.hasOwn(r.manifest.dependencies, id))
-      .sort((a, b) => a.id.localeCompare(b.id));
+    return this.dependencies.dependencyNodes();
   }
 
   /** Still coming up at boot: activating now, or `pending` while `activateAll` has yet to reach it. */
@@ -606,11 +378,11 @@ export class PluginService implements PluginContributionSource {
    * in `warm()`.
    */
   async activateShipped(): Promise<void> {
-    for (const rec of this.ordered()) {
+    for (const rec of this.dependencies.ordered()) {
       if (this.disposed) return;
       // A built-in whose dependency is not up yet waits for `activateAll`,
       // which walks the same order; it is not blocked for being early.
-      if (rec.builtin && rec.phase === "pending" && !rec.contributions.processes.length && !this.unmetDependency(rec)) {
+      if (rec.builtin && rec.phase === "pending" && !rec.contributions.processes.length && !this.dependencies.unmetDependency(rec)) {
         await this.activateOne(rec);
       }
     }
@@ -636,15 +408,15 @@ export class PluginService implements PluginContributionSource {
       this.activating = (async () => {
         // Dependency order (a provider before whatever uses it), not id order:
         // `proxmox-terminal` sorts before the `remote-host` it calls.
-        for (const rec of this.ordered()) {
+        for (const rec of this.dependencies.ordered()) {
           if (this.disposed) return;
           if (rec.phase !== "pending") continue;
           // Judged NOW, not from the boot-time resolution: a provider that
           // threw, overran its budget or was switched off a moment ago is not
           // there to use, and a consumer started against it would find nothing.
-          const unmet = this.unmetDependency(rec);
+          const unmet = this.dependencies.unmetDependency(rec);
           if (unmet) {
-            this.block(rec, unmet);
+            this.dependencies.block(rec, unmet);
             this.log(`[dispatch] plugin "${rec.id}" is blocked: ${rec.blockedReason}`);
           } else {
             await this.activateOne(rec);
@@ -700,7 +472,7 @@ export class PluginService implements PluginContributionSource {
           setSettings: (patch) => this.writeSettings(rec, (stored) => applySettingsPatch(stored, patch)),
           processes: this.processHost?.for(rec.id),
           runner: this.runnerView,
-          ...this.dependencyBindings(rec, owned),
+          ...this.links.dependencyBindings(rec, owned),
         },
         owned,
       );
@@ -714,7 +486,7 @@ export class PluginService implements PluginContributionSource {
         // wait for an activate in flight (a hung one would hold the shutdown
         // for its whole budget), so the late arrival tears itself down here.
         this.teardown(rec);
-        this.closeLinks(rec);
+        this.links.closeLinks(rec);
         await this.stopProcesses(rec);
         rec.phase = "inactive";
         return;
@@ -738,7 +510,7 @@ export class PluginService implements PluginContributionSource {
       // Whatever it registered before throwing is as dead as the plugin —
       // its processes included, and any link it opened to a dependency.
       this.teardown(rec);
-      this.closeLinks(rec);
+      this.links.closeLinks(rec);
       await this.stopProcesses(rec);
     }
   }
@@ -747,7 +519,7 @@ export class PluginService implements PluginContributionSource {
     rec.reconcileAbort?.abort(new Error("the plugin is going down"));
     // Its optional dependents hear first, while everything still works: they
     // stop calling it and switch to whatever they do without it.
-    if (rec.phase === "active") await this.notifyLost(rec);
+    if (rec.phase === "active") await this.links.notifyLost(rec);
     if (reason) await this.runShutdownHooks([rec], reason);
     if (rec.phase === "active" && rec.module?.deactivate) {
       try {
@@ -762,173 +534,9 @@ export class PluginService implements PluginContributionSource {
     await this.settled(rec);
     // Only now: a backend's `dispose()`, or the shells its teardown ended
     // reporting their `exit`, may still have been talking over a link.
-    this.closeLinks(rec);
+    this.links.closeLinks(rec);
     await this.stopProcesses(rec);
     rec.phase = "inactive";
-  }
-
-  /**
-   * `ctx.dependencies` and `ctx.provides` for one activation of `rec`. Each
-   * member checks it belongs to the CURRENT activation, so a context kept
-   * past its plugin's teardown opens nothing.
-   */
-  private dependencyBindings(rec: PluginRecord, owned: OwnedResources): Pick<PluginContextDeps, "dependencies" | "provides"> {
-    const manifest = rec.manifest!;
-    const current = () => rec.owned === owned && !!rec.module;
-    const out: Pick<PluginContextDeps, "dependencies" | "provides"> = {};
-    const declared = manifest.dependencies ?? {};
-    if (Object.keys(declared).length) {
-      const spec = (id: string) => {
-        if (!Object.hasOwn(declared, id)) {
-          throw new Error(`"${rec.id}" does not declare a dependency on "${id}" in its plugin.yaml`);
-        }
-        return declared[id]!;
-      };
-      out.dependencies = {
-        get: <T>(id: string, name: string, major: number): T | undefined => {
-          const use = `${name}@${major}`;
-          // The consent card listed these and nothing else.
-          if (!spec(id).uses.includes(use)) {
-            throw new Error(`"${rec.id}" does not list ${use} under dependencies.${id}.uses in its plugin.yaml`);
-          }
-          if (!current()) return undefined;
-          return this.linkFor(rec, id, use) as T | undefined;
-        },
-        state: (id) => {
-          spec(id);
-          const d = this.dependencyInfo(rec).find((x) => x.id === id);
-          return d && { ...d, uses: [...d.uses] };
-        },
-        onLost: (id, fn) => {
-          spec(id);
-          if (typeof fn !== "function") throw new TypeError("onLost needs a function");
-          if (!current()) return () => {};
-          const byProvider = (rec.lostListeners ??= new Map());
-          const fns = byProvider.get(id) ?? new Set();
-          byProvider.set(id, fns);
-          fns.add(fn);
-          return () => {
-            fns.delete(fn);
-          };
-        },
-      };
-    }
-    const provided = manifest.provides ?? {};
-    if (Object.keys(provided).length) {
-      out.provides = {
-        serve: (name, major, factory) => {
-          const use = `${name}@${major}`;
-          if (!provided[name]?.includes(major)) {
-            throw new Error(`"${rec.id}" does not declare provides.${name}: [${major}] in its plugin.yaml`);
-          }
-          if (typeof factory !== "function") throw new TypeError(`serve("${name}", ${major}) needs a factory function`);
-          if (rec.owned !== owned || rec.phase !== "activating" || rec.exportsSealed) {
-            throw new Error(`serve() is accepted only while activate() runs — ${use} was not served`);
-          }
-          const exports = (rec.exports ??= new Map());
-          if (exports.has(use)) throw new Error(`${use} is already served`);
-          exports.set(use, factory as PluginExportFactory);
-        },
-        dependents: () => this.dependentsView(rec.id),
-      };
-    }
-    return out;
-  }
-
-  /**
-   * The API `provider` serves as `use`, for `caller` — opened on first use
-   * and the same object after that, until either side goes down. Undefined
-   * whenever it cannot be used RIGHT NOW: judged live, never from the boot
-   * picture, so a provider switched off a moment ago is never handed out.
-   */
-  private linkFor(caller: PluginRecord, providerId: string, use: string): unknown {
-    const provider = this.records.get(providerId);
-    // Not `shutDown`: a server stop sets that on every plugin before the first
-    // hook runs, and a consumer's `onShutdown` — which runs BEFORE its
-    // provider's — must still be able to reach it. `withdrawing` is set when
-    // the provider's own turn to go down comes.
-    if (!provider?.manifest || provider.phase !== "active" || provider.withdrawing) return undefined;
-    if (this.dependencyInfo(caller).find((d) => d.id === providerId)?.state !== "ok") return undefined;
-    const factory = provider.exports?.get(use);
-    if (!factory) return undefined;
-    const key = `${providerId}\0${caller.id}\0${use}`;
-    const open = this.links.get(key);
-    if (open && !open.membrane.revoked) return open.api;
-    const abort = new AbortController();
-    const { api, membrane } = openPluginLink({
-      provider: { id: provider.id, name: provider.manifest.name },
-      // From the consumer's VALIDATED manifest and its grant, never from
-      // anything the consumer passes: a provider gates on this.
-      caller: {
-        id: caller.id,
-        name: caller.manifest!.name,
-        version: caller.manifest!.version,
-        capabilities: grantedPluginCapabilities(caller.manifest),
-      },
-      export: use,
-      factory,
-      signal: abort.signal,
-    });
-    const link: PluginLink = { provider: provider.id, caller: caller.id, use, membrane, api, abort };
-    this.links.set(key, link);
-    return link.api;
-  }
-
-  /**
-   * Close every link `rec` is in, as consumer or provider: the API's methods
-   * start throwing `revoked`, everything else that crossed goes inert, and
-   * the provider's `caller.signal` aborts so it can end what it made for
-   * that caller. Never undone; a later `get` opens a fresh link if both are
-   * up again (they cannot be in this process — there is no hot reload).
-   */
-  private closeLinks(rec: PluginRecord): void {
-    rec.lostListeners = undefined;
-    const party = (id: string) => ({ id, name: this.records.get(id)?.manifest?.name ?? id });
-    for (const [key, link] of this.links) {
-      if (link.provider !== rec.id && link.caller !== rec.id) continue;
-      this.links.delete(key);
-      const why = pluginLinkClosedReason(link.provider === rec.id ? "provider" : "caller", party(link.provider), party(link.caller));
-      link.membrane.revoke(why);
-      link.abort.abort(new PluginRevokedError(link.provider, why));
-    }
-  }
-
-  /**
-   * `provider` is going down: tell every running plugin that asked
-   * (`ctx.dependencies.onLost`), and stop handing it out. Bounded like the
-   * rest of a deactivation; a listener that throws or hangs is reported and
-   * left behind.
-   */
-  private async notifyLost(provider: PluginRecord): Promise<void> {
-    provider.withdrawing = true;
-    const calls: Array<Promise<unknown>> = [];
-    for (const r of this.records.values()) {
-      if (r.id === provider.id || (r.phase !== "active" && r.phase !== "activating")) continue;
-      for (const fn of r.lostListeners?.get(provider.id) ?? []) {
-        calls.push(
-          Promise.resolve()
-            .then(() => fn())
-            .catch((err: unknown) => this.fault(`plugin "${r.id}" onLost("${provider.id}") failed`, err)),
-        );
-      }
-    }
-    if (!calls.length) return;
-    await withBudget(Promise.allSettled(calls), this.deactivateBudgetMs, "onLost").catch((err: unknown) => {
-      this.fault(`plugin "${provider.id}" dependents' onLost did not finish`, err);
-    });
-  }
-
-  /** `ctx.provides.dependents()` — installed, any state; an unreadable manifest is listed too, with no `uses`. */
-  private dependentsView(id: string): PluginDependent[] {
-    return [...this.records.values()]
-      .filter((r) => r.id !== id && (!r.manifest || Object.hasOwn(r.manifest.dependencies ?? {}, id)))
-      .sort((a, b) => a.id.localeCompare(b.id))
-      .map((r) => ({
-        id: r.id,
-        installed: true as const,
-        status: this.statusOf(r),
-        uses: [...(r.manifest?.dependencies?.[id]?.uses ?? [])],
-      }));
   }
 
   /**
@@ -969,7 +577,7 @@ export class PluginService implements PluginContributionSource {
     const timer = setTimeout(() => ac.abort(new Error(`onShutdown budget of ${budget}ms exceeded`)), budget);
     timer.unref?.();
     try {
-      for (const wave of this.shutdownWaves(targets)) {
+      for (const wave of this.dependencies.shutdownWaves(targets)) {
         // This wave's plugins are going down; every plugin that uses them has
         // had its hook. From here they hand out no new links.
         for (const rec of wave) rec.withdrawing = true;
@@ -1001,41 +609,6 @@ export class PluginService implements PluginContributionSource {
       // Anything still running past this point is told to stop.
       if (!ac.signal.aborted) ac.abort(new Error("shutdown pass finished"));
     }
-  }
-
-  /**
-   * `recs` grouped for {@link runShutdownHooks}: each wave after every wave
-   * holding a plugin that depends on it (required or optional), so a
-   * consumer's hook — proxmox-terminal releasing its machines — still finds
-   * the provider it calls on its feet. Plugins with no dependency between
-   * them share a wave, so a shutdown is no slower than before for them.
-   * Depth is measured over every RUNNING plugin, hook or not: in A → B → C
-   * with no hook on B, A's hook may still reach C through B.
-   */
-  private shutdownWaves(recs: PluginRecord[]): PluginRecord[][] {
-    const running = [...this.records.values()].filter((r) => r.phase === "active");
-    const depth = new Map<string, number>();
-    const visiting = new Set<string>();
-    // How many running plugins stand on top of this one, at most.
-    const depthOf = (rec: PluginRecord): number => {
-      const known = depth.get(rec.id);
-      if (known !== undefined) return known;
-      // An optional use that closes a loop: count it once, never forever.
-      if (visiting.has(rec.id)) return 0;
-      visiting.add(rec.id);
-      let d = 0;
-      for (const r of running) {
-        if (r.id !== rec.id && r.manifest?.dependencies && Object.hasOwn(r.manifest.dependencies, rec.id)) {
-          d = Math.max(d, depthOf(r) + 1);
-        }
-      }
-      visiting.delete(rec.id);
-      depth.set(rec.id, d);
-      return d;
-    };
-    const waves: PluginRecord[][] = [];
-    for (const rec of recs) (waves[depthOf(rec)] ??= []).push(rec);
-    return waves.filter((w) => w.length);
   }
 
   /**
@@ -1190,25 +763,13 @@ export class PluginService implements PluginContributionSource {
     // a teardown that did not come through there is a stop.
     await this.shutdown("stop");
     // Reverse dependency order: a plugin goes down before the one it uses.
-    const recs = this.ordered().reverse();
+    const recs = this.dependencies.ordered().reverse();
     for (const rec of recs) {
       if (rec.phase === "active" || rec.phase === "error") await this.deactivateOne(rec);
     }
   }
 
   /* ------------------------------------------------------------- queries */
-
-  private statusOf(rec: PluginRecord): PluginStatus {
-    if (!rec.manifest) return "invalid";
-    if (rec.incompatible) return "incompatible";
-    if (!rec.enabled) return "disabled";
-    if (rec.phase === "error") return "error";
-    if (rec.phase === "blocked") return "blocked";
-    if (rec.phase === "active") return "active";
-    // `pending` at boot is a window of milliseconds; `pending` after a toggle
-    // is the restart-required state, and `needsRestart` says which.
-    return rec.needsRestart ? "disabled" : "active";
-  }
 
   /**
    * The declared `oauth.clients` of an enabled, valid plugin — what the OAuth
@@ -1241,8 +802,8 @@ export class PluginService implements PluginContributionSource {
     const settingsErrors = check?.ok ? check.check(rec.settings).map((e) => e.message) : [];
     const optional = optionalPluginCapabilities(m);
     const ignoredNote = ignoredOptionalCapabilitiesNote(optional.ignored);
-    const dependencies = this.dependencyInfo(rec);
-    const dependents = this.resolution.dependents.get(rec.id) ?? [];
+    const dependencies = this.dependencies.dependencyInfo(rec);
+    const dependents = this.dependencies.resolution.dependents.get(rec.id) ?? [];
     const provides = Object.entries(m?.provides ?? {}).flatMap(([name, majors]) => majors.map((n) => `${name}@${n}`));
     const warnings = [
       ...(ignoredNote ? [ignoredNote] : []),
@@ -1257,7 +818,7 @@ export class PluginService implements PluginContributionSource {
       ...(m?.description ? { description: m.description } : {}),
       dir: rec.dir,
       ...(rec.builtin ? { builtin: true } : {}),
-      status: this.statusOf(rec),
+      status: statusOf(rec),
       ...(error ? { error } : {}),
       enabled: rec.enabled,
       ...(rec.needsRestart ? { needsRestart: true } : {}),
@@ -1430,7 +991,7 @@ export class PluginService implements PluginContributionSource {
       // Not while it (or anything that uses it) is still coming up: the
       // activation in flight would finish after the toggle and leave the
       // plugin running with its switch off.
-      const busy = [rec, ...this.dependentsOf(id)].find((r) => this.starting(r));
+      const busy = [rec, ...this.dependencies.dependentsOf(id)].find((r) => this.starting(r));
       if (busy) throw new PluginLifecycleError(`"${busy.id}" is still starting — try again in a moment`, 409);
     }
     await this.store.updateSettings((current) => ({
@@ -1443,7 +1004,7 @@ export class PluginService implements PluginContributionSource {
       // called — and as a `disable`, never an `uninstall`: a plugin whose
       // uninstall hook destroys what it made (proxmox-terminal's containers)
       // must only be told to put things away.
-      for (const dep of this.requiredDependentsOf(id)) {
+      for (const dep of this.dependencies.requiredDependentsOf(id)) {
         if (dep.phase === "active" || dep.phase === "error") await this.deactivateOne(dep, "disable");
         if (dep.enabled && dep.manifest && !dep.incompatible && dep.phase !== "blocked") {
           dep.phase = "blocked";
@@ -1461,7 +1022,7 @@ export class PluginService implements PluginContributionSource {
     } else if (rec.manifest && !rec.incompatible && rec.phase !== "active") {
       rec.needsRestart = true;
     }
-    this.resolve();
+    this.dependencies.resolve();
     return this.info(rec);
   }
 
@@ -1624,7 +1185,7 @@ export class PluginService implements PluginContributionSource {
       contributions: EMPTY_CONTRIBUTIONS,
     };
     this.records.set(id, rec);
-    this.resolve();
+    this.dependencies.resolve();
     return this.info(rec);
   }
 
@@ -1695,7 +1256,7 @@ export class PluginService implements PluginContributionSource {
       hasClient: !!rec.manifest?.client,
       // Named up front, so the dialog can say why Uninstall is refused before
       // the owner clicks it rather than after.
-      usedBy: this.dependentsOf(id).map((r) => r.id),
+      usedBy: this.dependencies.dependentsOf(id).map((r) => r.id),
       data: {
         settings: entry?.enabled !== undefined || Object.keys(entry?.settings ?? {}).length > 0,
         kvKeys,
@@ -1730,7 +1291,7 @@ export class PluginService implements PluginContributionSource {
       // uninstall that should have destroyed what it made would leave it.
       throw new PluginLifecycleError(`"${id}" is still starting — try again in a moment`, 409);
     }
-    const users = this.dependentsOf(id);
+    const users = this.dependencies.dependentsOf(id);
     if (users.length) {
       // Never a cascade: uninstalling what depends on it would run THEIR
       // uninstall hooks (proxmox-terminal's destroys every container it made)
@@ -1755,7 +1316,7 @@ export class PluginService implements PluginContributionSource {
       throw new PluginLifecycleError(`could not remove ${rec.dir}: ${describe(err)}`, 500);
     }
     this.records.delete(id);
-    this.resolve();
+    this.dependencies.resolve();
     // SSH key grants go on EVERY uninstall, purge or not. Settings and secrets
     // stay so a reinstall picks up where it left off; a credential stays with
     // the code it was handed to, and whatever is installed under this id next
@@ -1863,18 +1424,5 @@ export class PluginService implements PluginContributionSource {
   /** Whether `load()` has run — the routes refuse to answer before it. */
   get isLoaded(): boolean {
     return this.loaded;
-  }
-}
-
-/** A lifecycle request the host refuses (built-in, still activating) or could not carry out; `status` is the HTTP answer. */
-export class PluginLifecycleError extends HttpError {
-  constructor(message: string, status: number) {
-    super(status, message);
-  }
-}
-
-export class PluginNotFound extends HttpError {
-  constructor(id: string) {
-    super(404, `no plugin "${id}"`);
   }
 }
