@@ -324,6 +324,23 @@ describe("async spawn", () => {
     expect(late.killed).toBe(true);
     expect(h.local).toHaveLength(0);
   });
+
+  // The command used to "start" on the terminal that was gone, and the updates it
+  // published after `terminal-closed` put the row back in the panel, as live.
+  it("a command waiting for a terminal that is closed while it connects never starts", async () => {
+    const h = setup();
+    h.registry.register(fakeBackend({ spawn: () => new Promise(() => {}) }), "plug");
+    h.chats.set("c1", { terminalBackend: "box" });
+    const runs: string[] = [];
+    h.svc.onRun((e) => runs.push(e.kind));
+    const run = h.svc.run({ chatId: "c1", name: "t", command: "say hi", cwd: "/w" });
+    await flush();
+    h.svc.kill("c1::t");
+
+    expect(await run).toMatchObject({ output: "", exitCode: null, error: "Terminal has exited." });
+    expect(runs).toEqual([]);
+    expect(events.at(-1)).toMatchObject({ type: "terminal-closed", terminalId: "c1::t" });
+  });
 });
 
 describe("fallback", () => {

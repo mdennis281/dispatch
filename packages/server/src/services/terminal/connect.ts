@@ -84,6 +84,9 @@ export class ShellConnector {
     const abandoned = (): boolean => {
       if (!placeholder.killed) return false;
       if (this.deps.terminals.get(term.id) === term) this.deps.onExit(term);
+      // The commands waiting for this shell go next, and one that found it still
+      // "live" started: its updates put the closed terminal back in the panel.
+      else term.status = "exited";
       return true;
     };
     let res: TerminalBackendResolution;

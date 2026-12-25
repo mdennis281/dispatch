@@ -617,15 +617,15 @@ a plugin's machine: nobody can say where the chat runs
 a plugin's machine: closed before it is known where it runs
   run "build": save resolve <live>
   kill("c1::main"): <closed> = true save
-  resolve answers {"requested":"box","backend":{"id":"box","label":"Test box","shell":"bash"}}: started <live busy> $ timer:600000 clear ended <live> = exit null error ranOn
+  resolve answers {"requested":"box","backend":{"id":"box","label":"Test box","shell":"bash"}}: = exit null error ranOn
   run "build" {"name":"other"}: save resolve <live>
   kill("c1::other"): <closed> = true save
-  resolve answers {"error":"Error","message":"chat.json is damaged"}: log started <live busy> $ timer:600000 clear ended <live> = exit null error ranOn
+  resolve answers {"error":"Error","message":"chat.json is damaged"}: log = exit null error ranOn
   dispose(): = undefined
 
 a plugin's machine: closed while it starts
   run "build": save resolve <live> interval:1000000000 unref $err <live connecting> timer:120000 unref box.spawn (box.spawn's signal: 1)
-  kill("c1::main"): clear abort <closed> = true append started <live busy connecting> $ timer:600000 clear ended <live connecting> save = exit null error ranOn (box.spawn's signal: 0)
+  kill("c1::main"): clear abort <closed> = true append save = exit null error ranOn (box.spawn's signal: 0)
   spawn answers shell1: kill
   dispose(): clear = undefined
 
