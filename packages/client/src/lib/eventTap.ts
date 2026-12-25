@@ -1,7 +1,7 @@
 /**
  * A tap on the server event stream, for code that is not a store.
  *
- * `applyServerEvent` (stores/index.ts) is the one reducer, and it is
+ * `applyServerEvent` (stores/serverEvents.ts) is the one reducer, and it is
  * exhaustive on purpose: a new wire event is a compile error until a store
  * handles it. That is the right shape for the app's own state and the wrong
  * shape for a plugin, which cannot add a case to a switch it does not own.
@@ -10,7 +10,7 @@
  * one — and plugin code subscribes by type.
  *
  * Dependency-free (no store imports) so anything can subscribe without
- * creating a cycle through stores/index.ts.
+ * creating a cycle through the stores.
  */
 import type { WsServerEvent, WsServerEventType } from "@dispatch/shared";
 

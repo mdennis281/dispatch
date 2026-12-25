@@ -1,15 +1,16 @@
 /**
- * Writes down what `stores/index.ts` does: every store action it calls, every
- * request it sends, in order, with their arguments. `recordings/*.txt` holds the
- * result, so a change to that order is a diff in the PR that makes it.
+ * Writes down what the modules that fill the stores do (`stores/index.ts` lists
+ * them): every store action they call, every request they send, in order, with
+ * their arguments. `recordings/*.txt` holds the result, so a change to that order
+ * is a diff in the PR that makes it.
  *
  * Why the order and not only the end state: on connect about twenty requests and
  * twenty stores are involved, and several of the bugs fixed there were one step
  * in the wrong place (the attention sync opened after its request went out, a
  * retry from an older connect landing on a newer one).
  *
- * Each scenario runs on a fresh copy of the app, because the module under test
- * keeps state no store reset reaches: which transcripts are loaded, the retry
+ * Each scenario runs on a fresh copy of the app, because those modules
+ * keep state no store reset reaches: which transcripts are loaded, the retry
  * timers, the connect's generation. Requests wait until the rig answers them, one
  * at a time in the order they were sent, so nothing depends on how many ticks a
  * promise chain takes. Then it is run again per request, with that one failing,

@@ -6,7 +6,7 @@
  * for a turn the server is about to refuse — and never refuses one it would
  * run. It is derived rather than stored on the chat, which is what makes a
  * chat recover by itself: the server announces `providers-changed` when a
- * provider plugin is switched on or off, the list is re-read (stores/index.ts),
+ * provider plugin is switched on or off, the list is re-read (stores/serverEvents.ts),
  * and every banner computed from it goes away with no flag to clear.
  */
 import { useEffect, useMemo } from "react";

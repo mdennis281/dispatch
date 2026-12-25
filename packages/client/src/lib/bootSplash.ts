@@ -354,7 +354,7 @@ export function bootMilestones(s: BootState): number {
  * worst at: it is eight requests against a server that has just answered a
  * `hello`, so it is demonstrably up, and on a loaded machine its event loop
  * stalls for 4–5s at a stretch (see `TRANSCRIPT_RETRY_ATTEMPTS` in
- * stores/index.ts). That blew the 5s window on an ordinary busy-box boot and
+ * stores/transcriptLoads.ts). That blew the 5s window on an ordinary busy-box boot and
  * lifted the splash onto "No project / No chat selected" for as long as the
  * snapshot took. None of the failing-boot churn the window exists to see
  * through can produce this state — a dead server never gets a socket open — so
