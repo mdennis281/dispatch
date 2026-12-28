@@ -64,9 +64,11 @@
  * LIVE SYNC (bug fix). Turn-complete is not enough: in Bypass mode a whole
  * session is one long running turn, so a worktree created mid-turn wouldn't show
  * until the turn ended. While ANY chat is active we also POLL every
- * `pollIntervalMs` (~4s), running a cheap project-wide pass (one
- * `git worktree list --porcelain` per active project per tick, deduped) so new
- * worktrees sync in near-real-time. Polling stops once no chat is active.
+ * `pollIntervalMs` (~4s), running a cheap project-wide pass so new worktrees sync in
+ * near-real-time. A pass looks at the files git keeps its list in, and starts
+ * `git worktree list` only when one has changed (checkout-files.ts): it used to
+ * start one every time, and was the largest single source of processes there was.
+ * Polling stops once no chat is active.
  *
  * Wiring (see wiring/worktrees.ts): we subscribe to `chat-status` + `chat-message`.
  *   - `running` SEEDS the chat's project baseline at turn START — before the
@@ -538,7 +540,7 @@ export class WorktreeDetector {
     // otherwise the baseline is just `repoPath`, every genuinely pre-existing worktree
     // reads as new, and gets misattributed to the next chat that goes idle.
     try {
-      const infos = await this.worktrees.list(project);
+      const infos = await this.worktrees.list(project, { reuse: true });
       this.known.add(canonPath(project.repoPath));
       for (const info of infos) this.known.add(canonPath(info.path));
       this.seeded.add(project.id);
@@ -616,7 +618,7 @@ export class WorktreeDetector {
     for (;;) {
       let infos: WorktreeInfo[];
       try {
-        infos = await this.worktrees.list(project);
+        infos = await this.worktrees.list(project, { reuse: true });
       } catch {
         // Repo not initialized / transient git failure — nothing to reconcile.
         return results;
