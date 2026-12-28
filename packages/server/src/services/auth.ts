@@ -1322,26 +1322,4 @@ export class AuthService {
     // close on the next `identityStillValid` poll, which compares the role.
     return userSummary(user);
   }
-
-  /** Local CLI recovery path; never exposed over HTTP. */
-  async localResetOwner(password: string): Promise<string> {
-    return this.sharedMutation(() => this.localResetOwnerUnsafe(password));
-  }
-
-  private async localResetOwnerUnsafe(password: string): Promise<string> {
-    this.validatePassword(password);
-    const data = await this.load();
-    const owner = data.users.find((u) => roleOf(u) === "owner");
-    if (!owner) throw new AuthFailure(404, "No owner account exists.");
-    const hash = await this.hashPassword(password);
-    for (const row of this.sessionData!.sessions) {
-      row.revokedAt = Date.now(); this.notifyRevoked(row.id);
-    }
-    await this.persistSessions();
-    owner.password = { hash };
-    delete owner.totp;
-    owner.securityVersion = securityVersion(owner) + 1;
-    await this.persistAuth();
-    return owner.username;
-  }
 }

@@ -14,7 +14,7 @@
  * - Read methods (`prForBranch`, `prList`, `prChecks`, `reviewThreads`, `comments`)
  *   are pure — they fetch + parse + return, with NO bus side effects. Mutating ops
  *   (`ship`, `merge`, `setLabel`/`hold`, `requestReview`, `rerun*`, `resolveThread`,
- *   `addComment`, `dispatch`, `getRun`) publish domain events on the EventBus.
+ *   `replyToThread`, `dispatch`, `getRun`) publish domain events on the EventBus.
  * - execa is injectable (`deps.exec`) so tests assert exact argv construction and
  *   drive JSON parsing without any real `gh`/network calls.
  */
@@ -146,18 +146,6 @@ export interface PRComment {
   body: string;
   createdAt?: string;
   url?: string;
-}
-
-/**
- * The minimal terminal-state view of a PR the `watch_pr` MCP tool polls on —
- * just enough to decide "still open" vs "merged / closed" without a full detail
- * fetch. `mergedAt` is present only when the PR actually merged.
- */
-export interface PRMergeState {
-  number: number;
-  state: "open" | "closed" | "merged";
-  merged: boolean;
-  mergedAt?: string;
 }
 
 /** Optional per-call context threaded onto published events. `projectId` is the repo's own project. */
@@ -1386,46 +1374,6 @@ export class GitHubService {
   }
 
   /**
-   * Poll a single PR's merge/close state — the minimal `{ number, state, merged,
-   * mergedAt }` the `watch_pr` MCP tool loops on. Runs `gh pr view <n> --json
-   * number,state,merged,mergedAt`, auto-detecting the repo from `opts.cwd` (the
-   * chat's worktree, else the project repo root) UNLESS an explicit `owner/name`
-   * `opts.repo` override is given. Returns null when the PR can't be resolved
-   * (unknown number, an unresolvable/absent repo, or a gh error) so the caller
-   * can surface an informative result instead of hanging. Pure read (no bus emit).
-   */
-  async prMergeState(
-    prNumber: number,
-    opts: { repo?: string; cwd?: string } = {},
-  ): Promise<PRMergeState | null> {
-    // NB: `gh pr view` has no `merged` boolean field — merged-ness is derived
-    // from `state` below. Requesting it makes gh exit non-zero ("Unknown JSON
-    // field"), which allowFail turns into a null → a spurious "PR not found".
-    const args = ["pr", "view", String(prNumber), "--json", "number,state,mergedAt"];
-    // Explicit override → validate + scope to it; otherwise let gh auto-detect
-    // the repo from the working directory.
-    if (opts.repo) args.push("--repo", this.assertRepo(opts.repo));
-    const raw = await this.ghJson<{
-      number?: number;
-      state?: string;
-      mergedAt?: string | null;
-    }>(args, { cwd: opts.cwd, allowFail: true });
-    if (!raw || typeof raw.number !== "number") return null;
-    const state = String(raw.state ?? "").toLowerCase();
-    const merged = state === "merged";
-    return {
-      number: raw.number,
-      state: state === "merged" ? "merged" : state === "closed" ? "closed" : "open",
-      merged,
-      // gh emits a zero-time sentinel ("0001-01-01T00:00:00Z") for un-merged PRs.
-      mergedAt:
-        merged && raw.mergedAt && !raw.mergedAt.startsWith("0001-01-01")
-          ? raw.mergedAt
-          : undefined,
-    };
-  }
-
-  /**
    * ONE poll of a PR — {@link PrPollSnapshot}, in a single GraphQL round trip.
    *
    * This is THE poll body: `watch_pr` and the background `PrReviewWatcher` both
@@ -1435,12 +1383,8 @@ export class GitHubService {
    *
    * Returns **null** when no snapshot could be produced — an unknown PR, an
    * unresolvable repo, a `gh` failure, or a GraphQL `errors` payload. Callers
-   * treat that exactly as they always treated a null {@link prMergeState}: as
-   * fatal to this watch, not as an empty read. That is deliberate and is not a
-   * regression in tolerance — `prMergeState` was ALREADY the read whose failure
-   * ended a watch, and it went through this same subprocess and network path;
-   * the secondary reads that used to degrade to "no news" now simply travel with
-   * it. `watch_pr`'s contract is "call again", so a transient failure costs one
+   * treat that as fatal to this watch, not as an empty read. That is deliberate:
+   * `watch_pr`'s contract is "call again", so a transient failure costs one
    * round trip, not the watch.
    *
    * `opts.cwd` is passed to `gh` only so it can pick up repo-local auth config;
@@ -1525,8 +1469,8 @@ export class GitHubService {
       baseBranch: pr.baseRefName ?? "main",
       state,
       merged,
-      // gh/GitHub emit a zero-time sentinel for un-merged PRs; keep the same
-      // guard `prMergeState` uses so "merged at year 1" never reaches a UI.
+      // gh/GitHub emit a zero-time sentinel ("0001-01-01T00:00:00Z") for
+      // un-merged PRs; without this guard "merged at year 1" reaches a UI.
       mergedAt:
         merged && pr.mergedAt && !pr.mergedAt.startsWith("0001-01-01")
           ? pr.mergedAt
@@ -2198,25 +2142,6 @@ export class GitHubService {
     return { approved: true };
   }
 
-  /** Re-run a single run's failed jobs (default) or the whole run. */
-  async rerunRun(
-    repo: string,
-    runId: number,
-    opts: OpCtx & { failedOnly?: boolean } = {},
-  ): Promise<void> {
-    const r = this.assertRepo(repo);
-    const args = ["run", "rerun", String(runId), "--repo", r];
-    if (opts.failedOnly !== false) args.push("--failed");
-    await this.gh(args);
-    this.emitNotice(
-      `Re-ran ${opts.failedOnly === false ? "" : "failed jobs of "}run ${runId}`,
-      "info",
-      opts.chatId,
-    );
-    const run = await this.getRun(repo, runId, opts);
-    if (run) this.emitRun(run, opts);
-  }
-
   /** Re-run the failed workflow runs on a PR's head branch. Returns count. */
   async rerunFailedChecks(
     repo: string,
@@ -2458,7 +2383,7 @@ export class GitHubService {
    *
    * Exists because "answer the reviewer" and "answer the reviewer where they
    * asked" are different things, and only the second one closes the loop:
-   * `addComment` posts to the PR conversation, leaving the inline thread looking
+   * a top-level comment goes to the PR conversation, leaving the inline thread looking
    * untouched to both the reviewer and to `reviewThreads`. Paired with
    * {@link resolveThread} by the `resolve_thread` tool, which is how an agent
    * says what it did and marks it handled in one step.
@@ -2477,19 +2402,6 @@ export class GitHubService {
       "-f", `body=${body}`,
     ]);
     this.emitNotice(`Replied to a review thread`, "info", opts.chatId);
-  }
-
-  /** Post a comment on a PR. */
-  async addComment(
-    repo: string,
-    prNumber: number,
-    body: string,
-    opts: OpCtx = {},
-  ): Promise<void> {
-    await this.gh([
-      "pr", "comment", String(prNumber), "--repo", this.assertRepo(repo), "--body", body,
-    ]);
-    this.emitNotice(`Commented on PR #${prNumber}`, "info", opts.chatId);
   }
 
   /** Merge a PR (default squash + delete branch). Emits the merged PR. */

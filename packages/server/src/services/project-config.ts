@@ -474,11 +474,6 @@ export class ProjectConfigService {
     return this.cache.get(projectId)?.config ?? null;
   }
 
-  /** True when a project has a valid `.dispatch/` config loaded. */
-  hasConfig(projectId: string): boolean {
-    return !!this.cache.get(projectId)?.config;
-  }
-
   /**
    * This project's spawn-chat consent override, or null when it doesn't author
    * one (then the app setting decides — which defaults to asking). Null and

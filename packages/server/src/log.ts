@@ -676,11 +676,6 @@ export function flushLogsSync(): void {
   }
 }
 
-/** The live file, or undefined when unconfigured. */
-export function serverLogFile(): string | undefined {
-  return state.file?.file;
-}
-
 /**
  * crash-log.ts's half of "one place to look first": a fault it recorded, also
  * written here — synchronously, for the reason crash-log writes synchronously,

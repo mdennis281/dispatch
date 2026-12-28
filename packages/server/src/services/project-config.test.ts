@@ -486,7 +486,6 @@ describe("ProjectConfigService — reload syncs the store (authored overrides .d
 
     expect(events.some((e) => e.type === "project-update")).toBe(true);
     expect(events.some((e) => e.type === "project-config-update")).toBe(true);
-    expect(svc.hasConfig("p1")).toBe(true);
     expect(svc.getConfig("p1")?.name).toBe("Authored");
   });
 

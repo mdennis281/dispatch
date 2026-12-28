@@ -76,9 +76,6 @@ export const github = {
       `/api/github/prs${qs({ projectId, state: opts?.state, base: opts?.base, limit: opts?.limit })}`,
       PRInfoSchema.array(),
     ),
-  /** ALL open PRs for the project — the global (not per-chat) roster. */
-  projectPrs: (projectId: string) =>
-    get<PRInfo[]>(`/api/github/project-prs${qs({ projectId })}`, PRInfoSchema.array()),
   pr: (projectId: string, number: number) =>
     get<PRInfo>(route`/api/github/pr/${number}${qs({ projectId })}`, PRInfoSchema),
   /** Rich single-PR detail: check rollup + review decision + threads + counts. */

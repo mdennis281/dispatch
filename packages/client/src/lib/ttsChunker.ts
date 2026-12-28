@@ -109,11 +109,6 @@ export class SentenceChunker {
     this.stopped = false;
   }
 
-  /** True once a rule has been seen for this reply. */
-  get stoppedAtRule(): boolean {
-    return this.stopped;
-  }
-
   /**
    * The offset of the first complete rule line, or null. A rule line is only
    * complete once its newline has arrived: `---` at the end of the buffer may
