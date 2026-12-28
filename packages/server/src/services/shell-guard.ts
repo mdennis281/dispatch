@@ -42,16 +42,19 @@ import type { HarnessToolGuard } from "@dispatch/shared";
 import { looksLikeWorktreeCreate } from "./worktree-commands.js";
 import { deniedToolRefusal, isToolAllowed } from "@dispatch/shared";
 
+/** Dispatch's own shell tool, whose folder survives between calls. */
+export const TERMINAL_TOOL = "mcp__dispatch-workspace__terminal";
+
 /** The two harness shell tools that take `run_in_background`. */
 const SHELL_TOOLS = new Set(["Bash", "PowerShell"]);
 
 /**
  * Every tool that can put a command on a shell. `mcp__dispatch-workspace__terminal` is
  * included deliberately: it is Dispatch's OWN tool, and leaving it out would
- * make the worktree guard trivially bypassable by the one path every agent is
+ * make these guards trivially bypassable by the one path every agent is
  * already told to prefer.
  */
-const COMMAND_TOOLS = new Set(["Bash", "PowerShell", "mcp__dispatch-workspace__terminal"]);
+export const COMMAND_TOOLS: ReadonlySet<string> = new Set([...SHELL_TOOLS, TERMINAL_TOOL]);
 
 export interface BackgroundShellGuardDeps {
   /** False disables the guard (no TerminalService = no path to redirect to). */

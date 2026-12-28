@@ -339,6 +339,8 @@ export interface LiveSession {
   planning?: boolean;
   /** The protected trunk for this project (`defaultBranch`, default "main"). */
   trunk?: string;
+  /** The folder the session starts in: its worktree, else the project's checkout. New terminals open here. */
+  startCwd?: string;
   /** Branch at the session cwd, or null when detached / unknown. */
   branch?: string | null;
   /** True when the session cwd is a linked worktree rather than the checkout. */

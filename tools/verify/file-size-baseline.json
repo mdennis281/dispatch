@@ -25,7 +25,6 @@
     "packages/shared/src/harness.ts": 1027,
     "packages/shared/src/plugin-api.ts": 1120,
     "packages/shared/src/wire.ts": 1063,
-    "packages/shared/src/workflow.ts": 1128,
     "tools/app/upgrade.mjs": 1625,
     "tools/ci/install-smoke.mjs": 1055,
     "tools/install.mjs": 1050

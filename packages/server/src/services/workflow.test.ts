@@ -12,12 +12,12 @@ import {
 } from "@dispatch/shared";
 import {
   buildWorkflowDirective,
-  createWorkflowGuard,
   findGitDir,
   inspectCallSite,
   inspectCwd,
   readCurrentBranch,
 } from "./workflow.js";
+import { createWorkflowGuard } from "./workflow-guard.js";
 import { removeTemp } from "../temp.testkit.js";
 
 /* ------------------------------------------------ real git repo + worktree fixture */
@@ -345,7 +345,7 @@ describe("createWorkflowGuard", () => {
     expect(seen).toEqual([]);
   });
 
-  it("ignores non-Bash tools and empty commands", async () => {
+  it("ignores tools that run no command, and empty commands", async () => {
     const { hook } = guardFor(review, true);
     expect(await hook("Read", { command: "git push origin main" }, { cwd: worktree })).toBeNull();
     expect(await run(hook, "   ", repo)).toEqual({});

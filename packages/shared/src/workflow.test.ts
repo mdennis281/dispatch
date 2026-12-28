@@ -5,12 +5,12 @@ import {
   applyReviewAgentDefaults,
   resolveWorkflow,
   reviewRoundCap,
-  classifyWorkflowViolation,
   authorReviewerRoster,
   normalizeReviewerRoster,
   COPILOT_LOGIN,
 } from "./workflow.js";
 import type { PrReviewerEntry } from "./workflow.js";
+import { classifyWorkflowViolation } from "./workflow-guard.js";
 
 describe("resolveWorkflow", () => {
   it("resolves `none` to the no-ceremony posture", () => {

@@ -86,6 +86,33 @@ describe("guard exemptions", () => {
 });
 
 describe("the composed guard", () => {
+  it("asks the chat's own terminals where a terminal command would run", async () => {
+    onTrunk();
+    const [checkout, task] = ["checkout", "task"].map((n) => join(t.repo, "..", n)) as [string, string];
+    for (const [dir, branch] of [[checkout, "main"], [task, "feat/x"]] as const) {
+      await mkdir(join(dir, ".git"), { recursive: true });
+      await writeFile(join(dir, ".git", "HEAD"), `ref: refs/heads/${branch}\n`);
+    }
+    let cwd = checkout;
+    const asked: unknown[] = [];
+    provide({
+      terminals: {
+        whereIs: (ident: unknown) => {
+          asked.push(ident);
+          return { cwd, flavour: "powershell" };
+        },
+      },
+    });
+    const live = (t.broker as unknown as { sessions: Map<string, Record<string, unknown>> }).sessions.get("c1")!;
+    expect(live.startCwd).toBe(t.repo); // stamped when the session was built
+    const commit = () => guard("mcp__dispatch-workspace__terminal", { name: "git", command: "git commit -m x" }, {});
+    live.startCwd = checkout;
+    expect(await commit()).toMatch(/guard: "commit-on-trunk"/);
+    live.startCwd = cwd = task;
+    expect(await commit()).toBeNull();
+    expect(asked[0]).toMatchObject({ chatId: "c1", name: "git" });
+  });
+
   it("only claims an issue for the watcher when it knows the repo is the project's", async () => {
     const issue = (repo?: string) => guard("Bash", { command: `gh issue create ${repo ? `-R ${repo} ` : ""}-t x` }, {});
     const projectConfig = { getConfig: () => ({ issues: { enabled: true } }) };

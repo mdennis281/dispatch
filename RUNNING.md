@@ -256,9 +256,12 @@ revert.
 
 **Guard.** The trunk guard runs as a `PreToolUse` hook rather than through the permission
 prompt, so it still fires under **Bypass** — the posture where an unattended agent is
-most likely to reach for `git push origin main`. It reads the branch fresh at each tool
-call, and only fires when it can actually tell (a `git commit` on an unknown branch is
-allowed through; a guard with false positives gets switched off).
+most likely to reach for `git push origin main`. It reads Bash, PowerShell and the
+`terminal` tool, and judges the folder each command runs in: `cd X`, `git -C X`, or where
+that terminal already is. The branch is read fresh at each tool call, and it only fires
+when it can actually tell (a `git commit` on an unknown branch is allowed through; a guard
+with false positives gets switched off). It stops accidents, not intent: it does not read
+script files, aliases or git hooks.
 
 ## Source control
 

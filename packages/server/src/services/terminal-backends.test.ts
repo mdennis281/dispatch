@@ -1049,6 +1049,23 @@ describe("per-terminal location (the agent's choice)", () => {
     expect(byName.quick).toBeUndefined();
   });
 
+  it("gives no folder for a shell that is, or may end up, on another machine", async () => {
+    const h = setup();
+    h.registry.register(fakeBackend(), "plug");
+    h.chats.set("c1", {});
+    const at = (name: string, location?: string) => h.svc.whereIs({ chatId: "c1", name, location }).cwd;
+    expect(at("build", "box")).toBeNull();
+    // Nobody has asked yet where this chat's shells belong, so it may be there.
+    expect(at("build")).toBeNull();
+    expect(at("build", "local")).toBeUndefined();
+    const opening = h.svc.run({ chatId: "c1", name: "build", command: "say a", cwd: "/w", location: "box" });
+    expect(at("build")).toBeNull(); // still connecting
+    await opening;
+    expect(at("build")).toBeNull();
+    await h.svc.run({ chatId: "c1", name: "quick", command: "say b", cwd: "/w", location: "local" });
+    expect(at("quick")).toBeTypeOf("string");
+  });
+
   it("a terminal's location is fixed: a different one is refused, the same one or none runs", async () => {
     const h = setup();
     const box = fakeBackend();
