@@ -55,6 +55,7 @@ import {
   COPILOT_LOGIN,
   resolveWorkflow,
   reviewRoundCap,
+  withDedicatedReviewer,
   type Effort,
   type HarnessKind,
   type LayerSource,
@@ -293,6 +294,9 @@ export function ReviewerSection({
     max: appDefaults?.rounds?.max ?? DEFAULT_REVIEW_ROUNDS.max,
   };
   const isReviewProfile = value.profile === "review";
+  // Known once `DedicatedAccount` has read it. Until then, and with no account
+  // stored, the server asks nobody extra — so neither does the list claim to.
+  const [accountLogin, setAccountLogin] = useState<string>();
 
   const patchPr = (p: Partial<NonNullable<WorkflowConfig["pr"]>>) =>
     onChange({ ...value, pr: { ...value.pr, ...p } });
@@ -361,7 +365,7 @@ export function ReviewerSection({
         value={pr.reviewerRoster}
         onChange={(roster) => patchPr({ reviewers: authorReviewerRoster(roster) })}
         requireReview={pr.requireReview}
-        dedicated={resolved.enabled && resolved.identity === "dedicated"}
+        dedicatedLogin={resolved.enabled && resolved.identity === "dedicated" ? accountLogin : undefined}
         disabled={disabled}
       />
 
@@ -394,7 +398,7 @@ export function ReviewerSection({
             </div>
 
             {resolved.identity === "dedicated" && (
-              <DedicatedAccount projectId={projectId} repo={repo} />
+              <DedicatedAccount projectId={projectId} repo={repo} onAccount={setAccountLogin} />
             )}
 
             <div className="space-y-2.5 border-t border-line-soft px-3 py-2.5">
@@ -694,23 +698,25 @@ export function ReviewerSection({
  * all) to work at all. Getting it wrong is silent: GitHub takes the request and
  * queues nobody, and the PR waits for a review that is never coming.
  */
-function ReviewerList({
+export function ReviewerList({
   value,
   onChange,
   requireReview,
-  dedicated,
+  dedicatedLogin,
   disabled,
 }: {
   value: ReviewerRosterEntry[];
   onChange: (next: ReviewerRosterEntry[]) => void;
   /** Drives the empty-state warning: with this off, an empty list blocks nothing. */
   requireReview: boolean;
-  /** Dispatch reviews as its own account, which is asked without being listed. */
-  dedicated: boolean;
+  /** The account Dispatch reviews as here, which is asked without being listed. */
+  dedicatedLogin?: string;
   disabled?: boolean;
 }) {
   const [entry, setEntry] = useState("");
-  const asked = value.filter((r) => r.enabled);
+  const listed = value.filter((r) => r.enabled).map((r) => r.login);
+  const asked = dedicatedLogin ? withDedicatedReviewer(value, dedicatedLogin) : listed;
+  const unlisted = asked.length > listed.length;
 
   const add = () => {
     // A pasted `@octocat` is the same reviewer as `octocat`, and GitHub would
@@ -787,13 +793,14 @@ function ReviewerList({
         </ul>
       )}
 
-      {dedicated && (
+      {unlisted && (
         <p className="border-t border-line-soft px-3 py-2 text-2xs leading-snug text-faint">
-          The dedicated account below is asked too, unless it is listed here and switched off.
+          <span className="cm-mono">{dedicatedLogin}</span> is asked too, as this project&rsquo;s
+          dedicated account.
         </p>
       )}
 
-      {asked.length === 0 && !dedicated && (
+      {asked.length === 0 && (
         <div className="flex items-start gap-2 border-t border-line-soft px-3 py-2">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" />
           <p className="text-2xs leading-snug text-secondary">
@@ -865,7 +872,16 @@ function ReviewerList({
  * PUT and nothing ever sends it back, so this component can show that an account
  * is configured but can never re-display its secret.
  */
-function DedicatedAccount({ projectId, repo }: { projectId?: string; repo?: string }) {
+function DedicatedAccount({
+  projectId,
+  repo,
+  onAccount,
+}: {
+  projectId?: string;
+  repo?: string;
+  /** Told which account is stored whenever that is read or changes. */
+  onAccount: (login: string | undefined) => void;
+}) {
   const [status, setStatus] = useState<ReviewerStatus | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState<"load" | "save" | "verify" | "remove" | null>("load");
@@ -886,6 +902,10 @@ function DedicatedAccount({ projectId, repo }: { projectId?: string; repo?: stri
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (status) onAccount(status.configured ? status.login : undefined);
+  }, [status, onAccount]);
 
   const save = async () => {
     if (!token.trim()) return;

@@ -315,3 +315,39 @@ export function prReviewAgentView(
 
   return null;
 }
+
+/**
+ * Compare two reviewer logins.
+ *
+ * `[bot]` is stripped because the two halves of this comparison are written in
+ * different dialects: `pr.reviewers` is hand-authored and GitHub's own UI shows
+ * bots suffixed, while the API reports the bare login. A literal compare made
+ * every bot reviewer look absent from its own project's list.
+ */
+function sameLogin(a: string, b: string): boolean {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\[bot\]$/, "");
+  return norm(a) === norm(b);
+}
+
+/**
+ * Who a project with a DEDICATED reviewer asks: the reviewers switched on in its
+ * list, plus the dedicated account when the list never mentions it.
+ *
+ * Choosing the dedicated account IS asking for its review. Config → Reviewer
+ * saves that choice beside a list still holding only the Copilot default, and
+ * every project set up that way opened PRs nobody could review (`hivebreak` for
+ * 19 of them, then scansnap-genie #45) until somebody hand-added the login or an
+ * agent happened to know it. Listed but switched OFF is a decision, and stays off.
+ */
+export function withDedicatedReviewer(
+  roster: readonly { login: string; enabled: boolean }[],
+  login: string,
+): string[] {
+  const asked = roster.filter((r) => r.enabled).map((r) => r.login);
+  return roster.some((r) => sameLogin(r.login, login)) ? asked : [...asked, login];
+}
+
+/** Is this login one of the reviewers asked? Tolerates a `[bot]` suffix on either. */
+export function asksReviewer(asked: readonly string[], login: string): boolean {
+  return asked.some((r) => sameLogin(r, login));
+}

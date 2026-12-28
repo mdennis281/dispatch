@@ -14,7 +14,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { WorkflowConfig } from "@dispatch/shared";
-import { ReviewerSection } from "./ReviewerSection.js";
+import { ReviewerList, ReviewerSection } from "./ReviewerSection.js";
 
 const render = (wf: WorkflowConfig): string =>
   renderToStaticMarkup(<ReviewerSection value={wf} onChange={() => {}} />);
@@ -31,13 +31,19 @@ describe("the reviewer roster pane", () => {
     expect(html).toContain('aria-label="Stop asking octocat"');
   });
 
-  it("says the dedicated account is asked too, instead of warning that nobody is", () => {
-    const html = render({
-      profile: "review",
-      pr: { reviewers: [], requireReview: true, reviewAgent: { enabled: true, identity: "dedicated" } },
-    });
-    expect(html).toContain("The dedicated account below is asked too");
-    expect(html).not.toContain("Nobody. GitHub is asked for no review");
+  it("names the dedicated account as asked when the list never mentions it", () => {
+    const list = (value: { login: string; enabled: boolean }[], dedicatedLogin?: string) =>
+      renderToStaticMarkup(
+        <ReviewerList value={value} dedicatedLogin={dedicatedLogin} onChange={() => {}} requireReview />,
+      );
+    expect(list([], "dispatch-review")).toContain("is asked too");
+    expect(list([], "dispatch-review")).not.toContain("Nobody.");
+    // No account stored, or its row switched off: the server asks nobody, so the
+    // warning about what that costs has to stay.
+    expect(list([])).toContain("Nobody.");
+    const muted = list([{ login: "dispatch-review", enabled: false }], "dispatch-review");
+    expect(muted).toContain("Every reviewer here is switched off");
+    expect(muted).not.toContain("is asked too");
   });
 
   it("warns that nobody is asked when every row is switched off", () => {

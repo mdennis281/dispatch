@@ -29,6 +29,7 @@ import { join, resolve, relative, isAbsolute } from "node:path";
 import { readdir, readFile } from "node:fs/promises";
 import { existsSync, watch as fsWatch, type FSWatcher } from "node:fs";
 import { resolveConfigDir } from "./config-location.js";
+import { resolveReviewer } from "./reviewer.js";
 import { parse as parseYaml } from "yaml";
 import {
   ProjectManifestSchema,
@@ -902,8 +903,14 @@ export class ProjectConfigService {
     const wf = resolveWorkflow({ workflow: manifest.workflow, shipCmd: manifest.ship });
     if (wf.autoMerge !== "on-green") return;
     if (wf.pr.reviewers.length > 0) return;
-    // Asked whether or not the list names it — see `resolveReviewer`.
-    if (wf.pr.reviewAgent.enabled && wf.pr.reviewAgent.identity === "dedicated") return;
+    // The list can be empty and somebody still asked: a dedicated reviewer needs
+    // no entry in it. Judged on the manifest being loaded, not the stored row.
+    const { reviewers } = await resolveReviewer(this.store, {
+      ...project,
+      workflow: manifest.workflow,
+      shipCmd: manifest.ship,
+    });
+    if (reviewers.length > 0) return;
 
     let hasCi: boolean;
     try {
