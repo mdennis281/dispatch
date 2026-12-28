@@ -40,25 +40,36 @@ self.addEventListener("message", (event) => {
   if (event.data?.type === "auth-token") accessToken = event.data.token || null;
 });
 
-async function refreshSession(retryConflict = true) {
+/**
+ * Waits after "another refresh is under way" (409). The page asks for itself as
+ * well, so this happens at nearly every expiry. Together they outlast the two
+ * seconds the server says it for. Same list as src/stores/auth.ts.
+ */
+const CONFLICT_WAITS_MS = [50, 300, 900, 1500];
+
+async function refreshSession() {
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
-    const response = await fetch("/api/auth/refresh", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "x-dispatch-session": "refresh" },
-    });
-    if (response.status === 409 && retryConflict) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      refreshInFlight = null;
-      return refreshSession(false);
+    const stale = accessToken;
+    for (let conflicts = 0; ; conflicts++) {
+      const response = await fetch("/api/auth/refresh", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "x-dispatch-session": "refresh" },
+      });
+      if (response.status === 409 && conflicts < CONFLICT_WAITS_MS.length) {
+        await new Promise((resolve) => setTimeout(resolve, CONFLICT_WAITS_MS[conflicts]));
+        // The other one was the page, and it has told us its token since.
+        if (accessToken && accessToken !== stale) return true;
+        continue;
+      }
+      if (!response.ok) { accessToken = null; return false; }
+      const session = await response.json();
+      accessToken = session.accessToken;
+      const clients = await self.clients.matchAll({ includeUncontrolled: true });
+      for (const client of clients) client.postMessage({ type: "auth-session", session });
+      return true;
     }
-    if (!response.ok) { accessToken = null; return false; }
-    const session = await response.json();
-    accessToken = session.accessToken;
-    const clients = await self.clients.matchAll({ includeUncontrolled: true });
-    for (const client of clients) client.postMessage({ type: "auth-session", session });
-    return true;
   })().finally(() => { refreshInFlight = null; });
   return refreshInFlight;
 }

@@ -31,15 +31,14 @@ export interface Diagnosis {
   hint?: string;
   checks: Check[];
   /** An action worth putting a button on, when reconnecting isn't the answer. */
-  action?: "reload" | "sign-in";
+  action?: "reload";
   /**
    * Can reopening the socket plausibly fix this?
    *
-   * False for the faults a retry provably cannot clear — a bundle that disagrees
-   * with the server speaks the same wrong protocol on every new connection, and a
-   * session the server has rejected gets rejected again. Offering "Retry now"
-   * there is a button that is guaranteed to do nothing, next to the one that
-   * works.
+   * False for the fault a retry provably cannot clear: a bundle that disagrees
+   * with the server speaks the same wrong protocol on every new connection.
+   * Offering "Retry now" there is a button that is guaranteed to do nothing, next
+   * to the one that works.
    */
   retry: boolean;
 }
@@ -319,24 +318,16 @@ export function diagnose(input: DiagnosisInput): Diagnosis {
 
   // ── HTTP is healthy. Everything from here is about the socket itself.
 
-  if (probe.needsLogin) {
-    return withChecks({
-      headline: "Sign in again",
-      detail:
-        "The server is fine, but this tab has no valid session — so the live connection is being refused before it opens.",
-      hint: "Reload to get the sign-in screen.",
-      action: "sign-in",
-      retry: false,
-    });
-  }
-
+  // Never "sign in again". A session that is over takes the tab to the sign-in
+  // form without coming through here (lib/live.ts), so being here means the
+  // server has not said that. This used to ask `/api/auth/status` without a
+  // token, which answers "nobody" to everyone, and so told people with a good
+  // session to sign in on every outage.
   if (input.lastClose?.code === 4401) {
     return withChecks({
-      headline: "Session no longer valid",
+      headline: "Checking your session",
       detail: `The server closed the connection: ${describeClose(input.lastClose)}.`,
-      hint: "Reload to sign in again.",
-      action: "sign-in",
-      retry: false,
+      hint: "If you have been signed out, the sign-in form comes up by itself.",
     });
   }
 

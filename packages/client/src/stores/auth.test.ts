@@ -3,7 +3,7 @@ import { authPost, initializeAuth, isSameOrigin, sessionFetch, useAuth } from ".
 
 describe("auth bootstrap state", () => {
   beforeEach(() => {
-    useAuth.setState({ ready: false, status: null, accessToken: null, user: null });
+    useAuth.setState({ ready: false, status: null, unreachable: false, accessToken: null, user: null, ended: null });
     vi.restoreAllMocks();
     // The client suite runs under node, which has no `location`; `sessionFetch`
     // treats that as foreign and would withhold the token these tests expect.
@@ -70,10 +70,76 @@ describe("auth bootstrap state", () => {
     // is never coming.
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ enabled: true, configured: true, firstRunDismissed: true, user: null }), { status: 200 }))
-      .mockResolvedValueOnce(new Response("{}", { status: 401 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "Session expired.", signedOut: true }), { status: 401 }));
     vi.stubGlobal("fetch", fetchMock);
     await initializeAuth();
-    expect(useAuth.getState()).toMatchObject({ ready: true, user: null, status: { enabled: true } });
+    expect(useAuth.getState()).toMatchObject({ ready: true, user: null, unreachable: false, status: { enabled: true } });
+  });
+
+  it.each([
+    ["the proxy's own 401", 401, "<html>"],
+    ["the proxy's 503", 503, "<html>"],
+    ["a refresh another tab is in the middle of", 409, "{}"],
+    ["too many attempts", 429, "{}"],
+  ])("does not boot to the sign-in form on a guess: %s", async (_what, status, body) => {
+    // Nothing here said the session is over. The connecting screen asks again
+    // once the server answers, which is what `unreachable` is for.
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input) === "/api/auth/refresh"
+      ? new Response(body, { status })
+      : new Response(JSON.stringify({ enabled: true, configured: true, firstRunDismissed: true, user: null }), { status: 200 })));
+    vi.useFakeTimers();
+    try {
+      const booted = initializeAuth();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await booted;
+    } finally { vi.useRealTimers(); }
+    expect(useAuth.getState()).toMatchObject({ ready: true, unreachable: true });
+  });
+
+  it("outlasts a refresh that is under way elsewhere, whose answer may never come", async () => {
+    vi.useFakeTimers();
+    try {
+      const user = { id: "u1", username: "owner", displayName: "Owner", owner: true };
+      useAuth.setState({ ready: true, accessToken: "old", user: user as never,
+        status: { enabled: true, configured: true, firstRunDismissed: true, user } as never });
+      const from = Date.now();
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === "/api/auth/refresh") {
+          // The server's own rule: a conflict for two seconds, then a new token.
+          return Date.now() - from <= 2_000 ? new Response("{}", { status: 409 })
+            : new Response(JSON.stringify({ accessToken: "new", expiresIn: 600, user }), { status: 200 });
+        }
+        return new Response("{}", { status: new Headers(init?.headers).get("authorization") === "Bearer new" ? 200 : 401 });
+      }));
+      const reply = sessionFetch("/api/chats");
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect((await reply).status).toBe(200);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("asks about a session that is over at most twice a minute, and at once after signing in", async () => {
+    // One signed-out tab asked every two seconds, for hours, and used up the
+    // refresh allowance of everybody behind the same address.
+    vi.useFakeTimers();
+    try {
+      const user = { id: "u1", username: "owner", displayName: "Owner", owner: true };
+      useAuth.setState({ ready: true, accessToken: "old", user: user as never,
+        status: { enabled: true, configured: true, firstRunDismissed: true, user } as never });
+      let refreshes = 0;
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) !== "/api/auth/refresh") return new Response("{}", { status: 401 });
+        refreshes++;
+        return new Response(JSON.stringify({ error: "Session revoked.", signedOut: true }), { status: 401 });
+      }));
+      for (let i = 0; i < 30; i++) { await sessionFetch("/api/resources/system"); vi.advanceTimersByTime(2_000); }
+      expect(refreshes).toBe(2);
+      expect(useAuth.getState()).toMatchObject({ user: null, ended: { userId: "u1" } });
+
+      useAuth.getState().applySession({ accessToken: "new", expiresIn: 600, user: user as never });
+      expect(useAuth.getState().ended).toBeNull();
+      await sessionFetch("/api/resources/system");
+      expect(refreshes).toBe(3);
+    } finally { vi.useRealTimers(); }
   });
 
   it("keeps the session when the refresh succeeds but the re-ask fails", async () => {

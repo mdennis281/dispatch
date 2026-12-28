@@ -108,23 +108,3 @@ export async function probeServer(): Promise<ServerProbe> {
     at,
   };
 }
-
-/**
- * Whether auth is on server-side while this tab holds no session.
- *
- * Worth asking separately because a rejected WS upgrade is INVISIBLE to the
- * client: the browser never surfaces the 401 response to JavaScript, it just
- * reports close code 1006 — the same code a proxy that ate the upgrade produces.
- * `/api/auth/status` is also auth-exempt, so it can tell the two apart.
- */
-export async function probeNeedsLogin(): Promise<boolean | undefined> {
-  try {
-    const response = await fetchWithTimeout("/api/auth/status");
-    if (!response.ok) return undefined;
-    const body = (await response.json()) as { enabled?: unknown; user?: unknown };
-    if (body.enabled !== true) return false;
-    return body.user == null;
-  } catch {
-    return undefined;
-  }
-}

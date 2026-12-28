@@ -46,8 +46,6 @@ export interface ServerProbe {
   spa?: boolean;
   /** Whether the state/config roots read back, per the health report. */
   store?: boolean;
-  /** Auth is switched on server-side but this tab holds no session. */
-  needsLogin?: boolean;
   at: number;
 }
 
@@ -214,7 +212,11 @@ export const useConnection = create<ConnectionStore>((set) => ({
     set((p) => ({ hydrateFailures: p.hydrateFailures + 1, hydrateError })),
   skipHydrateWait: () => set({ hydrateSkipped: true }),
   noteMockSeeded: () => set({ mockSeeded: true }),
-  noteLiveStarted: () => set({ liveStarted: true }),
+  // The clock starts when we start trying. It is seeded at page load and runs on
+  // through a close, so someone who took a minute at the sign-in form got the
+  // connecting screen for the moment before the first `hello`.
+  noteLiveStarted: () =>
+    set((p) => (p.liveStarted ? {} : { liveStarted: true, downSince: p.state === "open" ? p.downSince : Date.now() })),
   noteLiveStopped: () => set({ liveStarted: false }),
   clearStopped: () => set({ stopped: false, stoppedReason: undefined }),
   onHello: (serverTime, version) =>

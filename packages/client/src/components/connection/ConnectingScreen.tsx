@@ -6,9 +6,10 @@
  * the corner reading "Offline" over a full shell whose every control silently
  * failed. Six genuinely different faults collapsed into that one non-answer —
  * the server not running, a proxy that answers but has nothing behind it, a
- * proxy that won't forward the WebSocket upgrade, an expired session, a
- * half-applied upgrade, and a tab holding a bundle the server was never built
- * against. They need six different responses and four of them aren't "wait".
+ * proxy that won't forward the WebSocket upgrade, an expired session (which now
+ * goes to the sign-in form by itself, see lib/live.ts), a half-applied upgrade,
+ * and a tab holding a bundle the server was never built against. They need six
+ * different responses and four of them aren't "wait".
  *
  * Three things make it honest rather than decorative:
  *
@@ -30,22 +31,21 @@
  * feature of it.
  */
 import { useEffect, useState } from "react";
-import { RotateCw, ShieldAlert } from "lucide-react";
+import { RotateCw } from "lucide-react";
 import { BootMark } from "../brand/BootMark.js";
 import { Button } from "../ui/Button.js";
 import { ConnectionPipeline } from "./ConnectionPipeline.js";
 import { useConnection } from "../../stores/connection.js";
 import { useUpdate } from "../../stores/update.js";
-import { initializeAuth, useAuth } from "../../stores/auth.js";
+import { initializeAuth, isSignedOut, useAuth } from "../../stores/auth.js";
 import { LAYER } from "../../lib/layers.js";
 import { ws } from "../../lib/ws.js";
-import { probeNeedsLogin, probeServer } from "../../lib/connectionProbe.js";
+import { probeServer } from "../../lib/connectionProbe.js";
 import {
   classifyReach,
   diagnose,
   isStaleBundle,
   STALE_FRAME_LIMIT,
-  type Diagnosis,
 } from "../../lib/connectionDiagnosis.js";
 
 /**
@@ -60,32 +60,6 @@ const GRACE_MS = 2_000;
 
 /** Re-probe cadence while the screen is up. Two stats and a small JSON read. */
 const POLL_MS = 4_000;
-
-/**
- * The boot mark, because this screen is WAITING and the mark is what waiting
- * looks like here.
- *
- * It replaced a set of five diagnostic glyphs (WifiOff, ServerCrash, Unplug…),
- * and that is a deliberate trade rather than an oversight: the stage rail below
- * already names the failing check, in words, on a coloured stage of the rail —
- * the glyph was a second, coarser rendering of the same fact. What it was not
- * showing, and what the mark does, is that the page is still retrying. A static
- * fault icon over a screen that re-probes every four seconds reads as stopped.
- *
- * The exception is the one diagnosis that is NOT "wait": an expired session is
- * fixed by signing in, and nothing this screen does will fix it on its own. That
- * keeps its shield.
- */
-function HeadIcon({ diagnosis }: { diagnosis: Diagnosis }) {
-  if (diagnosis.action === "sign-in") {
-    return (
-      <span className="mb-3.5 flex size-12 items-center justify-center rounded-xl border border-danger-line bg-panel-2 text-danger [&_svg]:size-5">
-        <ShieldAlert />
-      </span>
-    );
-  }
-  return <BootMark />;
-}
 
 /**
  * Poll the server while the screen is up, and re-ask the auth question if the
@@ -109,17 +83,14 @@ function useServerProbe(active: boolean): void {
     const run = async (): Promise<void> => {
       const probe = await probeServer();
       if (cancelled) return;
-      if (probe.kind === "ok") {
-        const needsLogin = await probeNeedsLogin();
+      if (probe.kind === "ok" && useAuth.getState().unreachable) {
+        await initializeAuth();
         if (cancelled) return;
-        if (needsLogin !== undefined) probe.needsLogin = needsLogin;
-        if (useAuth.getState().unreachable) {
-          await initializeAuth();
-          if (cancelled) return;
-          // The next attempt now knows whether to fetch a ticket. Don't make the
-          // user sit out the remaining backoff to find out.
-          ws.retryNow();
-        }
+        // The next attempt now knows whether to fetch a ticket. Don't make the
+        // user sit out the remaining backoff to find out. Unless the answer was
+        // that nobody is signed in: then there is nothing to connect for yet,
+        // and a retry would undo the stop (lib/live.ts).
+        if (!isSignedOut(useAuth.getState())) ws.retryNow();
       }
       setProbe(probe);
       timer = setTimeout(() => void run(), POLL_MS);
@@ -222,7 +193,11 @@ export function ConnectingScreen() {
       style={{ zIndex: LAYER.connecting }}
       className="cm-takeover fixed inset-x-0 bottom-0 top-(--dp-titlebar-h) flex flex-col items-center justify-center bg-app/95 px-5 backdrop-blur-sm dp-safe-pad"
     >
-      <HeadIcon diagnosis={diagnosis} />
+      {/* The boot mark, because this screen is WAITING and the mark is what
+          waiting looks like here. It replaced five diagnostic glyphs: the rail
+          below already names the failing check in words, and a static fault icon
+          over a screen that re-probes every four seconds reads as stopped. */}
+      <BootMark />
       {/*
         The headline alone. The rail below already says which link broke and
         how, so the paragraph of detail and the paragraph of advice under it
@@ -256,10 +231,10 @@ export function ConnectingScreen() {
         {diagnosis.action && (
           <Button
             variant={diagnosis.retry ? "default" : "primary"}
-            leftIcon={!diagnosis.retry && diagnosis.action === "reload" ? <RotateCw /> : undefined}
+            leftIcon={!diagnosis.retry ? <RotateCw /> : undefined}
             onClick={() => location.reload()}
           >
-            {diagnosis.action === "sign-in" ? "Go to sign in" : "Reload"}
+            Reload
           </Button>
         )}
       </div>
