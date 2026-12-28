@@ -4,7 +4,8 @@ import { clientRoot, localBaseline } from "./paths.js";
 
 /**
  * The Playwright config of one recording suite (e2e/<suite>/<suite>.spec.ts says what it
- * is for and how to use it). Not run in CI.
+ * is for and how to use it). Run nightly on Linux (.github/workflows/nightly.yml), which
+ * compares the committed text only; not on PRs.
  *
  * Apart from playwright.config.ts because everything the other specs need, these do not,
  * and the other way round: no backend, committed text snapshots, screenshots kept outside
