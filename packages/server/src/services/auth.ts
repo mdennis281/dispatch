@@ -43,6 +43,8 @@ const REFRESH_ABSOLUTE_MS = 90 * 24 * 60 * 60 * 1000;
 const CHALLENGE_MS = 5 * 60 * 1000;
 const SETUP_MS = 15 * 60 * 1000;
 const CONCURRENT_REFRESH_GRACE_MS = 2_000;
+/** Refresh tokens given out for the same cookie and not yet seen again. See {@link RefreshFamily.previousHash}. */
+const MAX_UNSEEN_TOKENS = 8;
 const AUTH_LOCK_WAIT_MS = 5_000;
 /**
  * How long a last-seen stamp may sit in memory before it reaches disk. Every
@@ -106,7 +108,23 @@ interface RefreshFamily {
   securityVersion?: number;
   authEpoch?: number;
   currentHash: string;
+  /**
+   * The last token the browser is KNOWN to hold, because it sent it. Its
+   * successor is only known to have been sent.
+   *
+   * So this one coming back is not a replay until a successor has been seen: an
+   * answer that never arrived (a laptop going back to sleep, a page reloaded
+   * over a stalled server) leaves the browser with this cookie and no way to
+   * say so. It used to end the session. On the installed app that had ended
+   * nearly every session there was.
+   *
+   * Theft is still caught. A copied cookie gets its holder a successor of their
+   * own, the first successor to come back drops the others, and the other
+   * holder's next refresh then ends the session for both.
+   */
   previousHash?: string;
+  /** The other successors of `previousHash`: given out before `currentHash`, not seen since. */
+  unseenHashes?: string[];
   rotatedAt?: number;
   uaBinding: string;
   userAgent: string;
@@ -233,6 +251,32 @@ export function normalizeUserAgent(ua: string): string {
       ? "tablet"
       : "desktop";
   return `${browser}|${os}|${device}`;
+}
+
+/**
+ * Whether `seen` is the browser a session was bound to, or a later version of
+ * it. The version is part of the binding, and holding it exactly meant that
+ * Chrome updating itself signed people out. Never an earlier one: browsers do
+ * not go back.
+ */
+function sameOrNewerBrowser(bound: string, seen: string): boolean {
+  const parts = (binding: string) => {
+    const [browser = "", ...system] = binding.split("|");
+    const [name, major] = browser.split("/");
+    return { who: [name, ...system].join("|"), major: Number(major) };
+  };
+  const was = parts(bound);
+  const is = parts(seen);
+  return was.who === is.who && is.major >= was.major;
+}
+
+/**
+ * A refresh that is refused for good. `signedOut` is what lets the browser tell
+ * this from a 401 written by a proxy in front of us, or a 409 or 429 that will
+ * pass: only on this one does it drop to the sign-in form.
+ */
+function signedOut(message: string): AuthFailure {
+  return new AuthFailure(401, message, { detail: { signedOut: true } });
 }
 
 /**
@@ -915,47 +959,50 @@ export class AuthService {
     const family = this.sessionData!.sessions.find((s) => s.id === id);
     const now = Date.now();
     if (!raw || !family || family.revokedAt || family.expiresAt <= now || family.absoluteExpiresAt <= now) {
-      throw new AuthFailure(401, "Session expired.");
+      throw signedOut("Session expired.");
     }
+    const end = async (why: string): Promise<AuthFailure> => {
+      family.revokedAt = now;
+      await this.persistSessions();
+      this.notifyRevoked(family.id);
+      // Being signed out left no trace, so nobody could say why it kept
+      // happening. No session id: it is half of the refresh token.
+      logger("auth").warn("session ended", { why, browser: family.uaBinding,
+        ...(family.rotatedAt ? { sinceRefreshMs: now - family.rotatedAt } : {}) });
+      return signedOut("Session revoked.");
+    };
     const incoming = digest(raw);
-    if (family.previousHash && safeEqual(incoming, family.previousHash)) {
-      if (family.rotatedAt && now - family.rotatedAt <= CONCURRENT_REFRESH_GRACE_MS &&
-          family.uaBinding === normalizeUserAgent(meta.ua) && family.ip === meta.ip) {
-        throw new AuthFailure(409, "Session refreshed concurrently. Retry with the current cookie.");
-      }
-      family.revokedAt = now;
-      await this.persistSessions();
-      this.notifyRevoked(family.id);
-      throw new AuthFailure(401, "Session revoked.");
-    }
-    if (!safeEqual(incoming, family.currentHash)) {
+    const browser = normalizeUserAgent(meta.ua);
+    const isPrevious = !!family.previousHash && safeEqual(incoming, family.previousHash);
+    const isSuccessor = [family.currentHash, ...(family.unseenHashes ?? [])].some((hash) => safeEqual(incoming, hash));
+    if (!isPrevious && !isSuccessor) {
       // The family id is itself unguessable and only leaves the server inside a
-      // refresh token. Any non-current secret for that family is therefore a
-      // replay (including tokens older than the immediately previous one).
-      family.revokedAt = now;
-      await this.persistSessions();
-      this.notifyRevoked(family.id);
-      throw new AuthFailure(401, "Session revoked.");
+      // refresh token. Any other secret for that family is therefore a replay.
+      throw await end("an old refresh token was used again");
     }
-    if (family.uaBinding !== normalizeUserAgent(meta.ua)) {
-      family.revokedAt = now;
-      await this.persistSessions();
-      this.notifyRevoked(family.id);
-      throw new AuthFailure(401, "Session revoked.");
+    if (!sameOrNewerBrowser(family.uaBinding, browser)) throw await end("a different browser used it");
+    // Two requests that left together, not an answer that was lost: the other
+    // one's cookie is on its way, and a second one here could overtake it.
+    if (isPrevious && family.rotatedAt && now - family.rotatedAt <= CONCURRENT_REFRESH_GRACE_MS && family.ip === meta.ip) {
+      throw new AuthFailure(409, "Session refreshed concurrently. Retry with the current cookie.");
     }
     const user = data.users.find((u) => u.id === family.userId && !u.disabled);
-    if (!user) throw new AuthFailure(401, "Session expired.");
+    if (!user) throw signedOut("Session expired.");
     const version = securityVersion(user);
     const epoch = authEpoch(data);
     if (family.securityVersion !== version || family.authEpoch !== epoch) {
-      family.revokedAt = now;
-      await this.persistSessions();
-      this.notifyRevoked(family.id);
-      throw new AuthFailure(401, "Session revoked.");
+      throw await end("the account's credentials or sign-in changed");
     }
     const next = `${family.id}.${b64url(randomBytes(32))}`;
-    family.previousHash = family.currentHash;
+    if (isSuccessor) {
+      family.previousHash = incoming;
+      delete family.unseenHashes;
+    } else {
+      family.unseenHashes = [...(family.unseenHashes ?? []), family.currentHash].slice(-MAX_UNSEEN_TOKENS);
+    }
     family.currentHash = digest(next);
+    family.uaBinding = browser;
+    family.userAgent = meta.ua.slice(0, 300);
     family.rotatedAt = now;
     family.lastUsedAt = now;
     // Where the session is NOW, not where it signed in. The address was only
