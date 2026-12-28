@@ -31,6 +31,15 @@ describe("the reviewer roster pane", () => {
     expect(html).toContain('aria-label="Stop asking octocat"');
   });
 
+  it("says the dedicated account is asked too, instead of warning that nobody is", () => {
+    const html = render({
+      profile: "review",
+      pr: { reviewers: [], requireReview: true, reviewAgent: { enabled: true, identity: "dedicated" } },
+    });
+    expect(html).toContain("The dedicated account below is asked too");
+    expect(html).not.toContain("Nobody. GitHub is asked for no review");
+  });
+
   it("warns that nobody is asked when every row is switched off", () => {
     // Distinct from the empty list: the rows are all still there, so "Nobody"
     // on its own would read as a bug rather than as the state you just chose.

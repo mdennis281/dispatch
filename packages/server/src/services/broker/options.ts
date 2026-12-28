@@ -261,7 +261,7 @@ export interface SessionBrokerOptions {
    */
   resolveReviewer?: (
     projectId: string | undefined,
-  ) => Promise<{ policy: ResolvedReviewAgent; token?: string } | null>;
+  ) => Promise<{ policy: ResolvedReviewAgent; reviewers: string[]; token?: string } | null>;
   /**
    * Hand every `watch_pr` poll to the PR catalog.
    *

@@ -361,6 +361,7 @@ export function ReviewerSection({
         value={pr.reviewerRoster}
         onChange={(roster) => patchPr({ reviewers: authorReviewerRoster(roster) })}
         requireReview={pr.requireReview}
+        dedicated={resolved.enabled && resolved.identity === "dedicated"}
         disabled={disabled}
       />
 
@@ -697,12 +698,15 @@ function ReviewerList({
   value,
   onChange,
   requireReview,
+  dedicated,
   disabled,
 }: {
   value: ReviewerRosterEntry[];
   onChange: (next: ReviewerRosterEntry[]) => void;
   /** Drives the empty-state warning: with this off, an empty list blocks nothing. */
   requireReview: boolean;
+  /** Dispatch reviews as its own account, which is asked without being listed. */
+  dedicated: boolean;
   disabled?: boolean;
 }) {
   const [entry, setEntry] = useState("");
@@ -783,7 +787,13 @@ function ReviewerList({
         </ul>
       )}
 
-      {asked.length === 0 && (
+      {dedicated && (
+        <p className="border-t border-line-soft px-3 py-2 text-2xs leading-snug text-faint">
+          The dedicated account below is asked too, unless it is listed here and switched off.
+        </p>
+      )}
+
+      {asked.length === 0 && !dedicated && (
         <div className="flex items-start gap-2 border-t border-line-soft px-3 py-2">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" />
           <p className="text-2xs leading-snug text-secondary">

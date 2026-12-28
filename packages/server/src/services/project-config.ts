@@ -902,6 +902,8 @@ export class ProjectConfigService {
     const wf = resolveWorkflow({ workflow: manifest.workflow, shipCmd: manifest.ship });
     if (wf.autoMerge !== "on-green") return;
     if (wf.pr.reviewers.length > 0) return;
+    // Asked whether or not the list names it — see `resolveReviewer`.
+    if (wf.pr.reviewAgent.enabled && wf.pr.reviewAgent.identity === "dedicated") return;
 
     let hasCi: boolean;
     try {

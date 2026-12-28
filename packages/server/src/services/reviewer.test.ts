@@ -24,9 +24,7 @@ const project = (workflow: WorkflowConfig): Project =>
 /**
  * `reviewers` defaults to the credential's own login — the WELL-FORMED shape.
  * A dedicated reviewer is triggered by finding itself in GitHub's review queue,
- * and `create_pr` fills that queue from this list, so a project that omits the
- * account has a reviewer that can never start. Defaulting to the broken shape
- * would make every test here assert against a misconfiguration.
+ * and `create_pr` fills that queue from this list plus the account itself.
  */
 const REVIEW = (
   reviewAgent: NonNullable<NonNullable<WorkflowConfig["pr"]>["reviewAgent"]>,
@@ -90,22 +88,16 @@ describe("resolveReviewer — joining the policy to the credential", () => {
     expect(out.problem).toMatch(/no reviewer account is set up/i);
   });
 
-  it("complains when the account is missing from pr.reviewers — the reviewer that never runs", async () => {
-    // The `hivebreak` shape: a dedicated reviewer configured perfectly, and a
-    // reviewers list naming somebody else entirely. Nothing on GitHub is wrong,
-    // nothing errors, and no review ever spawns — 19 PRs went by that way.
+  it("asks the account when pr.reviewers never mentions it — the reviewer that never ran", async () => {
+    // What Config → Reviewer saves for a new project: the dedicated account
+    // chosen, the list still the Copilot default. `create_pr` asked only Copilot,
+    // so nothing errored and no review ever spawned.
     const out = await resolveReviewer(
       storeWith(CRED),
       project(REVIEW({ enabled: true, identity: "dedicated" }, ["copilot-pull-request-reviewer[bot]"])),
     );
-    expect(out.problem).toMatch(/does not list that account/i);
-    expect(out.problem).toMatch(/copilot-pull-request-reviewer/);
-    // NOT disabled, unlike the missing-credential case: the identity resolves
-    // and `post_review` still works, so a round triggered any other way must
-    // still be able to post. Only the trigger is broken.
-    expect(out.policy.enabled).toBe(true);
-    expect(out.policy.login).toBe("dispatch-reviewer");
-    expect(out.token).toBe("github_pat_secret");
+    expect(out.reviewers).toEqual(["copilot-pull-request-reviewer[bot]", CRED.login]);
+    expect(out.problem).toBeUndefined();
   });
 
   it("says the account is switched OFF rather than missing, when it is muted", async () => {
@@ -123,7 +115,8 @@ describe("resolveReviewer — joining the policy to the credential", () => {
       }),
     );
     expect(out.problem).toMatch(/switched OFF/i);
-    expect(out.problem).not.toMatch(/does not list that account/i);
+    // Off is a decision: it must not be asked behind the switch's back.
+    expect(out.reviewers).toEqual(["copilot-pull-request-reviewer[bot]"]);
     expect(out.policy.enabled).toBe(true);
     expect(out.policy.login).toBe("dispatch-reviewer");
   });
@@ -136,15 +129,17 @@ describe("resolveReviewer — joining the policy to the credential", () => {
       storeWith({ ...CRED, login: "some-review-bot" }),
       project(REVIEW({ enabled: true, identity: "dedicated" }, ["Some-Review-Bot[bot]"])),
     );
+    expect(out.reviewers).toEqual(["Some-Review-Bot[bot]"]);
     expect(out.problem).toBeUndefined();
   });
 
-  it("says the list is empty rather than naming nobody", async () => {
+  it("asks the account when the list is empty", async () => {
     const out = await resolveReviewer(
       storeWith(CRED),
       project(REVIEW({ enabled: true, identity: "dedicated" }, [])),
     );
-    expect(out.problem).toMatch(/the list is empty/i);
+    expect(out.reviewers).toEqual([CRED.login]);
+    expect(out.problem).toBeUndefined();
   });
 
   it("does not read the credential at all when the reviewer is off", async () => {
