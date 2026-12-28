@@ -35,7 +35,9 @@ beforeEach(async () => {
 
   const dir = await mkdtemp(join(tmpdir(), "dispatch-upgrade-"));
   dirs.push(dir);
-  instance = await buildApp({ store: new Store(dir), bus: new EventBus(), config: {
+  // No built client: with one, the static route takes every path there is, and
+  // whether one is there depends on what was built before the tests ran.
+  instance = await buildApp({ store: new Store(dir), bus: new EventBus(), clientDist: join(dir, "no-client"), config: {
     port: 0, host: "127.0.0.1", dataDir: dir, maxActiveSessions: 1, idleSessionMinutes: 30,
   }});
   const owner = await instance.inject({ method: "POST", url: "/api/auth/bootstrap",
