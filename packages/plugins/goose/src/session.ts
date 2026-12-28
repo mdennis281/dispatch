@@ -435,6 +435,7 @@ export class AcpSession implements HarnessSession {
     // No cwd in the context: goose's permission request does not carry one,
     // and the chat's starting directory would be a guess dressed as a fact.
     const blocked = await catchToolGuard(this.spec.toolGuard, toolName, input, "in-place", {
+      shell: process.platform === "win32" ? "powershell" : "posix",
       toolUseId: typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined,
     }).catch(() => null);
     // `dispose` answers every registered ask; one it reached while the guard

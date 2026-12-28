@@ -17,6 +17,7 @@ import {
   readGitCall,
   readShellCalls,
   type HarnessToolGuard,
+  type HarnessToolGuardContext,
   type ResolvedWorkflow,
   type ShellDialect,
   type ShellMoves,
@@ -103,7 +104,7 @@ export function createWorkflowGuard(deps: WorkflowGuardDeps): HarnessToolGuard {
     if (typeof command !== "string" || !/\b(?:git|gh)\b/i.test(command)) return null;
 
     const terminal = toolName === TERMINAL_TOOL ? deps.terminalAt?.(input) : undefined;
-    const found = await findViolations(command, new CallSites(toolName, call.cwd, ctx, terminal));
+    const found = await findViolations(command, new CallSites(toolName, call, ctx, terminal));
     if (!found.length) return null;
 
     const blocked = ctx.workflow.guard === "deny";
@@ -158,6 +159,7 @@ interface Site {
   linked: boolean;
   /** For the refusal to name. Null when the command names a folder that could not be read. */
   folder?: string | null;
+  /** Left out when `branch` is the chat's, standing in for a folder that is not the chat's. */
   checkout?: CommandFolder;
 }
 
@@ -239,20 +241,22 @@ async function findViolations(command: string, sites: CallSites): Promise<Workfl
 class CallSites {
   readonly bash: boolean;
   readonly dialect: ShellDialect;
+  private readonly cwd: string | undefined;
   /** Where the shell starts. Undefined when nothing says; null when it is on another machine. */
   private readonly start: string | null | undefined;
   private readonly seen = new Map<string, Promise<CommandFolder | null>>();
 
   constructor(
     toolName: string,
-    private readonly cwd: string | undefined,
+    call: HarnessToolGuardContext,
     readonly ctx: WorkflowGuardContext,
     private readonly terminal: TerminalPlace | undefined,
   ) {
     this.bash = toolName === "Bash";
-    this.dialect = this.bash ? "posix" : (terminal?.flavour ?? "powershell");
-    if (toolName !== TERMINAL_TOOL) this.start = cwd ?? ctx.folder;
-    else this.start = terminal?.cwd === undefined ? (ctx.folder ?? cwd) : terminal.cwd;
+    this.cwd = call.cwd;
+    this.dialect = this.bash ? (call.shell ?? "posix") : (terminal?.flavour ?? "powershell");
+    if (toolName !== TERMINAL_TOOL) this.start = call.cwd ?? ctx.folder;
+    else this.start = terminal?.cwd === undefined ? (ctx.folder ?? call.cwd) : terminal.cwd;
   }
 
   /** The checkout a command acts on after `moves`, or null when it is no business of this project's. */
@@ -265,7 +269,7 @@ class CallSites {
       if (moves?.length === 0 && !this.terminal?.cwd) return this.chat();
       // Bash has always been judged by the chat's own folder. The other tools were
       // not read at all, and a guess is no ground for a refusal they never had.
-      return this.bash ? { ...(await this.chat()), folder: null } : NOWHERE;
+      return this.bash ? { ...(await this.chat()), folder: null, checkout: undefined } : NOWHERE;
     }
 
     const home = await this.home();
@@ -274,7 +278,10 @@ class CallSites {
       // that one is meant to be committed. Bash refused it by accident, from the
       // chat's folder; it still does, but no other tool starts to.
       if (!this.bash) return null;
-      if (here.branch === this.ctx.trunk) return { ...(await this.chat()), folder: undefined };
+      const own = await this.chat();
+      if (own.branch !== this.ctx.trunk || here.branch === this.ctx.trunk) {
+        return { ...own, folder: undefined, checkout: undefined };
+      }
     }
     return siteOf(here);
   }

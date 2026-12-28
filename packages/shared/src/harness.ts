@@ -310,10 +310,9 @@ export interface HarnessSkillSpec {
 export interface HarnessToolGuardContext {
   /** The directory the runtime is running THIS call in, when it says. */
   cwd?: string;
-  /**
-   * The runtime's own id for the subagent that made the call. Absent means the
-   * main loop, which is the one distinction the subagent cwd guard hangs on.
-   */
+  /** What reads the command of a tool named `Bash`, when it is not bash: goose on Windows runs PowerShell. */
+  shell?: "posix" | "powershell";
+  /** The runtime's own id for the subagent that made the call. Absent means the main loop. */
   agentId?: string;
   /**
    * The tool_use id of the call that spawned that subagent (its run id), when

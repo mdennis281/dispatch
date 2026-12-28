@@ -164,7 +164,7 @@ function classifyGit({ sub, args }: GitCall, ctx: WorkflowCommandContext): Workf
   // was going to its own branch got refused.
   const spellOut =
     ctx.folder === null
-      ? " The folder this runs in could not be read from the command, so the chat's own was judged: write the path out in full."
+      ? " The folder this runs in is not written out in full, or is not a checkout yet, so the chat's own was judged."
       : "";
 
   if (sub === "commit" && onTrunk) {

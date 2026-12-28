@@ -438,7 +438,11 @@ describe("AcpSession", () => {
     // "Allow". The agent is blocked on this RPC, so it is declined rather
     // than silently not shown.
     const { agent, session, events, drain } = build({
-      toolGuard: async (name) => (name === "Bash" ? "not available in Global mode" : null),
+      toolGuard: async (name, _input, ctx) => {
+        // It runs PowerShell on Windows, whatever the tool is called.
+        expect(ctx.shell).toBe(process.platform === "win32" ? "powershell" : "posix");
+        return name === "Bash" ? "not available in Global mode" : null;
+      },
     });
     agent.onRequest = (method, _p, id) => {
       if (method !== "session/prompt") return undefined;

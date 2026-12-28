@@ -285,7 +285,7 @@ describe("when the command does not say where it runs", () => {
       expect(await verdict("Bash", command), command).toBe("commit-on-trunk");
       expect(await verdict("Bash", command, { cwd: tree }), command).toBeNull();
     }
-    expect(await ask("Bash", 'cd "$SOMEWHERE" && git commit -m x')).toContain("could not be read");
+    expect(await ask("Bash", 'cd "$SOMEWHERE" && git commit -m x')).toContain("is not written out in full, or is not a checkout yet");
   });
 
   it.each(["PowerShell", TERMINAL])("%s: makes no new refusal out of a guess", async (tool) => {
@@ -308,6 +308,44 @@ describe("bringing main up to date", () => {
       expect(await verdict(tool, "git push origin --tags"), tool).toBeNull();
       expect(await verdict(tool, "git merge origin/feat/x"), tool).toBe("manual-merge");
     }
+  });
+});
+
+describe("a branch switched to somewhere else", () => {
+  it("does not put the chat's own checkout on main", async () => {
+    // How an agent sets up a scratch repository to try something in.
+    for (const command of [
+      'd=$(mktemp -d); cd "$d" && git init -q && git checkout -q -b main && git commit --allow-empty -qm i',
+      `mkdir "${root}/new"; cd "${root}/new" && git init -q && git checkout -q -b main && git commit --allow-empty -qm i`,
+      `cd "${other}" && git checkout main && git commit -am x`,
+    ]) {
+      for (const tool of TOOLS) {
+        expect(await verdict(tool, command, { cwd: tree, terminal: tree }), `${tool}: ${command}`).toBeNull();
+      }
+    }
+  });
+
+  it("does not take it off main either", async () => {
+    for (const command of [
+      `git -C "${other}" checkout -b tmp; git commit -m x`,
+      'git -C "$W" checkout -b tmp; git commit -m x',
+      `git -C "${tree}" checkout -b tmp; git commit -m x`,
+    ]) {
+      for (const tool of TOOLS) expect(await verdict(tool, command), `${tool}: ${command}`).toBe("commit-on-trunk");
+    }
+  });
+});
+
+describe("a runtime whose Bash is PowerShell", () => {
+  it("is read as PowerShell when it says so", async () => {
+    // goose on Windows. Read as bash, `C:\\x\\y` loses its backslashes and names nothing.
+    const guard = createWorkflowGuard({
+      context: () => ({ workflow: review, trunk: "main", inWorktree: false, branch: "main", folder: repo }),
+    });
+    const command = `$wt = '${tree}'; Set-Location $wt; git commit -m x`;
+    expect(await guard("Bash", { command }, { shell: "powershell" })).toBeNull();
+    expect(await guard("Bash", { command }, {})).toMatch(/protected trunk/);
+    expect(await guard("Bash", { command: "git commit -m x" }, { shell: "powershell" })).toMatch(/protected trunk/);
   });
 });
 
