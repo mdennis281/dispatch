@@ -99,6 +99,13 @@ function CiPage({ project }: { project: Project }) {
     // Not while there is no repository to ask about: "Check again" does that.
     pollMs: summary.errorStatus !== 409 && WORKFLOWS_POLL_MS,
   });
+  // The summary is not polled and has no Retry of its own, so "Couldn't reach GitHub" would
+  // stay above workflows that have loaded since. On their data only: an error's text is new
+  // each time (its request id), and depending on it would ask in a loop.
+  useEffect(() => {
+    if (workflows.data && summary.error) void summary.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workflows.data]);
 
   const [workflowId, setWorkflowId] = useState<number | null>(null);
   // The whole row, not just its id: the detail header paints from it while

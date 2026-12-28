@@ -30,7 +30,7 @@ import type {
   Project,
 } from "@dispatch/shared";
 import { ghExec } from "./gh-exec.js";
-import { GhError, GhInputError, howItFailed, NoGithubRemoteError, parseGhJson } from "./gh-fault.js";
+import { GhError, GhInputError, howItFailed, parseGhJson } from "./gh-fault.js";
 import { parseWorkflowDispatch, type ExecaLike } from "./github.js";
 
 /**
@@ -52,13 +52,6 @@ export const LOG_CAP_BYTES = 2 * 1024 * 1024;
 export class CiNotFoundError extends HttpError {
   constructor(message: string) {
     super(404, message);
-  }
-}
-
-/** The project has no repository the provider knows about (no GitHub remote). */
-export class CiUnavailableError extends HttpError {
-  constructor(message: string) {
-    super(409, message);
   }
 }
 
@@ -228,19 +221,16 @@ export class CiService {
     this.now = deps.now ?? Date.now;
   }
 
-  /** `owner/name` for a project, cached. A failure is never cached. */
+  /**
+   * `owner/name` for a project, cached. A failure is never cached, and is handed on as it is:
+   * a `NoGithubRemoteError` makes the page say there is no repository, any other that GitHub
+   * could not be reached.
+   */
   async repo(project: Project): Promise<string> {
     const key = project.repoPath;
     const hit = this.repos.get(project.id);
     if (hit && hit.key === key && this.now() - hit.at < REPO_TTL_MS) return hit.repo;
-    let repo: string;
-    try {
-      repo = await this.resolveRepo(project);
-    } catch (err) {
-      // Only what `gh` said about the checkout: a bug in here is no fact about the project.
-      if (!(err instanceof HttpError) || err instanceof NoGithubRemoteError) throw err;
-      throw new CiUnavailableError(`No GitHub repository for this project (${err.message.split("\n")[0]})`);
-    }
+    const repo = await this.resolveRepo(project);
     this.repos.set(project.id, { key, repo, at: this.now() });
     return repo;
   }
