@@ -81,7 +81,9 @@ import {
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
+import { readFault } from "../store/read-fault.js";
 import { logger } from "../log.js";
+import { parseFrontmatter } from "./frontmatter.js";
 
 /** A file-watcher handle (the subset of fs.FSWatcher this service uses). */
 export interface ConfigWatcher {
@@ -209,6 +211,11 @@ export function slugifyConfigName(name: string): string {
     .replace(/-+$/g, "");
 }
 
+/** What a project with no config loads as. */
+function emptyResult(): ProjectConfigResult {
+  return ProjectConfigResultSchema.parse({ sourceDir: null, config: null, errors: [] });
+}
+
 /** Collapse a (possibly multi-line) string to a single trimmed line. */
 function oneLine(text: unknown): string {
   return String(text ?? "").replace(/\s*\r?\n\s*/g, " ").trim();
@@ -236,67 +243,6 @@ function toToolList(v: unknown): string[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const raw = v.filter((x): x is string => typeof x === "string");
   return raw.length ? migrateToolList(raw).tools : [];
-}
-
-interface Frontmatter {
-  data: Record<string, unknown>;
-  body: string;
-}
-
-/**
- * Split a markdown file into its YAML frontmatter (between the leading `---`
- * fences) and the remaining body. No fence → all body, empty data.
- */
-export function parseFrontmatter(raw: string): Frontmatter {
-  const text = raw.replace(/\r\n/g, "\n");
-  if (!text.startsWith("---\n")) return { data: {}, body: text.trim() };
-  const end = text.indexOf("\n---", 4);
-  if (end === -1) return { data: {}, body: text.trim() };
-  const front = text.slice(4, end);
-  const body = text.slice(end + 4).replace(/^\n+/, "").trimEnd();
-  let data: Record<string, unknown> = {};
-  let parsed: unknown;
-  try {
-    parsed = parseYaml(front) as unknown;
-  } catch (err) {
-    // Claude Code's own skill loader accepts `description: Use when X: do Y` —
-    // an unquoted `: ` inside a plain scalar, which strict YAML rejects with
-    // "Nested mappings are not allowed in compact mappings". Skills authored
-    // against Claude Code (bayou-boys had nine of them) then loaded fine there
-    // and surfaced here as load errors. Retry with such values quoted; if the
-    // frontmatter is broken some other way, report the ORIGINAL error.
-    const repaired = quoteColonScalars(front);
-    if (repaired === front) throw err;
-    try {
-      parsed = parseYaml(repaired) as unknown;
-    } catch {
-      throw err;
-    }
-  }
-  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-    data = parsed as Record<string, unknown>;
-  }
-  return { data, body };
-}
-
-/**
- * Re-emit every top-level `key: value` line whose plain-scalar value itself
- * contains `: ` as a double-quoted (JSON) string, which is valid YAML. Only
- * column-0 keys with an unquoted, non-structural value are touched, so lists,
- * nested maps, block scalars and already-quoted values pass through unchanged.
- */
-function quoteColonScalars(front: string): string {
-  return front
-    .split("\n")
-    .map((line) => {
-      const m = /^([A-Za-z_][\w-]*):[ \t]+(.+?)[ \t]*$/.exec(line);
-      if (!m) return line;
-      const value = m[2]!;
-      if (/^["'[{|>&*!#]/.test(value)) return line;
-      if (!/:\s/.test(value)) return line;
-      return `${m[1]}: ${JSON.stringify(value)}`;
-    })
-    .join("\n");
 }
 
 /**
@@ -382,6 +328,8 @@ export class ProjectConfigService {
   private readonly watchers = new Map<string, ConfigWatcher>();
   /** projectId → debounce timer for a pending watcher-triggered reload. */
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** projectId → its latest deletion, which is how a reload finds it was overtaken by one. */
+  private readonly deletions = new Map<string, { readonly pending: boolean }>();
   private readonly secrets: ProjectConfigServiceOptions["secrets"];
   /**
    * projectId → consumer (`mcp:<server>` / `subapp:<id>`) → secret names it
@@ -996,11 +944,18 @@ export class ProjectConfigService {
    * back-compat result when the project has no `.dispatch/`). Never throws.
    */
   async reload(projectId: string): Promise<ProjectConfigResult> {
-    const project = await this.store.projectOrNull(projectId);
+    const deletion = this.deletions.get(projectId);
+    let unreadable = false;
+    const project = await this.store.getProject(projectId).catch((err: unknown) => {
+      unreadable = true;
+      return readFault("project", { projectId })(err);
+    });
     if (!project) {
-      const empty = ProjectConfigResultSchema.parse({ sourceDir: null, config: null, errors: [] });
-      this.cache.delete(projectId);
-      return empty;
+      // Only a record that is really gone gives up its watcher: after one bad
+      // read, the watcher is what brings the config back.
+      if (unreadable) this.cache.delete(projectId);
+      else this.unwatchProject(projectId);
+      return emptyResult();
     }
 
     let result: ProjectConfigResult;
@@ -1013,6 +968,17 @@ export class ProjectConfigService {
         config: null,
         errors: [{ scope: "io", message: msg(err) }],
       });
+    }
+
+    // Deleted while this was reading the disk. Carrying on would list its agents
+    // and modes again, and the save below would write the record itself back.
+    // Nothing may be awaited between here and that save: it takes its place in
+    // the store's queue now, so a deletion that starts later runs after it.
+    const latest = this.deletions.get(projectId);
+    if (latest !== deletion || latest?.pending) {
+      // `load` notes these as it goes; a project let go of has no cache entry.
+      if (!this.cache.has(projectId)) this.secretRefs.delete(projectId);
+      return emptyResult();
     }
 
     this.cache.set(projectId, result);
@@ -1062,8 +1028,30 @@ export class ProjectConfigService {
     if (watcher) this.watchers.set(project.id, watcher);
   }
 
-  /** Stop watching one project (e.g. it was deleted). */
-  unwatchProject(projectId: string): void {
+  /**
+   * Delete a project's record, and let go of everything held here for it.
+   * The two are one call because a reload ends by SAVING the record: one already
+   * under way when only the record was removed put the project back.
+   */
+  async deleteProject(projectId: string): Promise<void> {
+    const previous = this.deletions.get(projectId);
+    this.deletions.set(projectId, { pending: true });
+    try {
+      await this.store.deleteProject(projectId);
+    } catch (err) {
+      // Still there, so still loaded and watched.
+      if (previous) this.deletions.set(projectId, previous);
+      else this.deletions.delete(projectId);
+      throw err;
+    }
+    // A new object, not the same one marked done: a reload that began while this
+    // was pending is holding that one, and would take the match for "all clear".
+    this.deletions.set(projectId, { pending: false });
+    this.unwatchProject(projectId);
+  }
+
+  /** Forget a project: its watcher, a reload waiting out its debounce, and what was loaded. */
+  private unwatchProject(projectId: string): void {
     const timer = this.debounceTimers.get(projectId);
     if (timer) {
       clearTimeout(timer);
@@ -1079,6 +1067,7 @@ export class ProjectConfigService {
       this.watchers.delete(projectId);
     }
     this.cache.delete(projectId);
+    this.secretRefs.delete(projectId);
   }
 
   /* ---------------------------------------------------------- internals */

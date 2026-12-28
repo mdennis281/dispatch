@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { readdir, readFile, writeFile, rm, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import type { ClaudeMemoryFile, ClaudeMemoryListing } from "@dispatch/shared";
-import { parseFrontmatter } from "./project-config.js";
+import { parseFrontmatter } from "./frontmatter.js";
 
 export const CLAUDE_MEMORY_INDEX = "MEMORY.md";
 

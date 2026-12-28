@@ -17,7 +17,7 @@ type ProjectParams = { Params: { id: string } };
 
 export function registerProjectRoutes(app: FastifyInstance): void {
   const { store, bus } = app.cm;
-  const { worktrees, projectConfigArchive } = app.services;
+  const { worktrees, projectConfig, projectConfigArchive } = app.services;
 
   app.get("/api/projects", async () => store.listProjects());
 
@@ -51,7 +51,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
   });
 
   app.delete<ProjectParams>("/api/projects/:id", async (req, reply) => {
-    await store.deleteProject(req.params.id);
+    await projectConfig.deleteProject(req.params.id);
     return reply.code(204).send();
   });
 

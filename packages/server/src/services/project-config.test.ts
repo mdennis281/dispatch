@@ -11,10 +11,10 @@ import {
   mergeById,
   configModeToModeConfig,
   renderInstructionsInjection,
-  parseFrontmatter,
   slugifyConfigName,
   type ConfigWatcher,
 } from "./project-config.js";
+import { parseFrontmatter } from "./frontmatter.js";
 import { removeTemp } from "../temp.testkit.js";
 
 let dataDir: string;

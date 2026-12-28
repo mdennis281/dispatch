@@ -41,7 +41,7 @@ import {
   type AuthoredScope,
   type SkillConfig,
 } from "@dispatch/shared";
-import { parseFrontmatter } from "./project-config.js";
+import { parseFrontmatter } from "./frontmatter.js";
 import { bundledSkills } from "./bundled-skills.js";
 
 /** Dir name (under the server package root) holding shipped instructions. */
