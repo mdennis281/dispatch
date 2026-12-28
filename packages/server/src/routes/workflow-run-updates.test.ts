@@ -42,6 +42,7 @@ beforeEach(() => {
   vi.spyOn(github, "rerunFailedChecks").mockResolvedValue([4, 5]);
   vi.spyOn(prRegistry, "refresh").mockResolvedValue(null);
   vi.spyOn(ci, "repo").mockResolvedValue(REPO);
+  vi.spyOn(ci, "runOfJob").mockImplementation(async (_project, jobId) => jobId * 10);
   for (const name of ["dispatch", "rerun", "rerunJob", "cancel"] as const) vi.spyOn(ci, name).mockResolvedValue();
   workflowRunWatcher.start();
 });
@@ -68,7 +69,7 @@ it.each<[string, Record<string, unknown>, number[]?]>([
   ["/api/projects/p1/ci/workflows/7/dispatch", { ref: "main" }, []],
   ["/api/projects/p1/ci/runs/2/rerun", {}, [2]],
   ["/api/projects/p1/ci/runs/2/cancel", {}, [2]],
-  ["/api/projects/p1/ci/jobs/3/rerun", {}, []],
+  ["/api/projects/p1/ci/jobs/3/rerun", {}, [30]],
 ])("looks for what it started: POST %s %j", async (url, payload, runs = []) => {
   const expected = vi.spyOn(app.services.workflowRunWatcher, "expect");
   expect((await app.inject({ method: "POST", url, payload })).statusCode).toBe(202);

@@ -56,9 +56,9 @@ export function registerCiRoutes(app: FastifyInstance): void {
   const { ci, workflowRunWatcher } = app.services;
   const projectOf = ({ projectId }: { projectId: string }): Promise<Project> => projectOr404(store, projectId);
   /** The provider took a change to a run: have it followed, so every open window sees what comes of it. */
-  const follow = (project: Project, runId?: number): void =>
-    void ci.repo(project).then(
-      (repo) => workflowRunWatcher.expect(project.id, repo, runId === undefined ? [] : [runId]),
+  const follow = (project: Project, runId?: number | Promise<number | undefined>): void =>
+    void Promise.all([ci.repo(project), runId]).then(
+      ([repo, run]) => workflowRunWatcher.expect(project.id, repo, run === undefined ? [] : [run]),
       logger("ci").swallow("workflow runs not followed", { projectId: project.id }),
     );
 
@@ -129,7 +129,9 @@ export function registerCiRoutes(app: FastifyInstance): void {
     const params = parseParams(req, JobParams);
     const project = await projectOf(params);
     await ci.rerunJob(project, params.jobId);
-    follow(project);
+    // Without the answer a recent run is still found in the list.
+    follow(project, ci.runOfJob(project, params.jobId)
+      .catch(logger("ci").fallback(undefined, "run of a job not read", { projectId: project.id })));
     return reply.code(202).send(ACCEPTED);
   });
 }
