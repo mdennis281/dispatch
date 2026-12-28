@@ -34,6 +34,7 @@
  */
 import { fork, type ChildProcess, type ForkOptions } from "node:child_process";
 import { homedir } from "node:os";
+import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import type { Options } from "execa";
@@ -228,7 +229,7 @@ function lose(h: Helper, why: string): void {
   h.settle();
   const message = `the process helper is gone (${why}) and took this command with it; it may or may not have finished`;
   for (const job of [...h.jobs.values()]) {
-    job.done({ isError: true, failed: true, message, shortMessage: message, stdout: "", stderr: message }, false);
+    job.done({ isError: true, failed: true, lostWithHelper: true, message, shortMessage: message, stdout: "", stderr: message }, false);
   }
   h.jobs.clear();
 }
@@ -278,9 +279,10 @@ export function hostedRequest(options: Options | undefined): HostedRequest | nul
   return {
     options: {
       ...send,
-      // Both default to the process's own, and the helper's are not ours: its
-      // environment is a copy from when it started.
-      cwd: send.cwd ?? process.cwd(),
+      // Both default to the process's own, and the helper's are not ours: it sits in
+      // the home directory, so "." or "" would name a different repository there,
+      // and its environment is a copy from when it started.
+      cwd: resolve((send.cwd as string | undefined) ?? ""),
       env: send.extendEnv === false ? { ...(env ?? process.env) } : { ...process.env, ...env },
       extendEnv: false,
       // Settled here, by `HostedRequest.reject`: an Error does not survive the trip.
@@ -320,13 +322,13 @@ function startOn(h: Helper, file: string, args: readonly string[], request: Host
   const t0 = performance.now();
   return new Promise<HostedStart>((resolveStart) => {
     let settle!: (result: Record<string, unknown>, threw: boolean) => void;
-    const child: HostedStart["child"] = new Promise<unknown>((resolve, reject) => {
+    const child: HostedStart["child"] = new Promise<unknown>((fulfil, reject) => {
       settle = (result, threw) => {
         // Asked for and killed: whatever code the kill left is not an answer.
         const canceled = cancelSignal?.aborted === true && result.exitCode !== 0;
         const outcome = revive(canceled ? { ...result, isError: true, failed: true, isCanceled: true, exitCode: undefined } : result);
         if (threw || (request.reject && outcome instanceof Error)) reject(outcome);
-        else resolve(outcome);
+        else fulfil(outcome);
       };
     });
     // It can fail in the tick that hands it over, before anyone is listening.

@@ -715,11 +715,14 @@ function noteSpawn(
     const canceled = r.isCanceled === true;
     const signal = typeof r.signal === "string" ? r.signal : undefined;
     const failed = outcome instanceof Error || r.failed === true;
-    const neverRan = outcome instanceof Error && exitCode === undefined && !timedOut && !signal && !canceled;
+    const lost = r.lostWithHelper === true;
+    const neverRan = outcome instanceof Error && exitCode === undefined && !timedOut && !signal && !canceled && !lost;
     const auth = failed && !timedOut && !signal ? authFault(file, args, { exitCode, stderr: r.stderr }) : undefined;
     let level: "debug" | "info" | "warn" = "debug";
     let msg = failed ? "spawn exited non-zero" : "spawn";
     if (neverRan) [level, msg] = ["warn", "spawn could not start"];
+    // It may have finished: a push that did must not read as safe to run again.
+    else if (lost) [level, msg] = ["warn", "spawn lost, outcome unknown"];
     else if (timedOut) [level, msg] = ["warn", "spawn timed out"];
     else if (signal && !canceled) [level, msg] = ["warn", "spawn killed"];
     // Ahead of the login: that line is written once an hour, and a stall always.
@@ -747,7 +750,7 @@ function noteSpawn(
       ...(canceled ? { canceled } : {}),
       ...(auth ? { why: auth.why } : {}),
       ...(stderr ? { stderr } : {}),
-      ...(neverRan ? { err: outcome } : {}),
+      ...(neverRan || lost ? { err: outcome } : {}),
     };
     // A missing `gh` or a wedged repo fails EVERY poll that touches it, so a
     // warn repeats at most once a minute per command and directory. The key

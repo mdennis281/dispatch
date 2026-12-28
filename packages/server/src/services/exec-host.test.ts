@@ -8,7 +8,7 @@ import cp, { fork, type ChildProcess } from "node:child_process";
 import { access, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { execa, type Options } from "execa";
@@ -140,6 +140,14 @@ describe("a start in the helper", () => {
     }
   });
 
+  it("reads a relative or empty cwd against this process's directory, not the helper's", async () => {
+    startExecHost();
+    for (const cwd of ["", ".", "src"]) {
+      const r = await execBinary(node, ["-p", "process.cwd()"], { cwd });
+      expect(r.stdout).toBe(resolve(cwd));
+    }
+  });
+
   it("ends the whole tree at the deadline, a child holding the output open included", async () => {
     startExecHost();
     const dir = await mkdtemp(join(tmpdir(), "exec-host-"));
@@ -199,6 +207,9 @@ describe("when the helper goes away", () => {
       expect(logs.records.find((l) => l.msg === "the process helper is gone")).toMatchObject({ helperPid: first, runsLost: 2 });
     });
     logs.restore();
+    // Not "could not start": that reads as safe to run again, and a push is not.
+    expect(logs.records.map((l) => l.msg)).not.toContain("spawn could not start");
+    expect(logs.records.find((l) => l.msg === "spawn lost, outcome unknown")).toBeDefined();
 
     // A second later, in a new helper.
     await sleep(1_100);
