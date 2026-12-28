@@ -220,6 +220,22 @@ describe("a project with no GitHub remote", () => {
     expect(known()).toBe("old");
   });
 
+  // An agent adds the remote and opens a PR within one turn. The turn's end used to
+  // blank the row the server had just pushed, until somebody pressed "Check again".
+  it.each([
+    ["PR", { type: "pr-update", projectId: "old", pr: rowsOf("old").prs[0] }],
+    ["run", { type: "workflow-update", projectId: "old", run: rowsOf("old").workflowRuns[0] }],
+  ])("is disproved by a %s the server pushes", async (_, evt) => {
+    await loadProjectPanels("old");
+    applyServerEvent(evt as never);
+    expect(known()).toBeNull();
+
+    prs.mockResolvedValue(rowsOf("old").prs);
+    runs.mockResolvedValue(rowsOf("old").workflowRuns);
+    await endTurn();
+    expect(shown()).toEqual(rowsOf("old"));
+  });
+
   it("is not what a failed read says", async () => {
     prs.mockRejectedValue(new ApiError(502, "gh pr list did not answer in time"));
     runs.mockResolvedValue(rowsOf("old").workflowRuns);

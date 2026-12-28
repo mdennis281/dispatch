@@ -103,7 +103,7 @@ export async function loadProjectPanels(projectId: string, { noRemote = false } 
     diffs: usePanels.getState().diffs,
     prs,
     workflowRuns,
-    noGithubRemote: noRemote ? projectId : null,
+    ...(noRemote && { noGithubRemote: projectId }),
   });
   void loadProjectMemory(projectId);
 }
