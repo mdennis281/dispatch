@@ -355,6 +355,32 @@ export class TerminalService {
     };
   }
 
+  /**
+   * Where the next command in a chat's terminal `name` would start, and the shell that would read
+   * it: what the workflow guard judges a command by before it runs. `cwd` is undefined for a shell
+   * that is not open, which starts in the chat's folder, and null when it is on another machine or
+   * will be (its folders are not this one's). `adrift` is a shell here whose last command never said
+   * where it ended up: a full path still means something to it, unlike to one that is away.
+   */
+  whereIs(ident: { chatId: string; projectId?: string; name: string; location?: string }): {
+    cwd?: string | null;
+    adrift?: boolean;
+    flavour: ShellFlavour;
+  } {
+    const known = this.terminals.get(terminalKey(ident.chatId, ident.name.trim() || "main"));
+    const term = known?.status === "live" ? known : undefined;
+    let away = term?.backend !== undefined;
+    if (!term || term.proc instanceof ConnectingShell) {
+      // No shell yet, so where one was asked for, else where this chat's belong. Not whether any
+      // backend exists: with one plugin on, that left every new local terminal unjudged.
+      const asked = term?.placement ?? ident.location;
+      away = asked ? asked !== LOCAL_TERMINAL_BACKEND : (this.backends?.belongsElsewhere?.(ident) ?? false);
+    }
+    const flavour = term ? term.flavour : this.flavour;
+    if (away) return { cwd: null, flavour };
+    return term?.adrift ? { adrift: true, flavour } : { cwd: term?.cwd, flavour };
+  }
+
   /** A local shell, with the chat's env overlay when there is one. */
   private spawnLocal(cwd: string, chatId: string, projectId: string | undefined): ShellProcess {
     const env = this.envFor?.(chatId, projectId);

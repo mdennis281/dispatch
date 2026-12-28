@@ -413,6 +413,7 @@ export class CommandRunner {
         output,
         resolve: ({ exitCode, cwd, exited }) => {
           term.cwd = cwd || term.cwd;
+          term.adrift = false;
           // A shell that ended under the command, with the reason its backend
           // gave. Without one this is what it always was — no exit code, no
           // error — because a local shell that ran `exit` is not a failure.
@@ -523,6 +524,8 @@ export class CommandRunner {
       try {
         term.proc.stdin.write(commandWrite(command, term.flavour, !term.wroteCommand, Boolean(args.background)));
         term.wroteCommand = true;
+        // Not before: a run cancelled or lost by here has moved the shell nowhere.
+        term.adrift = true;
         term.proc.stdin.write(probe + "\n");
       } catch (err) {
         finish(

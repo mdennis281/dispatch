@@ -250,16 +250,15 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
     for (const c of chats) this.notePin(c.id, c.terminalBackend);
   }
 
-  /**
-   * Whether a shell for this chat must go through {@link resolve}: some backend
-   * is registered, or the chat or its project names one that is not. False only
-   * when the answer is certainly a plain local shell — every shell on an install
-   * where no backend plugin was ever used.
-   */
+  /** Whether a shell for this chat must go through {@link resolve}. False only for what is certainly a plain local shell. */
   wantsResolve(ident: { chatId: string; projectId?: string }): boolean {
-    if (this.entries.size > 0 || this.pins.has(ident.chatId) || this.pinsIncomplete) return true;
-    if (!ident.projectId) return false;
-    const project = this.opts.projectDefault(ident.projectId);
+    return this.entries.size > 0 || this.belongsElsewhere(ident);
+  }
+
+  /** Whether the chat or its project names another machine (registered or not), or its pin could not be read. */
+  belongsElsewhere(ident: { chatId: string; projectId?: string }): boolean {
+    if (this.pins.has(ident.chatId) || this.pinsIncomplete) return true;
+    const project = ident.projectId && this.opts.projectDefault(ident.projectId);
     return Boolean(project && project !== LOCAL_TERMINAL_BACKEND);
   }
 

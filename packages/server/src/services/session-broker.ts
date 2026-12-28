@@ -3002,7 +3002,7 @@ export class SessionBroker {
       (session.projectId
         ? await this.store.projectOrNull(session.projectId)
         : null);
-    const cwd = session.worktreeCwd ?? project?.repoPath;
+    const cwd = (session.startCwd = session.worktreeCwd ?? project?.repoPath);
     const dirs = sessionDirs(this.store, session, project);
 
     // The login account. Resolved per build, not snapshotted at creation, so an

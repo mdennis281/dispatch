@@ -265,6 +265,13 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.run("something else");
       await r.done(0);
     },
+    "asked where it is before and after it opens": async (r) => {
+      r.open();
+      await r.call("whereIs", { chatId: "c1", name: "main" });
+      await r.run("first");
+      await r.done(0);
+      await r.call("whereIs", { chatId: "c1", name: " main " });
+    },
     "one that nobody wants to hear about": async (r) => {
       r.open();
       await r.run("serve", { background: true, notifyOnExit: false });

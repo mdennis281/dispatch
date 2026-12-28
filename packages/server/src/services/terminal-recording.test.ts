@@ -47,7 +47,7 @@ const METHODS: Record<Method, true> = {
   run: true, create: true, kill: true, killAndWait: true, killChat: true, killMatching: true, purge: true, reap: true, dispose: true,
   backendChanged: true, detachBackend: true, flush: true, reconcile: true, sweep: true, idleShells: true, list: true, listChat: true,
   catalog: true, scrollback: true, tail: true, livePids: true, runs: true, onRun: true, onBackgroundEnd: true, waitForBackground: true,
-  backgroundOf: true,
+  backgroundOf: true, whereIs: true,
 };
 
 const everyStory = Object.entries({ ...STORIES, ...BACKEND_STORIES }).flatMap(([group, stories]) =>

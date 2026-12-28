@@ -24,7 +24,7 @@ import {
   createWorktreeGuard,
   createIssueCreateGuard,
 } from "../shell-guard.js";
-import { createWorkflowGuard } from "../workflow.js";
+import { createWorkflowGuard } from "../workflow-guard.js";
 import { truncate } from "./cards.js";
 import type { LiveSession } from "./live-session.js";
 import type { SessionServices } from "./options.js";
@@ -293,8 +293,16 @@ export class ToolGuards {
                   trunk: session.trunk ?? "main",
                   inWorktree: Boolean(session.inWorktree),
                   branch: session.branch ?? null,
+                  folder: session.startCwd,
                 }
               : null,
+          terminalAt: (input) =>
+            this.terminals?.whereIs({
+              chatId: session.chatId,
+              projectId: session.projectId,
+              name: String(input.name ?? ""),
+              location: typeof input.location === "string" ? input.location : undefined,
+            }),
           onViolation: (violation, isBlock) => {
             if (isBlock) return;
             this.bus.publish({

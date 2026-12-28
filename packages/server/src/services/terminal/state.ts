@@ -79,6 +79,8 @@ export interface Terminal {
   runId?: string;
   /** The probe dialect THIS shell speaks — a backend's bash under a Windows host. */
   flavour: ShellFlavour;
+  /** A command was sent that has not reported back, so `cwd` may be out of date. It stays set when that command timed out. */
+  adrift?: boolean;
   /** A command has been written, so a PowerShell has compiled its stdin helper (see `commandWrite`). */
   wroteCommand?: boolean;
   /** Where it runs, when a backend was involved (see {@link TerminalLocation}). */

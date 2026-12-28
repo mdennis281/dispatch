@@ -226,6 +226,13 @@ background commands: a server that stops by itself
   shell1 finishes with 0: clear ended <live> = exit 0
   dispose(): clear append tree-kill = undefined kill <exited> save
 
+background commands: asked where it is before and after it opens
+  whereIs({"chatId":"c1","name":"main"}): = {…}
+  run "first": spawn save <live> started <live busy> interval:1000000000 unref $ timer:600000 command probe
+  shell1 finishes with 0: clear ended <live> = exit 0
+  whereIs({"chatId":"c1","name":" main "}): = {…}
+  dispose(): clear append kill <exited> = undefined save
+
 background commands: one that nobody wants to hear about
   run "serve" {"background":true,"notifyOnExit":false}: spawn save <live> started <live busy> interval:1000000000 unref $ command probe <live busy bg> = exit null backgrounded
   shell1 finishes with 0: ended <live> ended:finished
