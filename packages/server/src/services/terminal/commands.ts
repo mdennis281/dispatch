@@ -408,7 +408,6 @@ export class CommandRunner {
       };
 
       const output = args.background ? RunOutput.background(BACKGROUND_TAIL_LINES) : RunOutput.foreground();
-      term.adrift = true;
       term.pending = {
         marker,
         output,
@@ -525,6 +524,8 @@ export class CommandRunner {
       try {
         term.proc.stdin.write(commandWrite(command, term.flavour, !term.wroteCommand, Boolean(args.background)));
         term.wroteCommand = true;
+        // Not before: a run cancelled or lost by here has moved the shell nowhere.
+        term.adrift = true;
         term.proc.stdin.write(probe + "\n");
       } catch (err) {
         finish(

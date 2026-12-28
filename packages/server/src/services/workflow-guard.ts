@@ -25,7 +25,7 @@ import {
   type WorkflowViolation,
 } from "@dispatch/shared";
 import {
-  checkoutTarget, commandFolder, folderAfter, originRepo, sameRepository, type CommandFolder,
+  checkoutTarget, commandFolder, folderAfter, originRepo, sameRepository, switchRefused, type CommandFolder,
 } from "./command-folder.js";
 import { COMMAND_TOOLS, TERMINAL_TOOL } from "./shell-guard.js";
 
@@ -50,6 +50,8 @@ export interface WorkflowGuardContext {
 export interface TerminalPlace {
   /** Undefined for one not open yet, which starts in the session's folder. Null for one on another machine. */
   cwd?: string | null;
+  /** It is open here, but its last command never said where it left the shell. */
+  adrift?: boolean;
   flavour: ShellDialect;
 }
 
@@ -172,6 +174,9 @@ const JUDGED = new Set(["commit", "push", "merge", "checkout", "switch"]);
 /** The ones that can make a branch the disk does not show yet. */
 const MAKES_REFS = new Set(["branch", "fetch", "pull", "remote", "tag"]);
 
+/** The ones that can delete a branch, or the worktree that holds it. */
+const FREES_BRANCHES = new Set(["branch", "worktree"]);
+
 /** Every violation in `command`, in the order they would run. */
 async function findViolations(command: string, sites: CallSites): Promise<WorkflowViolation[]> {
   const { ctx, bash } = sites;
@@ -179,10 +184,12 @@ async function findViolations(command: string, sites: CallSites): Promise<Workfl
   /** Branches this command has switched to by now, per checkout. Null is one it does not name. */
   const switched = new Map<string, string | null>();
   let newRefs = false;
+  let freed = false;
 
   for (const call of readShellCalls(command, sites.dialect)) {
     const git = readGitCall(call);
     if (git && MAKES_REFS.has(git.sub)) newRefs = true;
+    if (git && FREES_BRANCHES.has(git.sub)) freed = true;
     if (git ? !JUDGED.has(git.sub) : call.exe !== "gh") continue;
     // A PR in another repository is not this project's to guard, and agents do open and
     // land them from the terminal. One that names THIS repository is judged like any other.
@@ -200,13 +207,21 @@ async function findViolations(command: string, sites: CallSites): Promise<Workfl
     const ghCheckout = call.exe === "gh" && call.args[0] === "pr" && call.args[1] === "checkout";
     const move = git ? branchMove(git, ctx.trunk) : ghCheckout ? { to: null } : null;
     if (move) {
-      if (!checkout) continue;
+      if (!checkout) {
+        freed = true; // some worktree, it may be, that had the branch the next switch is for
+        continue;
+      }
       // `git checkout notes.md` restores a file. Taken for a move, it switched the
       // guard off for the commit after it. A name found nowhere is a deleted file,
       // unless this command may have made the branch.
       const target = move.maybeFile ? await checkoutTarget(checkout, move.to ?? "") : "ref";
-      if (target === "ref") switched.set(checkout.gitDir, move.to);
-      else if (target === null && newRefs) switched.set(checkout.gitDir, null);
+      if (target === null && newRefs) switched.set(checkout.gitDir, null);
+      if (target !== "ref") continue;
+      // Git turns some switches down, and after a `;` the commit still runs, on the branch
+      // that was to be left. Not so sure once this command may have freed the wanted one.
+      const unsure = freed || git?.args.includes("--ignore-worktrees") || [...switched.keys()].some((dir) => dir !== checkout.gitDir);
+      if (!unsure && move.to !== null && (await switchRefused(checkout, move.to, move.makes))) continue;
+      switched.set(checkout.gitDir, move.to);
       continue;
     }
     const now = checkout && switched.get(checkout.gitDir);
@@ -242,7 +257,10 @@ class CallSites {
   readonly bash: boolean;
   readonly dialect: ShellDialect;
   private readonly cwd: string | undefined;
-  /** Where the shell starts. Undefined when nothing says; null when it is on another machine. */
+  /**
+   * Where the shell starts. Undefined when nothing says, and then only a folder written out
+   * in full is known; null when it is on another machine, where not even that is.
+   */
   private readonly start: string | null | undefined;
   private readonly seen = new Map<string, Promise<CommandFolder | null>>();
 
@@ -255,7 +273,8 @@ class CallSites {
     this.bash = toolName === "Bash";
     this.cwd = call.cwd;
     this.dialect = this.bash ? (call.shell ?? "posix") : (terminal?.flavour ?? "powershell");
-    if (toolName !== TERMINAL_TOOL) this.start = call.cwd ?? ctx.folder;
+    if (terminal?.adrift) this.start = undefined;
+    else if (toolName !== TERMINAL_TOOL) this.start = call.cwd ?? ctx.folder;
     else this.start = terminal?.cwd === undefined ? (ctx.folder ?? call.cwd) : terminal.cwd;
   }
 
@@ -266,7 +285,7 @@ class CallSites {
     const here = folder === null ? null : await this.look(folder);
 
     if (!here) {
-      if (moves?.length === 0 && !this.terminal?.cwd) return this.chat();
+      if (moves?.length === 0 && !this.terminal?.cwd && !this.terminal?.adrift) return this.chat();
       // Bash has always been judged by the chat's own folder. The other tools were
       // not read at all, and a guess is no ground for a refusal they never had.
       return this.bash ? { ...(await this.chat()), folder: null, checkout: undefined } : NOWHERE;

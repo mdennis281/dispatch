@@ -74,6 +74,8 @@ export interface BranchMove {
   to: string | null;
   /** `git checkout x`: a branch, or a file to restore. Only the repository can say which. */
   maybeFile?: boolean;
+  /** `-b x`: makes the branch, which git will not do when it is there already. `-B` does. */
+  makes?: boolean;
 }
 
 /** `-`, a variable, a commit, `HEAD~2`, `origin/x`: checked out, but not as a branch of that name. */
@@ -88,11 +90,13 @@ const NOT_A_BRANCH = /^-$|\$|^[0-9a-f]{7,40}$|^HEAD$|[~^]|@\{|^origin\//;
 export function branchMove({ sub, args }: GitCall, trunk: string): BranchMove | null {
   if (sub !== "checkout" && sub !== "switch") return null;
   const made = args.findIndex((a) => /^(?:-[a-zA-Z]*[bBcC]|--create|--force-create|--orphan)$/.test(a));
-  if (made >= 0) return { to: args[made + 1] ?? null };
+  if (made >= 0) return { to: args[made + 1] ?? null, makes: !/[BC]$|^--force/.test(args[made] ?? "") };
+  // With or without a commit to go to: on its own it leaves the branch where it stands.
+  if (args.includes("--detach") || args.includes("-d")) return { to: null };
   // `git checkout main -- file` and `git checkout main file` restore files.
   const [name, ...more] = args.filter((a) => !a.startsWith("-") || a === "-");
   if (name === undefined || more.length || args.includes("--")) return null;
-  if (NOT_A_BRANCH.test(name) || args.includes("--detach")) return { to: null };
+  if (NOT_A_BRANCH.test(name)) return { to: null };
   return { to: name, maybeFile: sub === "checkout" && name !== trunk };
 }
 

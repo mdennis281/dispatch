@@ -61,6 +61,8 @@ interface Seat {
   cwd?: string;
   /** Where the terminal is now. Null is another machine; left out is a shell not open yet. */
   terminal?: string | null;
+  /** Its last command timed out, so nobody knows where it is. */
+  adrift?: boolean;
   flavour?: "powershell" | "posix";
   grants?: WorkflowExemption[];
   spent?: string[];
@@ -71,7 +73,7 @@ async function ask(tool: string, command: string, seat: Seat = {}): Promise<stri
   const cwd = seat.cwd ?? repo;
   const guard = createWorkflowGuard({
     context: () => ({ workflow: review, trunk: "main", inWorktree: cwd !== repo, branch: cwd === repo ? "main" : "feat/x", folder: cwd }),
-    terminalAt: () => ({ cwd: seat.terminal, flavour: seat.flavour ?? "powershell" }),
+    terminalAt: () => ({ cwd: seat.terminal, adrift: seat.adrift, flavour: seat.flavour ?? "powershell" }),
     exemptions: () => seat.grants ?? [],
     onExempted: (e, v) => seat.spent?.push(`${e.id}:${v.kind}`),
   });
@@ -240,9 +242,57 @@ describe("in the folder the command moves to", () => {
     }
   });
 
+  it("does not count a switch git turns down", async () => {
+    // After a `;` the commit still runs, on the branch the switch was meant to leave.
+    const own = `${root}/turned-down`;
+    const held = `${root}/turned-down-tree`;
+    await makeRepo(own);
+    await git(own, "branch", "feat/there");
+    await git(own, "worktree", "add", "-b", "feat/held", held, "main");
+    const seat = { cwd: own, terminal: own };
+    for (const move of [
+      "checkout feat/held",
+      "switch feat/held",
+      "checkout -b feat/there",
+      "checkout -qb feat/there",
+      "switch -c feat/there",
+      "switch --create feat/there",
+      "checkout --orphan feat/there",
+    ]) {
+      // Git's own word for it, so that this is not only what the guard believes.
+      await execa("git", move.split(" "), { cwd: own, reject: false });
+      expect((await git(own, "branch", "--show-current")).stdout, move).toBe("main");
+      for (const tool of TOOLS) {
+        expect(await verdict(tool, `git ${move}; git commit -m x`, seat), `${tool}: ${move}`).toBe("commit-on-trunk");
+      }
+    }
+    // Not asked of git above: only since 2.44 does it turn this one down too.
+    for (const tool of TOOLS) {
+      expect(await verdict(tool, "git checkout -B feat/held; git commit -m x", seat), tool).toBe("commit-on-trunk");
+    }
+    // The same the other way round: main is checked out in the primary, so a worktree cannot leave for it.
+    for (const tool of TOOLS) {
+      expect(await verdict(tool, "git checkout main; git commit -m x", { cwd: held, terminal: held }), tool).toBeNull();
+    }
+    for (const command of [
+      "git switch feat/there; git commit -m x",
+      "git checkout -B feat/there; git commit -m x",
+      "git checkout -b feat/there; git checkout feat/there; git commit -m x",
+      "git checkout --ignore-worktrees feat/held; git commit -m x",
+      // Freed by the same command, which the disk does not show yet.
+      "git branch -D feat/there; git checkout -b feat/there; git commit -m x",
+      `git worktree remove "${held}"; git checkout feat/held; git commit -m x`,
+      `git -C "${held}" checkout -b tmp; git checkout feat/held; git commit -m x`,
+      'git -C "$W" checkout --detach; git checkout feat/held; git commit -m x',
+    ]) {
+      for (const tool of TOOLS) expect(await verdict(tool, command, seat), `${tool}: ${command}`).toBeNull();
+    }
+  });
+
   it.each(TOOLS)("%s: keeps today's answer after a switch only running the command could follow", async (tool) => {
     for (const command of [
       "git checkout -; git commit -am x",
+      "git checkout --detach; git commit -am x",
       "git checkout $branch; git commit -am x",
       "git branch feat/new; git checkout feat/new; git commit -am x",
       "git fetch origin feat/new; git checkout feat/new; git commit -am x",
@@ -268,6 +318,17 @@ describe("in a terminal that has its own folder", () => {
     const seat = { flavour: "posix" as const };
     expect(await verdict(TERMINAL, `cd ${tree.replace(" ", "\\ ")} && git commit -m x`, seat)).toBeNull();
     expect(await verdict(TERMINAL, "(git commit -m x)", seat)).toBe("commit-on-trunk");
+  });
+
+  it("judges a folder written out in full when nobody knows where the terminal is", async () => {
+    const seat = { cwd: repo, adrift: true };
+    for (const command of [`git -C "${repo}" commit -m x`, `cd "${repo}"; git commit -m x`, `cd "${root}"; cd repo; git commit -m x`]) {
+      expect(await verdict(TERMINAL, command, seat), command).toBe("commit-on-trunk");
+    }
+    for (const command of ["git commit -m x", "cd ../repo; git commit -m x", `git -C "${tree}" commit -m x`]) {
+      expect(await verdict(TERMINAL, command, seat), command).toBeNull();
+    }
+    expect(await verdict(TERMINAL, "git push origin main", seat)).toBe("push-to-trunk");
   });
 
   it("does not judge a commit on another machine by a folder on this one", async () => {

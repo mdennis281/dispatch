@@ -5,7 +5,7 @@
  * git directories, it reads git's files and starts no process: it runs before
  * every `git` command of every chat.
  */
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { repoSlug, type ShellMoves } from "@dispatch/shared";
@@ -28,13 +28,15 @@ export async function commandFolder(folder: string): Promise<CommandFolder | nul
   if (!(await stat(folder).catch(() => null))?.isDirectory()) return null;
   for (let dir = resolve(folder); ; dir = dirname(dir)) {
     const at = await checkoutAt(dir);
-    if (at) {
-      const head = await readFile(join(at.gitDir, "HEAD"), "utf8").catch(() => "");
-      const branch = /^ref:\s*refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim() ?? null;
-      return { ...at, folder, branch, linked: at.gitDir !== at.commonDir };
-    }
+    if (at) return { ...at, folder, branch: await branchIn(at.gitDir), linked: at.gitDir !== at.commonDir };
     if (dirname(dir) === dir) return null;
   }
+}
+
+/** The branch a checkout's git directory has checked out, or null when detached. */
+async function branchIn(gitDir: string): Promise<string | null> {
+  const head = await readFile(join(gitDir, "HEAD"), "utf8").catch(() => "");
+  return /^ref:\s*refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim() ?? null;
 }
 
 /** Whether two checkouts are of one repository. By real path: git writes that one into a worktree, whatever link led there. */
@@ -60,13 +62,28 @@ export async function originRepo({ commonDir }: Checkout): Promise<string | null
  * to, or a file to restore. Null is neither, as things are before the command runs.
  */
 export async function checkoutTarget({ commonDir, folder }: CommandFolder, name: string): Promise<"ref" | "file" | null> {
-  const refs = ["heads", "remotes/origin", "tags"].map((kind) => `refs/${kind}/${name}`);
+  if (await hasRef(commonDir, ["heads", "remotes/origin", "tags"].map((kind) => `refs/${kind}/${name}`))) return "ref";
+  return (await stat(resolve(folder, name)).catch(() => null)) ? "file" : null;
+}
+
+/** Whether the repository has any of `refs`, each in a file of its own or packed with the others. */
+async function hasRef(commonDir: string, refs: string[]): Promise<boolean> {
   for (const ref of refs) {
-    if ((await stat(join(commonDir, ref)).catch(() => null))?.isFile()) return "ref";
+    if ((await stat(join(commonDir, ref)).catch(() => null))?.isFile()) return true;
   }
   const packed = await readFile(join(commonDir, "packed-refs"), "utf8").catch(() => "");
-  if (packed.split("\n").some((line) => refs.includes(line.trim().split(" ")[1] ?? ""))) return "ref";
-  return (await stat(resolve(folder, name)).catch(() => null)) ? "file" : null;
+  return packed.split("\n").some((line) => refs.includes(line.trim().split(" ")[1] ?? ""));
+}
+
+/**
+ * Whether git would turn down a switch to `branch`: one to be made that is there
+ * already, or one another worktree has checked out. As things are before the command runs.
+ */
+export async function switchRefused({ gitDir, commonDir }: Checkout, branch: string, makes = false): Promise<boolean> {
+  if (makes && (await hasRef(commonDir, [`refs/heads/${branch}`]))) return true;
+  const linked = await readdir(join(commonDir, "worktrees")).catch(() => [] as string[]);
+  const others = [commonDir, ...linked.map((name) => join(commonDir, "worktrees", name))].filter((dir) => !samePath(dir, gitDir));
+  return (await Promise.all(others.map(branchIn))).includes(branch);
 }
 
 /** Follow `moves` from `base`, or null when they or the start are not known. */

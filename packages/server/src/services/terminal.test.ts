@@ -251,15 +251,20 @@ describe("TerminalService — persistence", () => {
     // The workflow guard judges a `git commit` by this before the command runs.
     const { svc } = makeService();
     const cwd = (name: string) => svc.whereIs({ chatId: "c1", name }).cwd;
+    const adrift = () => Boolean(svc.whereIs({ chatId: "c1", name: "work" }).adrift);
     expect(cwd("work")).toBeUndefined();
     await svc.run({ chatId: "c1", name: "work", command: "cd C:\\Windows", cwd: "C:\\start" });
     expect(cwd(" work ")).toBe("C:\\Windows");
     expect(cwd("another")).toBeUndefined();
     // It timed out, so nobody heard where it left the shell. The next command to finish says.
+    // Not null, which is another machine, where a full path means nothing here either.
     await svc.run({ chatId: "c1", name: "work", command: "cd C:\\Moved\nhang", timeoutMs: 5 });
-    expect(cwd("work")).toBeNull();
+    expect([cwd("work"), adrift()]).toEqual([undefined, true]);
     await svc.run({ chatId: "c1", name: "work", command: "printout x" });
-    expect(cwd("work")).toBe("C:\\Moved");
+    expect([cwd("work"), adrift()]).toEqual(["C:\\Moved", false]);
+    // Cancelled before anything was sent, so the shell has not gone anywhere.
+    await svc.run({ chatId: "c1", name: "work", command: "cd C:\\Nowhere", signal: AbortSignal.abort() });
+    expect([cwd("work"), adrift()]).toEqual(["C:\\Moved", false]);
     // Reopening the name starts over in the chat's folder.
     await svc.killChat("c1");
     expect(cwd("work")).toBeUndefined();
