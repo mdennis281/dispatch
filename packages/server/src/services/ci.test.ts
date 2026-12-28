@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Project } from "@dispatch/shared";
-import { CiService, CiNotFoundError, CiUnavailableError, LOG_CAP_BYTES } from "./ci.js";
-import { GhError } from "./gh-fault.js";
+import { CiService, CiNotFoundError, LOG_CAP_BYTES } from "./ci.js";
+import { GhError, NoGithubRemoteError } from "./gh-fault.js";
 import type { ExecResult, ExecaLike } from "./github.js";
 
 /* ---------------------------------------------------------------- harness */
@@ -90,14 +90,19 @@ describe("CiService repo resolution", () => {
     await expect(ci.runs(project)).rejects.toThrow(TypeError);
   });
 
-  it("reports a project with no GitHub remote as unavailable, and doesn't cache the failure", async () => {
+  // A `gh` that was signed out or timed out used to be reported as "no GitHub
+  // repository", and the page told people to add a remote they already had.
+  it.each([
+    ["a project with no GitHub remote", new NoGithubRemoteError()],
+    ["a gh that failed", new GhError("gh repo view did not answer in time")],
+  ])("hands on what it was told about %s, and doesn't cache it", async (_, failure) => {
     let fail = true;
     const { exec } = makeExec([[/actions\/runs\/100$/, json(rawRun())]]);
     const ci = service(exec, async () => {
-      if (fail) throw new GhError("no git remotes found");
+      if (fail) throw failure;
       return REPO;
     });
-    await expect(ci.summary(project)).rejects.toBeInstanceOf(CiUnavailableError);
+    await expect(ci.summary(project)).rejects.toBe(failure);
     fail = false;
     expect(await ci.summary(project)).toEqual({
       provider: "github-actions",

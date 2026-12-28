@@ -248,14 +248,15 @@ describe("ci", () => {
 
   it("answers a project with no repository", async () => {
     const said: string[] = [];
-    for (const answer of [refuses("no git remotes found"), "not a repo", HUNG, bug()]) {
+    for (const answer of [refuses("no git remotes found"), SIGNED_OUT, "not a repo", HUNG, bug()]) {
       gh = { "repo view": answer };
       said.push(await ask(["GET /api/projects/bare/ci"]));
     }
     expect(said.join("\n")).toMatchInlineSnapshot(`
       "409 GET /api/projects/bare/ci | This project has no GitHub remote
-      409 GET /api/projects/bare/ci | No GitHub repository for this project (invalid repo "not a repo" (expected owner/repo))
-      409 GET /api/projects/bare/ci | No GitHub repository for this project (gh repo view --json nameWithOwner -q .nameWithOwner did not answer in time)
+      502 GET /api/projects/bare/ci | gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 4): To get started with GitHub CLI, please run: gh auth login
+      400 GET /api/projects/bare/ci | invalid repo "not a repo" (expected owner/repo)
+      502 GET /api/projects/bare/ci | gh repo view --json nameWithOwner -q .nameWithOwner did not answer in time
       500 GET /api/projects/bare/ci | Something went wrong inside Dispatch. The server log has the details."
     `);
   });
