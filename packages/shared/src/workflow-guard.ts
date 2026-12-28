@@ -68,22 +68,50 @@ export function readGitCall(call: ShellCall): GitCall | null {
   return { sub: args[i] ?? "", args: args.slice(i + 1), moves };
 }
 
+/** Where a `git checkout` or `git switch` goes. */
+export interface BranchMove {
+  /** The branch, or null for somewhere the text does not name. */
+  to: string | null;
+  /** `git checkout x`: a branch, or a file to restore. Only the repository can say which. */
+  maybeFile?: boolean;
+}
+
+/** `-`, a commit, `HEAD~2`, `origin/x`: checked out, but not as a branch of that name. */
+const NOT_A_BRANCH = /^-$|^[0-9a-f]{7,40}$|^HEAD$|[~^]|@\{|^origin\//;
+
 /**
- * The branch a `git checkout` / `git switch` leaves checked out: its name, null
- * when it moves somewhere this cannot name, or undefined when it does not move.
+ * Where a git call leaves the checkout, or null when it stays on its branch.
  *
  * Without it `git checkout main && git merge feat/x`, the usual way to merge by
  * hand, was judged by the branch checked out before the command began.
  */
-export function branchAfter({ sub, args }: GitCall, trunk: string): string | null | undefined {
-  if (sub !== "checkout" && sub !== "switch") return undefined;
+export function branchMove({ sub, args }: GitCall, trunk: string): BranchMove | null {
+  if (sub !== "checkout" && sub !== "switch") return null;
   const made = args.findIndex((a) => /^(?:-[bBcC]|--create|--force-create|--orphan)$/.test(a));
-  if (made >= 0) return args[made + 1] ?? null;
+  if (made >= 0) return { to: args[made + 1] ?? null };
   // `git checkout main -- file` and `git checkout main file` restore files.
-  const names = args.filter((a) => !a.startsWith("-") || a === "-");
-  if (args.includes("--") || names.length !== 1) return undefined;
-  // `git checkout x` takes a branch or a file; only the trunk's name is plain enough to act on.
-  return sub === "switch" || names[0] === trunk ? (names[0] ?? null) : null;
+  const [name, ...more] = args.filter((a) => !a.startsWith("-") || a === "-");
+  if (name === undefined || more.length || args.includes("--")) return null;
+  if (NOT_A_BRANCH.test(name) || args.includes("--detach")) return { to: null };
+  return { to: name, maybeFile: sub === "checkout" && name !== trunk };
+}
+
+/** The last two parts of a remote URL or a `[HOST/]OWNER/REPO`, lowercased: GitHub ignores case. */
+export function repoSlug(remote: string): string {
+  return remote.replace(/\.git$/i, "").split(/[/:]/).filter(Boolean).slice(-2).join("/").toLowerCase();
+}
+
+/** The repository a `gh pr` call names itself, or null when it leaves that to the folder it runs in. */
+export function ghRepoNamed(args: string[]): string | null {
+  const at = args.findIndex((a) => /^(?:-R|--repo)/.test(a));
+  const named =
+    at >= 0
+      ? (/^(?:-R|--repo)=?(.+)$/.exec(args[at] ?? "")?.[1] ?? args[at + 1])
+      : // `gh pr merge` also takes the PR's address.
+        args[1] === "merge"
+        ? args.map((a) => /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d/.exec(a)?.[1]).find(Boolean)
+        : undefined;
+  return named ? repoSlug(named) : null;
 }
 
 /** `git push` flags that take the next word, which is then neither remote nor branch. */

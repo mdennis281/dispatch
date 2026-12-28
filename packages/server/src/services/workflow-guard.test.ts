@@ -45,6 +45,11 @@ beforeAll(async () => {
   await makeRepo(repo);
   await makeRepo(other);
   await git(repo, "worktree", "add", "-b", "feat/x", tree, "main");
+  await git(repo, "remote", "add", "origin", "https://token@github.com/Acme/App.git");
+  await git(repo, "branch", "feat/loose");
+  await git(repo, "branch", "feat/packed");
+  await git(repo, "pack-refs", "--all");
+  await git(repo, "branch", "-f", "feat/loose", "main");
 }, 30_000);
 
 afterAll(() => removeTemp(root).catch(() => {}));
@@ -216,6 +221,23 @@ describe("in the folder the command moves to", () => {
     expect(await verdict("Bash", "git switch main && git commit -m x", seat)).toBe("commit-on-trunk");
     expect(await verdict("Bash", "git checkout main -- a.txt && git commit -m x", seat)).toBeNull();
   });
+
+  it.each(TOOLS)("%s: does not take restoring a file for leaving main", async (tool) => {
+    for (const command of [
+      "git checkout a.txt; git commit -am x",
+      "git checkout .; git commit -am x",
+      "git checkout gone.txt; git commit -am x", // deleted, which is why it is being restored
+      "git checkout -- a.txt; git commit -am x",
+    ]) {
+      expect(await verdict(tool, command), command).toBe("commit-on-trunk");
+    }
+    for (const branch of ["feat/loose", "feat/packed"]) {
+      expect(await verdict(tool, `git checkout ${branch}; git commit -am x`), branch).toBeNull();
+    }
+    // Leaves main for somewhere the text does not name: a guess, so today's answer.
+    const back = await verdict(tool, "git checkout -; git commit -am x");
+    expect(back).toBe(tool === "Bash" ? "commit-on-trunk" : null);
+  });
 });
 
 describe("in a terminal that has its own folder", () => {
@@ -291,10 +313,22 @@ describe("in a different repository", () => {
     expect(await verdict("Bash", `git -C "${other}" commit -m x`, { cwd: tree })).toBeNull();
   });
 
-  it("leaves a PR named in another repository to the tools that could always open one", async () => {
-    const command = "gh pr create -R upstream/project --fill";
-    expect(await verdict("Bash", command)).toBe("pr-create-by-hand");
-    expect(await verdict(TERMINAL, command)).toBeNull();
+  it("leaves a PR in another repository alone, and only there", async () => {
+    for (const [command, kind] of [
+      ["gh pr create --fill -R", "pr-create-by-hand"],
+      ["gh pr merge 4 --squash --repo", "manual-merge"],
+    ] as const) {
+      for (const theirs of ["upstream/project", "github.com/acme/app-two"]) {
+        expect(await verdict("Bash", `${command} ${theirs}`), theirs).toBe(kind);
+        expect(await verdict(TERMINAL, `${command} ${theirs}`), theirs).toBeNull();
+      }
+      for (const ours of ["acme/app", "Acme/App", "github.com/acme/app"]) {
+        for (const tool of TOOLS) expect(await verdict(tool, `${command} ${ours}`), `${tool} ${ours}`).toBe(kind);
+      }
+    }
+    expect(await verdict(TERMINAL, "gh pr merge 4 --repo=acme/app")).toBe("manual-merge");
+    expect(await verdict(TERMINAL, "gh pr merge https://github.com/acme/app/pull/4")).toBe("manual-merge");
+    expect(await verdict(TERMINAL, "gh pr merge https://github.com/upstream/project/pull/4")).toBeNull();
   });
 });
 

@@ -1,54 +1,66 @@
 /**
  * Where on disk a command runs: the folder its text moves to, and the repository
  * and branch found there. The reading of the text is `readShellCalls` (shared);
- * this is the half that needs a disk.
+ * this is the half that needs a disk. Like `checkout-files.ts`, which finds the
+ * git directories, it reads git's files and starts no process: it runs before
+ * every `git` command of every chat.
  */
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
-import type { ShellMoves } from "@dispatch/shared";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { repoSlug, type ShellMoves } from "@dispatch/shared";
+import { checkoutAt, remotesOf, type Checkout } from "./checkout-files.js";
 import { samePath } from "./path-key.js";
-import { findGitDir } from "./workflow.js";
 
-/** What is checked out in one folder. */
-export interface Checkout {
+/** What is checked out where a command runs. */
+export interface CommandFolder extends Checkout {
   folder: string;
   /** Null when detached. */
   branch: string | null;
   /** True in a linked worktree. */
   linked: boolean;
-  /** Its own git dir: one per checkout. */
-  gitDir: string;
-  /** The git dir every worktree of this repository shares: one per repository. */
-  commonDir: string;
 }
 
-/** The checkout `folder` is in, or null when it does not exist or is in no repository. Never throws. */
-export async function checkoutAt(folder: string): Promise<Checkout | null> {
-  try {
-    // `findGitDir` walks up, so a mistyped worktree path under the primary
-    // checkout would otherwise be judged as the primary checkout.
-    if (!(await stat(folder)).isDirectory()) return null;
-    const info = await findGitDir(folder);
-    if (!info) return null;
-    const head = await readFile(join(info.gitDir, "HEAD"), "utf8").catch(() => "");
-    // Only a linked worktree has this file. A submodule's `.git` is a file as well, but it is its own repository.
-    const common = await readFile(join(info.gitDir, "commondir"), "utf8").catch(() => "");
-    return {
-      folder,
-      branch: /^ref:\s*refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim() ?? null,
-      linked: info.linked,
-      gitDir: info.gitDir,
-      commonDir: common.trim() ? resolve(info.gitDir, common.trim()) : info.gitDir,
-    };
-  } catch {
-    return null;
+/** What `folder`, or the checkout it is inside, has checked out. Null when it does not exist or is in no repository. */
+export async function commandFolder(folder: string): Promise<CommandFolder | null> {
+  // Asked first because the search goes up: a mistyped worktree path under the
+  // primary checkout would otherwise be judged as the primary checkout.
+  if (!(await stat(folder).catch(() => null))?.isDirectory()) return null;
+  for (let dir = resolve(folder); ; dir = dirname(dir)) {
+    const at = await checkoutAt(dir);
+    if (at) {
+      const head = await readFile(join(at.gitDir, "HEAD"), "utf8").catch(() => "");
+      const branch = /^ref:\s*refs\/heads\/(.+)$/m.exec(head)?.[1]?.trim() ?? null;
+      return { ...at, folder, branch, linked: at.gitDir !== at.commonDir };
+    }
+    if (dirname(dir) === dir) return null;
   }
 }
 
 /** Whether two checkouts are of one repository. */
 export function sameRepository(a: Checkout, b: Checkout): boolean {
   return samePath(a.commonDir, b.commonDir);
+}
+
+/** The `owner/repo` of a repository's `origin`, lowercased, or null when it has none that can be read. */
+export async function originRepo({ commonDir }: Checkout): Promise<string | null> {
+  const config = (await remotesOf(commonDir))?.text ?? "";
+  const origin = config.split(/^(?=\s*\[)/m).find((section) => /^\s*\[remote "origin"\]/i.test(section));
+  const url = /^\s*url\s*=\s*(\S+)/im.exec(origin ?? "")?.[1];
+  return url ? repoSlug(url) : null;
+}
+
+/**
+ * Whether `name` is a branch (here or on origin) or a tag: what `git checkout name`
+ * switches to. Anything else it is given is a file to restore.
+ */
+export async function isRef({ commonDir }: Checkout, name: string): Promise<boolean> {
+  const refs = ["heads", "remotes/origin", "tags"].map((kind) => `refs/${kind}/${name}`);
+  for (const ref of refs) {
+    if ((await stat(join(commonDir, ref)).catch(() => null))?.isFile()) return true;
+  }
+  const packed = await readFile(join(commonDir, "packed-refs"), "utf8").catch(() => "");
+  return packed.split("\n").some((line) => refs.includes(line.trim().split(" ")[1] ?? ""));
 }
 
 /** Follow `moves` from `base`, or null when they or the start are not known. */

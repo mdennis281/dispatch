@@ -355,28 +355,23 @@ export class TerminalService {
     };
   }
 
-  /** Whether a shell opened for `ident` has to ask first which machine it belongs on. */
-  private mayRunElsewhere(ident: { chatId: string; projectId?: string; location?: string }): boolean {
-    const backends = this.backends;
-    if (!backends) return false;
-    if (ident.location) return ident.location !== LOCAL_TERMINAL_BACKEND;
-    return backends.wantsResolve?.({ chatId: ident.chatId, projectId: ident.projectId }) ?? backends.size > 0;
-  }
-
   /**
    * Where the next command in a chat's terminal `name` would start, and the shell that would read
    * it: what the workflow guard judges a command by before it runs. `cwd` is undefined for a shell
    * that is not open, which starts in the chat's folder, and null when it is on another machine or
-   * may be: its folders are not this one's.
+   * will be: its folders are not this one's.
    */
   whereIs(ident: { chatId: string; projectId?: string; name: string; location?: string }): { cwd?: string | null; flavour: ShellFlavour } {
-    const term = this.terminals.get(terminalKey(ident.chatId, ident.name.trim() || "main"));
-    if (term?.status === "live") {
-      // One still connecting has not found out yet which machine it is on.
-      const away = term.backend !== undefined || term.proc instanceof ConnectingShell;
-      return { cwd: away ? null : term.cwd, flavour: term.flavour };
+    const known = this.terminals.get(terminalKey(ident.chatId, ident.name.trim() || "main"));
+    const term = known?.status === "live" ? known : undefined;
+    let away = term?.backend !== undefined;
+    if (!term || term.proc instanceof ConnectingShell) {
+      // No shell yet, so where one was asked for, else where this chat's belong. Not whether any
+      // backend exists: with one plugin on, that left every new local terminal unjudged.
+      const asked = term?.placement ?? ident.location;
+      away = asked ? asked !== LOCAL_TERMINAL_BACKEND : (this.backends?.belongsElsewhere?.(ident) ?? false);
     }
-    return { cwd: this.mayRunElsewhere(ident) ? null : undefined, flavour: this.flavour };
+    return { cwd: away ? null : term?.cwd, flavour: term ? term.flavour : this.flavour };
   }
 
   /** A local shell, with the chat's env overlay when there is one. */
@@ -401,8 +396,14 @@ export class TerminalService {
     // An explicit `location` decides on its own: `local` is a plain local shell
     // even in a chat pinned elsewhere, and anything else must be resolved even
     // when the chat itself has no pin the sync cache would know about.
+    const backends = this.backends;
     const location = ident.location || undefined;
-    const connecting = this.mayRunElsewhere(ident) ? new ConnectingShell() : undefined;
+    const resolveFirst = !backends
+      ? false
+      : location
+        ? location !== LOCAL_TERMINAL_BACKEND
+        : (backends.wantsResolve?.({ chatId: ident.chatId, projectId: ident.projectId }) ?? backends.size > 0);
+    const connecting = resolveFirst ? new ConnectingShell() : undefined;
     let proc: ShellProcess;
     let failed: { err: unknown } | undefined;
     try {

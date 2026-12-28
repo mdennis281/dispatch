@@ -10,9 +10,10 @@
  * where it cannot tell it does what it did before rather than refuse something new.
  */
 import {
-  branchAfter,
+  branchMove,
   classifyWorkflowViolation,
   exemptionCovers,
+  ghRepoNamed,
   readGitCall,
   readShellCalls,
   type HarnessToolGuard,
@@ -22,7 +23,10 @@ import {
   type WorkflowExemption,
   type WorkflowViolation,
 } from "@dispatch/shared";
-import { checkoutAt, folderAfter, sameRepository, type Checkout } from "./command-folder.js";
+import type { Checkout } from "./checkout-files.js";
+import {
+  commandFolder, folderAfter, isRef, originRepo, sameRepository, type CommandFolder,
+} from "./command-folder.js";
 import { COMMAND_TOOLS, TERMINAL_TOOL } from "./shell-guard.js";
 
 /** Live guard context for one session, re-read at each tool call. */
@@ -155,7 +159,7 @@ interface Site {
   linked: boolean;
   /** For the refusal to name. Null when the command names a folder that could not be read. */
   folder?: string | null;
-  gitDir?: string;
+  checkout?: Checkout;
 }
 
 /** A command whose folder is not known, so that only what it says itself can be judged. */
@@ -174,22 +178,28 @@ async function findViolations(command: string, sites: CallSites): Promise<Workfl
   for (const call of readShellCalls(command, sites.dialect)) {
     const git = readGitCall(call);
     if (git ? !JUDGED.has(git.sub) : call.exe !== "gh") continue;
-    // A PR in the repository `-R` names, which `create_pr` could not open if it is not this one.
-    if (!git && !bash && call.args.some((a) => /^(?:-R|--repo)/.test(a))) continue;
+    // A PR in another repository is not this project's to guard, and agents do open and
+    // land them from the terminal. One that names THIS repository is judged like any other.
+    const named = git ? null : ghRepoNamed(call.args);
+    if (named && !bash && named !== (await sites.origin())) continue;
 
     // Catching up with origin puts nothing on the trunk that is not there already, and
     // is how agents refresh the primary checkout from a terminal. Bash refused it before.
     if (!bash && git?.sub === "merge" && git.args.filter((a) => !a.startsWith("-")).join(" ") === `origin/${ctx.trunk}`) continue;
 
-    const site = await sites.at((git ?? call).moves);
+    const site = named ? NOWHERE : await sites.at((git ?? call).moves);
     if (!site) continue;
 
-    const to = git ? branchAfter(git, ctx.trunk) : undefined;
-    if (to !== undefined) {
-      if (site.gitDir) switched.set(site.gitDir, to);
+    const { checkout } = site;
+    const move = git && branchMove(git, ctx.trunk);
+    if (move) {
+      // `git checkout notes.md` restores a file. Taken for a move, it switched the
+      // guard off for the commit after it.
+      const stays = move.maybeFile && checkout && !(await isRef(checkout, move.to ?? ""));
+      if (checkout && !stays) switched.set(checkout.gitDir, move.to);
       continue;
     }
-    const now = site.gitDir ? switched.get(site.gitDir) : undefined;
+    const now = checkout && switched.get(checkout.gitDir);
     const violation = classifyWorkflowViolation(call, {
       defaultBranch: ctx.trunk,
       currentBranch: now === undefined ? site.branch : (now ?? (bash ? site.branch : null)),
@@ -223,7 +233,7 @@ class CallSites {
   readonly dialect: ShellDialect;
   /** Where the shell starts. Undefined when nothing says; null when it is on another machine. */
   private readonly start: string | null | undefined;
-  private readonly seen = new Map<string, Promise<Checkout | null>>();
+  private readonly seen = new Map<string, Promise<CommandFolder | null>>();
 
   constructor(
     toolName: string,
@@ -250,7 +260,7 @@ class CallSites {
       return this.bash ? { ...(await this.chat()), folder: null } : NOWHERE;
     }
 
-    const home = await this.look(this.ctx.folder ?? this.cwd ?? here.folder);
+    const home = await this.home();
     if (home && !sameRepository(here, home)) {
       // Another repository's `main` is not this project's trunk, and may be where
       // that one is meant to be committed. Bash refused it by accident, from the
@@ -258,7 +268,18 @@ class CallSites {
       if (!this.bash) return null;
       if (here.branch === this.ctx.trunk) return { ...(await this.chat()), folder: undefined };
     }
-    return here;
+    return siteOf(here);
+  }
+
+  /** The project's repository on GitHub, as `owner/repo`, or null when that cannot be read. */
+  async origin(): Promise<string | null> {
+    const home = await this.home();
+    return home && originRepo(home);
+  }
+
+  private async home(): Promise<CommandFolder | null> {
+    const folder = this.ctx.folder ?? this.cwd;
+    return folder === undefined ? null : this.look(folder);
   }
 
   /**
@@ -267,14 +288,17 @@ class CallSites {
    * (which reads as safe).
    */
   private async chat(): Promise<Site> {
-    return (
-      (this.cwd ? await this.look(this.cwd) : null) ?? { branch: this.ctx.branch ?? null, linked: this.ctx.inWorktree }
-    );
+    const own = this.cwd ? await this.look(this.cwd) : null;
+    return own ? siteOf(own) : { branch: this.ctx.branch ?? null, linked: this.ctx.inWorktree };
   }
 
-  private look(folder: string): Promise<Checkout | null> {
-    const known = this.seen.get(folder) ?? checkoutAt(folder);
+  private look(folder: string): Promise<CommandFolder | null> {
+    const known = this.seen.get(folder) ?? commandFolder(folder);
     this.seen.set(folder, known);
     return known;
   }
+}
+
+function siteOf(at: CommandFolder): Site {
+  return { branch: at.branch, linked: at.linked, folder: at.folder, checkout: at };
 }

@@ -1055,9 +1055,12 @@ describe("per-terminal location (the agent's choice)", () => {
     h.chats.set("c1", {});
     const at = (name: string, location?: string) => h.svc.whereIs({ chatId: "c1", name, location }).cwd;
     expect(at("build", "box")).toBeNull();
-    // Nobody has asked yet where this chat's shells belong, so it may be there.
+    // A backend that exists is not a backend this chat uses: an unpinned chat's shell opens here.
+    expect(at("build")).toBeUndefined();
+    h.registry.notePin("c1", "box");
     expect(at("build")).toBeNull();
     expect(at("build", "local")).toBeUndefined();
+    h.registry.notePin("c1", undefined);
     const opening = h.svc.run({ chatId: "c1", name: "build", command: "say a", cwd: "/w", location: "box" });
     expect(at("build")).toBeNull(); // still connecting
     await opening;

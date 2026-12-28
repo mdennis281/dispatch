@@ -60,6 +60,8 @@ export interface TerminalBackendSource {
    * leave it out, in which case `size > 0` decides.
    */
   wantsResolve?(ident: { chatId: string; projectId?: string }): boolean;
+  /** Whether the chat or its project names another machine, so far as is known without waiting. */
+  belongsElsewhere?(ident: { chatId: string; projectId?: string }): boolean;
   /** `location` is the agent's per-terminal pick; absent ⇒ the chat → project → local rule. */
   resolve(ident: { chatId: string; projectId?: string }, location?: string): Promise<TerminalBackendResolution>;
 }
