@@ -18,6 +18,8 @@ export const WorkflowRunSchema = z.object({
   id: z.number().int(),
   name: z.string(),
   workflowName: z.string().optional(),
+  /** The {@link WorkflowDefSchema} it belongs to. Names repeat within a repo; this does not. */
+  workflowId: z.number().int().optional(),
   status: z.enum([
     "queued",
     "in_progress",

@@ -854,8 +854,7 @@ describe("ACT methods — argv + bus events", () => {
       { databaseId: 102, name: "CI", status: "completed", conclusion: "cancelled", headBranch: "feat/thing" },
     ]);
     const gh = new GitHubService({ bus, exec });
-    const n = await gh.rerunFailedChecks(REPO, 42);
-    expect(n).toBe(2);
+    expect(await gh.rerunFailedChecks(REPO, 42)).toEqual([100, 102]);
     const reruns = calls.filter((c) => c.args[0] === "run" && c.args[1] === "rerun");
     expect(reruns.map((c) => c.args)).toEqual([
       ["run", "rerun", "100", "--repo", REPO, "--failed"],
@@ -902,17 +901,15 @@ describe("Actions — workflows + runs", () => {
     expect(runs[0]).toMatchObject({ id: 900, status: "in_progress", conclusion: null, url: "u" });
   });
 
-  it("getRun views one run and emits workflow-update", async () => {
+  it("getRun views one run", async () => {
     const { exec, calls, json } = makeExec();
-    json({ databaseId: 900, name: "CI", status: "completed", conclusion: "success", url: "u" });
-    const events = collect(bus);
+    json({ databaseId: 900, name: "CI", workflowDatabaseId: 5, status: "completed", conclusion: "success", url: "u" });
     const gh = new GitHubService({ bus, exec });
-    const run = await gh.getRun(REPO, 900, { chatId: "c4", projectId: "p4" });
+    const run = await gh.getRun(REPO, 900);
     expect(calls[0].args).toEqual([
       "run", "view", "900", "--repo", REPO, "--json", RUN_JSON_FIELDS_EXPECTED,
     ]);
-    expect(run).toMatchObject({ id: 900, status: "completed", conclusion: "success" });
-    expect(events.find((e) => e.type === "workflow-update")).toMatchObject({ chatId: "c4", projectId: "p4", run: { id: 900 } });
+    expect(run).toMatchObject({ id: 900, workflowId: 5, status: "completed", conclusion: "success" });
   });
 });
 
@@ -1597,7 +1594,7 @@ describe("pollPrState — the one poll body", () => {
 });
 
 const RUN_JSON_FIELDS_EXPECTED =
-  "databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt";
+  "databaseId,name,workflowName,workflowDatabaseId,status,conclusion,event,headBranch,url,createdAt,updatedAt";
 const PR_LIST_JSON_FIELDS_EXPECTED =
   "number,title,headRefName,state,isDraft,statusCheckRollup,reviewDecision,comments,updatedAt,url,labels";
 const PR_DETAIL_JSON_FIELDS_EXPECTED =

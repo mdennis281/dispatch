@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { captureLogs } from "../../log.js";
+import { captureLogs, FLOOD_MAX, resetLoggingForTest } from "../../log.js";
 import { createLifecycle, type LifecycleDeps } from "./lifecycle.js";
 
 /** What a call answers, where `undefined` will not do. */
@@ -38,6 +38,8 @@ const settled = () => new Promise((r) => setTimeout(r, 10));
 
 let logs: ReturnType<typeof captureLogs>;
 beforeEach(() => {
+  // The count behind FLOOD_MAX outlives a test, and the first one here uses it up.
+  resetLoggingForTest();
   logs = captureLogs({ level: "warn" });
 });
 afterEach(() => logs.restore());
@@ -62,7 +64,8 @@ describe("dispose()", () => {
     const expected = all.filter((c) => c !== "restartResume.capture");
     expect(await disposing(() => true)).toEqual(expected);
     // Nothing above this sees it: app.ts swallows what `dispose()` rejects with.
-    expect(logs.records).toHaveLength(expected.length);
+    // One message for every step, so the logger stops at its cap for any one message.
+    expect(logs.records).toHaveLength(Math.min(expected.length, FLOOD_MAX));
   });
 
   it("still stops the sub-apps and the sessions when an early sync stop throws", async () => {

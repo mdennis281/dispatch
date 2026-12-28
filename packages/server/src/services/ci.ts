@@ -314,6 +314,12 @@ export class CiService {
     return mapRun(await this.api<RawRun>(`repos/${repo}/actions/runs/${id(runId, "run")}`));
   }
 
+  /** The run a job belongs to. */
+  async runOfJob(project: Project, jobId: number): Promise<number> {
+    const repo = await this.repo(project);
+    return (await this.api<{ run_id: number }>(`repos/${repo}/actions/jobs/${id(jobId, "job")}`)).run_id;
+  }
+
   /** The jobs of the run's LATEST attempt, with their steps. */
   async jobs(project: Project, runId: number): Promise<CiJob[]> {
     const repo = await this.repo(project);

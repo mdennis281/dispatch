@@ -353,6 +353,12 @@ describe("CiService acts", () => {
     ]);
   });
 
+  it("says which run a job belongs to", async () => {
+    const { exec, calls } = makeExec([[/jobs\/9$/, json({ id: 9, run_id: 100 })]]);
+    expect(await service(exec).runOfJob(project, 9)).toBe(100);
+    expect(calls[0]).toEqual(["api", `repos/${REPO}/actions/jobs/9`]);
+  });
+
   it("surfaces the API's own message, and 404s as not-found", async () => {
     const { exec } = makeExec([
       [

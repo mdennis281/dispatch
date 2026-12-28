@@ -305,7 +305,7 @@ describe("github", () => {
       502 GET /api/github/workflows?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state failed (exit 1): HTTP 502: Bad gateway
       502 GET /api/github/workflows/status?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state failed (exit 1): HTTP 502: Bad gateway
       200 GET /api/github/workflows/inputs?projectId=p1&workflow=ci.yml | ok
-      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 failed (exit 1): HTTP …
+      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,workflowDatabaseId,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 fai…
       -- "<html>"
       502 GET /api/github/prs?projectId=p1 | gh pr list: invalid JSON (SyntaxError: Unexpected token '<', "<html>" is not valid JSON)
       502 GET /api/github/project-prs?projectId=p1 | gh pr list: invalid JSON (SyntaxError: Unexpected token '<', "<html>" is not valid JSON)
@@ -323,7 +323,7 @@ describe("github", () => {
       502 GET /api/github/workflows?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state did not answer in time
       502 GET /api/github/workflows/status?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state did not answer in time
       200 GET /api/github/workflows/inputs?projectId=p1&workflow=ci.yml | ok
-      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 did not answer in time
+      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,workflowDatabaseId,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 did…
       -- {"stderr":"","code":"ENOENT"}
       502 GET /api/github/prs?projectId=p1 | gh pr list --repo acme/widgets --state open --json number,url,title,state,headRefName,baseRefName,isDraft,author,body,mergeable,mergeStateStatus,labels,addition…
       502 GET /api/github/project-prs?projectId=p1 | gh pr list --repo acme/widgets --state open --json number,title,headRefName,state,isDraft,statusCheckRollup,reviewDecision,comments,updatedAt,url,labels --limit…
@@ -332,7 +332,7 @@ describe("github", () => {
       502 GET /api/github/workflows?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state could not be started
       502 GET /api/github/workflows/status?projectId=p1 | gh workflow list --repo acme/widgets --json id,name,path,state could not be started
       200 GET /api/github/workflows/inputs?projectId=p1&workflow=ci.yml | ok
-      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 could not be started
+      502 GET /api/github/runs?projectId=p1 | gh run list --repo acme/widgets --json databaseId,name,workflowName,workflowDatabaseId,status,conclusion,event,headBranch,url,createdAt,updatedAt --limit 20 cou…
       -- Cannot read properties of undefined (reading 'secret')
       500 GET /api/github/prs?projectId=p1 | Something went wrong inside Dispatch. The server log has the details.
       500 GET /api/github/project-prs?projectId=p1 | Something went wrong inside Dispatch. The server log has the details.

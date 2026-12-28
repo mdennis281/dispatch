@@ -16,7 +16,7 @@ export const PrUpdateEventSchema = z.object({
   pr: PRInfoSchema,
 });
 
-/** A GitHub Actions run's state changed. */
+/** A GitHub Actions run started, moved or finished. Sent by the server's WorkflowRunWatcher. */
 export const WorkflowUpdateEventSchema = z.object({
   type: z.literal("workflow-update"),
   chatId: z.string().optional(),

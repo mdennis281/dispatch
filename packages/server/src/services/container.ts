@@ -80,6 +80,7 @@ import type { PauseService } from "./pause.js";
 import type { TrunkSyncService } from "./trunk-sync.js";
 import { brokerPrCatalog, recordWatchedPoll, reviewerFor } from "./pr-review-hooks.js";
 import type { PrReviewWatcher } from "./pr-review-watcher.js";
+import type { WorkflowRunWatcher } from "./workflow-run-watcher.js";
 import type { PrRegistry } from "./pr-registry.js";
 import type { LaunchTask } from "./unattended-chats.js";
 import { attachToBroker } from "./wiring/broker.js";
@@ -334,6 +335,8 @@ export interface Services extends ServiceBase {
   trunkSync: TrunkSyncService;
   /** Raises `review` attention (and wakes the owning chat) on PR activity. */
   prReviewWatcher: PrReviewWatcher;
+  /** Sends `workflow-update` while a repo has GitHub Actions runs going. */
+  workflowRunWatcher: WorkflowRunWatcher;
   /** Polls enrolled projects' trackers and starts a chat per batch of new issues. */
   issueWatcher: IssueWatcher;
   /** Fires each project's `.dispatch/schedules/` as a fresh chat on its cron. */
@@ -504,7 +507,7 @@ export function createServices(
     store, bus, harnesses, logins, broker, chatProcesses, overrides,
     ensureSession: openSession,
   });
-  const { prReviewWatcher, prFlowCollector } = wirePullRequests({
+  const { prReviewWatcher, prFlowCollector, workflowRunWatcher } = wirePullRequests({
     store, bus, github, prRegistry, broker, overrides, launchTask, prFlow,
     ensureSession: openSession,
   });
@@ -561,7 +564,7 @@ export function createServices(
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
     limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, prRegistry, mcpPlacement,
     refreshKnownChats, procTableReader, tokenBackfill, pluginCleanups, pluginShared,
-    terminalExitNotices, prFlowCollector,
+    terminalExitNotices, prFlowCollector, workflowRunWatcher,
   });
 
   const services: Services = {
@@ -636,6 +639,7 @@ export function createServices(
     limitSampler,
     trunkSync,
     prReviewWatcher,
+    workflowRunWatcher,
     issueWatcher,
     scheduleRunner,
     prRegistry,
