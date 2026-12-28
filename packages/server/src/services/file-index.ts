@@ -30,7 +30,8 @@ const realExec: ExecFn = async (file, args, opts) => {
       stripFinalNewline: false,
       windowsHide: true,
     });
-    return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", exitCode: r.exitCode ?? 0 };
+    // No code means it never answered (timed out, could not start), which is not a 0.
+    return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", exitCode: r.exitCode ?? (r.failed ? 1 : 0) };
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; message?: string };
     return { stdout: e.stdout ?? "", stderr: e.stderr ?? e.message ?? "", exitCode: 1 };

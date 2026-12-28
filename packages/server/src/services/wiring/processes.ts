@@ -5,6 +5,7 @@
 import { logger } from "../../log.js";
 import { ChatProcessService } from "../chat-processes.js";
 import type { ServiceOverrides, Services } from "../container.js";
+import { execHostPid } from "../exec-host.js";
 import { reapIdleShells } from "../idle-shell-reaper.js";
 import { createProcTableReader, type ProcTableReader } from "../proc-table-reader.js";
 import { ProcessTracker } from "../process-tracker.js";
@@ -74,7 +75,7 @@ export function wireProcesses(
     overrides.resources ??
     new ResourceService({
       tracker: processTracker,
-      infraPids: () => [procTableReader.workerPid()],
+      infraPids: () => [procTableReader.workerPid(), execHostPid()],
     });
   return { procTableReader, refreshKnownChats, processTracker, chatProcesses, resources };
 }

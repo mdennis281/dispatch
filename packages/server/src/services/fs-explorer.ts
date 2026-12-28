@@ -407,7 +407,7 @@ const realExec: ExecFn = async (file, args, opts) => {
       windowsHide: true,
       timeout: 10_000,
     });
-    return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", exitCode: r.exitCode ?? 0 };
+    return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", exitCode: r.exitCode ?? (r.failed ? 1 : 0) };
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; message?: string };
     return { stdout: e.stdout ?? "", stderr: e.stderr ?? e.message ?? "", exitCode: 1 };
