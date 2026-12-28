@@ -7,7 +7,8 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { StateDb } from "../store/db.js";
 import { markMigration } from "../store/db.testkit.js";
-import { matchTotpStep, normalizeUserAgent } from "../services/auth.js";
+import { matchTotpStep } from "../services/auth.js";
+import { normalizeUserAgent } from "../services/browser-binding.js";
 import { captureLogs } from "../log.js";
 import { removeTemp } from "../temp.testkit.js";
 
