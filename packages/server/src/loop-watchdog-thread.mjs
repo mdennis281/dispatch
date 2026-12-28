@@ -14,7 +14,8 @@ import { performance } from "node:perf_hooks";
 import { workerData } from "node:worker_threads";
 
 const { beats, everyMs, lateMs, againMs, maxSamples, port } = workerData;
-const beat = new Float64Array(beats);
+/** [0] the main thread's last beat. [1] this thread's last look. [2] its longest gap since that beat. */
+const shared = new Float64Array(beats);
 
 // `prepareStackTrace` is put aside because tsx's reads source maps, on the thread
 // that is already late.
@@ -37,18 +38,15 @@ let watched = 0;
 let samples = 0;
 let nextAt = 0;
 let asking = false;
-/** How long this thread itself went without a turn. A sleeping laptop stops both. */
-let lastLook = now();
-let ownGap = 0;
+shared[1] = now();
 
 function ask(since) {
   asking = true;
-  const askedAt = now();
   const session = new Session();
   const answered = (stack) => {
     asking = false;
     session.disconnect();
-    port.postMessage({ since, askedAt, answeredAt: now(), ownGapMs: ownGap, stack });
+    port.postMessage({ since, stack });
   };
   try {
     session.connectToMainThread();
@@ -61,15 +59,17 @@ function ask(since) {
 
 function look() {
   const at = now();
-  const since = beat[0];
+  const since = shared[0];
   if (since !== watched) {
     watched = since;
     samples = 0;
     nextAt = since + everyMs + lateMs;
-    ownGap = 0;
+    shared[2] = 0;
   }
-  ownGap = Math.max(ownGap, at - lastLook - everyMs);
-  lastLook = at;
+  // Read by the main thread, and not sent to it: after a machine has slept, the main
+  // thread may be back first, and then this one never learns there was a stall.
+  shared[2] = Math.max(shared[2], at - shared[1] - everyMs);
+  shared[1] = at;
   if (since > 0 && at >= nextAt && samples < maxSamples && !asking) {
     samples += 1;
     nextAt = at + againMs;

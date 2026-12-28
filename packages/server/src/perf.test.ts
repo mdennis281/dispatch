@@ -43,7 +43,7 @@ describe("perf monitor", () => {
     const dir = await mkdtemp(join(tmpdir(), "cm-perf-"));
     try {
       startPerfMonitor({ dataDir: dir });
-      rollPerfWindowForTest();
+      await rollPerfWindowForTest();
       await flushPerfLog();
       await expect(readFile(join(dir, PERF_LOG_NAME), "utf8")).rejects.toThrow();
     } finally {

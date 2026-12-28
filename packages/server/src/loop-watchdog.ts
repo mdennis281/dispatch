@@ -24,7 +24,7 @@
  * COST. Healthy, one timer and one store every 250 ms, and as much on the other
  * thread. Nothing is asked of the main thread unless it is already 400 ms late.
  */
-import { performance, PerformanceObserver } from "node:perf_hooks";
+import { performance, PerformanceObserver, type PerformanceEntry } from "node:perf_hooks";
 import { receiveMessageOnPort, MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { logger } from "./log.js";
 
@@ -48,16 +48,14 @@ export interface LoopStall {
   ms: number;
   cpuMs?: number;
   gcMs: number;
-  othersMs: number;
+  /** Missing while the second thread is not up yet. */
+  othersMs?: number;
   /** Distinct places it was seen in, oldest first. */
   stacks: string[];
 }
 
 interface Sample {
   since: number;
-  askedAt: number;
-  answeredAt: number;
-  ownGapMs: number;
   stack?: string;
 }
 
@@ -99,48 +97,61 @@ export function shortStack(stack: string): string {
 }
 
 /** Start watching. Once, by a server that is booting (start.ts): a test has no use for a second thread. */
-export function startLoopWatchdog(): void {
+export function startLoopWatchdog(opts: { entry?: string } = {}): void {
   if (watch) return;
-  const beats = new SharedArrayBuffer(8);
-  const beat = new Float64Array(beats);
+  const beats = new SharedArrayBuffer(3 * Float64Array.BYTES_PER_ELEMENT);
+  /** Laid out in loop-watchdog-thread.mjs. */
+  const shared = new Float64Array(beats);
   const stalls: LoopStall[] = [];
   const samples: Sample[] = [];
-  const gcs: Array<{ at: number; ms: number }> = [];
+  /** Collections since the last beat: whether they were in a stall is known at the next one. */
+  let gcs: Array<{ at: number; ms: number }> = [];
 
   let last = now();
   let lastCpu = threadCpu();
-  beat[0] = last;
+  shared[0] = last;
+  const within = (s: LoopStall, at: number): boolean => at >= s.at && at < s.at + BEAT_MS + s.ms;
   const tick = (): void => {
     const at = now();
     const cpu = threadCpu();
     if (at - last - BEAT_MS >= LATE_MS) {
-      stalls.push({
+      const stall: LoopStall = {
         at: last,
         ms: Math.round(at - last - BEAT_MS),
         ...(cpu !== undefined && lastCpu !== undefined ? { cpuMs: Math.round(cpu - lastCpu) } : {}),
         gcMs: 0,
-        othersMs: 0,
+        // Whichever of the two threads was back first: its gap so far, or the one it has closed.
+        ...(shared[1] ? { othersMs: Math.round(Math.max(0, at - shared[1] - BEAT_MS, shared[2]!)) } : {}),
         stacks: [],
-      });
+      };
+      for (const g of gcs) if (within(stall, g.at)) stall.gcMs += g.ms;
+      stalls.push(stall);
       if (stalls.length > MAX_STALLS) stalls.splice(stalls.indexOf(stalls.reduce((a, b) => (b.ms < a.ms ? b : a))), 1);
     }
+    gcs = [];
     last = at;
     lastCpu = cpu;
-    beat[0] = at;
+    shared[0] = at;
   };
   const timer = setInterval(tick, BEAT_MS);
   timer.unref();
 
-  const gc = new PerformanceObserver((list) => {
-    for (const e of list.getEntries()) if (e.duration >= 50) gcs.push({ at: performance.timeOrigin + e.startTime, ms: e.duration });
-    if (gcs.length > 500) gcs.splice(0, gcs.length - 500);
-  });
+  /** Told of a collection a turn or two late: before the beat that ends its stall, or after. */
+  const collected = (entries: PerformanceEntry[]): void => {
+    for (const e of entries) {
+      const at = performance.timeOrigin + e.startTime;
+      const stall = stalls.find((s) => within(s, at));
+      if (stall) stall.gcMs += e.duration;
+      else if (at >= last) gcs.push({ at, ms: e.duration });
+    }
+  };
+  const gc = new PerformanceObserver((list) => collected(list.getEntries()));
   gc.observe({ entryTypes: ["gc"] });
 
   const { port1, port2 } = new MessageChannel() as { port1: MessagePort; port2: MessagePort };
   let thread: Worker | null = null;
   try {
-    thread = new Worker(new URL("./loop-watchdog-thread.mjs", import.meta.url), {
+    thread = new Worker(opts.entry ?? new URL("./loop-watchdog-thread.mjs", import.meta.url), {
       workerData: { beats, everyMs: BEAT_MS, lateMs: LATE_MS, againMs: AGAIN_MS, maxSamples: MAX_SAMPLES, port: port2 },
       transferList: [port2],
       // tsx's loader is not for this one, and a second heap this small is plenty.
@@ -163,26 +174,19 @@ export function startLoopWatchdog(): void {
       void thread?.terminate();
     },
     /**
-     * Read out synchronously, message port included. The row is written by a timer
-     * that is often the first thing to run after a stall, before any event the
-     * watchdog sent could have been delivered.
+     * Read out synchronously, message port included. The row is often written before
+     * anything the watchdog sent could have been delivered as an event.
      */
     drain() {
       tick();
+      collected(gc.takeRecords());
       for (let m = receiveMessageOnPort(port1); m; m = receiveMessageOnPort(port1)) samples.push(m.message as Sample);
       const out = stalls.splice(0).map((s) => {
         const mine = samples.filter((x) => x.since === s.at);
         const stacks = mine.flatMap((x) => (x.stack ? [shortStack(x.stack)] : [])).filter(Boolean);
-        const end = s.at + BEAT_MS + s.ms;
-        return {
-          ...s,
-          gcMs: Math.round(gcs.filter((g) => g.at >= s.at && g.at < end).reduce((n, g) => n + g.ms, 0)),
-          othersMs: Math.round(Math.max(0, ...mine.map((x) => x.ownGapMs))),
-          stacks: [...new Set(stacks)],
-        };
+        return { ...s, gcMs: Math.round(s.gcMs), stacks: [...new Set(stacks)] };
       });
       samples.length = 0;
-      gcs.length = 0;
       return out.sort((a, b) => b.ms - a.ms);
     },
   };

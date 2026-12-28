@@ -120,7 +120,7 @@ export function formatStallLine(loop: LoopLag, exec: ExecStat[], now = Date.now(
     (top ? ` — spawns: ${top}` : " — no spawns in window") +
     stalls
       .slice(0, STALLS_PER_ROW)
-      .map((s) => ` — stuck ${s.ms}ms (cpu=${s.cpuMs ?? "?"}ms gc=${s.gcMs}ms others=${s.othersMs}ms) in ${s.stacks[0] ?? "no JavaScript"}`)
+      .map((s) => ` — stuck ${s.ms}ms (cpu=${s.cpuMs ?? "?"}ms gc=${s.gcMs}ms others=${s.othersMs ?? "?"}ms) in ${s.stacks[0] ?? "no JavaScript"}`)
       .join("")
   );
 }
@@ -138,12 +138,22 @@ function rollWindow(): void {
   if (!histogram) return;
   const loop = readLoop();
   const exec = execStats();
-  // Emptied for quiet windows too, or a stall under the threshold would turn up in
-  // some later row as the reason for a freeze it had no part in.
-  const stalls = drainStalls().slice(0, STALLS_PER_ROW);
   histogram.reset();
   resetExecStats();
   windowStart = Date.now();
+  // A turn later. This timer is often the first thing to run after a long stall, and
+  // Node has not yet told anyone about the garbage collections in it.
+  setImmediate(() => writeRow(loop, exec));
+}
+
+function writeRow(measured: LoopLag, exec: ExecStat[]): void {
+  if (!histogram) return;
+  // Emptied for quiet windows too, or a stall under the threshold would turn up in
+  // some later row as the reason for a freeze it had no part in.
+  const stalls = drainStalls().slice(0, STALLS_PER_ROW);
+  // The histogram has not seen a stall that ended in the turn this window closed in,
+  // and the reset above made sure it never will.
+  const loop = { ...measured, maxMs: Math.max(measured.maxMs, stalls[0]?.ms ?? 0) };
   if (loop.p99Ms < PERF_LOG_P99_MS && loop.maxMs < PERF_LOG_MAX_MS) return;
   lastStall = { loop, exec, stalls };
   // The unified log gets the same window as fields, so a stall can be lined up
@@ -206,9 +216,12 @@ export function stopPerfMonitor(): void {
   logFile = null;
 }
 
-/** Test seam: roll the window now instead of waiting for the interval. */
-export function rollPerfWindowForTest(): void {
+/** Test seam: roll the window now instead of waiting for the interval. Settles once its row is written. */
+export function rollPerfWindowForTest(): Promise<void> {
   rollWindow();
+  return new Promise((done) => {
+    setImmediate(done);
+  });
 }
 
 /** Test seam: wait for any in-flight log write. */
