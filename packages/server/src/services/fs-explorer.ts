@@ -407,7 +407,6 @@ const realExec: ExecFn = async (file, args, opts) => {
       windowsHide: true,
       timeout: 10_000,
     });
-    // No code means it never answered (timed out, could not start), which is not a 0.
     return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", exitCode: r.exitCode ?? (r.failed ? 1 : 0) };
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; message?: string };
