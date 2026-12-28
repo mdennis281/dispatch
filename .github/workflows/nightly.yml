@@ -1,15 +1,15 @@
 # The long-running tests and the browser recordings, once a night against main.
 #
-# WHY THEY ARE NOT ON PRS. They are slow because they are exhaustive, and every
-# PR waited for them. `packages/server/vitest.long.config.ts` says which tests
-# belong here. `promote.yml` runs them too, so none is skipped on the way to
-# the stable channel.
+# WHY THE LONG TESTS ARE NOT ON PRS. They are slow because they are exhaustive,
+# and every PR waited for them. `packages/server/vitest.long.config.ts` says
+# which tests belong here. `promote.yml` runs them too, so none is skipped on
+# the way to the stable channel.
 #
-# The recordings (`packages/client/e2e/{composer,sidebar}`) are the only tests
+# THE RECORDINGS (`packages/client/e2e/{composer,sidebar}`) are the only tests
 # that mount the composer and the sidebar. While they were run by hand only, the
 # composer's sat broken from #693 to #709 and nobody knew. They stay off PRs
-# because a change to either surface is meant to change them, and a PR that did
-# not touch it should not wait minutes for a browser.
+# because a PR that touched neither should not wait minutes for a browser.
+# `promote.yml` does NOT run them: a build can reach stable while they are red.
 #
 # A FAILURE BECOMES AN ISSUE through `failure-issue.yml`, which lists this
 # workflow by its `name:`. Renaming one without the other makes this silent.
