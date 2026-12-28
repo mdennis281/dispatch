@@ -38,6 +38,8 @@ function tellWorker(token: string | null): void {
   navigator.serviceWorker?.ready.then((registration) => registration.active?.postMessage({ type: "auth-token", token })).catch(() => {});
 }
 
+let startingOver = false;
+
 /**
  * Somebody else signed in where a session ended. This tab still holds the last
  * person's chats, their cached artifacts and any message that was waiting for
@@ -48,6 +50,8 @@ function tellWorker(token: string | null): void {
  * needs this module first.
  */
 async function startOver(): Promise<void> {
+  if (startingOver) return;
+  startingOver = true;
   try { await (await import("../lib/artifactCache.js")).clearArtifactCacheOnLogout(); }
   finally { location.reload(); }
 }
@@ -59,7 +63,8 @@ export const useAuth = create<AuthStore>((set, get) => ({
   applySession: (session) => {
     // Here, because every way in passes here: the form, the service worker
     // handing on another tab's session, and our own refresh finding their cookie.
-    const before = get().ended?.userId;
+    // The current user too: a tab that was asleep never heard its session ended.
+    const before = get().user?.id ?? get().ended?.userId;
     if (before && before !== session.user.id) { void startOver(); return; }
     tellWorker(session.accessToken);
     set((state) => ({ accessToken: session.accessToken, user: session.user, ended: null,
@@ -119,6 +124,23 @@ const CONFLICT_WAITS_MS = [50, 300, 900, 1_500];
 
 let refreshInFlight: Promise<RefreshOutcome> | null = null;
 
+/**
+ * Turning sign-in off ends every session as well, and a tab that took that for
+ * being signed out asked for a password that would not have let it in: with
+ * sign-in off nobody gets a ticket. False when it is on, or nobody could say.
+ */
+export async function noticeSignInOff(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/auth/status", { credentials: "same-origin" });
+    const status = response.ok ? await response.json() as AuthStatus : null;
+    if (status?.enabled !== false) return false;
+    // Status first: "sign-in on, nobody signed in" is the sign-in form.
+    useAuth.getState().applyStatus(status);
+    useAuth.getState().clear();
+    return true;
+  } catch { return false; }
+}
+
 async function refreshAttempt(conflicts = 0): Promise<RefreshOutcome> {
   const response = await fetch("/api/auth/refresh", { method: "POST", credentials: "same-origin",
     headers: { "x-dispatch-session": "refresh" } });
@@ -131,6 +153,7 @@ async function refreshAttempt(conflicts = 0): Promise<RefreshOutcome> {
     // `signedOut` is Dispatch's own word for it, on nothing else.
     const body = response.status === 401 ? await response.json().catch(() => null) as { signedOut?: unknown } | null : null;
     if (body?.signedOut !== true) return "unknown";
+    if (await noticeSignInOff()) return "ok";
     useAuth.getState().noteEnded();
     return "signed-out";
   }

@@ -143,6 +143,54 @@ describe("somebody else signing in where a session ended", () => {
   });
 });
 
+describe("a tab that slept through it", () => {
+  it("gets a fresh page when the cookie is somebody else's by now", async () => {
+    // It never heard that its own session ended: the first thing it learns is
+    // that a refresh works, for another account.
+    const { sockets } = await startedTab();
+    const before = sockets();
+    session = false;
+    refreshAnswer = () => json(200, { accessToken: "b1", expiresIn: 600, user: { ...owner, id: "u2" } });
+    FakeSocket.all.at(-1)!.serverCloses(4401, "session revoked");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(location.reload).toHaveBeenCalledTimes(1);
+    expect(sockets()).toBe(before);
+  });
+
+  it("carries on without asking for a password when sign-in was turned off", async () => {
+    // Which ends every session as well, so the refresh is refused the same way.
+    const { useAuth, useConnection, sockets } = await startedTab();
+    const before = sockets();
+    session = false;
+    signInOn = false;
+    FakeSocket.all.at(-1)!.serverCloses(4401, "authentication changed");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(useAuth.getState()).toMatchObject({ user: null, accessToken: null, ended: null, status: { enabled: false } });
+    expect(useConnection.getState().liveStarted).toBe(true);
+    expect(sockets()).toBe(before + 1);
+    expect(FakeSocket.all.at(-1)!.url).not.toContain("ticket");
+  });
+});
+
+describe("a tab whose person signed in on a form nobody needed any more", () => {
+  it("stops waiting for a ticket once the connecting screen asks", async () => {
+    // The sign-in works, and so does every refresh. Only the ticket never comes.
+    const { recheckSignIn } = await import("./live.js");
+    const { useAuth, sockets } = await startedTab();
+    const before = sockets();
+    signInOn = false;
+    session = false;
+    refreshAnswer = () => json(200, { accessToken: "a1", expiresIn: 600, user: owner });
+    FakeSocket.all.at(-1)!.serverCloses(1006, "");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(sockets()).toBe(before);
+    await recheckSignIn();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAuth.getState().status).toMatchObject({ enabled: false });
+    expect(sockets()).toBe(before + 1);
+  });
+});
+
 describe("a tab opened with sign-in off", () => {
   it("goes to the form once sign-in has been turned on somewhere else", async () => {
     // It has no reason to ask for a ticket or a token, so every upgrade is

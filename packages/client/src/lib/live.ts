@@ -1,5 +1,5 @@
 import { startLiveData, useConnection } from "../stores/index.js";
-import { initializeAuth, isSignedOut, useAuth } from "../stores/auth.js";
+import { initializeAuth, isSignedOut, noticeSignInOff, useAuth } from "../stores/auth.js";
 import { ws } from "./ws.js";
 import { startClientPlugins } from "../plugins/start.js";
 import { startTtsFeeder } from "./ttsFeeder.js";
@@ -29,18 +29,21 @@ function followSession(): void {
 }
 
 /**
- * The server answers and the socket will not open: is sign-in really off, as
+ * The server answers and the socket will not open: is sign-in on or off, as
  * this tab believes? Asked by the connecting screen while it is up.
  *
- * The belief is a guess when the tab booted during an outage (`unreachable`),
- * and out of date when sign-in was turned on from another device. Either way
- * the tab asks for no ticket, every upgrade is refused with a 401 the browser
- * does not show us, and it would go on like that for good. A tab that knows
- * sign-in is on needs none of this: it finds out by asking for its ticket.
+ * "Off" is a guess when the tab booted during an outage (`unreachable`), and out
+ * of date when sign-in was turned on from another device. Either way the tab
+ * asks for no ticket, every upgrade is refused with a 401 the browser does not
+ * show us, and it would go on like that for good. "On" is out of date when it was
+ * turned off: the tab waits for a ticket that nobody gets any more.
  */
 export async function recheckSignIn(): Promise<void> {
   const before = useAuth.getState();
-  if (before.status?.enabled) return;
+  if (before.status?.enabled) {
+    if (await noticeSignInOff()) ws.retryNow();
+    return;
+  }
   await initializeAuth();
   const now = useAuth.getState();
   // Nobody signed in: `followSession` has stopped the socket, and a retry would
