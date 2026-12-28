@@ -1167,12 +1167,11 @@ describe("sameRepository", () => {
     expect(await gh.sameRepository("/repo/.claude/worktrees/x", "/repo")).toBe(true);
     // The flag matters: without --path-format=absolute git may answer a relative
     // path, and two relative answers compare equal across DIFFERENT repos.
-    expect(calls[0].args).toEqual([
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-common-dir",
-    ]);
-    expect(calls[0].options?.cwd).toBe("/repo/.claude/worktrees/x");
+    const args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    expect(calls.map((c) => c.args)).toEqual([args, args]);
+    // Sorted, because either may be asked first: both wait on a real `stat` before
+    // git starts. Expecting the worktree in calls[0] failed a release (#797).
+    expect(calls.map((c) => c.options?.cwd).sort()).toEqual(["/repo", "/repo/.claude/worktrees/x"]);
   });
 
   it("says no for two different repositories", async () => {
