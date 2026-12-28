@@ -240,7 +240,14 @@ describe("a tab that cannot get an answer about its session", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(useAuth.getState().user).toMatchObject({ id: "u1" });
     expect(useConnection.getState().liveStarted).toBe(true);
-    expect(useConnection.getState().nextRetryAt).toBeDefined();
+    // Not `nextRetryAt`: it is unset while an attempt runs, and one answered 409
+    // runs for 2.75 s. With the jitter in the backoff, the minute above ended
+    // inside an attempt about one time in five, and failed the release (#802).
+    // The longest wait plus that attempt is under 13 s, wherever we are in it.
+    const tickets = () => calls.filter((path) => path === "/api/auth/ws-ticket").length;
+    const asked = tickets();
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(tickets()).toBeGreaterThan(asked);
 
     session = true;
     refreshAnswer = null;
