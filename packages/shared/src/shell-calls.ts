@@ -54,7 +54,7 @@ export function moveTo(moves: ShellMoves, target: string): ShellMoves {
   if (/^(?:[\\/]|[A-Za-z]:|~(?:[\\/]|$))/.test(target)) return [target];
   // `~name`, somebody else's home.
   if (target.startsWith("~")) return null;
-  return moves && [...moves, target];
+  return moves && moves.length < MAX_MOVES ? [...moves, target] : null;
 }
 
 /** The text cannot be followed: a quote that never closes, or nesting past any sane depth. */
@@ -95,7 +95,14 @@ const copy = (p: Place): Place => ({ ...p, stack: [...p.stack] });
 /** Stands for text only the shell can know. The `$` is what marks a path unreadable. */
 const COMPUTED = "$()";
 
+/**
+ * This runs on the server's one thread before every command of every chat, so no
+ * text may make it slow. A real command comes nowhere near any of these.
+ */
 const MAX_DEPTH = 24;
+const MAX_MOVES = 50;
+/** Longest variable kept: it is only ever wanted as a path, and `A=$A$A` doubles. */
+const MAX_VALUE = 1000;
 
 /** Words that come before a command without being one. */
 const LEAD_INS = new Set([
@@ -261,20 +268,36 @@ class ShellReader {
       return COMPUTED;
     }
     if (!this.ps && !quoted && this.take(/\$(?=')/y)) return this.ansiQuoted();
-    const m = this.take(this.ps ? /\$(?:\{([^}]*)\}|((?:env:)?\w+))/iy : /\$(?:\{([^}]*)\}|(\w+))/y);
-    if (!m) {
+    const start = this.i;
+    let name: string;
+    if (this.src[start + 1] === "{") {
+      this.i = this.after("}");
+      name = this.src.slice(start + 2, this.i - 1);
+    } else {
       this.i++;
-      return "$";
+      name = this.take(this.ps ? /(?:env:)?\w+/iy : /\w+/y)?.[0] ?? "";
+      if (!name) return "$";
     }
+    const written = this.src.slice(start, this.i);
     // `$x.Path` and `$x[0]` are parts of `$x`, which only PowerShell can take apart.
-    if (this.ps && !quoted && /^(?:\.\w|\[)/.test(this.src.slice(this.i, this.i + 2))) return m[0];
-    return this.lookup(m[1] ?? m[2] ?? "") ?? m[0];
+    if (this.ps && !quoted && /^(?:\.\w|\[)/.test(this.src.slice(this.i, this.i + 2))) return written;
+    return this.lookup(name) ?? written;
   }
 
   private ansiQuoted(): string {
-    const m = this.take(/'((?:[^'\\]|\\[\s\S])*)'/y);
-    if (!m) throw new Unreadable();
-    return (m[1] ?? "").replace(/\\([\s\S])/g, (_, c: string) => (c === "n" ? "\n" : c));
+    let out = "";
+    for (this.i++; ; this.i++) {
+      let c = this.src[this.i];
+      if (c === "'") break;
+      if (c === "\\") {
+        c = this.src[++this.i];
+        if (c === "n") c = "\n";
+      }
+      if (c === undefined) throw new Unreadable();
+      out += c;
+    }
+    this.i++;
+    return out;
   }
 
   private lookup(name: string): string | undefined {
@@ -286,6 +309,10 @@ class ShellReader {
 
   private varKey(name: string): string {
     return this.ps ? name.toLowerCase() : name;
+  }
+
+  private remember(key: string, value: string): void {
+    this.shared.vars.set(key, value.length > MAX_VALUE ? COMPUTED : value);
   }
 
   /** PowerShell's `@'…'@`, or null when this `@` starts something else. */
@@ -301,7 +328,7 @@ class ShellReader {
   /* -------------------------------------------- redirections, heredocs */
 
   private redirect(): boolean {
-    const m = this.take(/(?:\d+|\*|&)?(<<<|<<-?|>>|>\||[<>]&|<>|[<>])/y);
+    const m = this.take(/(?:\d{1,3}|\*|&)?(<<<|<<-?|>>|>\||[<>]&|<>|[<>])/y);
     if (!m) return false;
     // `<( … )` is a command; the list above reads it.
     if (this.src[this.i] === "(") return true;
@@ -339,16 +366,15 @@ class ShellReader {
   /** The command read so far is complete. */
   private end(stdin?: string): void {
     const { words, into } = this;
-    const { vars } = this.shared;
     this.words = [];
     this.into = undefined;
-    if (into !== undefined) vars.set(into, words.length === 1 ? (words[0] ?? COMPUTED) : COMPUTED);
+    if (into !== undefined) this.remember(into, words.length === 1 ? (words[0] ?? COMPUTED) : COMPUTED);
 
     let at = 0;
     for (; at < words.length; at++) {
       const word = words[at] ?? "";
       const set = this.ps ? null : ASSIGNMENT.exec(word);
-      if (set) vars.set(set[1] ?? "", set[2] ?? "");
+      if (set) this.remember(set[1] ?? "", set[2] ?? "");
       else if (LEAD_INS.has(word)) {
         while (words[at + 1]?.startsWith("-")) at++;
         if (word === "timeout") at++;
@@ -365,7 +391,7 @@ class ShellReader {
     if (exe === "export") {
       for (const arg of args) {
         const set = ASSIGNMENT.exec(arg);
-        if (set) this.shared.vars.set(set[1] ?? "", set[2] ?? "");
+        if (set) this.remember(set[1] ?? "", set[2] ?? "");
       }
       return;
     }

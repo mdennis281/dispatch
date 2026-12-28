@@ -50,6 +50,25 @@ describe("readShellCalls", () => {
   it("splits text it cannot follow the plain way, and calls its folder unknown", () => {
     expect(read(`cd /a; echo "b; x -y 'z'`)).toEqual(["[?] cd|/a", `[?] echo|"b`, "[?] x|-y|z"]);
     expect(read(`${"(".repeat(200)}x`).at(-1)).toMatch(/^\[\?\]/);
+    expect(read('cd /a; echo "${b"; x').at(-1)).toBe("[?] x");
+  });
+
+  it("reads bash's $'…' and ${…}", () => {
+    expect(read(`x $'it\\'s\\n' "\${HOME}/a" \${B:-c}`)).toEqual(["[] x|it's\n|~/a|${B:-c}"]);
+  });
+
+  // The braces took 12 s, the folders 3 s, and the variable outgrew the longest string there can be.
+  it.each([
+    ["braces that never close", "${{|".repeat(50_000)],
+    ["quotes that never close", `$'${"\\'&".repeat(50_000)}`],
+    ["digits", "0".repeat(200_000)],
+    ["a variable that doubles", `A=aaaaaaaa; ${'A="$A$A"; '.repeat(60)} cd "$A"; x`],
+    ["folder after folder", "cd a; x; ".repeat(20_000)],
+    ["command after command", "x $(y `z`) <<< a; ".repeat(10_000)],
+  ])("is quick with %s", (_, command) => {
+    const start = performance.now();
+    for (const dialect of ["posix", "powershell"] as const) readShellCalls(command, dialect);
+    expect(performance.now() - start).toBeLessThan(2_000);
   });
 });
 
