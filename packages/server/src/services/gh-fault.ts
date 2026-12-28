@@ -29,6 +29,26 @@ export class GhInputError extends HttpError {
   }
 }
 
+/**
+ * The project's folder has no remote on GitHub, so there is nothing to ask it about. A normal
+ * state: as a `GhError` it was two 502s, each logged as a fault, every time one was opened.
+ */
+export class NoGithubRemoteError extends HttpError {
+  constructor() {
+    super(409, "This project has no GitHub remote");
+  }
+}
+
+/** How `gh repo view` says so: no remote at all, only remotes elsewhere, or not a git folder. */
+const NO_REMOTE =
+  /no git remotes found|none of the git remotes configured for this repository point to|fatal: not a git repository/;
+
+/** What a failed `gh repo view` means. `gh` looks at the sign-in first, so that is never read as this. */
+export function repoViewFailure(err: unknown): never {
+  if (err instanceof GhError && NO_REMOTE.test(err.message)) throw new NoGithubRemoteError();
+  throw err;
+}
+
 /** What a runner hands back. No exit code means it hung, was killed, or never ran. */
 interface Ran {
   stdout?: string;

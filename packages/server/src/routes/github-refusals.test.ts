@@ -13,6 +13,7 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { claudeOnlyRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
 import { answers, type Ask } from "../http/answers.testkit.js";
+import { captureLogs, resetLoggingForTest } from "../log.js";
 import { CiService } from "../services/ci.js";
 import { GitHubService, type ExecaLike } from "../services/github.js";
 import { IssueService } from "../services/issues/service.js";
@@ -46,6 +47,7 @@ const refuses = (stderr: string): Said => ({ exitCode: 1, stderr });
 const HUNG: Said = { stderr: "", timedOut: true };
 const KILLED: Said = { stderr: "", signal: "SIGKILL" };
 const NOT_RUN: Said = { stderr: "", code: "ENOENT" };
+const SIGNED_OUT: Said = { exitCode: 4, stderr: "To get started with GitHub CLI, please run:  gh auth login" };
 const shown = (answer: Said): string => (answer instanceof Error ? answer.message : JSON.stringify(answer));
 /** Something inside failing that nobody planned for. */
 const bug = () => new TypeError("Cannot read properties of undefined (reading 'secret')");
@@ -90,6 +92,34 @@ afterAll(async () => {
 });
 
 const ask = (asks: Ask[]) => answers(app, asks, { [dir]: "<dir>" });
+
+// Opening a project with no remote used to log two errors, each with a stack.
+it.each([
+  ["no remote", "no git remotes found"],
+  ["a remote elsewhere", "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`"],
+  ["no repository", "failed to run git: fatal: not a git repository (or any of the parent directories): .git"],
+])("says a project has no GitHub remote, and logs no failure: %s", async (_, stderr) => {
+  resetLoggingForTest({});
+  const logs = captureLogs({ level: "debug" });
+  gh = { "repo view": refuses(stderr) };
+  const urls = [
+    "/api/github/prs?projectId=bare",
+    "/api/github/project-prs?projectId=bare",
+    "/api/github/pr/5?projectId=bare",
+    "/api/github/pr/5/detail?projectId=bare",
+    "/api/github/workflows?projectId=bare",
+    "/api/github/workflows/status?projectId=bare",
+    "/api/github/workflows/inputs?projectId=bare&workflow=ci.yml",
+    "/api/github/runs?projectId=bare",
+    "/api/projects/bare/ci",
+    "/api/projects/bare/ci/workflows",
+    "/api/projects/bare/ci/runs",
+  ];
+  const said = await ask(urls.map((url) => `GET ${url}`));
+  logs.restore();
+  expect(said.split("\n")).toEqual(urls.map((url) => `409 GET ${url} | This project has no GitHub remote`));
+  expect(logs.records.filter((r) => r.level === "warn" || r.level === "error")).toEqual([]);
+});
 
 describe("ci", () => {
   it("answers a request it cannot read", async () => {
@@ -223,7 +253,7 @@ describe("ci", () => {
       said.push(await ask(["GET /api/projects/bare/ci"]));
     }
     expect(said.join("\n")).toMatchInlineSnapshot(`
-      "409 GET /api/projects/bare/ci | No GitHub repository for this project (gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 1): no git remotes found)
+      "409 GET /api/projects/bare/ci | This project has no GitHub remote
       409 GET /api/projects/bare/ci | No GitHub repository for this project (invalid repo "not a repo" (expected owner/repo))
       409 GET /api/projects/bare/ci | No GitHub repository for this project (gh repo view --json nameWithOwner -q .nameWithOwner did not answer in time)
       500 GET /api/projects/bare/ci | Something went wrong inside Dispatch. The server log has the details."
@@ -347,7 +377,7 @@ describe("github", () => {
 
   it("answers a project with no repository", async () => {
     const said: string[] = [];
-    for (const answer of [refuses("no git remotes found"), "not a repo", HUNG, bug()]) {
+    for (const answer of [refuses("no git remotes found"), SIGNED_OUT, "not a repo", HUNG, bug()]) {
       gh = { "repo view": answer };
       said.push(await ask([
         "GET /api/github/prs?projectId=bare",
@@ -355,8 +385,10 @@ describe("github", () => {
       ]));
     }
     expect(said.join("\n")).toMatchInlineSnapshot(`
-      "502 GET /api/github/prs?projectId=bare | gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 1): no git remotes found
-      502 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 1): no git remotes found
+      "409 GET /api/github/prs?projectId=bare | This project has no GitHub remote
+      409 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | This project has no GitHub remote
+      502 GET /api/github/prs?projectId=bare | gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 4): To get started with GitHub CLI, please run: gh auth login
+      502 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | gh repo view --json nameWithOwner -q .nameWithOwner failed (exit 4): To get started with GitHub CLI, please run: gh auth login
       400 GET /api/github/prs?projectId=bare | invalid repo "not a repo" (expected owner/repo)
       400 POST /api/github/action {"op":"refresh","projectId":"bare","prNumber":5} | invalid repo "not a repo" (expected owner/repo)
       502 GET /api/github/prs?projectId=bare | gh repo view --json nameWithOwner -q .nameWithOwner did not answer in time

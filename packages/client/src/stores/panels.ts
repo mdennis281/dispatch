@@ -12,12 +12,19 @@ interface PanelsStore {
   diffs: Record<string, WorktreeDiff>;
   prs: PRInfo[];
   workflowRuns: WorkflowRun[];
+  /**
+   * The project the server last said has no GitHub remote. While it is the open one the
+   * panel says so, and nothing asks GitHub about it unless a person does. A PR or a run
+   * for the open project disproves it: an agent can add the remote during a turn.
+   */
+  noGithubRemote: string | null;
 
   hydrate: (data: {
     worktrees: WorktreeInfo[];
     diffs: Record<string, WorktreeDiff>;
     prs: PRInfo[];
     workflowRuns: WorkflowRun[];
+    noGithubRemote?: string | null;
   }) => void;
   upsertWorktree: (wt: WorktreeInfo) => void;
   upsertPr: (pr: PRInfo) => void;
@@ -32,8 +39,9 @@ export const usePanels = create<PanelsStore>((set) => ({
   diffs: {},
   prs: [],
   workflowRuns: [],
+  noGithubRemote: null,
 
-  hydrate: (data) => set({ ...data }),
+  hydrate: (data) => set({ noGithubRemote: null, ...data }),
 
   upsertWorktree: (wt) =>
     set((s) => {
@@ -46,13 +54,14 @@ export const usePanels = create<PanelsStore>((set) => ({
   upsertPr: (pr) =>
     set((s) => {
       const i = s.prs.findIndex((p) => p.number === pr.number);
-      return { prs: i === -1 ? [pr, ...s.prs] : s.prs.map((p) => (p.number === pr.number ? pr : p)) };
+      return { noGithubRemote: null, prs: i === -1 ? [pr, ...s.prs] : s.prs.map((p) => (p.number === pr.number ? pr : p)) };
     }),
 
   upsertRun: (run) =>
     set((s) => {
       const i = s.workflowRuns.findIndex((r) => r.id === run.id);
       return {
+        noGithubRemote: null,
         workflowRuns: i === -1 ? [run, ...s.workflowRuns] : s.workflowRuns.map((r) => (r.id === run.id ? run : r)),
       };
     }),

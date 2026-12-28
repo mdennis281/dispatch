@@ -8,6 +8,7 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { checkoutAt, remotesOf } from "./checkout-files.js";
+import { NoGithubRemoteError, repoViewFailure } from "./gh-fault.js";
 import type { ExecaLike } from "./github.js";
 
 /**
@@ -66,12 +67,14 @@ export class RepoIdentity {
     }
     const repo = this.deps.gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], { cwd }).then(
       (out) => this.deps.assertRepo(out.trim()),
+      repoViewFailure,
     );
     this.repoBy.set(key, { at: now, remotes: remotes?.text, repo });
-    repo.catch(() => {
+    repo.catch((err: unknown) => {
       // Without a remote there is no other answer until one is added. Any other
-      // failure may be GitHub having a bad minute, and is asked about again.
-      if (remotes && !remotes.any) return;
+      // failure may be GitHub having a bad minute, and is asked about again: also
+      // here, where a `gh` that was signed out would be quoted for hours after.
+      if (err instanceof NoGithubRemoteError && remotes && !remotes.any) return;
       if (this.repoBy.get(key)?.repo === repo) this.repoBy.delete(key);
     });
     return repo;

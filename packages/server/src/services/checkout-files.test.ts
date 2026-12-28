@@ -129,7 +129,7 @@ describe("the worktree list, asked for again and again", () => {
 
 describe("which GitHub repository a checkout belongs to", () => {
   /** A `gh` that answers from the config, as the real one does, and counts. */
-  function service(): { gh: GitHubService; asked: string[] } {
+  function service(signedOut = () => false): { gh: GitHubService; asked: string[] } {
     const asked: string[] = [];
     const gh = new GitHubService({
       bus: new EventBus(),
@@ -140,6 +140,7 @@ describe("which GitHub repository a checkout belongs to", () => {
           return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
         }
         asked.push(`gh ${args.slice(0, 2).join(" ")}`);
+        if (signedOut()) return { stdout: "", stderr: "please run:  gh auth login", exitCode: 4 };
         const url = await execa("git", ["remote", "get-url", "origin"], { cwd: options?.cwd, reject: false });
         const name = /github\.com\/(.+?)\.git/.exec(url.stdout)?.[1];
         return name ? { stdout: name, stderr: "", exitCode: 0 } : { stdout: "", stderr: "no git remotes found", exitCode: 1 };
@@ -161,10 +162,20 @@ describe("which GitHub repository a checkout belongs to", () => {
 
   it("remembers that a repository has no remote, until it has one", async () => {
     const { gh, asked } = service();
-    for (let i = 0; i < 3; i++) await expect(gh.resolveRepo(repo)).rejects.toThrow("no git remotes found");
+    for (let i = 0; i < 3; i++) await expect(gh.resolveRepo(repo)).rejects.toThrow("This project has no GitHub remote");
     expect(asked).toEqual(["gh repo view"]);
     await git(repo, "remote", "add", "origin", "https://github.com/o/r.git");
     expect(await gh.resolveRepo(repo)).toBe("o/r");
+  });
+
+  // Kept, "please run gh auth login" would be the answer for hours after somebody had.
+  it("does not remember that gh was signed out, though there is no remote either", async () => {
+    let signedOut = true;
+    const { gh, asked } = service(() => signedOut);
+    await expect(gh.resolveRepo(repo)).rejects.toThrow("gh auth login");
+    signedOut = false;
+    await expect(gh.resolveRepo(repo)).rejects.toThrow("This project has no GitHub remote");
+    expect(asked).toEqual(["gh repo view", "gh repo view"]);
   });
 
   it("does not remember a failure that says nothing about the checkout", async () => {
