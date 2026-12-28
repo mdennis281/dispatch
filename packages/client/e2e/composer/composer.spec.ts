@@ -1,11 +1,11 @@
 /**
  * What the composer does, written down.
  *
- * NOT RUN IN CI, like every other spec in this directory (`.github/workflows/ci.yml`
- * says why). The client's vitest runs in `node` and cannot mount a component, and
- * no test there imports Composer.tsx, so green CI says nothing about the one
- * surface everybody types into. This is what says something. Run it before and
- * after changing the composer:
+ * NOT RUN ON PRS. The client's vitest runs in `node` and cannot mount a component,
+ * and no test there imports Composer.tsx, so a green PR says nothing about the one
+ * surface everybody types into. This is what says something, and nightly.yml runs it
+ * against main: a change you did not record is an issue the next morning. Run it
+ * before and after changing the composer:
  *
  *   pnpm --filter @dispatch/shared build                     # once per checkout
  *   # on the code you trust: writes the DOM and screenshot baseline for this machine
@@ -19,7 +19,10 @@
  * between two worktrees. A run that finds no local baseline writes one, and the
  * screenshots report themselves as failed that first time.
  *
- * `fit-*-<platform>.txt` depends on the width of the fonts, so it is per platform.
+ * `fit-*-<platform>.txt` depends on the width of the fonts, so it is per platform. The
+ * Linux ones are the nightly runner's: when a change to the toolbar is meant to move
+ * them, run "Nightly tests" on your branch and commit the two files from its
+ * `browser-recordings` artifact.
  *
  * Whether typing got slower is a separate question with a separate spec, because it
  * has to run alone: `pnpm --filter @dispatch/client e2e:composer-cost`.

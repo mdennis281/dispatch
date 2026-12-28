@@ -1,9 +1,15 @@
-# The long-running tests, once a night against main.
+# The long-running tests and the browser recordings, once a night against main.
 #
 # WHY THEY ARE NOT ON PRS. They are slow because they are exhaustive, and every
 # PR waited for them. `packages/server/vitest.long.config.ts` says which tests
 # belong here. `promote.yml` runs them too, so none is skipped on the way to
 # the stable channel.
+#
+# The recordings (`packages/client/e2e/{composer,sidebar}`) are the only tests
+# that mount the composer and the sidebar. While they were run by hand only, the
+# composer's sat broken from #693 to #709 and nobody knew. They stay off PRs
+# because a change to either surface is meant to change them, and a PR that did
+# not touch it should not wait minutes for a browser.
 #
 # A FAILURE BECOMES AN ISSUE through `failure-issue.yml`, which lists this
 # workflow by its `name:`. Renaming one without the other makes this silent.
@@ -58,3 +64,84 @@ jobs:
       - name: Test (long-running)
         timeout-minutes: 30
         run: pnpm test:long
+
+  recordings:
+    name: browser recordings (linux, self-hosted)
+    # After the other job, pass or fail: there are two of these runners, every
+    # PR's CI needs one, and side by side these jobs would hold both.
+    needs: long
+    continue-on-error: true # TEMPORARY, first run on the branch
+    if: ${{ !cancelled() }}
+    runs-on: [self-hosted, Linux, X64, dispatch]
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # The client is served from source by the recordings' own Vite.
+      - name: Build (shared + plugin SDK)
+        run: pnpm --filter @dispatch/shared --filter @dispatch/plugin-sdk build
+
+      # Not the default `~/.cache/ms-playwright`: the other repos' runners on these
+      # machines keep their browsers there, and an install deletes every browser
+      # whose checkout it cannot find.
+      - name: Give the browser a folder of this runner's own
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TOOL_CACHE/ms-playwright" >> "$GITHUB_ENV"
+
+      # No `--with-deps`: that is apt under sudo, and the libraries are there.
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: pnpm --filter @dispatch/client exec playwright install --only-shell chromium
+
+      # Recorded afresh, then compared by git in the last step. A plain run cannot
+      # pass here: it also compares the exact DOM and the screenshots with a
+      # baseline that is kept out of git, and a fresh checkout has none.
+      # `github` puts each failed scenario's title in the log as an error line,
+      # which is what failure-issue.yml quotes. `--output` because a run empties
+      # its folder first, and the second would take the first one's with it.
+      - name: Record the composer
+        timeout-minutes: 20
+        run: pnpm --filter @dispatch/client e2e:composer --update-snapshots=all --reporter=list,github --output=test-results/composer
+
+      - name: Record the sidebar
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: pnpm --filter @dispatch/client e2e:sidebar --update-snapshots=all --reporter=list,github --output=test-results/sidebar
+
+      # `status`, not `diff --exit-code`: a scenario nobody committed a recording
+      # for is an untracked file, and `diff` does not see those.
+      - name: Compare with the committed recordings
+        if: ${{ !cancelled() }}
+        run: |
+          changed="$(git status --porcelain --untracked-files=all -- packages/client/e2e)"
+          [ -n "$changed" ] || exit 0
+          git --no-pager diff -- packages/client/e2e
+          while read -r _ file; do
+            echo "::error::$file is not what this commit records"
+          done <<<"$changed"
+          exit 1
+
+      # `fit-*-linux.txt` depends on this runner's fonts, so this is where a new
+      # one comes from after an intended change.
+      - name: Keep what was recorded
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-recordings
+          path: |
+            packages/client/e2e/*/recordings/
+            packages/client/test-results/
+          retention-days: 14

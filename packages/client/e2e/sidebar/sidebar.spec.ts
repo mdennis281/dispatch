@@ -1,10 +1,10 @@
 /**
  * What the sidebar shows and does, written down.
  *
- * NOT RUN IN CI, like every other spec in this directory (`.github/workflows/ci.yml`
- * says why). The client's vitest runs in `node` and cannot mount a component, so green
- * CI says nothing about the column everybody finds their chats in. This is what says
- * something. Run it before and after changing the sidebar:
+ * NOT RUN ON PRS. The client's vitest runs in `node` and cannot mount a component, so a
+ * green PR says nothing about the column everybody finds their chats in. This is what
+ * says something, and nightly.yml runs it against main: a change you did not record is an
+ * issue the next morning. Run it before and after changing the sidebar:
  *
  *   pnpm --filter @dispatch/shared build                     # once per checkout
  *   # on the code you trust: writes the DOM and screenshot baseline for this machine
