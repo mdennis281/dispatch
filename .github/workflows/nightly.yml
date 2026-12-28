@@ -70,7 +70,6 @@ jobs:
     # After the other job, pass or fail: there are two of these runners, every
     # PR's CI needs one, and side by side these jobs would hold both.
     needs: long
-    continue-on-error: true # TEMPORARY, first run on the branch
     if: ${{ !cancelled() }}
     runs-on: [self-hosted, Linux, X64, dispatch]
     timeout-minutes: 60
