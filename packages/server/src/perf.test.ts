@@ -43,7 +43,7 @@ describe("perf monitor", () => {
     const dir = await mkdtemp(join(tmpdir(), "cm-perf-"));
     try {
       startPerfMonitor({ dataDir: dir });
-      rollPerfWindowForTest();
+      await rollPerfWindowForTest();
       await flushPerfLog();
       await expect(readFile(join(dir, PERF_LOG_NAME), "utf8")).rejects.toThrow();
     } finally {
@@ -51,14 +51,14 @@ describe("perf monitor", () => {
     }
   });
 
-  const quiet = { waitMs: 0, maxWaitMs: 0, maxQueue: 1, coalesced: 0, subs: {} };
+  const quiet = { startMs: 0, maxStartMs: 0, waitMs: 0, maxWaitMs: 0, maxQueue: 1, coalesced: 0, subs: {} };
 
   it("names the stall and the spawns in one line", () => {
     const line = formatStallLine(
       { since: 1_000_000, p50Ms: 3, p99Ms: 812, maxMs: 2_140 },
       [
-        { ...quiet, file: "gh", count: 40, syncMs: 6_120, wallMs: 20_000, maxSyncMs: 480 },
-        { ...quiet, file: "git", count: 62, syncMs: 3_010, wallMs: 9_000, maxSyncMs: 220 },
+        { ...quiet, file: "gh", count: 40, onLoop: 40, syncMs: 6_120, wallMs: 20_000, maxSyncMs: 480 },
+        { ...quiet, file: "git", count: 62, onLoop: 62, syncMs: 3_010, wallMs: 9_000, maxSyncMs: 220 },
       ],
       1_060_000,
     );
@@ -80,6 +80,9 @@ describe("perf monitor", () => {
         {
           file: "git",
           count: 120,
+          onLoop: 120,
+          startMs: 3_010,
+          maxStartMs: 220,
           syncMs: 3_010,
           wallMs: 9_000,
           maxSyncMs: 220,
@@ -96,6 +99,14 @@ describe("perf monitor", () => {
     // Top four only, busiest first.
     expect(line).toContain("[status×50, worktree list×40, rev-parse×20, for-each-ref×9]");
     expect(line).not.toContain("log×1");
+  });
+
+  it("tells starts the helper made from starts that held the loop", () => {
+    const line = formatStallLine({ since: 0, p50Ms: 3, p99Ms: 300, maxMs: 1_200 }, [
+      { ...quiet, file: "git", count: 90, onLoop: 2, syncMs: 31, maxSyncMs: 20, wallMs: 40_000, startMs: 18_000, maxStartMs: 6_300 },
+    ]);
+    expect(line).toContain("git×90 sync=31ms max=20ms");
+    expect(line).toContain("start=18000ms maxStart=6300ms onLoop=2");
   });
 
   it("says so when a stall had no spawns to blame", () => {

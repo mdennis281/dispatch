@@ -10,12 +10,12 @@ import { Store } from "../store/index.js";
 import {
   WorktreeService,
   canonicalWorktreePath,
-  parseWorktreePorcelain,
   parseNumstat,
   resolveNumstatPath,
   splitPatch,
   type ExecFn,
 } from "./worktree.js";
+import { parseWorktreePorcelain } from "./worktree-list.js";
 import { samePath } from "./path-key.js";
 import { removeTemp } from "../temp.testkit.js";
 

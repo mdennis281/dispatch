@@ -205,6 +205,9 @@ jobs:
       #     assert precisely nothing while still costing a browser download.
       #
       # Run them locally against a real cockpit: pnpm --filter @dispatch/client e2e
+      #
+      # The composer and sidebar recordings need neither a port nor a cockpit.
+      # nightly.yml runs those.
 
   # ---------------------------------------------------------------------------
   # FORK PRs. The gate above refuses to run on a self-hosted box for code that

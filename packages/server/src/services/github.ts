@@ -18,7 +18,7 @@
  * - execa is injectable (`deps.exec`) so tests assert exact argv construction and
  *   drive JSON parsing without any real `gh`/network calls.
  */
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ghExec } from "./gh-exec.js";
@@ -52,7 +52,8 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
-import { ghFailure, GhError, GhInputError, githubLog, graphqlFailed, howItFailed, parseGhJson, repoViewFailure } from "./gh-fault.js";
+import { RepoIdentity } from "./repo-identity.js";
+import { ghFailure, GhError, GhInputError, githubLog, graphqlFailed, howItFailed, parseGhJson } from "./gh-fault.js";
 
 /* ------------------------------------------------------------------ execa seam */
 
@@ -75,13 +76,6 @@ export type ExecaLike = (
 ) => Promise<ExecResult>;
 
 /* --------------------------------------------------------------------- consts */
-
-/**
- * How long a directory's owner/repo is trusted. Matches CiService's
- * `REPO_TTL_MS`: a checkout's remote changing under a running server is rare,
- * and GitHub redirects a renamed repo's API calls anyway.
- */
-const REPO_CACHE_TTL_MS = 5 * 60_000;
 
 /** owner/repo shape — GitHub-valid chars only (alnum . _ -). Strict on purpose. */
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -873,8 +867,11 @@ export class GitHubService {
   private readonly bus: EventBus;
   private readonly store?: Store;
   private readonly exec: ExecaLike;
-  /** cwd → its owner/repo lookup (settled or in flight). See {@link resolveRepo}. */
-  private readonly repoByCwd = new Map<string, { at: number; repo: Promise<string> }>();
+  private readonly identity = new RepoIdentity({
+    exec: (file, args, options) => this.exec(file, args, options),
+    gh: (args, opts) => this.gh(args, opts),
+    assertRepo: (repo) => this.assertRepo(repo),
+  });
 
   constructor(private readonly deps: GitHubServiceDeps) {
     this.bus = deps.bus;
@@ -897,125 +894,23 @@ export class GitHubService {
     return { owner, name };
   }
 
-  /**
-   * Discover owner/repo from a working directory via `gh repo view`, memoised
-   * per directory for {@link REPO_CACHE_TTL_MS}.
-   *
-   * WHY. Every `/api/github/*` request resolves its repo first, and the PRs
-   * panel polls every 8 s per open tab — so each poll paid a `gh` spawn plus a
-   * GitHub round-trip to re-learn a fact that does not change. On 2026-11-04
-   * `gh repo view` was the second most common gh call caught running under the
-   * stable server while its loop stalled on spawns (14 in a two-minute sample,
-   * behind only `watch_pr`'s GraphQL polls). CiService already caches the same
-   * answer for the same reason. A failure is never cached (a repo can gain a
-   * remote); concurrent callers share one in-flight lookup.
-   */
+  /** See {@link RepoIdentity}, which these four hand on to. */
   resolveRepo(cwd: string): Promise<string> {
-    const now = Date.now();
-    const hit = this.repoByCwd.get(cwd);
-    if (hit && now - hit.at < REPO_CACHE_TTL_MS) return hit.repo;
-    const repo = this.gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], { cwd })
-      .then((out) => this.assertRepo(out.trim()), repoViewFailure);
-    this.repoByCwd.set(cwd, { at: now, repo });
-    repo.catch(() => {
-      if (this.repoByCwd.get(cwd)?.repo === repo) this.repoByCwd.delete(cwd);
-    });
-    return repo;
+    return this.identity.resolveRepo(cwd);
   }
 
-  /**
-   * The repository a directory belongs to, as its absolute `--git-common-dir`;
-   * `null` for anything that isn't a checkout.
-   *
-   * The identity primitive behind {@link sameRepository} and
-   * {@link isRepository} — one `git rev-parse`, one place that knows how to read
-   * it. Never throws: an unreadable, missing or non-git directory is `null`.
-   */
-  async gitCommonDir(dir: string): Promise<string | null> {
-    const r = await this.exec(
-      "git",
-      ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-      { cwd: dir, reject: false },
-    ).catch(() => null);
-    if (!r || r.exitCode !== 0) return null;
-    const out = r.stdout.trim();
-    if (!out) return null;
-    // Resolve symlinks: on macOS a temp dir reached two ways is the same repo
-    // but two different strings, and this comparison decides whether a PR opens.
-    return await realpath(out).catch(() => resolve(out));
+  isRepository(dir: string): Promise<boolean> {
+    return this.identity.isRepository(dir);
   }
 
-  /**
-   * Does this directory still have a git identity?
-   *
-   * Exists because "the directory is there" and "the directory is a checkout"
-   * came apart on Windows: `git worktree remove` unlinks the worktree's `.git`
-   * FIRST and then chokes on `node_modules`, leaving a full directory that no
-   * git command will answer for (see the worktree reaper's notes). Anything
-   * holding such a path — a session's bound cwd, a chat's `worktrees[]` — is
-   * holding a dead pointer, and needs to be able to find that out.
-   *
-   * DELIBERATELY loose about WHERE in a checkout `dir` is: an agent that hands
-   * `create_pr` a subdirectory of its worktree has named a directory git will
-   * answer for, and every command run there works. Use
-   * {@link isRepositoryRoot} where the difference matters.
-   */
-  async isRepository(dir: string): Promise<boolean> {
-    return (await this.gitCommonDir(dir)) !== null;
+  isRepositoryRoot(dir: string): Promise<boolean> {
+    return this.identity.isRepositoryRoot(dir);
   }
 
-  /**
-   * Is this directory the ROOT of a checkout — the repo itself, or a worktree —
-   * rather than merely somewhere inside one?
-   *
-   * The distinction is load-bearing and cost a review round to spot.
-   * `git rev-parse` WALKS UP the parent chain, so a directory with no `.git` of
-   * its own still answers, with its parent's, and exits 0. That makes
-   * {@link isRepository} say `true` for a reaped worktree that happens to sit
-   * INSIDE the repository — which is not an exotic layout: `.worktrees/` is the
-   * default `worktreeRoot` for a new project, and the Claude Code harness cuts
-   * its own trees into `<repo>/.claude/worktrees/`. A husk there would be judged
-   * alive, and git would then answer every question about it with the MAIN
-   * checkout's state — reporting `on-trunk` for a chat whose commits are one
-   * directory over, which is the exact class of lie this whole area exists to
-   * stop telling.
-   *
-   * `--show-toplevel` is the fix because it names the enclosing worktree's root
-   * from anywhere inside it, so comparing it to `dir` distinguishes "this IS a
-   * checkout" from "this is under one".
-   */
-  async isRepositoryRoot(dir: string): Promise<boolean> {
-    const r = await this.exec("git", ["rev-parse", "--show-toplevel"], {
-      cwd: dir,
-      reject: false,
-    }).catch(() => null);
-    if (!r || r.exitCode !== 0) return false;
-    const out = r.stdout.trim();
-    if (!out) return false;
-    // `resolve` before comparing: git answers with forward slashes even on
-    // Windows (`C:/Users/...`), and `realpath` returns backslashes. Comparing
-    // the raw strings would reject every candidate on the platform this bug
-    // lives on.
-    const canonical = async (p: string): Promise<string> =>
-      await realpath(resolve(p)).catch(() => resolve(p));
-    const [top, self] = await Promise.all([canonical(out), canonical(dir)]);
-    return top === self;
+  sameRepository(a: string, b: string): Promise<boolean> {
+    return this.identity.sameRepository(a, b);
   }
 
-  /**
-   * Are two directories checkouts of the SAME repository (any worktree of it)?
-   *
-   * `--git-common-dir` rather than a path-prefix test, deliberately: every linked
-   * worktree shares one common dir wherever it physically sits, so this both
-   * ACCEPTS a worktree parked outside the repo and REJECTS an unrelated repo
-   * nested inside it. A prefix test gets each of those backwards.
-   *
-   * Never throws — an unreadable or non-git directory is simply "no".
-   */
-  async sameRepository(a: string, b: string): Promise<boolean> {
-    const [x, y] = await Promise.all([this.gitCommonDir(a), this.gitCommonDir(b)]);
-    return !!x && !!y && x === y;
-  }
 
   /** owner/repo for a project (from its checkout). */
   repoForProject(project: Project): Promise<string> {

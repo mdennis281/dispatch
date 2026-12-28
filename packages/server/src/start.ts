@@ -13,6 +13,8 @@ import { ensureSetupState } from "./services/setup.js";
 import { installShutdown } from "./shutdown.js";
 import { installCrashNet, attachCrashBus } from "./crash-log.js";
 import { configureLogging, logger } from "./log.js";
+import { startLoopWatchdog } from "./loop-watchdog.js";
+import { startExecHost } from "./services/exec-host.js";
 
 const log = logger("dispatch");
 
@@ -61,6 +63,12 @@ export async function start({ dev = false }: { dev?: boolean } = {}): Promise<vo
   // The pid in the MESSAGE, not just the record: the console format leaves the
   // record's `pid` out, and this is the line a boot log is read for.
   log.info(`starting (pid ${process.pid})`, { node: process.version, dev });
+
+  // Before anything below runs git, so none of it does so on this thread. Here
+  // and not in buildApp(), or every app a test builds would come with a process.
+  startExecHost();
+  // Boot itself is watched: it is the longest single stretch of work there is.
+  startLoopWatchdog();
 
   const app = await buildApp({ config, dev });
   // The net had to go up before buildApp(), so this is the earliest the bus can

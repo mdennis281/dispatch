@@ -6,7 +6,8 @@ import { join } from "node:path";
 import type { Project, WsServerEvent } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
-import { MemoryCommitter } from "./memory-committer.js";
+import { setSpawnImplForTest } from "./exec-binary.js";
+import { MemoryCommitter, realExec } from "./memory-committer.js";
 import { TrunkSyncService } from "./trunk-sync.js";
 import { removeTemp } from "../temp.testkit.js";
 
@@ -276,5 +277,18 @@ describe("MemoryCommitter trunk fast-forward", () => {
   it("still commits when there is no trunk sync wired up", async () => {
     await writeMemory("fact");
     expect((await makeCommitter().flush(PROJECT_ID)).status).toBe("committed");
+  });
+});
+
+describe("realExec", () => {
+  afterEach(() => setSpawnImplForTest(null));
+
+  it("reads a git that never answered as a failure, not as success with no output", async () => {
+    // What a timeout, a missing directory and a lost process helper all look like.
+    // Read as a 0, "nothing to commit" and "git did not run" were the same answer.
+    setSpawnImplForTest(async () => ({ failed: true, stdout: "", stderr: "it went away" }));
+    expect(await realExec("git", ["status"], { cwd: "C:/r" })).toEqual({ stdout: "", stderr: "it went away", exitCode: 1 });
+    setSpawnImplForTest(async () => ({ failed: false, stdout: "ok", exitCode: 0 }));
+    expect(await realExec("git", ["status"], { cwd: "C:/r" })).toMatchObject({ stdout: "ok", exitCode: 0 });
   });
 });

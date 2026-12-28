@@ -1,5 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { normalizeUserAgent, sameOrNewerBrowser } from "./browser-binding.js";
 import { safeEqual } from "./safe-equal.js";
+import { b64url, signJwt, verifyJwt, whyTicketRefused, type SessionTokenType } from "./session-jwt.js";
 import { checkPasskeyRegistration, checkPasskeySignIn } from "./passkey-verify.js";
 import { stat } from "node:fs/promises";
 import { withFileLock } from "@dispatch/cli/core";
@@ -43,6 +45,8 @@ const REFRESH_ABSOLUTE_MS = 90 * 24 * 60 * 60 * 1000;
 const CHALLENGE_MS = 5 * 60 * 1000;
 const SETUP_MS = 15 * 60 * 1000;
 const CONCURRENT_REFRESH_GRACE_MS = 2_000;
+/** Refresh tokens given out for the same cookie and not yet seen again. See {@link RefreshFamily.previousHash}. */
+const MAX_UNSEEN_TOKENS = 8;
 const AUTH_LOCK_WAIT_MS = 5_000;
 /**
  * How long a last-seen stamp may sit in memory before it reaches disk. Every
@@ -106,7 +110,23 @@ interface RefreshFamily {
   securityVersion?: number;
   authEpoch?: number;
   currentHash: string;
+  /**
+   * The last token the browser is KNOWN to hold, because it sent it. Its
+   * successor is only known to have been sent.
+   *
+   * So this one coming back is not a replay until a successor has been seen: an
+   * answer that never arrived (a laptop going back to sleep, a page reloaded
+   * over a stalled server) leaves the browser with this cookie and no way to
+   * say so. It used to end the session. On the installed app that had ended
+   * nearly every session there was.
+   *
+   * Theft is still caught. A copied cookie gets its holder a successor of their
+   * own, the first successor to come back drops the others, and the other
+   * holder's next refresh then ends the session for both.
+   */
   previousHash?: string;
+  /** The other successors of `previousHash`: given out before `currentHash`, not seen since. */
+  unseenHashes?: string[];
   rotatedAt?: number;
   uaBinding: string;
   userAgent: string;
@@ -179,9 +199,6 @@ export interface RequestIdentity {
 /** Whatever the gate stamped: a person's session or an integration token. */
 export type AnyRequestIdentity = RequestIdentity | IntegrationIdentity;
 
-function b64url(input: Uint8Array | string): string {
-  return Buffer.from(input).toString("base64url");
-}
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("base64url");
 }
@@ -204,35 +221,13 @@ function validateWebAuthnConfig(input: { canonicalUrl: string; rpId?: string }):
   return { canonicalUrl: canonical.origin, rpId };
 }
 
-/** Stable enough to catch token theft without revoking on patch-version churn. */
-export function normalizeUserAgent(ua: string): string {
-  const major = (pattern: RegExp, name: string): string | undefined => {
-    const version = pattern.exec(ua)?.[1];
-    return version ? `${name}/${version}` : undefined;
-  };
-  const browser =
-    major(/Edg\/(\d+)/, "edge") ??
-    major(/Firefox\/(\d+)/, "firefox") ??
-    major(/(?:Chrome|CriOS)\/(\d+)/, "chrome") ??
-    major(/Version\/(\d+).*Safari/, "safari") ??
-    "other/0";
-  const os = /Windows NT/.test(ua)
-    ? "windows"
-    : /Android/.test(ua)
-      ? "android"
-      : /(?:iPhone|iPad|iPod)/.test(ua)
-        ? "ios"
-        : /Mac OS X/.test(ua)
-          ? "macos"
-          : /Linux/.test(ua)
-            ? "linux"
-            : "other";
-  const device = /Mobile|Android|iPhone|iPod/.test(ua)
-    ? "mobile"
-    : /iPad|Tablet/.test(ua)
-      ? "tablet"
-      : "desktop";
-  return `${browser}|${os}|${device}`;
+/**
+ * A refresh that is refused for good. `signedOut` is what lets the browser tell
+ * this from a 401 written by a proxy in front of us, or a 409 or 429 that will
+ * pass: only on this one does it drop to the sign-in form.
+ */
+function signedOut(message: string): AuthFailure {
+  return new AuthFailure(401, message, { detail: { signedOut: true } });
 }
 
 /**
@@ -611,25 +606,11 @@ export class AuthService {
 
   private sign(payload: Record<string, unknown>): string {
     if (!this.data) throw new Error("auth data not loaded");
-    const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-    const body = b64url(JSON.stringify(payload));
-    const signature = createHmac("sha256", Buffer.from(this.data.signingSecret, "base64url"))
-      .update(`${header}.${body}`).digest("base64url");
-    return `${header}.${body}.${signature}`;
+    return signJwt(this.data.signingSecret, payload);
   }
 
-  private verifyJwt(token: string, type: "access" | "ws"): Record<string, unknown> | null {
-    if (!this.data) return null;
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const expected = createHmac("sha256", Buffer.from(this.data.signingSecret, "base64url"))
-      .update(`${parts[0]}.${parts[1]}`).digest("base64url");
-    if (!safeEqual(expected, parts[2]!)) return null;
-    try {
-      const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
-      if (payload.typ !== type || typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) return null;
-      return payload;
-    } catch { return null; }
+  private verifyJwt(token: string, type: SessionTokenType): Record<string, unknown> | null {
+    return this.data ? verifyJwt(this.data.signingSecret, token, type) : null;
   }
 
   async authenticateAccess(token: string | undefined): Promise<RequestIdentity | null> {
@@ -751,6 +732,11 @@ export class AuthService {
         family.expiresAt > now && family.absoluteExpiresAt > now)) return null;
     this.touch(family);
     return { kind: "user", user: userSummary(user), sessionId: family.id, securityVersion: version, authEpoch: epoch };
+  }
+
+  /** Why {@link authenticateWs} just said no, for the log. */
+  whyWsRefused(ticket: string | undefined): string {
+    return this.data ? whyTicketRefused(this.data.signingSecret, ticket) : "sign-in data not loaded";
   }
 
   async identityStillValid(identity: RequestIdentity): Promise<boolean> {
@@ -915,47 +901,50 @@ export class AuthService {
     const family = this.sessionData!.sessions.find((s) => s.id === id);
     const now = Date.now();
     if (!raw || !family || family.revokedAt || family.expiresAt <= now || family.absoluteExpiresAt <= now) {
-      throw new AuthFailure(401, "Session expired.");
+      throw signedOut("Session expired.");
     }
+    const end = async (why: string): Promise<AuthFailure> => {
+      family.revokedAt = now;
+      await this.persistSessions();
+      this.notifyRevoked(family.id);
+      // Being signed out left no trace, so nobody could say why it kept
+      // happening. No session id: it is half of the refresh token.
+      logger("auth").warn("session ended", { why, browser: family.uaBinding,
+        ...(family.rotatedAt ? { sinceRefreshMs: now - family.rotatedAt } : {}) });
+      return signedOut("Session revoked.");
+    };
     const incoming = digest(raw);
-    if (family.previousHash && safeEqual(incoming, family.previousHash)) {
-      if (family.rotatedAt && now - family.rotatedAt <= CONCURRENT_REFRESH_GRACE_MS &&
-          family.uaBinding === normalizeUserAgent(meta.ua) && family.ip === meta.ip) {
-        throw new AuthFailure(409, "Session refreshed concurrently. Retry with the current cookie.");
-      }
-      family.revokedAt = now;
-      await this.persistSessions();
-      this.notifyRevoked(family.id);
-      throw new AuthFailure(401, "Session revoked.");
-    }
-    if (!safeEqual(incoming, family.currentHash)) {
+    const browser = normalizeUserAgent(meta.ua);
+    const isPrevious = !!family.previousHash && safeEqual(incoming, family.previousHash);
+    const isSuccessor = [family.currentHash, ...(family.unseenHashes ?? [])].some((hash) => safeEqual(incoming, hash));
+    if (!isPrevious && !isSuccessor) {
       // The family id is itself unguessable and only leaves the server inside a
-      // refresh token. Any non-current secret for that family is therefore a
-      // replay (including tokens older than the immediately previous one).
-      family.revokedAt = now;
-      await this.persistSessions();
-      this.notifyRevoked(family.id);
-      throw new AuthFailure(401, "Session revoked.");
+      // refresh token. Any other secret for that family is therefore a replay.
+      throw await end("an old refresh token was used again");
     }
-    if (family.uaBinding !== normalizeUserAgent(meta.ua)) {
-      family.revokedAt = now;
-      await this.persistSessions();
-      this.notifyRevoked(family.id);
-      throw new AuthFailure(401, "Session revoked.");
+    if (!sameOrNewerBrowser(family.uaBinding, browser)) throw await end("a different browser used it");
+    // Two requests that left together, not an answer that was lost: the other
+    // one's cookie is on its way, and a second one here could overtake it.
+    if (isPrevious && family.rotatedAt && now - family.rotatedAt <= CONCURRENT_REFRESH_GRACE_MS && family.ip === meta.ip) {
+      throw new AuthFailure(409, "Session refreshed concurrently. Retry with the current cookie.");
     }
     const user = data.users.find((u) => u.id === family.userId && !u.disabled);
-    if (!user) throw new AuthFailure(401, "Session expired.");
+    if (!user) throw signedOut("Session expired.");
     const version = securityVersion(user);
     const epoch = authEpoch(data);
     if (family.securityVersion !== version || family.authEpoch !== epoch) {
-      family.revokedAt = now;
-      await this.persistSessions();
-      this.notifyRevoked(family.id);
-      throw new AuthFailure(401, "Session revoked.");
+      throw await end("the account's credentials or sign-in changed");
     }
     const next = `${family.id}.${b64url(randomBytes(32))}`;
-    family.previousHash = family.currentHash;
+    if (isSuccessor) {
+      family.previousHash = incoming;
+      delete family.unseenHashes;
+    } else {
+      family.unseenHashes = [...(family.unseenHashes ?? []), family.currentHash].slice(-MAX_UNSEEN_TOKENS);
+    }
     family.currentHash = digest(next);
+    family.uaBinding = browser;
+    family.userAgent = meta.ua.slice(0, 300);
     family.rotatedAt = now;
     family.lastUsedAt = now;
     // Where the session is NOW, not where it signed in. The address was only

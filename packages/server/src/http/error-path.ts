@@ -26,6 +26,7 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { HttpError, REQUEST_ID_HEADER, type ApiErrorBody } from "@dispatch/shared";
 import { noteRequestError } from "../request-log.js";
+import { hangUpRefused } from "../upgrade-sockets.js";
 
 /** What a person is told about a fault. The id beside it is what finds the reason. */
 export const UNEXPECTED_ERROR_MESSAGE = "Something went wrong inside Dispatch. The server log has the details.";
@@ -91,6 +92,9 @@ function withRequestId(payload: unknown, id: string): unknown {
  */
 export function frameworkErrorReply(err: Error, req: FastifyRequest, reply: FastifyReply): void {
   const { status, body } = answerFor(err);
+  // By hand for the same reason: a WebSocket asked for at such a URL is refused
+  // here, and the hook that hangs up on a refused one never runs.
+  reply.raw.once("finish", () => hangUpRefused(req, status, "not a usable address"));
   void reply.header(REQUEST_ID_HEADER, req.id).code(status).send({ ...body, requestId: req.id });
 }
 

@@ -22,6 +22,7 @@
  * `worktree-update` / `chat-update` / `notice` events on the EventBus.
  */
 import { execBinary } from "./exec-binary.js";
+import { parseWorktreePorcelain, WorktreeLists } from "./worktree-list.js";
 import { FileTooLargeError, fileFault, GitCommandError, GitInputError, WorktreeConflictError } from "./git-errors.js";
 import { restoreLinks, severLinks, type SeveredLink } from "./tree-links.js";
 import { existsSync } from "node:fs";
@@ -225,6 +226,7 @@ export class WorktreeService {
 
   /** Per-project merged-branch answers, and the app-wide PR half. See {@link mergedBranches}. */
   private readonly mergedByProject = new Map<string, { at: number; branches: Set<string> }>();
+  private readonly lists = new WorktreeLists((repoPath) => this.git(["worktree", "list", "--porcelain"], repoPath));
   private mergedByPr?: { at: number; branches: Set<string> };
 
   /**
@@ -352,12 +354,15 @@ export class WorktreeService {
    * by another instance, or by hand), the registry answers OWNERSHIP. Every
    * sighting also stamps `lastSeenAt`, which is what lets `removedAt` mean
    * "git stopped reporting this" rather than "nobody looked recently".
+   *
+   * `reuse` is for a caller that asks every few seconds and wants to know which
+   * trees there are and on which branch. Git is then started only once one of those
+   * has changed; `head` and `merged` are as of the last time anybody asked.
    */
-  async list(project: Project): Promise<WorktreeInfo[]> {
-    const out = await this.git(
-      ["worktree", "list", "--porcelain"],
-      project.repoPath,
-    );
+  async list(project: Project, opts: { reuse?: boolean } = {}): Promise<WorktreeInfo[]> {
+    const out = opts.reuse
+      ? await this.lists.last(project.repoPath)
+      : await this.git(["worktree", "list", "--porcelain"], project.repoPath);
     const live = parseWorktreePorcelain(out).map((w) => ({
       ...w,
       path: canonicalWorktreePath(w.path),
@@ -367,7 +372,7 @@ export class WorktreeService {
     const disposable = live.filter((w) => !samePath(w.path, project.repoPath));
     const [records, merged] = await Promise.all([
       this.sync(project, disposable),
-      this.mergedBranches(project),
+      opts.reuse ? (this.mergedByProject.get(project.id)?.branches ?? null) : this.mergedBranches(project),
     ]);
     return live.map((w) => {
       const rec = findRecord(records, w.path);
@@ -1540,68 +1545,6 @@ export function packFileContent(rel: string, buf: Buffer, ref?: string): Worktre
     exists: true,
     truncated,
   };
-}
-
-/** Parse `git worktree list --porcelain` into per-worktree records. */
-export function parseWorktreePorcelain(out: string): Array<{
-  path: string;
-  head?: string;
-  branch: string;
-  locked?: boolean;
-}> {
-  const records: Array<{
-    path: string;
-    head?: string;
-    branch: string;
-    locked?: boolean;
-  }> = [];
-  type Cur = {
-    path: string;
-    head?: string;
-    branch?: string;
-    detached: boolean;
-    bare: boolean;
-    locked: boolean;
-  };
-  let cur: Cur | null = null;
-  const finalize = (c: Cur) => {
-    records.push({
-      path: c.path,
-      head: c.head,
-      branch:
-        c.branch ??
-        (c.detached ? "(detached)" : c.bare ? "(bare)" : "(unknown)"),
-      locked: c.locked,
-    });
-  };
-  for (const line of out.split("\n")) {
-    if (line.startsWith("worktree ")) {
-      if (cur) finalize(cur);
-      cur = {
-        path: line.slice("worktree ".length).trim(),
-        detached: false,
-        bare: false,
-        locked: false,
-      };
-    } else if (!cur) {
-      continue;
-    } else if (line.startsWith("HEAD ")) {
-      cur.head = line.slice("HEAD ".length).trim();
-    } else if (line.startsWith("branch ")) {
-      cur.branch = line
-        .slice("branch ".length)
-        .trim()
-        .replace(/^refs\/heads\//, "");
-    } else if (line.trim() === "detached") {
-      cur.detached = true;
-    } else if (line.startsWith("bare")) {
-      cur.bare = true;
-    } else if (line.startsWith("locked")) {
-      cur.locked = true;
-    }
-  }
-  if (cur) finalize(cur);
-  return records;
 }
 
 /** Collapse repeated path separators (rename brace-expansion can produce `//`). */
