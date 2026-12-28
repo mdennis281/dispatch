@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { normalizeUserAgent, sameOrNewerBrowser } from "./browser-binding.js";
 import { safeEqual } from "./safe-equal.js";
+import { b64url, signJwt, verifyJwt, whyTicketRefused, type SessionTokenType } from "./session-jwt.js";
 import { checkPasskeyRegistration, checkPasskeySignIn } from "./passkey-verify.js";
 import { stat } from "node:fs/promises";
 import { withFileLock } from "@dispatch/cli/core";
@@ -198,9 +199,6 @@ export interface RequestIdentity {
 /** Whatever the gate stamped: a person's session or an integration token. */
 export type AnyRequestIdentity = RequestIdentity | IntegrationIdentity;
 
-function b64url(input: Uint8Array | string): string {
-  return Buffer.from(input).toString("base64url");
-}
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("base64url");
 }
@@ -608,25 +606,11 @@ export class AuthService {
 
   private sign(payload: Record<string, unknown>): string {
     if (!this.data) throw new Error("auth data not loaded");
-    const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-    const body = b64url(JSON.stringify(payload));
-    const signature = createHmac("sha256", Buffer.from(this.data.signingSecret, "base64url"))
-      .update(`${header}.${body}`).digest("base64url");
-    return `${header}.${body}.${signature}`;
+    return signJwt(this.data.signingSecret, payload);
   }
 
-  private verifyJwt(token: string, type: "access" | "ws"): Record<string, unknown> | null {
-    if (!this.data) return null;
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const expected = createHmac("sha256", Buffer.from(this.data.signingSecret, "base64url"))
-      .update(`${parts[0]}.${parts[1]}`).digest("base64url");
-    if (!safeEqual(expected, parts[2]!)) return null;
-    try {
-      const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
-      if (payload.typ !== type || typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) return null;
-      return payload;
-    } catch { return null; }
+  private verifyJwt(token: string, type: SessionTokenType): Record<string, unknown> | null {
+    return this.data ? verifyJwt(this.data.signingSecret, token, type) : null;
   }
 
   async authenticateAccess(token: string | undefined): Promise<RequestIdentity | null> {
@@ -748,6 +732,11 @@ export class AuthService {
         family.expiresAt > now && family.absoluteExpiresAt > now)) return null;
     this.touch(family);
     return { kind: "user", user: userSummary(user), sessionId: family.id, securityVersion: version, authEpoch: epoch };
+  }
+
+  /** Why {@link authenticateWs} just said no, for the log. */
+  whyWsRefused(ticket: string | undefined): string {
+    return this.data ? whyTicketRefused(this.data.signingSecret, ticket) : "sign-in data not loaded";
   }
 
   async identityStillValid(identity: RequestIdentity): Promise<boolean> {
