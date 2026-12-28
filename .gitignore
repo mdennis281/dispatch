@@ -63,3 +63,7 @@ __pycache__/
 # Dispatch passes it (a hand-rolled config, or npx by hand). It writes
 # page-*.png/.yml straight into the cwd — i.e. whatever checkout you are in.
 .playwright-mcp/
+
+# A commit message written to a file for `git commit -F`. One was committed
+# with #82 and sat in the repo root for four months.
+/.git-commit-msg*
