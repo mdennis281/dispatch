@@ -7,7 +7,9 @@ import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
 import { StateDb } from "../store/db.js";
 import { markMigration } from "../store/db.testkit.js";
-import { matchTotpStep, normalizeUserAgent } from "../services/auth.js";
+import { matchTotpStep } from "../services/auth.js";
+import { normalizeUserAgent } from "../services/browser-binding.js";
+import { captureLogs } from "../log.js";
 import { removeTemp } from "../temp.testkit.js";
 
 const dirs: string[] = [];
@@ -293,23 +295,131 @@ describe("optional authentication", () => {
     await instance.close();
   });
 
-  it("revokes the family when a rotated token is reused after the concurrency grace", async () => {
-    const { instance } = await app();
+  describe("keeps a session whose refresh answer never arrived", () => {
+    // Measured on the installed app: 161 of 173 sessions had been revoked, 51 of
+    // them within ten seconds of a refresh. A laptop that goes back to sleep, or
+    // a page reloaded over a stalled server, loses the answer and its cookie;
+    // asking again with the cookie it still has was read as theft.
     const ua = "Mozilla/5.0 Chrome/126.0 Windows NT 10.0";
-    const session = await bootstrap(instance, ua);
-    let now = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => now);
-    const headers = { cookie: `dispatch_refresh=${encodeURIComponent(rawCookie(session.cookie))}`,
-      "x-dispatch-session": "refresh", "user-agent": ua };
-    const first = await instance.inject({ method: "POST", url: "/api/auth/refresh", headers });
-    expect(first.statusCode).toBe(200);
-    now += 2_001;
-    expect((await instance.inject({ method: "POST", url: "/api/auth/refresh", headers })).statusCode).toBe(401);
-    const rotated = rawCookie(first.headers["set-cookie"] as string);
-    expect((await instance.inject({ method: "POST", url: "/api/auth/refresh", headers: {
-      ...headers, cookie: `dispatch_refresh=${encodeURIComponent(rotated)}`,
-    }})).statusCode).toBe(401);
-    await instance.close();
+
+    /** One browser per cookie jar. The clock is held, so "later" is exact. */
+    async function browser() {
+      const { instance } = await app();
+      const session = await bootstrap(instance, ua);
+      let now = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      const refresh = async (token: string, headers: Record<string, string> = {}, remoteAddress = "127.0.0.1") => {
+        const reply = await instance.inject({ method: "POST", url: "/api/auth/refresh", remoteAddress, headers: {
+          cookie: `dispatch_refresh=${encodeURIComponent(token)}`, "x-dispatch-session": "refresh", "user-agent": ua, ...headers } });
+        const cookie = reply.headers["set-cookie"] as string | undefined;
+        return { status: reply.statusCode, token: cookie ? rawCookie(cookie) : "", body: reply.json() as Record<string, unknown> };
+      };
+      return { instance, first: rawCookie(session.cookie), refresh, wait: (ms: number) => { now += ms; } };
+    }
+
+    it("when it asks again later, however much later", async () => {
+      const { instance, first, refresh, wait } = await browser();
+      expect((await refresh(first)).status).toBe(200); // the answer that got lost
+      wait(3_000);
+      expect((await refresh(first)).status).toBe(200); // lost as well
+      wait(10 * 60_000);
+      const again = await refresh(first);
+      expect(again.status).toBe(200);
+      wait(10 * 60_000);
+      expect((await refresh(again.token)).status).toBe(200);
+      await instance.close();
+    });
+
+    it("when the lost answer turns up after a second one was given", async () => {
+      const { instance, first, refresh, wait } = await browser();
+      const late = await refresh(first);
+      wait(3_000);
+      expect((await refresh(first)).status).toBe(200);
+      wait(10 * 60_000);
+      expect((await refresh(late.token)).status).toBe(200);
+      await instance.close();
+    });
+
+    it("when the network it asks from has changed since, which is how answers get lost", async () => {
+      const { instance, first, refresh, wait } = await browser();
+      expect((await refresh(first, {}, "10.0.0.5")).status).toBe(200);
+      wait(500);
+      expect((await refresh(first, {}, "10.0.0.9")).status).toBe(200);
+      await instance.close();
+    });
+
+    it("but still ends it when two holders have gone separate ways", async () => {
+      const { instance, first, refresh, wait } = await browser();
+      const owner = await refresh(first);
+      wait(3_000);
+      const thief = await refresh(first); // a copy of the cookie, used after the owner moved on
+      expect(thief.status).toBe(200);
+      wait(60_000);
+      const next = await refresh(owner.token);
+      expect(next.status).toBe(200);
+      wait(60_000);
+      expect((await refresh(thief.token)).status).toBe(401);
+      expect((await refresh(next.token)).status).toBe(401); // the whole session, so the owner finds out
+      await instance.close();
+    });
+
+    it("but not for a token whose successor has been used", async () => {
+      const { instance, first, refresh, wait } = await browser();
+      const second = await refresh(first);
+      const third = await refresh(second.token);
+      wait(3_000);
+      const replay = await refresh(first);
+      expect(replay.status).toBe(401);
+      expect(replay.body).toMatchObject({ signedOut: true });
+      expect((await refresh(third.token)).status).toBe(401);
+      await instance.close();
+    });
+
+    it("and says so in the log when it does end one, with no token or address in it", async () => {
+      const { instance, first, refresh, wait } = await browser();
+      await refresh((await refresh(first)).token);
+      wait(3_000);
+      const logs = captureLogs();
+      await refresh(first);
+      logs.restore();
+      const ended = logs.records.filter((r) => r.scope === "auth" && r.msg === "session ended");
+      expect(ended).toHaveLength(1);
+      expect(ended[0]).toMatchObject({ level: "warn", why: "an old refresh token was used again", sinceRefreshMs: 3_000 });
+      expect(JSON.stringify(ended)).not.toContain(first.split(".")[1]);
+      await instance.close();
+    });
+  });
+
+  describe("a browser update", () => {
+    const chrome = (major: number) => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/${major}.0.0.0 Safari/537.36`;
+    async function signedInWith(major: number) {
+      const { instance } = await app();
+      let token = rawCookie((await bootstrap(instance, chrome(major))).cookie);
+      return { instance, refresh: async (agent: string) => {
+        const reply = await instance.inject({ method: "POST", url: "/api/auth/refresh", headers: {
+          cookie: `dispatch_refresh=${encodeURIComponent(token)}`, "x-dispatch-session": "refresh", "user-agent": agent } });
+        if (reply.statusCode === 200) token = rawCookie(reply.headers["set-cookie"] as string);
+        return reply.statusCode;
+      } };
+    }
+
+    it("does not sign you out", async () => {
+      // 14 of the 161: signed out by Chrome, Edge or Safari updating itself.
+      const { instance, refresh } = await signedInWith(158);
+      expect(await refresh(chrome(159))).toBe(200);
+      expect(await refresh(chrome(161))).toBe(200);
+      await instance.close();
+    });
+
+    it("only goes forward, and only for the same browser on the same system", async () => {
+      for (const other of [chrome(157), chrome(159).replace("Windows NT 10.0", "Macintosh; Intel Mac OS X 10_15_7"),
+        `${chrome(159)} Edg/159.0.0.0`]) {
+        const { instance, refresh } = await signedInWith(158);
+        expect(await refresh(other), other).toBe(401);
+        expect(await refresh(chrome(158)), "the session is over").toBe(401);
+        await instance.close();
+      }
+    });
   });
 
   it("preserves auth settings across old-client settings PUTs", async () => {
