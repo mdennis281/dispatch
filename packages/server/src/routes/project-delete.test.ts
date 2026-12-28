@@ -105,10 +105,16 @@ describe("DELETE /api/projects/:id", () => {
     expect(await held()).toEqual(onlyKept());
   });
 
+  // The event comes once the record is gone, not before the request: the debounce
+  // is a real 20ms, and a slow CI runner took longer than that to get this far (#791).
   it("drops a reload that was waiting out its debounce", async () => {
     await projectConfig.start();
     const reload = vi.spyOn(projectConfig, "reload");
-    open.get(configDir("gone"))!();
+    const deleteProject = store.deleteProject.bind(store);
+    vi.spyOn(store, "deleteProject").mockImplementationOnce(async (id) => {
+      await deleteProject(id);
+      open.get(configDir(id))!();
+    });
 
     await remove("gone");
     await new Promise((r) => setTimeout(r, DEBOUNCE_MS * 4));
