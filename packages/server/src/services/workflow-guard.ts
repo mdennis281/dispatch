@@ -23,9 +23,8 @@ import {
   type WorkflowExemption,
   type WorkflowViolation,
 } from "@dispatch/shared";
-import type { Checkout } from "./checkout-files.js";
 import {
-  commandFolder, folderAfter, isRef, originRepo, sameRepository, type CommandFolder,
+  checkoutTarget, commandFolder, folderAfter, originRepo, sameRepository, type CommandFolder,
 } from "./command-folder.js";
 import { COMMAND_TOOLS, TERMINAL_TOOL } from "./shell-guard.js";
 
@@ -159,7 +158,7 @@ interface Site {
   linked: boolean;
   /** For the refusal to name. Null when the command names a folder that could not be read. */
   folder?: string | null;
-  checkout?: Checkout;
+  checkout?: CommandFolder;
 }
 
 /** A command whose folder is not known, so that only what it says itself can be judged. */
@@ -168,15 +167,20 @@ const NOWHERE: Site = { branch: null, linked: false };
 /** The git subcommands whose folder is worth a look at the disk. */
 const JUDGED = new Set(["commit", "push", "merge", "checkout", "switch"]);
 
+/** The ones that can make a branch the disk does not show yet. */
+const MAKES_REFS = new Set(["branch", "fetch", "pull", "remote", "tag"]);
+
 /** Every violation in `command`, in the order they would run. */
 async function findViolations(command: string, sites: CallSites): Promise<WorkflowViolation[]> {
   const { ctx, bash } = sites;
   const found: WorkflowViolation[] = [];
   /** Branches this command has switched to by now, per checkout. Null is one it does not name. */
   const switched = new Map<string, string | null>();
+  let newRefs = false;
 
   for (const call of readShellCalls(command, sites.dialect)) {
     const git = readGitCall(call);
+    if (git && MAKES_REFS.has(git.sub)) newRefs = true;
     if (git ? !JUDGED.has(git.sub) : call.exe !== "gh") continue;
     // A PR in another repository is not this project's to guard, and agents do open and
     // land them from the terminal. One that names THIS repository is judged like any other.
@@ -191,12 +195,16 @@ async function findViolations(command: string, sites: CallSites): Promise<Workfl
     if (!site) continue;
 
     const { checkout } = site;
-    const move = git && branchMove(git, ctx.trunk);
+    const ghCheckout = call.exe === "gh" && call.args[0] === "pr" && call.args[1] === "checkout";
+    const move = git ? branchMove(git, ctx.trunk) : ghCheckout ? { to: null } : null;
     if (move) {
+      if (!checkout) continue;
       // `git checkout notes.md` restores a file. Taken for a move, it switched the
-      // guard off for the commit after it.
-      const stays = move.maybeFile && checkout && !(await isRef(checkout, move.to ?? ""));
-      if (checkout && !stays) switched.set(checkout.gitDir, move.to);
+      // guard off for the commit after it. A name found nowhere is a deleted file,
+      // unless this command may have made the branch.
+      const target = move.maybeFile ? await checkoutTarget(checkout, move.to ?? "") : "ref";
+      if (target === "ref") switched.set(checkout.gitDir, move.to);
+      else if (target === null && newRefs) switched.set(checkout.gitDir, null);
       continue;
     }
     const now = checkout && switched.get(checkout.gitDir);

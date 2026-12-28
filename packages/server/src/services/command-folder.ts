@@ -9,7 +9,7 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { repoSlug, type ShellMoves } from "@dispatch/shared";
-import { checkoutAt, remotesOf, type Checkout } from "./checkout-files.js";
+import { checkoutAt, type Checkout } from "./checkout-files.js";
 import { samePath } from "./path-key.js";
 
 /** What is checked out where a command runs. */
@@ -42,25 +42,30 @@ export function sameRepository(a: Checkout, b: Checkout): boolean {
   return samePath(a.commonDir, b.commonDir);
 }
 
-/** The `owner/repo` of a repository's `origin`, lowercased, or null when it has none that can be read. */
+/**
+ * The `owner/repo` of a repository's `origin`, lowercased, or null when its config names none.
+ * Not through `remotesOf`, which will not answer for a config that MAY hold remotes elsewhere:
+ * right for a cache, but here it left every sparse checkout without a name.
+ */
 export async function originRepo({ commonDir }: Checkout): Promise<string | null> {
-  const config = (await remotesOf(commonDir))?.text ?? "";
+  const config = await readFile(join(commonDir, "config"), "utf8").catch(() => "");
   const origin = config.split(/^(?=\s*\[)/m).find((section) => /^\s*\[remote "origin"\]/i.test(section));
   const url = /^\s*url\s*=\s*(\S+)/im.exec(origin ?? "")?.[1];
   return url ? repoSlug(url) : null;
 }
 
 /**
- * Whether `name` is a branch (here or on origin) or a tag: what `git checkout name`
- * switches to. Anything else it is given is a file to restore.
+ * What `git checkout name` would find: a branch (here or on origin) or tag to switch
+ * to, or a file to restore. Null is neither, as things are before the command runs.
  */
-export async function isRef({ commonDir }: Checkout, name: string): Promise<boolean> {
+export async function checkoutTarget({ commonDir, folder }: CommandFolder, name: string): Promise<"ref" | "file" | null> {
   const refs = ["heads", "remotes/origin", "tags"].map((kind) => `refs/${kind}/${name}`);
   for (const ref of refs) {
-    if ((await stat(join(commonDir, ref)).catch(() => null))?.isFile()) return true;
+    if ((await stat(join(commonDir, ref)).catch(() => null))?.isFile()) return "ref";
   }
   const packed = await readFile(join(commonDir, "packed-refs"), "utf8").catch(() => "");
-  return packed.split("\n").some((line) => refs.includes(line.trim().split(" ")[1] ?? ""));
+  if (packed.split("\n").some((line) => refs.includes(line.trim().split(" ")[1] ?? ""))) return "ref";
+  return (await stat(resolve(folder, name)).catch(() => null)) ? "file" : null;
 }
 
 /** Follow `moves` from `base`, or null when they or the start are not known. */

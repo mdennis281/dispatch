@@ -234,9 +234,19 @@ describe("in the folder the command moves to", () => {
     for (const branch of ["feat/loose", "feat/packed"]) {
       expect(await verdict(tool, `git checkout ${branch}; git commit -am x`), branch).toBeNull();
     }
-    // Leaves main for somewhere the text does not name: a guess, so today's answer.
-    const back = await verdict(tool, "git checkout -; git commit -am x");
-    expect(back).toBe(tool === "Bash" ? "commit-on-trunk" : null);
+  });
+
+  it.each(TOOLS)("%s: keeps today's answer after a switch only running the command could follow", async (tool) => {
+    for (const command of [
+      "git checkout -; git commit -am x",
+      "git branch feat/new; git checkout feat/new; git commit -am x",
+      "git fetch origin feat/new; git checkout feat/new; git commit -am x",
+      "gh pr checkout 12; git commit -am x; git push",
+    ]) {
+      expect(await verdict(tool, command), command).toBe(tool === "Bash" ? "commit-on-trunk" : null);
+    }
+    // A fetch does not turn a file that is there into a branch.
+    expect(await verdict(tool, "git fetch; git checkout a.txt; git commit -am x")).toBe("commit-on-trunk");
   });
 });
 
@@ -329,6 +339,16 @@ describe("in a different repository", () => {
     expect(await verdict(TERMINAL, "gh pr merge 4 --repo=acme/app")).toBe("manual-merge");
     expect(await verdict(TERMINAL, "gh pr merge https://github.com/acme/app/pull/4")).toBe("manual-merge");
     expect(await verdict(TERMINAL, "gh pr merge https://github.com/upstream/project/pull/4")).toBeNull();
+  });
+
+  it("knows its own repository when the git config has worktree settings", async () => {
+    // `git sparse-checkout` turns this on; `checkout-files.ts` then answers "cannot tell".
+    const sparse = `${root}/sparse`;
+    await makeRepo(sparse);
+    await git(sparse, "remote", "add", "origin", "git@github.com:acme/sparse.git");
+    await git(sparse, "config", "extensions.worktreeConfig", "true");
+    expect(await verdict(TERMINAL, "gh pr merge 4 --repo acme/sparse", { cwd: sparse })).toBe("manual-merge");
+    expect(await verdict(TERMINAL, "gh pr merge 4 --repo acme/app", { cwd: sparse })).toBeNull();
   });
 });
 
