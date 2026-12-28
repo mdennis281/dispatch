@@ -393,6 +393,7 @@ const CLASSES: Record<string, string[]> = {
   "./terminal-exit-notice.js": ["TerminalExitNotices"],
   "./terminal.js": ["TerminalService"],
   "./title.js": ["TitleService"],
+  "./workflow-run-watcher.js": ["WorkflowRunWatcher"],
   "./trunk-sync.js": ["TrunkSyncService"],
   "./webhooks.js": ["WebhookService"],
   "./worktree-detector.js": ["WorktreeDetector"],
@@ -698,7 +699,7 @@ describe("overrides", () => {
       "AccountLogins", "ArtifactService", "BrowserPreviewService", "ChannelChatService", "ChatSummaryService",
       "LimitLedger", "LimitSampler", "McpPlacementService", "MetricsReader", "PauseService", "PluginCleanupQueue",
       "PluginSharedStore", "PluginToolRegistry", "PrFlowCollector", "PrFlowLedger", "SecretRefresher",
-      "TerminalExitNotices", "TokenBackfill",
+      "TerminalExitNotices", "TokenBackfill", "WorkflowRunWatcher",
     ]);
   });
 });

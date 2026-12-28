@@ -55,7 +55,7 @@ type GhAction = Extract<WsClientAction, { type: "gh-action" }>;
 
 /** Map a `gh-action` op to the GitHubService. Publishes pr/workflow/notice events. */
 export async function runGhAction(
-  services: Pick<Services, "github" | "store" | "prRegistry" | "worktrees">,
+  services: Pick<Services, "github" | "store" | "prRegistry" | "worktrees" | "workflowRunWatcher">,
   action: GhAction,
 ): Promise<void> {
   const { github, store } = services;
@@ -142,6 +142,7 @@ export async function runGhAction(
       return;
     case "rerun":
       await github.rerunFailedChecks(repo, needPr(), ctx);
+      services.workflowRunWatcher.expect(project.id, repo);
       await recatalog(needPr());
       return;
     case "resolve-thread":
@@ -175,6 +176,7 @@ export async function runGhAction(
       if (!action.workflow) throw new GhInputError("dispatch op requires a workflow");
       const ref = action.ref ?? project.defaultBranch ?? "main";
       await github.dispatch(repo, action.workflow, ref, action.inputs ?? {}, ctx);
+      services.workflowRunWatcher.expect(project.id, repo);
       return;
     }
     default: {

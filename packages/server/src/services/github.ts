@@ -14,7 +14,7 @@
  * - Read methods (`prForBranch`, `prList`, `prChecks`, `reviewThreads`, `comments`)
  *   are pure — they fetch + parse + return, with NO bus side effects. Mutating ops
  *   (`ship`, `merge`, `setLabel`/`hold`, `requestReview`, `rerun*`, `resolveThread`,
- *   `replyToThread`, `dispatch`, `getRun`) publish domain events on the EventBus.
+ *   `replyToThread`, `dispatch`) publish domain events on the EventBus.
  * - execa is injectable (`deps.exec`) so tests assert exact argv construction and
  *   drive JSON parsing without any real `gh`/network calls.
  */
@@ -125,7 +125,7 @@ const CHECK_JSON_FIELDS = "name,state,bucket,link,workflow";
 
 /** `--json` field list for `gh run list` / `gh run view`. */
 const RUN_JSON_FIELDS =
-  "databaseId,name,workflowName,status,conclusion,event,headBranch,url,createdAt,updatedAt";
+  "databaseId,name,workflowName,workflowDatabaseId,status,conclusion,event,headBranch,url,createdAt,updatedAt";
 
 const RUN_STATUSES = new Set<WorkflowRun["status"]>([
   "queued",
@@ -540,6 +540,7 @@ interface RawRun {
   databaseId: number;
   name?: string;
   workflowName?: string;
+  workflowDatabaseId?: number;
   status?: string;
   conclusion?: string | null;
   event?: string;
@@ -2561,16 +2562,13 @@ export class GitHubService {
     return raw.map((x) => this.mapRun(x));
   }
 
-  /** View one run by id. Emits workflow-update. */
-  async getRun(repo: string, runId: number, opts: OpCtx = {}): Promise<WorkflowRun | null> {
+  /** View one run by id. Pure read; null when `gh` could not answer. */
+  async getRun(repo: string, runId: number): Promise<WorkflowRun | null> {
     const raw = await this.ghJson<RawRun>(
       ["run", "view", String(runId), "--repo", this.assertRepo(repo), "--json", RUN_JSON_FIELDS],
       { allowFail: true },
     );
-    if (!raw) return null;
-    const run = this.mapRun(raw);
-    this.emitRun(run, opts);
-    return run;
+    return raw ? this.mapRun(raw) : null;
   }
 
   /* --------------------------------------------------------------- internals */
@@ -2636,6 +2634,7 @@ export class GitHubService {
       id: x.databaseId,
       name: x.name || x.workflowName || String(x.databaseId),
       workflowName: x.workflowName ?? undefined,
+      workflowId: x.workflowDatabaseId ?? undefined,
       status: normalizeRunStatus(x.status),
       conclusion: x.conclusion ? String(x.conclusion).toLowerCase() : null,
       event: x.event ?? undefined,
@@ -2650,9 +2649,6 @@ export class GitHubService {
 
   private emitPr(pr: PRInfo, { chatId, projectId }: OpCtx): void {
     this.bus.publish({ type: "pr-update", chatId, projectId, pr });
-  }
-  private emitRun(run: WorkflowRun, { chatId, projectId }: OpCtx): void {
-    this.bus.publish({ type: "workflow-update", chatId, projectId, run });
   }
   private emitNotice(text: string, level: "info" | "warn" | "error", chatId?: string): void {
     this.bus.publish({ type: "notice", chatId, level, text });

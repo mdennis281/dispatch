@@ -36,6 +36,7 @@ import {
   missingInputs,
   seedInputValues,
 } from "../ci/DispatchInputs.js";
+import { latestRun } from "./latestRun.js";
 
 /** The file basename `gh workflow view/run` accepts (path is repo-relative). */
 function workflowFile(path: string, fallback: string): string {
@@ -313,8 +314,9 @@ type View = "workflows" | "history";
 /**
  * The GitHub Actions section: DEFAULTS to last-run-per-workflow (each workflow +
  * its latest status, with a per-workflow Run/dispatch dialog). A "History" toggle
- * reveals the full chronological run list. Last-run data is fetched from the new
- * `/workflows/status` endpoint; history reuses the live run store.
+ * reveals the full chronological run list. Last-run data is fetched from
+ * `/workflows/status`; history is the run store. Live updates land in the store,
+ * and both views show them.
  */
 export function GithubActionsSection({ chat }: { chat: Chat }) {
   const project = useProjects((s) => s.projects.find((p) => p.id === chat.projectId));
@@ -392,7 +394,7 @@ export function GithubActionsSection({ chat }: { chat: Chat }) {
             wfs.map((it) => (
               <WorkflowRow
                 key={it.workflow.id}
-                item={it}
+                item={{ ...it, lastRun: latestRun(it, runs) }}
                 chatId={chat.id}
                 projectId={projectId}
                 defaultRef={defaultRef}

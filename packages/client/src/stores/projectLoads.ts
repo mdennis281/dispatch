@@ -29,7 +29,8 @@ export async function refreshPr(projectId: string, prNumber: number): Promise<vo
 export async function refreshRuns(projectId: string): Promise<void> {
   const runs = await api.github.runs(projectId, { limit: 20 });
   if (!onScreen(projectId)) return;
-  for (const run of runs) usePanels.getState().upsertRun(run);
+  // Newest first, and a new row goes on top: oldest first keeps them in order.
+  for (const run of [...runs].reverse()) usePanels.getState().upsertRun(run);
 }
 
 // Coalesced turn-end refresh of the ACTIVE project's panels (worktrees/diffs/PRs).

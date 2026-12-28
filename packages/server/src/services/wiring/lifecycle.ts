@@ -29,7 +29,7 @@ export type LifecycleDeps = Pick<
   | "home" | "release" | "resume" | "restartResume" | "pause" | "chatMessenger"
   | "chatCompletionNotices" | "browserPreview" | "plugins" | "pluginUpdates" | "pluginCatalogs"
   | "metrics" | "metricsBackfill" | "metricsReader" | "limitSampler" | "prReviewWatcher"
-  | "issueWatcher" | "scheduleRunner" | "prRegistry" | "prFlowCollector"
+  | "issueWatcher" | "scheduleRunner" | "prRegistry" | "prFlowCollector" | "workflowRunWatcher"
 > & {
   mcpPlacement: McpPlacementService;
   /** Re-read which chats this instance has; the process tracker asks. */
@@ -71,7 +71,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
     limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, prRegistry, mcpPlacement,
     refreshKnownChats, procTableReader, tokenBackfill, pluginCleanups, pluginShared,
-    terminalExitNotices, prFlowCollector,
+    terminalExitNotices, prFlowCollector, workflowRunWatcher,
   } = d;
   /** Retention sweep handle, armed in `start()` and cleared in `dispose()`. */
   let terminalSweep: ReturnType<typeof setInterval> | undefined;
@@ -152,6 +152,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
     // loop that doesn't require an agent to keep asking — and keeps the catalog current.
     startWatchers: () => {
       safeStart("prReviewWatcher", () => prReviewWatcher.start());
+      safeStart("workflowRunWatcher", () => workflowRunWatcher.start());
       safeStart("browserPreview", () => browserPreview.start());
       safeStart("issueWatcher", () => issueWatcher.start());
       safeStart("scheduleRunner", () => scheduleRunner.start());
@@ -514,6 +515,8 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // the store out from under it.
       step("prReviewWatcher.dispose", () => prReviewWatcher.dispose());
       await finish("prReviewWatcher.drain", () => prReviewWatcher.drain());
+      step("workflowRunWatcher.dispose", () => workflowRunWatcher.dispose());
+      await finish("workflowRunWatcher.drain", () => workflowRunWatcher.drain());
       step("issueWatcher.dispose", () => issueWatcher.dispose());
       await finish("issueWatcher.drain", () => issueWatcher.drain());
       step("scheduleRunner.dispose", () => scheduleRunner.dispose());

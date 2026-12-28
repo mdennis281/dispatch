@@ -24,6 +24,7 @@ import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import type { Project } from "@dispatch/shared";
 import { projectOr404 } from "../http/lookups.js";
+import { logger } from "../log.js";
 import { optionalText, parseBody, parseParams, parseQuery, queryNumber, requiredText, trimmedText } from "../http/validate.js";
 
 const pathId = z.coerce.number({ error: "must be a number above 0" })
@@ -52,8 +53,14 @@ const ACCEPTED = { ok: true };
 
 export function registerCiRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
-  const { ci } = app.services;
+  const { ci, workflowRunWatcher } = app.services;
   const projectOf = ({ projectId }: { projectId: string }): Promise<Project> => projectOr404(store, projectId);
+  /** The provider took a change to a run: have it followed, so every open window sees what comes of it. */
+  const follow = (project: Project): void =>
+    void ci.repo(project).then(
+      (repo) => workflowRunWatcher.expect(project.id, repo),
+      logger("ci").swallow("workflow runs not followed", { projectId: project.id }),
+    );
 
   app.get("/api/projects/:projectId/ci", async (req) =>
     ci.summary(await projectOf(parseParams(req, ProjectParams))));
@@ -69,7 +76,9 @@ export function registerCiRoutes(app: FastifyInstance): void {
   app.post("/api/projects/:projectId/ci/workflows/:workflowId/dispatch", async (req, reply) => {
     const params = parseParams(req, WorkflowParams);
     const { ref, inputs } = parseBody(req, DispatchBody);
-    await ci.dispatch(await projectOf(params), params.workflowId, ref, inputs);
+    const project = await projectOf(params);
+    await ci.dispatch(project, params.workflowId, ref, inputs);
+    follow(project);
     return reply.code(202).send(ACCEPTED);
   });
 
@@ -97,13 +106,17 @@ export function registerCiRoutes(app: FastifyInstance): void {
   app.post("/api/projects/:projectId/ci/runs/:runId/rerun", async (req, reply) => {
     const params = parseParams(req, RunParams);
     const { failedOnly } = parseBody(req, RerunBody);
-    await ci.rerun(await projectOf(params), params.runId, { failedOnly });
+    const project = await projectOf(params);
+    await ci.rerun(project, params.runId, { failedOnly });
+    follow(project);
     return reply.code(202).send(ACCEPTED);
   });
 
   app.post("/api/projects/:projectId/ci/runs/:runId/cancel", async (req, reply) => {
     const params = parseParams(req, RunParams);
-    await ci.cancel(await projectOf(params), params.runId);
+    const project = await projectOf(params);
+    await ci.cancel(project, params.runId);
+    follow(project);
     return reply.code(202).send(ACCEPTED);
   });
 
@@ -114,7 +127,9 @@ export function registerCiRoutes(app: FastifyInstance): void {
 
   app.post("/api/projects/:projectId/ci/jobs/:jobId/rerun", async (req, reply) => {
     const params = parseParams(req, JobParams);
-    await ci.rerunJob(await projectOf(params), params.jobId);
+    const project = await projectOf(params);
+    await ci.rerunJob(project, params.jobId);
+    follow(project);
     return reply.code(202).send(ACCEPTED);
   });
 }

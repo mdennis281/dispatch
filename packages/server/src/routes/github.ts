@@ -45,7 +45,7 @@ const found = (pr: PRInfo | null): PRInfo => {
 };
 
 export function registerGithubRoutes(app: FastifyInstance): void {
-  const { github } = app.services;
+  const { github, workflowRunWatcher } = app.services;
   const repoOf = async ({ projectId }: { projectId: string }): Promise<string> =>
     github.repoForProject(await projectOr404(app.cm.store, projectId));
 
@@ -74,8 +74,13 @@ export function registerGithubRoutes(app: FastifyInstance): void {
     github.listWorkflows(await repoOf(parseQuery(req, RepoQuery))));
 
   // Each workflow + its latest run — the default Actions view.
-  app.get("/api/github/workflows/status", async (req) =>
-    github.workflowsWithLastRun(await repoOf(parseQuery(req, RepoQuery))));
+  app.get("/api/github/workflows/status", async (req) => {
+    const of = parseQuery(req, RepoQuery);
+    const repo = await repoOf(of);
+    const workflows = await github.workflowsWithLastRun(repo);
+    workflowRunWatcher.seen(of.projectId, repo, workflows.flatMap((w) => w.lastRun ?? []));
+    return workflows;
+  });
 
   // The workflow_dispatch input schema for a workflow (for the Run form).
   app.get("/api/github/workflows/inputs", async (req) => {
@@ -85,7 +90,10 @@ export function registerGithubRoutes(app: FastifyInstance): void {
 
   app.get("/api/github/runs", async (req) => {
     const { workflow, branch, limit, ...of } = parseQuery(req, RunsQuery);
-    return github.listRuns(await repoOf(of), workflow, { branch, limit });
+    const repo = await repoOf(of);
+    const runs = await github.listRuns(repo, workflow, { branch, limit });
+    workflowRunWatcher.seen(of.projectId, repo, runs);
+    return runs;
   });
 
   app.post("/api/github/action", async (req, reply) => {
