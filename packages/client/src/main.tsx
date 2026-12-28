@@ -9,7 +9,6 @@ import {
   useChats,
 } from "./stores/index.js";
 import { installClientErrorReporting } from "./lib/clientErrors.js";
-import { ws } from "./lib/ws.js";
 import { TraceViewer } from "./components/debug/TraceViewer.js";
 import { RunnerLogWindow } from "./components/panels/RunnerLogWindow.js";
 import { ArtifactWindow } from "./components/artifacts/ArtifactWindow.js";
@@ -216,7 +215,9 @@ if (isShell) {
       const d = e.data as { type?: string; chatId?: string; permissionRequestId?: string };
       if (d?.type === "auth-session") {
         useAuth.getState().applySession(e.data.session as AuthSessionResponse);
-        ws.connect();
+        // Not `ws.connect()`: a tab still on the sign-in form it booted to has
+        // started nothing yet, and got a shell with no live data behind it.
+        startLiveApp({ shell: true });
         return;
       }
       if (d?.type === "attention-focus" && d.chatId) {

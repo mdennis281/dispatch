@@ -10,6 +10,8 @@ import { BootScreen } from "../brand/BootScreen.js";
 
 function enter(session: AuthSessionResponse): void {
   useAuth.getState().applySession(session);
+  // Not taken: somebody else's session ended here, and the page is reloading.
+  if (!useAuth.getState().user) return;
   const status = useAuth.getState().status;
   if (status) useAuth.getState().applyStatus({ ...status, enabled: true, configured: true, firstRunDismissed: true, user: session.user });
   // The gate only ever renders inside the full shell, never the log popup.
@@ -36,6 +38,7 @@ function Login() {
   const [error, setError] = useState<string | null>(null);
   const setup = new URLSearchParams(location.search).get("setup");
   const [redeem, setRedeem] = useState(!!setup);
+  const wasSignedIn = useAuth((state) => state.ended?.userId !== undefined);
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(null);
@@ -61,7 +64,9 @@ function Login() {
   }
 
   return <Card title={redeem ? "Create your Dispatch account" : "Sign in to Dispatch"}
-    description={redeem ? "This one-time invitation expires shortly." : "Your chats and configuration are shared across all accounts."}>
+    description={redeem ? "This one-time invitation expires shortly."
+      : wasSignedIn ? "Your session ended. Sign in to carry on where you were."
+      : "Your chats and configuration are shared across all accounts."}>
     <form className="space-y-3" onSubmit={submit}>
       <Field label="Username" required><TextInput autoComplete="username webauthn" value={username} onChange={(e) => setUsername(e.target.value)} /></Field>
       <Field label="Password" required><TextInput type="password" autoComplete={redeem ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>

@@ -19,9 +19,16 @@ interface AuthStore {
   unreachable: boolean;
   accessToken: string | null;
   user: AuthUserSummary | null;
+  /**
+   * The server said the session is over, and when. `userId` is whose it was, if
+   * this tab had somebody signed in: absent, nobody was signed out, the tab just
+   * opened without a session. Null again once somebody signs in.
+   */
+  ended: { at: number; userId?: string } | null;
   applyStatus: (status: AuthStatus) => void;
   markUnreachable: () => void;
   applySession: (session: AuthSessionResponse) => void;
+  noteEnded: () => void;
   clear: () => void;
 }
 
@@ -31,14 +38,42 @@ function tellWorker(token: string | null): void {
   navigator.serviceWorker?.ready.then((registration) => registration.active?.postMessage({ type: "auth-token", token })).catch(() => {});
 }
 
-export const useAuth = create<AuthStore>((set) => ({
-  ready: false, status: null, unreachable: false, accessToken: null, user: null,
+let startingOver = false;
+
+/**
+ * Somebody else signed in where a session ended. This tab still holds the last
+ * person's chats, their cached artifacts and any message that was waiting for
+ * the connection, which would now go out under the new person's name. The
+ * cookie is already the new person's, so a fresh page is theirs.
+ *
+ * Imported here and not at the top: the cache reads through `lib/api.ts`, which
+ * needs this module first.
+ */
+async function startOver(): Promise<void> {
+  if (startingOver) return;
+  startingOver = true;
+  try { await (await import("../lib/artifactCache.js")).clearArtifactCacheOnLogout(); }
+  finally { location.reload(); }
+}
+
+export const useAuth = create<AuthStore>((set, get) => ({
+  ready: false, status: null, unreachable: false, accessToken: null, user: null, ended: null,
   applyStatus: (status) => set({ ready: true, status, user: status.user, unreachable: false }),
   markUnreachable: () => set({ unreachable: true }),
   applySession: (session) => {
+    // Here, because every way in passes here: the form, the service worker
+    // handing on another tab's session, and our own refresh finding their cookie.
+    // The current user too: a tab that was asleep never heard its session ended.
+    const before = get().user?.id ?? get().ended?.userId;
+    if (before && before !== session.user.id) { void startOver(); return; }
     tellWorker(session.accessToken);
-    set((state) => ({ accessToken: session.accessToken, user: session.user,
+    set((state) => ({ accessToken: session.accessToken, user: session.user, ended: null,
       status: state.status ? { ...state.status, user: session.user } : state.status }));
+  },
+  noteEnded: () => {
+    const userId = get().user?.id ?? get().ended?.userId;
+    set({ ended: { at: Date.now(), ...(userId ? { userId } : {}) } });
+    get().clear();
   },
   clear: () => { tellWorker(null); set((state) => ({ accessToken: null, user: null,
     status: state.status ? { ...state.status, user: null } : state.status })); },
@@ -54,22 +89,82 @@ export function useReadOnly(): boolean {
   return useAuth((state) => state.user?.role === "viewer");
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
-
-async function refreshAttempt(retryConflict = true): Promise<boolean> {
-  const response = await fetch("/api/auth/refresh", { method: "POST", credentials: "same-origin",
-    headers: { "x-dispatch-session": "refresh" } });
-  if (response.status === 409 && retryConflict) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    return refreshAttempt(false);
-  }
-  if (!response.ok) return false;
-  useAuth.getState().applySession(await response.json() as AuthSessionResponse);
-  return true;
+/** Signed out as far as this tab knows: sign-in is on and nobody is. */
+export function isSignedOut(state: Pick<AuthStore, "status" | "user">): boolean {
+  return state.status?.enabled === true && !state.user;
 }
 
-async function refresh(): Promise<boolean> {
+/**
+ * What asking for a new access token came to.
+ *
+ * `unknown` is everything that is not an answer about the session: another tab
+ * refreshing at this moment (409), too many attempts (429), a server restarting,
+ * and whatever a proxy in front of it says in its own name, 401 included. It
+ * used to be read as "signed out" at boot, and once a signed-out tab goes to
+ * the sign-in form by itself, a wrong guess costs a password.
+ */
+type RefreshOutcome = "ok" | "signed-out" | "unknown";
+
+/**
+ * How long "the session is over" stands before anybody asks again. The pollers
+ * do not know about it, and one signed-out tab asking on every poll used up the
+ * refresh allowance of every device behind the same address. Asked again at all
+ * because a popup has no sign-in form: it comes back when the main window has
+ * signed in.
+ */
+const ENDED_RECHECK_MS = 30_000;
+
+/**
+ * Waits after "another refresh is under way" (409), which the page and the
+ * service worker cause each other all day. Its cookie is usually here within
+ * the first. Together they outlast the two seconds the server says that for, so
+ * if the other answer was lost, ours is taken.
+ */
+const CONFLICT_WAITS_MS = [50, 300, 900, 1_500];
+
+let refreshInFlight: Promise<RefreshOutcome> | null = null;
+
+/**
+ * Turning sign-in off ends every session as well, and a tab that took that for
+ * being signed out asked for a password that would not have let it in: with
+ * sign-in off nobody gets a ticket. False when it is on, or nobody could say.
+ */
+export async function noticeSignInOff(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/auth/status", { credentials: "same-origin" });
+    const status = response.ok ? await response.json() as AuthStatus : null;
+    if (status?.enabled !== false) return false;
+    // Status first: "sign-in on, nobody signed in" is the sign-in form.
+    useAuth.getState().applyStatus(status);
+    useAuth.getState().clear();
+    return true;
+  } catch { return false; }
+}
+
+async function refreshAttempt(conflicts = 0): Promise<RefreshOutcome> {
+  const response = await fetch("/api/auth/refresh", { method: "POST", credentials: "same-origin",
+    headers: { "x-dispatch-session": "refresh" } });
+  const wait = CONFLICT_WAITS_MS[conflicts];
+  if (response.status === 409 && wait !== undefined) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    return refreshAttempt(conflicts + 1);
+  }
+  if (!response.ok) {
+    // `signedOut` is Dispatch's own word for it, on nothing else.
+    const body = response.status === 401 ? await response.json().catch(() => null) as { signedOut?: unknown } | null : null;
+    if (body?.signedOut !== true) return "unknown";
+    if (await noticeSignInOff()) return "ok";
+    useAuth.getState().noteEnded();
+    return "signed-out";
+  }
+  useAuth.getState().applySession(await response.json() as AuthSessionResponse);
+  return "ok";
+}
+
+async function refresh(): Promise<RefreshOutcome> {
   if (refreshInFlight) return refreshInFlight;
+  const { ended } = useAuth.getState();
+  if (ended && Date.now() - ended.at < ENDED_RECHECK_MS) return "signed-out";
   refreshInFlight = refreshAttempt().finally(() => { refreshInFlight = null; });
   return refreshInFlight;
 }
@@ -92,7 +187,11 @@ export async function initializeAuth(): Promise<void> {
     // seconds of empty app. Leaving `ready` false until we actually know is
     // what the splash and the "Starting Dispatch…" placeholder are both for.
     if (status.enabled && !status.user) {
-      if (await refresh()) {
+      const outcome = await refresh();
+      // Not an answer, so not the sign-in form either: `catch` below holds the
+      // place, and the connecting screen asks again once the server answers.
+      if (outcome === "unknown") throw new Error("the session could not be checked");
+      if (outcome === "ok") {
         const token = useAuth.getState().accessToken;
         const response = await fetch("/api/auth/status", { headers: token ? { authorization: `Bearer ${token}` } : undefined });
         if (response.ok) {
@@ -118,7 +217,8 @@ export async function initializeAuth(): Promise<void> {
     }
     useAuth.getState().applyStatus(status);
   } catch {
-    // Keep the normal reconnecting shell when the server is temporarily down —
+    // Keep the normal reconnecting shell when the server is temporarily down,
+    // or could not say whether there is a session —
     // but FLAG it, because this answer is a guess. `ConnectingScreen` re-runs
     // this the moment the server starts answering again, so a tab that booted
     // during an outage ends up with the real auth state rather than this stand-in.
@@ -154,7 +254,7 @@ export async function sessionFetch(input: RequestInfo | URL, init: RequestInit =
   // A foreign host's 401 says nothing about OUR session — refreshing on it
   // would rotate the refresh cookie on a stranger's say-so and replay the
   // request for nothing.
-  if (sameOrigin && response.status === 401 && retry && useAuth.getState().status?.enabled && await refresh()) {
+  if (sameOrigin && response.status === 401 && retry && useAuth.getState().status?.enabled && await refresh() === "ok") {
     return sessionFetch(input, init, false);
   }
   return response;

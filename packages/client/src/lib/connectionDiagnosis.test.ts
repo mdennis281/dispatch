@@ -184,20 +184,13 @@ describe("diagnose — socket", () => {
     expect(d.hint).not.toContain("proxy");
   });
 
-  it("routes an expired session to signing in rather than to retrying", () => {
+  it("keeps trying after the server drops a session, because whether it is over is not known here", () => {
     const d = diagnose(
       input({ lastClose: { code: 4401, reason: "session revoked", wasClean: true, at: 0 } }),
     );
-    expect(d.headline).toBe("Session no longer valid");
-    expect(d.action).toBe("sign-in");
-    expect(d.retry).toBe(false);
-  });
-
-  it("uses the auth probe when the close code cannot say (the 401 the browser hides)", () => {
-    const d = diagnose(input({ probe: { kind: "ok", status: 200, needsLogin: true, at: 0 } }));
-    expect(d.headline).toBe("Sign in again");
-    expect(d.action).toBe("sign-in");
-    expect(d.retry).toBe(false);
+    expect(d.headline).toBe("Checking your session");
+    expect(d.action).toBeUndefined();
+    expect(d.retry).toBe(true);
   });
 
   it("reports an open socket that never handshook", () => {

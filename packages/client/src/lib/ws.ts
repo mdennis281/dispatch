@@ -504,6 +504,15 @@ export class WsClient {
     }
   }
 
+  /** Undo {@link close}: there is a session again. */
+  reopen(): void {
+    if (!this.closedByUser) return;
+    this.closedByUser = false;
+    this.backoff = MIN_BACKOFF;
+    useConnection.getState().noteLiveStarted();
+    this.connect();
+  }
+
   close(): void {
     this.closedByUser = true;
     this.clearReconnect();
