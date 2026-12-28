@@ -141,8 +141,7 @@ export async function runGhAction(
       await recatalog(needPr());
       return;
     case "rerun":
-      await github.rerunFailedChecks(repo, needPr(), ctx);
-      services.workflowRunWatcher.expect(project.id, repo);
+      services.workflowRunWatcher.expect(project.id, repo, await github.rerunFailedChecks(repo, needPr(), ctx));
       await recatalog(needPr());
       return;
     case "resolve-thread":

@@ -2143,12 +2143,12 @@ export class GitHubService {
     return { approved: true };
   }
 
-  /** Re-run the failed workflow runs on a PR's head branch. Returns count. */
+  /** Re-run the failed workflow runs on a PR's head branch. Returns their ids. */
   async rerunFailedChecks(
     repo: string,
     prNumber: number,
     opts: { limit?: number; chatId?: string } = {},
-  ): Promise<number> {
+  ): Promise<number[]> {
     const pr = await this.getPr(repo, prNumber);
     // Not "not found": `getPr` reads a `gh` that failed the same as a PR that is not there.
     if (!pr) throw new GhError(`could not read PR #${prNumber} from GitHub`);
@@ -2170,7 +2170,7 @@ export class GitHubService {
       "info",
       opts.chatId,
     );
-    return failed.length;
+    return failed.map((run) => run.id);
   }
 
   /**

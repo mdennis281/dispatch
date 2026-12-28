@@ -56,9 +56,9 @@ export function registerCiRoutes(app: FastifyInstance): void {
   const { ci, workflowRunWatcher } = app.services;
   const projectOf = ({ projectId }: { projectId: string }): Promise<Project> => projectOr404(store, projectId);
   /** The provider took a change to a run: have it followed, so every open window sees what comes of it. */
-  const follow = (project: Project): void =>
+  const follow = (project: Project, runId?: number): void =>
     void ci.repo(project).then(
-      (repo) => workflowRunWatcher.expect(project.id, repo),
+      (repo) => workflowRunWatcher.expect(project.id, repo, runId === undefined ? [] : [runId]),
       logger("ci").swallow("workflow runs not followed", { projectId: project.id }),
     );
 
@@ -108,7 +108,7 @@ export function registerCiRoutes(app: FastifyInstance): void {
     const { failedOnly } = parseBody(req, RerunBody);
     const project = await projectOf(params);
     await ci.rerun(project, params.runId, { failedOnly });
-    follow(project);
+    follow(project, params.runId);
     return reply.code(202).send(ACCEPTED);
   });
 
@@ -116,7 +116,7 @@ export function registerCiRoutes(app: FastifyInstance): void {
     const params = parseParams(req, RunParams);
     const project = await projectOf(params);
     await ci.cancel(project, params.runId);
-    follow(project);
+    follow(project, params.runId);
     return reply.code(202).send(ACCEPTED);
   });
 

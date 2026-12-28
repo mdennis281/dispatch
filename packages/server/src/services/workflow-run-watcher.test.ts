@@ -124,12 +124,61 @@ describe("a run that was just started", () => {
     expect(heard()).toEqual(["p1 #1 failure"]);
   });
 
+  // A re-run keeps its old place, which in a busy repo is far below what a look reads.
+  it("is found by id when it is a re-run too old to be listed", async () => {
+    const old = run(1, "completed", { conclusion: "failure", updatedAt: at(START - HOUR) });
+    getRun.mockResolvedValue(old);
+    watcher.expect("p1", REPO, [1]);
+    // GitHub has not caught up with the re-run yet: that is not news, and not the end of it.
+    await pass(RUN_FIRST_LOOK_MS);
+    expect(heard()).toEqual([]);
+
+    getRun.mockResolvedValue(run(1, "in_progress", { updatedAt: at(START + 5_000) }));
+    await pass(RUN_POLL_MS);
+    expect(heard()).toEqual(["p1 #1 in_progress"]);
+
+    await pass(RUN_EXPECT_MS);
+    getRun.mockResolvedValue(run(1, "completed", { updatedAt: at(START + 90_000) }));
+    await pass(RUN_POLL_MS);
+    expect(heard()).toEqual(["p1 #1 success"]);
+  });
+
   it("stops being looked for when it never turns up", async () => {
     watcher.expect("p1", REPO);
     await pass(RUN_EXPECT_MS + RUN_POLL_MS);
     const looks = listRuns.mock.calls.length;
     await pass(HOUR);
     expect(listRuns).toHaveBeenCalledTimes(looks);
+  });
+});
+
+// `/workflows/status` reads one workflow at a time, so its answer can be old when it gets here.
+describe("a reading older than what everybody was told", () => {
+  const going = run(1, "in_progress", { updatedAt: at(START) });
+  const done = run(1, "completed", { updatedAt: at(START + 10_000) });
+
+  it("does not set a finished run going again", async () => {
+    watcher.seen("p1", REPO, [going, run(2, "in_progress", { updatedAt: at(START) })]);
+    listed = [run(2, "in_progress", { updatedAt: at(START) }), done];
+    await pass(RUN_POLL_MS);
+    heard();
+    watcher.seen("p1", REPO, [going]);
+    expect(heard()).toEqual([]);
+  });
+
+  it("does not wake a repo that was forgotten, but a re-run does", async () => {
+    watcher.seen("p1", REPO, [going]);
+    listed = [done];
+    await pass(RUN_POLL_MS);
+    expect(heard()).toEqual(["p1 #1 in_progress", "p1 #1 success"]);
+    listRuns.mockClear();
+    watcher.seen("p1", REPO, [going]);
+    await pass(RUN_POLL_MS);
+    expect(heard()).toEqual([]);
+    expect(listRuns).not.toHaveBeenCalled();
+
+    watcher.seen("p1", REPO, [run(1, "queued", { updatedAt: at(START + 40_000) })]);
+    expect(heard()).toEqual(["p1 #1 queued"]);
   });
 });
 

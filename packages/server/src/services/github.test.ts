@@ -854,8 +854,7 @@ describe("ACT methods — argv + bus events", () => {
       { databaseId: 102, name: "CI", status: "completed", conclusion: "cancelled", headBranch: "feat/thing" },
     ]);
     const gh = new GitHubService({ bus, exec });
-    const n = await gh.rerunFailedChecks(REPO, 42);
-    expect(n).toBe(2);
+    expect(await gh.rerunFailedChecks(REPO, 42)).toEqual([100, 102]);
     const reruns = calls.filter((c) => c.args[0] === "run" && c.args[1] === "rerun");
     expect(reruns.map((c) => c.args)).toEqual([
       ["run", "rerun", "100", "--repo", REPO, "--failed"],
