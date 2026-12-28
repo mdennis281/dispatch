@@ -28,7 +28,7 @@ import type {
   ReviewDecision,
 } from "@dispatch/shared";
 import { usePanels } from "../../stores/panels.js";
-import { refreshPr } from "../../stores/projectLoads.js";
+import { loadProjectPanels, refreshPr } from "../../stores/projectLoads.js";
 import { usePrReviewAgent } from "../../stores/prs.js";
 import { ReviewAgentChip, ReviewerProblemNotice } from "../pr/ReviewAgentChip.js";
 import { checkIsFailing, checksVerdict, summarizeChecks } from "../pr/checks.js";
@@ -592,9 +592,37 @@ function PrCard({
 
 /* --------------------------------------------------------------- panel */
 
+/** In place of everything here that comes from GitHub. Asks again only when told to. */
+function NoGithubRemote({ projectId }: { projectId: string }) {
+  const [checking, setChecking] = useState(false);
+  return (
+    <div className="rounded-md border border-dashed border-line px-3 py-6 text-center">
+      <GitPullRequest className="mx-auto mb-1.5 size-5 text-faint" />
+      <p className="text-sm text-muted">This project has no GitHub remote.</p>
+      <p className="mt-0.5 text-xs text-faint">
+        Add one to its checkout to see pull requests and Actions here.
+      </p>
+      <Button
+        size="sm"
+        variant="default"
+        className="mt-2.5"
+        leftIcon={checking ? <Spinner size={12} /> : <RefreshCw />}
+        disabled={checking}
+        onClick={() => {
+          setChecking(true);
+          void loadProjectPanels(projectId).finally(() => setChecking(false));
+        }}
+      >
+        Check again
+      </Button>
+    </div>
+  );
+}
+
 export function PRsPanel({ chat }: { chat: Chat }) {
   const prs = usePanels((s) => s.prs);
   const worktrees = usePanels((s) => s.worktrees);
+  const noRemote = usePanels((s) => s.noGithubRemote !== null && s.noGithubRemote === chat.projectId);
 
   // Scope the panel to THIS chat's PRs. `prs` is the whole project's roster, so
   // an unscoped fallback would surface — and act on (Merge/Hold/Rerun) — a PR
@@ -616,7 +644,7 @@ export function PRsPanel({ chat }: { chat: Chat }) {
   );
 
   // Live-refresh the primary card's rich status (checks/decision/threads/counts).
-  const { refreshing, refresh } = usePrDetailSync(chat.projectId, primary);
+  const { refreshing, refresh } = usePrDetailSync(chat.projectId, noRemote ? undefined : primary);
 
   const hasWorktree = chat.worktrees.length > 0;
 
@@ -631,7 +659,7 @@ export function PRsPanel({ chat }: { chat: Chat }) {
           refreshing={refreshing}
           onRefresh={() => void refresh()}
         />
-      ) : (
+      ) : noRemote ? null : (
         <div className="rounded-md border border-dashed border-line px-3 py-6 text-center">
           <GitPullRequest className="mx-auto mb-1.5 size-5 text-faint" />
           <p className="text-sm text-muted">No open PR for this chat.</p>
@@ -651,7 +679,7 @@ export function PRsPanel({ chat }: { chat: Chat }) {
         </div>
       )}
 
-      <GithubActionsSection chat={chat} />
+      {noRemote ? <NoGithubRemote projectId={chat.projectId} /> : <GithubActionsSection chat={chat} />}
 
       {/* history */}
       {history.length > 0 && (

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { Chat, WorkflowRun, WorkflowWithLastRun, WorkflowInput } from "@dispatch/shared";
 import { usePanels } from "../../stores/panels.js";
-import { refreshRuns } from "../../stores/projectLoads.js";
+import { noteNoRemote, refreshRuns } from "../../stores/projectLoads.js";
 import { useProjects } from "../../stores/projects.js";
 import { api } from "../../lib/api.js";
 import { useView } from "../../stores/view.js";
@@ -333,6 +333,7 @@ export function GithubActionsSection({ chat }: { chat: Chat }) {
     const jobs: Promise<unknown>[] = [
       api.github
         .workflowsStatus(projectId)
+        .catch(noteNoRemote(projectId))
         .then(setWfs)
         .catch(() => {
           /* leave the last-known list; a git/gh hiccup shouldn't blank the panel */

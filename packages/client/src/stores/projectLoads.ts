@@ -11,13 +11,24 @@
  * such check.
  */
 import type { WorktreeInfo, PRInfo, WorkflowRun } from "@dispatch/shared";
-import { api } from "../lib/api.js";
+import { api, ApiError } from "../lib/api.js";
 import { useProjects } from "./projects.js";
 import { useChats } from "./chats.js";
 import { usePanels } from "./panels.js";
 import { useMemory } from "./memory.js";
 
 const onScreen = (projectId: string) => useProjects.getState().activeProjectId === projectId;
+
+/** Whether a refused read says the project has no GitHub remote (`NoGithubRemoteError`), and not that it failed. */
+const saysNoRemote = (err: unknown) => err instanceof ApiError && err.status === 409;
+
+/** For a read of a project's GitHub: remembers that it has none, and hands the error on. */
+export function noteNoRemote(projectId: string): (err: unknown) => never {
+  return (err) => {
+    if (saysNoRemote(err) && onScreen(projectId)) usePanels.setState({ noGithubRemote: projectId });
+    throw err;
+  };
+}
 
 /** One PR's live detail: check rollup, review decision, threads, comment count. */
 export async function refreshPr(projectId: string, prNumber: number): Promise<void> {
@@ -27,7 +38,7 @@ export async function refreshPr(projectId: string, prNumber: number): Promise<vo
 
 /** The latest Actions runs, folded into the ones already listed. */
 export async function refreshRuns(projectId: string): Promise<void> {
-  const runs = await api.github.runs(projectId, { limit: 20 });
+  const runs = await api.github.runs(projectId, { limit: 20 }).catch(noteNoRemote(projectId));
   if (!onScreen(projectId)) return;
   // Newest first, and a new row goes on top: oldest first keeps them in order.
   for (const run of [...runs].reverse()) usePanels.getState().upsertRun(run);
@@ -49,7 +60,7 @@ export function scheduleTurnEndRefresh(chatId: string): void {
     turnEndRefreshTimer = null;
     const pid = turnEndRefreshProject;
     turnEndRefreshProject = null;
-    if (pid) void loadProjectPanels(pid);
+    if (pid) void loadProjectPanels(pid, { noRemote: usePanels.getState().noGithubRemote === pid });
   }, 400);
 }
 
@@ -69,23 +80,30 @@ export async function ensureProjectPanels(projectId: string): Promise<void> {
   if (readSinceConnect !== projectId) await loadProjectPanels(projectId);
 }
 
-/** Load the right-panel views (worktrees, PRs, Actions) for a project. */
-export async function loadProjectPanels(projectId: string): Promise<void> {
+/**
+ * Load the right-panel views (worktrees, PRs, Actions) for a project. `noRemote` says it is
+ * known to have no GitHub remote: for a refresh nobody asked for, which then leaves GitHub alone.
+ */
+export async function loadProjectPanels(projectId: string, { noRemote = false } = {}): Promise<void> {
   readSinceConnect = projectId;
   // These reads can take seconds, so the human may be in another project by the
   // time one answers. Its rows would replace that project's.
   const left = () => useProjects.getState().activeProjectId !== projectId;
   const worktrees: WorktreeInfo[] = await api.worktrees.list(projectId).catch(() => []);
   if (left()) return;
-  const prs: PRInfo[] = await api.github.prs(projectId, { state: "all", limit: 40 }).catch(() => []);
+  const prs: PRInfo[] = noRemote ? [] : await api.github.prs(projectId, { state: "all", limit: 40 }).catch((err) => {
+    noRemote = saysNoRemote(err);
+    return [];
+  });
   if (left()) return;
-  const workflowRuns: WorkflowRun[] = await api.github.runs(projectId, { limit: 20 }).catch(() => []);
+  const workflowRuns: WorkflowRun[] = noRemote ? [] : await api.github.runs(projectId, { limit: 20 }).catch(() => []);
   if (left()) return;
   usePanels.getState().hydrate({
     worktrees,
     diffs: usePanels.getState().diffs,
     prs,
     workflowRuns,
+    noGithubRemote: noRemote ? projectId : null,
   });
   void loadProjectMemory(projectId);
 }

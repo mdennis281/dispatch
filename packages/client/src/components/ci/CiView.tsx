@@ -96,7 +96,8 @@ function CiPage({ project }: { project: Project }) {
 
   const summary = useResource(projectId, () => api.ci.summary(projectId));
   const workflows = useResource(projectId, () => api.ci.workflows(projectId), {
-    pollMs: WORKFLOWS_POLL_MS,
+    // Not while there is no repository to ask about: "Check again" does that.
+    pollMs: summary.errorStatus !== 409 && WORKFLOWS_POLL_MS,
   });
 
   const [workflowId, setWorkflowId] = useState<number | null>(null);
@@ -138,7 +139,7 @@ function CiPage({ project }: { project: Project }) {
         title="No CI/CD for this project"
         body={`Dispatch reads CI from GitHub Actions, and couldn't find a GitHub repository for ${project.name}. Add a GitHub remote to the checkout and try again.`}
         action={
-          <Button size="sm" leftIcon={<RefreshCw />} onClick={() => void summary.reload()}>
+          <Button size="sm" leftIcon={<RefreshCw />} onClick={refreshAll}>
             Check again
           </Button>
         }

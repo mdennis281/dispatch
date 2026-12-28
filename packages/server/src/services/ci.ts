@@ -30,7 +30,7 @@ import type {
   Project,
 } from "@dispatch/shared";
 import { ghExec } from "./gh-exec.js";
-import { GhError, GhInputError, howItFailed, parseGhJson } from "./gh-fault.js";
+import { GhError, GhInputError, howItFailed, NoGithubRemoteError, parseGhJson } from "./gh-fault.js";
 import { parseWorkflowDispatch, type ExecaLike } from "./github.js";
 
 /**
@@ -238,7 +238,7 @@ export class CiService {
       repo = await this.resolveRepo(project);
     } catch (err) {
       // Only what `gh` said about the checkout: a bug in here is no fact about the project.
-      if (!(err instanceof HttpError)) throw err;
+      if (!(err instanceof HttpError) || err instanceof NoGithubRemoteError) throw err;
       throw new CiUnavailableError(`No GitHub repository for this project (${err.message.split("\n")[0]})`);
     }
     this.repos.set(project.id, { key, repo, at: this.now() });

@@ -36,6 +36,7 @@ const { applyServerEvent, loadProjectPanels, useChats, usePanels, useProjects } 
   "./index.js"
 );
 const { refreshPr, refreshRuns } = await import("./projectLoads.js");
+const { ApiError } = await import("../lib/api.js");
 
 /** A promise the test settles by hand, so it decides which answer is the slow one. */
 function deferred<T>() {
@@ -165,6 +166,67 @@ describe("a row refreshed after a project switch", () => {
     slow.resolve(rowsOf("old").workflowRuns);
     await refresh;
     expect(shown()).toEqual(rowsOf("new"));
+  });
+});
+
+/**
+ * Having no GitHub remote is a fact about the project, not a failed read. Every
+ * turn's end used to ask GitHub's two lists again, and the server logged both.
+ */
+describe("a project with no GitHub remote", () => {
+  const noRemote = () => new ApiError(409, "This project has no GitHub remote");
+  const known = () => usePanels.getState().noGithubRemote;
+  const endTurn = async () => {
+    vi.useFakeTimers();
+    useChats.setState({ byId: { c1: { id: "c1", projectId: "old" } as never } });
+    applyServerEvent({ type: "chat-status", chatId: "c1", status: "idle" } as never);
+    await vi.advanceTimersByTimeAsync(1_000);
+  };
+
+  beforeEach(() => {
+    prs.mockRejectedValue(noRemote());
+    runs.mockRejectedValue(noRemote());
+  });
+
+  it("is remembered, and asked about once", async () => {
+    await loadProjectPanels("old");
+    expect(known()).toBe("old");
+    expect(shown()).toEqual({ ...rowsOf("old"), prs: [], workflowRuns: [] });
+    expect(prs).toHaveBeenCalledTimes(1);
+    expect(runs).not.toHaveBeenCalled();
+  });
+
+  it("is not asked about again when a turn ends, though its worktrees are", async () => {
+    await loadProjectPanels("old");
+    await endTurn();
+    expect(worktrees).toHaveBeenCalledTimes(2);
+    expect(prs).toHaveBeenCalledTimes(1);
+    expect(known()).toBe("old");
+  });
+
+  it("is asked about again when somebody looks, and forgotten once it has one", async () => {
+    await loadProjectPanels("old");
+    prs.mockResolvedValue(rowsOf("old").prs);
+    runs.mockResolvedValue(rowsOf("old").workflowRuns);
+    await loadProjectPanels("old");
+    expect(known()).toBeNull();
+    expect(shown()).toEqual(rowsOf("old"));
+  });
+
+  it("is learnt from the Actions list too, but not for a project already left", async () => {
+    await expect(refreshRuns("old")).rejects.toThrow();
+    expect(known()).toBe("old");
+    await expect(refreshRuns("other")).rejects.toThrow();
+    expect(known()).toBe("old");
+  });
+
+  it("is not what a failed read says", async () => {
+    prs.mockRejectedValue(new ApiError(502, "gh pr list did not answer in time"));
+    runs.mockResolvedValue(rowsOf("old").workflowRuns);
+    await loadProjectPanels("old");
+    expect(known()).toBeNull();
+    await endTurn();
+    expect(prs).toHaveBeenCalledTimes(2);
   });
 });
 

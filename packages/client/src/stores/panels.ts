@@ -12,12 +12,18 @@ interface PanelsStore {
   diffs: Record<string, WorktreeDiff>;
   prs: PRInfo[];
   workflowRuns: WorkflowRun[];
+  /**
+   * The project the server last said has no GitHub remote. While it is the open one the
+   * panel says so, and nothing asks GitHub about it unless a person does.
+   */
+  noGithubRemote: string | null;
 
   hydrate: (data: {
     worktrees: WorktreeInfo[];
     diffs: Record<string, WorktreeDiff>;
     prs: PRInfo[];
     workflowRuns: WorkflowRun[];
+    noGithubRemote?: string | null;
   }) => void;
   upsertWorktree: (wt: WorktreeInfo) => void;
   upsertPr: (pr: PRInfo) => void;
@@ -32,8 +38,9 @@ export const usePanels = create<PanelsStore>((set) => ({
   diffs: {},
   prs: [],
   workflowRuns: [],
+  noGithubRemote: null,
 
-  hydrate: (data) => set({ ...data }),
+  hydrate: (data) => set({ noGithubRemote: null, ...data }),
 
   upsertWorktree: (wt) =>
     set((s) => {

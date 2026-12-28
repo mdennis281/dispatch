@@ -52,7 +52,7 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
-import { ghFailure, GhError, GhInputError, githubLog, graphqlFailed, howItFailed, parseGhJson } from "./gh-fault.js";
+import { ghFailure, GhError, GhInputError, githubLog, graphqlFailed, howItFailed, parseGhJson, repoViewFailure } from "./gh-fault.js";
 
 /* ------------------------------------------------------------------ execa seam */
 
@@ -914,9 +914,8 @@ export class GitHubService {
     const now = Date.now();
     const hit = this.repoByCwd.get(cwd);
     if (hit && now - hit.at < REPO_CACHE_TTL_MS) return hit.repo;
-    const repo = this.gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], { cwd }).then(
-      (out) => this.assertRepo(out.trim()),
-    );
+    const repo = this.gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], { cwd })
+      .then((out) => this.assertRepo(out.trim()), repoViewFailure);
     this.repoByCwd.set(cwd, { at: now, repo });
     repo.catch(() => {
       if (this.repoByCwd.get(cwd)?.repo === repo) this.repoByCwd.delete(cwd);
