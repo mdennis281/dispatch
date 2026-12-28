@@ -9,8 +9,8 @@
  * process measured the loop, the supervisor discards stdout, and the only
  * on-disk record was `crash.log`, which had nothing to say because nothing
  * crashed. Diagnosis needed a live CPU profile. This module exists so the next
- * stall is named by the server itself: how long the loop was gone, and which
- * spawns were on it at the time.
+ * stall is named by the server itself: how long the loop was gone, which
+ * spawns were on it at the time, and (loop-watchdog.ts) where it was stuck.
  *
  * Two outputs:
  *   - {@link perfSnapshot} — the current window's lag percentiles and spawn
@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
 import { execStats, resetExecStats, type ExecStat } from "./services/exec-binary.js";
 import { logger } from "./log.js";
+import { drainStalls, type LoopStall } from "./loop-watchdog.js";
 
 const log = logger("perf");
 
@@ -54,8 +55,11 @@ export interface PerfSnapshot {
    * the stall — the usual case, since the stall is what delayed it — still
    * carries the evidence.
    */
-  lastStall?: { loop: LoopLag; exec: ExecStat[] };
+  lastStall?: { loop: LoopLag; exec: ExecStat[]; stalls: LoopStall[] };
 }
+
+/** Stalls a row spells out. The rest of a bad minute is in its percentiles. */
+const STALLS_PER_ROW = 3;
 
 let histogram: IntervalHistogram | null = null;
 let windowStart = 0;
@@ -87,7 +91,7 @@ export function perfSnapshot(): PerfSnapshot | undefined {
 }
 
 /** One human-readable line for a window that crossed a threshold. */
-export function formatStallLine(loop: LoopLag, exec: ExecStat[], now = Date.now()): string {
+export function formatStallLine(loop: LoopLag, exec: ExecStat[], now = Date.now(), stalls: LoopStall[] = []): string {
   const top = exec
     .slice(0, 5)
     .map((e) => {
@@ -113,7 +117,11 @@ export function formatStallLine(loop: LoopLag, exec: ExecStat[], now = Date.now(
   return (
     `[${new Date(now).toISOString()}] loop stall: p50=${loop.p50Ms}ms p99=${loop.p99Ms}ms ` +
     `max=${loop.maxMs}ms over ${Math.round((now - loop.since) / 1000)}s` +
-    (top ? ` — spawns: ${top}` : " — no spawns in window")
+    (top ? ` — spawns: ${top}` : " — no spawns in window") +
+    stalls
+      .slice(0, STALLS_PER_ROW)
+      .map((s) => ` — stuck ${s.ms}ms (cpu=${s.cpuMs ?? "?"}ms gc=${s.gcMs}ms others=${s.othersMs ?? "?"}ms) in ${s.stacks[0] ?? "no JavaScript"}`)
+      .join("")
   );
 }
 
@@ -133,8 +141,21 @@ function rollWindow(): void {
   histogram.reset();
   resetExecStats();
   windowStart = Date.now();
+  // A turn later. This timer is often the first thing to run after a long stall, and
+  // Node has not yet told anyone about the garbage collections in it.
+  setImmediate(() => writeRow(loop, exec));
+}
+
+function writeRow(measured: LoopLag, exec: ExecStat[]): void {
+  if (!histogram) return;
+  // Emptied for quiet windows too, or a stall under the threshold would turn up in
+  // some later row as the reason for a freeze it had no part in.
+  const stalls = drainStalls().slice(0, STALLS_PER_ROW);
+  // The histogram has not seen a stall that ended in the turn this window closed in,
+  // and the reset above made sure it never will.
+  const loop = { ...measured, maxMs: Math.max(measured.maxMs, stalls[0]?.ms ?? 0) };
   if (loop.p99Ms < PERF_LOG_P99_MS && loop.maxMs < PERF_LOG_MAX_MS) return;
-  lastStall = { loop, exec };
+  lastStall = { loop, exec, stalls };
   // The unified log gets the same window as fields, so a stall can be lined up
   // against the spawns and requests around it without reading two formats.
   log.warn("loop stall", {
@@ -142,6 +163,7 @@ function rollWindow(): void {
     p99Ms: loop.p99Ms,
     maxMs: loop.maxMs,
     windowS: Math.round((Date.now() - loop.since) / 1000),
+    stalls: stalls.map((s) => ({ ...s, at: new Date(s.at).toISOString(), stacks: s.stacks.slice(0, 3) })),
     spawns: exec.slice(0, 5).map((e) => ({
       cmd: e.file,
       count: e.count,
@@ -159,7 +181,7 @@ function rollWindow(): void {
   });
   const file = logFile;
   if (!file) return;
-  const line = formatStallLine(loop, exec);
+  const line = formatStallLine(loop, exec, Date.now(), stalls);
   // Serialised so a rotation never interleaves with an append; best-effort so
   // a full disk can never take the server down over its own diagnostics.
   logging = logging
@@ -194,9 +216,12 @@ export function stopPerfMonitor(): void {
   logFile = null;
 }
 
-/** Test seam: roll the window now instead of waiting for the interval. */
-export function rollPerfWindowForTest(): void {
+/** Test seam: roll the window now instead of waiting for the interval. Settles once its row is written. */
+export function rollPerfWindowForTest(): Promise<void> {
   rollWindow();
+  return new Promise((done) => {
+    setImmediate(done);
+  });
 }
 
 /** Test seam: wait for any in-flight log write. */
