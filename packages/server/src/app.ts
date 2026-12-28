@@ -31,6 +31,7 @@ import { registerRequestLog } from "./request-log.js";
 import { frameworkErrorReply, newRequestId, registerErrorPath } from "./http/error-path.js";
 import { logger } from "./log.js";
 import { registerSecurityHeaders } from "./security-headers.js";
+import { noteUpgradeRefusal, watchUpgradeSockets } from "./upgrade-sockets.js";
 import { describeTrustProxy, parseTrustProxy, trustProxyError } from "./trust-proxy.js";
 import { isLocalRequest, LOCAL_ONLY_MESSAGE, LOCAL_ONLY_PAGE } from "./local-only.js";
 import {
@@ -293,6 +294,7 @@ export async function buildApp(
     const api = path.startsWith("/api/") || path === "/ws";
     if (!enabled) {
       if (!isLocalRequest(req.raw)) {
+        noteUpgradeRefusal(req, "sign-in is off and the caller is not on this computer");
         if (api) return reply.code(403).send({ error: LOCAL_ONLY_MESSAGE });
         return reply.code(403).type("text/html; charset=utf-8").send(LOCAL_ONLY_PAGE);
       }
@@ -303,6 +305,7 @@ export async function buildApp(
       // and canonical-URL hosts send arbitrary Hosts, and a rebound page has no
       // credentials. See `same-origin.ts`.
       if (!isOwnHost(req.raw)) {
+        noteUpgradeRefusal(req, "asked for under another host's name");
         if (api) return reply.code(403).send({ error: FOREIGN_HOST_MESSAGE });
         return reply.code(403).type("text/html; charset=utf-8").send(FOREIGN_HOST_PAGE);
       }
@@ -328,7 +331,10 @@ export async function buildApp(
         // Everything else would otherwise pay for a settings read.
         canonicalUrl: (await auth.settings())?.canonicalUrl,
       });
-      if (!own) return reply.code(403).send({ error: FOREIGN_ORIGIN_MESSAGE });
+      if (!own) {
+        noteUpgradeRefusal(req, "another site's page");
+        return reply.code(403).send({ error: FOREIGN_ORIGIN_MESSAGE });
+      }
     }
     if (!enabled) return;
     // `/api/update/progress` is exempt for the same reason `/api/health` is: the
@@ -358,7 +364,10 @@ export async function buildApp(
     if (path === "/ws" || isBrowserPreviewStreamPath(path)) {
       const ticket = new URL(req.url, "http://dispatch.local").searchParams.get("ticket") ?? undefined;
       const found = await auth.authenticateWs(ticket);
-      if (!found) return reply.code(401).send({ error: "Authentication required." });
+      if (!found) {
+        noteUpgradeRefusal(req, auth.whyWsRefused(ticket));
+        return reply.code(401).send({ error: "Authentication required." });
+      }
       req.authIdentity = found;
       // A viewer may open both sockets — watching is the point — and is held
       // to reads frame by frame inside them (ws.ts, browser-preview.ts).
@@ -413,6 +422,7 @@ export async function buildApp(
   });
 
   await app.register(fastifyWebsocket);
+  watchUpgradeSockets(app);
 
   if (opts.dev) {
     // Dev: Vite runs in-process (middleware mode) so the SPA and HMR are served
