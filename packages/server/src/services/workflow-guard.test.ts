@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execa } from "execa";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveWorkflow, type WorkflowExemption, type WorkflowViolationKind } from "@dispatch/shared";
@@ -211,6 +211,10 @@ describe("in the folder the command moves to", () => {
   it("follows a branch switched to in the same command", async () => {
     expect(await verdict("Bash", "git checkout -b feat/y && git commit -m x")).toBeNull();
     expect(await verdict("Bash", "git switch -c feat/y && git push -u origin HEAD")).toBeNull();
+    for (const tool of TOOLS) {
+      expect(await verdict(tool, "git checkout -qb feat/y; git commit -m x"), tool).toBeNull();
+      expect(await verdict(tool, "git checkout -qB feat/y origin/main; git commit -m x"), tool).toBeNull();
+    }
     // A checkout parked on a branch, and the usual way to merge by hand.
     const parked = `${root}/parked`;
     await makeRepo(parked);
@@ -239,6 +243,7 @@ describe("in the folder the command moves to", () => {
   it.each(TOOLS)("%s: keeps today's answer after a switch only running the command could follow", async (tool) => {
     for (const command of [
       "git checkout -; git commit -am x",
+      "git checkout $branch; git commit -am x",
       "git branch feat/new; git checkout feat/new; git commit -am x",
       "git fetch origin feat/new; git checkout feat/new; git commit -am x",
       "gh pr checkout 12; git commit -am x; git push",
@@ -332,6 +337,19 @@ describe("a branch switched to somewhere else", () => {
       `git -C "${tree}" checkout -b tmp; git commit -m x`,
     ]) {
       for (const tool of TOOLS) expect(await verdict(tool, command), `${tool}: ${command}`).toBe("commit-on-trunk");
+    }
+  });
+});
+
+describe("a project registered through a link", () => {
+  it("is the same repository as its worktrees, which git records by the real path", async () => {
+    const link = `${root}/link`;
+    await symlink(repo, link, "junction");
+    for (const tool of TOOLS) {
+      const seat = { cwd: link };
+      expect(await verdict(tool, `git -C "${tree}" push origin HEAD:main`, seat), tool).toBe("push-to-trunk");
+      expect(await verdict(tool, `git -C "${tree}" commit -m x`, seat), tool).toBeNull();
+      expect(await verdict(tool, `cd "${link}"; git commit -m x`, { cwd: tree, terminal: tree }), tool).toBe("commit-on-trunk");
     }
   });
 });

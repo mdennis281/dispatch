@@ -255,6 +255,11 @@ describe("TerminalService — persistence", () => {
     await svc.run({ chatId: "c1", name: "work", command: "cd C:\\Windows", cwd: "C:\\start" });
     expect(cwd(" work ")).toBe("C:\\Windows");
     expect(cwd("another")).toBeUndefined();
+    // It timed out, so nobody heard where it left the shell. The next command to finish says.
+    await svc.run({ chatId: "c1", name: "work", command: "cd C:\\Moved\nhang", timeoutMs: 5 });
+    expect(cwd("work")).toBeNull();
+    await svc.run({ chatId: "c1", name: "work", command: "printout x" });
+    expect(cwd("work")).toBe("C:\\Moved");
     // Reopening the name starts over in the chat's folder.
     await svc.killChat("c1");
     expect(cwd("work")).toBeUndefined();

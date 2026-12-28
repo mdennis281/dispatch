@@ -5,7 +5,7 @@
  * git directories, it reads git's files and starts no process: it runs before
  * every `git` command of every chat.
  */
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { repoSlug, type ShellMoves } from "@dispatch/shared";
@@ -37,9 +37,10 @@ export async function commandFolder(folder: string): Promise<CommandFolder | nul
   }
 }
 
-/** Whether two checkouts are of one repository. */
-export function sameRepository(a: Checkout, b: Checkout): boolean {
-  return samePath(a.commonDir, b.commonDir);
+/** Whether two checkouts are of one repository. By real path: git writes that one into a worktree, whatever link led there. */
+export async function sameRepository(a: Checkout, b: Checkout): Promise<boolean> {
+  const [x, y] = await Promise.all([a, b].map(({ commonDir }) => realpath(commonDir).catch(() => commonDir)));
+  return samePath(x ?? "", y ?? "");
 }
 
 /**

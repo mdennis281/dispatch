@@ -408,11 +408,13 @@ export class CommandRunner {
       };
 
       const output = args.background ? RunOutput.background(BACKGROUND_TAIL_LINES) : RunOutput.foreground();
+      term.adrift = true;
       term.pending = {
         marker,
         output,
         resolve: ({ exitCode, cwd, exited }) => {
           term.cwd = cwd || term.cwd;
+          term.adrift = false;
           // A shell that ended under the command, with the reason its backend
           // gave. Without one this is what it always was — no exit code, no
           // error — because a local shell that ran `exit` is not a failure.

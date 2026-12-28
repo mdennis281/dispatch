@@ -359,7 +359,7 @@ export class TerminalService {
    * Where the next command in a chat's terminal `name` would start, and the shell that would read
    * it: what the workflow guard judges a command by before it runs. `cwd` is undefined for a shell
    * that is not open, which starts in the chat's folder, and null when it is on another machine or
-   * will be: its folders are not this one's.
+   * will be (its folders are not this one's), or its last command never said where it ended up.
    */
   whereIs(ident: { chatId: string; projectId?: string; name: string; location?: string }): { cwd?: string | null; flavour: ShellFlavour } {
     const known = this.terminals.get(terminalKey(ident.chatId, ident.name.trim() || "main"));
@@ -371,7 +371,7 @@ export class TerminalService {
       const asked = term?.placement ?? ident.location;
       away = asked ? asked !== LOCAL_TERMINAL_BACKEND : (this.backends?.belongsElsewhere?.(ident) ?? false);
     }
-    return { cwd: away ? null : term?.cwd, flavour: term ? term.flavour : this.flavour };
+    return { cwd: away || term?.adrift ? null : term?.cwd, flavour: term ? term.flavour : this.flavour };
   }
 
   /** A local shell, with the chat's env overlay when there is one. */

@@ -273,7 +273,7 @@ class CallSites {
     }
 
     const home = await this.home();
-    if (home && !sameRepository(here, home)) {
+    if (home && !(await sameRepository(here, home))) {
       // Another repository's `main` is not this project's trunk, and may be where
       // that one is meant to be committed. Bash refused it by accident, from the
       // chat's folder; it still does, but no other tool starts to.

@@ -76,8 +76,8 @@ export interface BranchMove {
   maybeFile?: boolean;
 }
 
-/** `-`, a commit, `HEAD~2`, `origin/x`: checked out, but not as a branch of that name. */
-const NOT_A_BRANCH = /^-$|^[0-9a-f]{7,40}$|^HEAD$|[~^]|@\{|^origin\//;
+/** `-`, a variable, a commit, `HEAD~2`, `origin/x`: checked out, but not as a branch of that name. */
+const NOT_A_BRANCH = /^-$|\$|^[0-9a-f]{7,40}$|^HEAD$|[~^]|@\{|^origin\//;
 
 /**
  * Where a git call leaves the checkout, or null when it stays on its branch.
@@ -87,7 +87,7 @@ const NOT_A_BRANCH = /^-$|^[0-9a-f]{7,40}$|^HEAD$|[~^]|@\{|^origin\//;
  */
 export function branchMove({ sub, args }: GitCall, trunk: string): BranchMove | null {
   if (sub !== "checkout" && sub !== "switch") return null;
-  const made = args.findIndex((a) => /^(?:-[bBcC]|--create|--force-create|--orphan)$/.test(a));
+  const made = args.findIndex((a) => /^(?:-[a-zA-Z]*[bBcC]|--create|--force-create|--orphan)$/.test(a));
   if (made >= 0) return { to: args[made + 1] ?? null };
   // `git checkout main -- file` and `git checkout main file` restore files.
   const [name, ...more] = args.filter((a) => !a.startsWith("-") || a === "-");
