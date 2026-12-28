@@ -28,7 +28,7 @@ import { AuthoredKindSchema, AuthoredScopeSchema, HttpError } from "@dispatch/sh
 import { optionalText, parseBody, parseParams, requiredText } from "../http/validate.js";
 import { createAuthoringEditor } from "../services/mcp/authoring-editor.js";
 import { faultOn } from "../services/git-errors.js";
-import { parseFrontmatter } from "../services/project-config.js";
+import { parseFrontmatter } from "../services/frontmatter.js";
 
 const KindPath = z.object({ kind: AuthoredKindSchema });
 const ItemPath = KindPath.extend({ name: z.string() });
