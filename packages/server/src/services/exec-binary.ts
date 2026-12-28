@@ -33,6 +33,11 @@
  * down. {@link execBinary} now takes a FIFO slot per command family and a FIFO
  * turn on a global start pacer that yields the loop between starts; see the
  * gating section below for the parameters and the evidence behind them.
+ *
+ * WHERE THE START HAPPENS. In a helper process, once the server has asked for one
+ * (exec-host.ts says why, and what happens when it dies). The gate could only
+ * space the starts out, and one slow one was still a frozen server. Without a
+ * helper, or with options that cannot be sent to it, the start happens here.
  */
 import { access, constants } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
@@ -40,7 +45,8 @@ import { performance } from "node:perf_hooks";
 import { execa, type Options, type Result } from "execa";
 import { logger } from "../log.js";
 import { AUTH_FAULT_EVERY_MS, authFault } from "./exec-auth-fault.js";
-import { withDeadline } from "./exec-deadline.js";
+import { withDeadline, type KillTree } from "./exec-deadline.js";
+import { execHost, hostedRequest } from "./exec-host.js";
 
 /* --------------------------------------------------------------- resolution */
 
@@ -131,16 +137,25 @@ export interface ExecStat {
   file: string;
   /** Spawns started (coalesced joiners are NOT spawns — see {@link coalesced}). */
   count: number;
+  /** How many of those were started on this thread rather than by the helper. */
+  onLoop: number;
   /**
-   * Milliseconds the `execa()` CALL itself took, summed — the part that runs
-   * synchronously on the event loop (command resolution + `spawn`). This is
+   * Milliseconds starting them held THIS thread, summed: the `execa()` call
+   * (command resolution + `spawn`), or handing the request to the helper. This is
    * the number that stalls the server; wall time below is merely latency.
    */
   syncMs: number;
   /** Milliseconds from spawn to exit, summed. */
   wallMs: number;
-  /** Longest single synchronous spawn seen. */
+  /** Longest one start held this thread. */
   maxSyncMs: number;
+  /**
+   * Milliseconds the starts took, wherever they ran, summed. Large with a small
+   * `syncMs` is the helper doing its job: the machine is slow and the server is not.
+   */
+  startMs: number;
+  /** Longest single start. */
+  maxStartMs: number;
   /**
    * Milliseconds requests spent queued at the gate (family slot + start pacer)
    * before spawning, summed. Big `waitMs` with small `syncMs` means the CAP is
@@ -169,9 +184,12 @@ function statFor(file: string): ExecStat {
     s = {
       file,
       count: 0,
+      onLoop: 0,
       syncMs: 0,
       wallMs: 0,
       maxSyncMs: 0,
+      startMs: 0,
+      maxStartMs: 0,
       waitMs: 0,
       maxWaitMs: 0,
       maxQueue: 0,
@@ -191,11 +209,13 @@ export function execStats(): ExecStat[] {
       syncMs: Math.round(s.syncMs),
       wallMs: Math.round(s.wallMs),
       maxSyncMs: Math.round(s.maxSyncMs),
+      startMs: Math.round(s.startMs),
+      maxStartMs: Math.round(s.maxStartMs),
       waitMs: Math.round(s.waitMs),
       maxWaitMs: Math.round(s.maxWaitMs),
       subs: { ...s.subs },
     }))
-    .sort((a, b) => b.syncMs - a.syncMs);
+    .sort((a, b) => b.syncMs - a.syncMs || b.startMs - a.startMs);
 }
 
 /** Start a fresh accounting window (the perf monitor rolls one per minute). */
@@ -257,7 +277,8 @@ export interface SpawnGateConfig {
    * Floor on the idle time between the END of one spawn's synchronous part and
    * the START of the next, across ALL families. Any gap > 0 goes through a
    * timer, which is what hands the loop back for a full turn — I/O, the health
-   * probe, WebSocket pongs — between two `CreateProcess` calls.
+   * probe, WebSocket pongs — between two `CreateProcess` calls. Starts made by
+   * the helper skip the gap: this loop is not in them.
    */
   minGapMs: number;
   /**
@@ -375,22 +396,35 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(r, ms);
   });
 
+/** One start that has happened, here or in the helper. */
+interface Started {
+  child: PromiseLike<unknown> & { pid?: number };
+  /** How long it held this thread. */
+  syncMs: number;
+  /** How long it took. */
+  startMs: number;
+  hosted: boolean;
+  killTree?: KillTree;
+}
+
 /**
- * Run `start` (one synchronous spawn) on the pacer's next turn. The value is
- * returned boxed: `start` returns execa's ResultPromise, which is a thenable,
- * and returning a thenable from here would make the pacer ADOPT it — hold every
- * later spawn until this child EXITED, serialising the whole server.
+ * Run `start` (one spawn) on the pacer's next turn. The child comes back boxed:
+ * it is a thenable, and returning a thenable from here would make the pacer ADOPT
+ * it — hold every later spawn until this child EXITED, serialising the whole
+ * server.
  */
-function paced<T>(start: () => T): Promise<{ value: T; syncMs: number }> {
+function paced(start: () => Promise<Started>): Promise<Started> {
   const turn = paceChain.then(async () => {
     const wait = nextStartAt - performance.now();
     if (wait > 0) await sleep(wait);
     const t0 = performance.now();
+    let started: Started | undefined;
     try {
-      return { value: start(), syncMs: performance.now() - t0 };
+      return (started = await start());
     } finally {
       const end = performance.now();
-      nextStartAt = end + Math.max(gate.minGapMs, (end - t0) * gate.dutyRatio);
+      const blocked = started ? started.syncMs : end - t0;
+      nextStartAt = started?.hosted ? end : end + Math.max(gate.minGapMs, blocked * gate.dutyRatio);
     }
   });
   paceChain = turn.then(
@@ -645,6 +679,8 @@ const execLog = logger("exec");
  * per-minute sum.
  */
 export const SLOW_SPAWN_SYNC_MS = 1_000;
+/** A start this slow in the helper froze nobody. It still says the machine is struggling, or that directory is. */
+export const SLOW_START_MS = 5_000;
 const NOT_AUTHENTICATED = "not authenticated";
 /** A child that ran this long is named at info: usually the network, and what "it hangs" turns out to be. */
 export const SLOW_SPAWN_WALL_MS = 30_000;
@@ -669,7 +705,7 @@ function noteSpawn(
   file: string,
   args: readonly string[],
   options: Options | undefined,
-  t: { syncMs: number; waitMs: number; wallMs: number },
+  t: { syncMs: number; startMs: number; waitMs: number; wallMs: number },
   outcome: unknown,
 ): void {
   try {
@@ -689,6 +725,7 @@ function noteSpawn(
     // Ahead of the login: that line is written once an hour, and a stall always.
     else if (t.syncMs >= SLOW_SPAWN_SYNC_MS) [level, msg] = ["warn", "spawn blocked the event loop"];
     else if (auth) [level, msg] = ["warn", NOT_AUTHENTICATED];
+    else if (t.startMs >= SLOW_START_MS) [level, msg] = ["info", "slow to start"];
     else if (t.wallMs >= SLOW_SPAWN_WALL_MS) [level, msg] = ["info", "slow spawn"];
     // Hot path: a healthy spawn at the default level costs this one check.
     if (!execLog.enabled(level)) return;
@@ -702,6 +739,7 @@ function noteSpawn(
       ...(cwd ? { cwd } : {}),
       ms: Math.round(t.wallMs),
       syncMs: Math.round(t.syncMs),
+      startMs: Math.round(t.startMs),
       waitMs: Math.round(t.waitMs),
       ...(exitCode !== undefined ? { exitCode } : {}),
       ...(signal ? { signal } : {}),
@@ -757,18 +795,32 @@ async function gatedSpawn<O extends Options>(
   const timeoutMs = typeof timeout === "number" && timeout > 0 ? timeout : undefined;
   try {
     release = await laneFor(file).acquire();
-    const { value: child, syncMs } = await paced(() => {
+    const { child, syncMs, startMs, hosted, killTree } = await paced(async () => {
+      const request = spawnImpl === realSpawn ? hostedRequest(untimed) : null;
+      const host = request && (await execHost());
       // Spawning now: from here on a newcomer must NOT join this request —
       // see `pending` for why a running call is never shared.
       if (key) pending.delete(key);
       dequeue();
-      return spawnImpl(bin, args, timeoutMs ? untimed : options);
+      const t0 = performance.now();
+      if (!host) {
+        const here = spawnImpl(bin, args, timeoutMs ? untimed : options);
+        const took = performance.now() - t0;
+        return { child: here, syncMs: took, startMs: took, hosted: false };
+      }
+      const starting = host(bin, args, request);
+      const held = performance.now() - t0;
+      const there = await starting;
+      return { ...there, syncMs: held, hosted: true, killTree: (_pid, signal) => there.kill(signal) };
     });
     // Looked up AFTER the await, so a window that rolled while this request
     // was queued charges it to the window in which it actually spawned.
     const stat = statFor(file);
-    const waited = Math.max(0, performance.now() - enqueuedAt - syncMs);
+    const waited = Math.max(0, performance.now() - enqueuedAt - startMs);
     stat.count += 1;
+    if (!hosted) stat.onLoop += 1;
+    stat.startMs += startMs;
+    if (startMs > stat.maxStartMs) stat.maxStartMs = startMs;
     stat.syncMs += syncMs;
     if (syncMs > stat.maxSyncMs) stat.maxSyncMs = syncMs;
     stat.waitMs += waited;
@@ -784,13 +836,14 @@ async function gatedSpawn<O extends Options>(
             timeoutMs,
             reject: options?.reject !== false,
             label: `${file} ${subcommandOf(file, args)}`,
+            killTree,
           })
         : child;
       const result = (await settled) as unknown as Result<O>;
-      noteSpawn(file, args, options, { syncMs, waitMs: waited, wallMs: performance.now() - t1 }, result);
+      noteSpawn(file, args, options, { syncMs, startMs, waitMs: waited, wallMs: performance.now() - t1 }, result);
       return result;
     } catch (err) {
-      noteSpawn(file, args, options, { syncMs, waitMs: waited, wallMs: performance.now() - t1 }, err);
+      noteSpawn(file, args, options, { syncMs, startMs, waitMs: waited, wallMs: performance.now() - t1 }, err);
       throw err;
     } finally {
       statFor(file).wallMs += performance.now() - t1;

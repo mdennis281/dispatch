@@ -92,6 +92,9 @@ export function formatStallLine(loop: LoopLag, exec: ExecStat[], now = Date.now(
     .slice(0, 5)
     .map((e) => {
       let part = `${e.file}×${e.count} sync=${e.syncMs}ms max=${e.maxSyncMs}ms wall=${e.wallMs}ms`;
+      // Made by the helper, so not part of this stall. Named anyway: a slow start
+      // here is the machine, and used to be the usual answer.
+      if (e.count > e.onLoop) part += ` start=${e.startMs}ms maxStart=${e.maxStartMs}ms onLoop=${e.onLoop}`;
       // Only when the gate actually held something up — a quiet line on a
       // healthy box stays as short as it always was.
       if (e.maxQueue > 1 || e.waitMs > 0) {
@@ -142,8 +145,11 @@ function rollWindow(): void {
     spawns: exec.slice(0, 5).map((e) => ({
       cmd: e.file,
       count: e.count,
+      onLoop: e.onLoop,
       syncMs: e.syncMs,
       maxSyncMs: e.maxSyncMs,
+      startMs: e.startMs,
+      maxStartMs: e.maxStartMs,
       wallMs: e.wallMs,
       waitMs: e.waitMs,
       maxQueue: e.maxQueue,
