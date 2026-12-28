@@ -768,13 +768,6 @@ describe("ACT methods — argv + bus events", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("addComment builds argv", async () => {
-    const { exec, calls } = makeExec();
-    const gh = new GitHubService({ bus, exec });
-    await gh.addComment(REPO, 42, "looks good");
-    expect(calls[0].args).toEqual(["pr", "comment", "42", "--repo", REPO, "--body", "looks good"]);
-  });
-
   it("approve submits an approving review with the body", async () => {
     const { exec, calls } = makeExec();
     const events = collect(bus);
@@ -1147,7 +1140,7 @@ describe("gh failure handling", () => {
     const { exec, push } = makeExec();
     push({ stdout: "", stderr: "boom", exitCode: 1 });
     const gh = new GitHubService({ bus, exec });
-    await expect(gh.addComment(REPO, 42, "x")).rejects.toThrow(/failed \(exit 1\).*boom/);
+    await expect(gh.replyToThread("PRRT_1", "x")).rejects.toThrow(/failed \(exit 1\).*boom/);
   });
 
   it("prChecks swallows a non-zero exit (allowFail) and still parses stdout", async () => {

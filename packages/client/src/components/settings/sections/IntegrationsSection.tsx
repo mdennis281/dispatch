@@ -37,8 +37,6 @@ import { useRealProjects } from "../../../stores/projects.js";
 import { relTime } from "../../../lib/format.js";
 import { failureOf } from "../../../lib/apiError.js";
 import { cn } from "../../../lib/cn.js";
-import { WebhooksBlock } from "./WebhooksBlock.js";
-import { OAuthGrantsBlock } from "./OAuthGrantsBlock.js";
 import { SCOPE_HINT } from "../../../lib/scopeHints.js";
 import { TRUST_CONFIRM, TRUST_DETAIL, TRUST_OPTIONS } from "../../../lib/trustLevels.js";
 

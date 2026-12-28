@@ -32,7 +32,6 @@ describe("SentenceChunker", () => {
     const c = new SentenceChunker();
     const out = [...c.feed("Short answer here.\n\n--"), ...c.feed("-\n\nLong detail. More detail.")];
     expect(out).toEqual(["Short answer here."]);
-    expect(c.stoppedAtRule).toBe(true);
     expect(c.feed(" Even more.")).toEqual([]);
     expect(c.flush()).toBeNull();
     // A flush resets the stop for the next reply.

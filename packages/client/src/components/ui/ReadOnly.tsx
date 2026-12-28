@@ -26,29 +26,13 @@ export function ReadOnlyHint({ className, children }: { className?: string; chil
 }
 
 /**
- * Disable every native control inside, for a viewer, with the hint on top.
- * A `<fieldset disabled>` rather than a prop threaded through each control: it
- * reaches inputs, selects and buttons that know nothing about roles, including
- * ones added to a settings section later.
- */
-export function ReadOnlyFieldset({ children, className }: { children: ReactNode; className?: string }) {
-  const readOnly = useReadOnly();
-  if (!readOnly) return <>{children}</>;
-  return (
-    <div className={cn("space-y-3", className)}>
-      <ReadOnlyHint className="rounded-md border border-line-soft bg-inset px-3 py-2" />
-      <fieldset disabled aria-disabled className="m-0 min-w-0 border-0 p-0 opacity-70">
-        {children}
-      </fieldset>
-    </div>
-  );
-}
-
-/**
- * The same `<fieldset disabled>`, with no hint and no box of its own
- * (`display: contents`), for a cluster of action buttons in a row whose layout
- * must not move — a panel header, a card's trailing actions. The disabled state
- * is DOM semantics, not layout, so it still reaches every control inside.
+ * Disable every native control inside, for a viewer. A `<fieldset disabled>`
+ * rather than a prop threaded through each control: it reaches inputs, selects
+ * and buttons that know nothing about roles, including ones added later. It has
+ * no box of its own (`display: contents`), so a cluster of action buttons in a
+ * row whose layout must not move — a panel header, a card's trailing actions —
+ * stays put. The disabled state is DOM semantics, not layout, so it still
+ * reaches every control inside.
  */
 export function ReadOnlyDisabled({ children }: { children: ReactNode }) {
   const readOnly = useReadOnly();

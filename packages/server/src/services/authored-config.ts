@@ -276,11 +276,6 @@ export class AuthoredConfigService {
     return this.shippedInstructions;
   }
 
-  /** Reset the shipped memo (tests only). */
-  resetCache(): void {
-    this.shippedInstructions = null;
-  }
-
   /**
    * The app-level system-prompt append: shipped instructions first, then every
    * enabled plugin's, then global. Null when there are none, so an untouched

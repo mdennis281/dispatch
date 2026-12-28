@@ -159,8 +159,6 @@ export type SettingDef =
   | SegmentedSetting
   | CustomSetting;
 
-export type SettingKind = SettingDef["kind"];
-
 /* ---------------------------------------------------------- the structure */
 
 /** A run of settings under one sub-heading inside a section. */

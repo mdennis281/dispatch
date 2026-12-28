@@ -94,11 +94,6 @@
       "count": 1
     }
   },
-  "packages/client/src/components/settings/sections/IntegrationsSection.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "packages/client/src/lib/connectionProbe.ts": {
     "no-useless-assignment": {
       "count": 1

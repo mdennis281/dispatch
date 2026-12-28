@@ -77,7 +77,6 @@ export interface FsBrowser {
   select: (entry: FsEntry, mode?: "replace" | "toggle" | "range") => void;
   /** Move the cursor by `delta` rows, wrapping at both ends. */
   moveCursor: (delta: number) => void;
-  clearSelection: () => void;
   setSort: (key: FsSort["key"]) => void;
   setShowHidden: (show: boolean) => void;
   setQuery: (q: string) => void;
@@ -370,10 +369,6 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     moveCursor: (delta) => {
       const next = nextCursor(entries, cursor, delta);
       if (next) select(next, "replace");
-    },
-    clearSelection: () => {
-      setSelected([]);
-      setCursor(null);
     },
     // Clicking the column you're already sorted by flips direction; clicking a
     // different one starts ascending, which is what every file manager does.
