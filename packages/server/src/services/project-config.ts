@@ -329,7 +329,7 @@ export class ProjectConfigService {
   /** projectId → debounce timer for a pending watcher-triggered reload. */
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** projectId → its latest deletion, which is how a reload finds it was overtaken by one. */
-  private readonly deletions = new Map<string, { pending: boolean }>();
+  private readonly deletions = new Map<string, { readonly pending: boolean }>();
   private readonly secrets: ProjectConfigServiceOptions["secrets"];
   /**
    * projectId → consumer (`mcp:<server>` / `subapp:<id>`) → secret names it
@@ -1030,14 +1030,12 @@ export class ProjectConfigService {
 
   /**
    * Delete a project's record, and let go of everything held here for it.
-   *
    * The two are one call because a reload ends by SAVING the record: one already
    * under way when only the record was removed put the project back.
    */
   async deleteProject(projectId: string): Promise<void> {
     const previous = this.deletions.get(projectId);
-    const deletion = { pending: true };
-    this.deletions.set(projectId, deletion);
+    this.deletions.set(projectId, { pending: true });
     try {
       await this.store.deleteProject(projectId);
     } catch (err) {
@@ -1046,7 +1044,9 @@ export class ProjectConfigService {
       else this.deletions.delete(projectId);
       throw err;
     }
-    deletion.pending = false;
+    // A new object, not the same one marked done: a reload that began while this
+    // was pending is holding that one, and would take the match for "all clear".
+    this.deletions.set(projectId, { pending: false });
     this.unwatchProject(projectId);
   }
 

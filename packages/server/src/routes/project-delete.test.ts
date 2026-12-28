@@ -172,6 +172,25 @@ describe("DELETE /api/projects/:id", () => {
     expect(await held()).toEqual(onlyKept());
   });
 
+  it("is not undone by a reload that starts during the removal and finishes after it", async () => {
+    await projectConfig.start();
+    await writeFile(join(configDir("gone"), "project.yaml"), "name: Renamed\n");
+    const { loaded, release } = holdLoad();
+    const deleteProject = store.deleteProject.bind(store);
+    let reloading!: Promise<unknown>;
+    vi.spyOn(store, "deleteProject").mockImplementationOnce(async (id) => {
+      reloading = projectConfig.reload(id);
+      await loaded;
+      await deleteProject(id);
+    });
+
+    await remove("gone");
+    release();
+    await reloading;
+
+    expect(await held()).toEqual(onlyKept());
+  });
+
   // Two installs share the config root, so the record can go without this one being asked.
   it("lets go on the next reload of a project whose record was removed elsewhere", async () => {
     await projectConfig.start();
