@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { normalizeUserAgent, sameOrNewerBrowser } from "./browser-binding.js";
 import { safeEqual } from "./safe-equal.js";
+import { b64url, signJwt, verifyJwt, whyTicketRefused, type SessionTokenType } from "./session-jwt.js";
 import { checkPasskeyRegistration, checkPasskeySignIn } from "./passkey-verify.js";
 import { stat } from "node:fs/promises";
 import { withFileLock } from "@dispatch/cli/core";
@@ -198,9 +199,6 @@ export interface RequestIdentity {
 /** Whatever the gate stamped: a person's session or an integration token. */
 export type AnyRequestIdentity = RequestIdentity | IntegrationIdentity;
 
-function b64url(input: Uint8Array | string): string {
-  return Buffer.from(input).toString("base64url");
-}
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("base64url");
 }
@@ -608,31 +606,11 @@ export class AuthService {
 
   private sign(payload: Record<string, unknown>): string {
     if (!this.data) throw new Error("auth data not loaded");
-    const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-    const body = b64url(JSON.stringify(payload));
-    const signature = createHmac("sha256", Buffer.from(this.data.signingSecret, "base64url"))
-      .update(`${header}.${body}`).digest("base64url");
-    return `${header}.${body}.${signature}`;
+    return signJwt(this.data.signingSecret, payload);
   }
 
-  private verifyJwt(token: string, type: "access" | "ws"): Record<string, unknown> | null {
-    const payload = this.signedPayload(token, type);
-    return payload && payload.exp > Math.floor(Date.now() / 1000) ? payload : null;
-  }
-
-  /** What a token we signed says, whether or not it has run out. */
-  private signedPayload(token: string, type: "access" | "ws"): (Record<string, unknown> & { exp: number }) | null {
-    if (!this.data) return null;
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const expected = createHmac("sha256", Buffer.from(this.data.signingSecret, "base64url"))
-      .update(`${parts[0]}.${parts[1]}`).digest("base64url");
-    if (!safeEqual(expected, parts[2]!)) return null;
-    try {
-      const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
-      if (payload.typ !== type || typeof payload.exp !== "number") return null;
-      return { ...payload, exp: payload.exp };
-    } catch { return null; }
+  private verifyJwt(token: string, type: SessionTokenType): Record<string, unknown> | null {
+    return this.data ? verifyJwt(this.data.signingSecret, token, type) : null;
   }
 
   async authenticateAccess(token: string | undefined): Promise<RequestIdentity | null> {
@@ -756,17 +734,9 @@ export class AuthService {
     return { kind: "user", user: userSummary(user), sessionId: family.id, securityVersion: version, authEpoch: epoch };
   }
 
-  /**
-   * Why {@link authenticateWs} just said no, for the log. In words: the ticket
-   * is a credential. "Expired" is worth telling apart, because a ticket lives 30
-   * seconds and a stalled server can take longer than that to look at one.
-   */
+  /** Why {@link authenticateWs} just said no, for the log. */
   whyWsRefused(ticket: string | undefined): string {
-    if (!ticket) return "no ticket";
-    const payload = this.signedPayload(ticket, "ws");
-    if (!payload) return "not a ticket from this server";
-    if (payload.exp <= Math.floor(Date.now() / 1000)) return "ticket expired";
-    return "session ended or account changed";
+    return this.data ? whyTicketRefused(this.data.signingSecret, ticket) : "sign-in data not loaded";
   }
 
   async identityStillValid(identity: RequestIdentity): Promise<boolean> {
