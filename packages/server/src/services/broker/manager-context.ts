@@ -92,7 +92,7 @@ export interface ManagerContextInput {
   dirs: SessionDirs;
   workflow: ResolvedWorkflow;
   /** Who this session reviews as, when the project has a reviewer. */
-  reviewer: { policy: ResolvedReviewAgent; token?: string } | null | undefined;
+  reviewer: { policy: ResolvedReviewAgent; reviewers: string[]; token?: string } | null | undefined;
   canApprovePr: boolean;
   canCreatePr: boolean;
   mcp: Pick<SessionMcp, "browserMcp" | "takeoverServers">;
@@ -190,7 +190,7 @@ export function buildManagerContext(input: ManagerContextInput): ManagerMcpConte
       services.github && canCreatePr
         ? makePrCreateBinding(services.github, dirs, session.chatId, {
             trunk: session.trunk ?? "main",
-            reviewers: workflow.pr.reviewers,
+            reviewers: askedReviewers(input),
             draft: workflow.pr.draft,
             arm: broker.armPrWatch,
           })
@@ -327,16 +327,25 @@ function memoryFor(input: ManagerContextInput): ManagerMcpContext["memory"] {
   };
 }
 
+/**
+ * Who this project's PRs are put in front of. The resolved reviewer knows the
+ * dedicated account's login; the workflow alone does not, and is only the answer
+ * for a session with no project to resolve one from.
+ */
+function askedReviewers({ reviewer, workflow }: ManagerContextInput): string[] {
+  return reviewer?.reviewers ?? workflow.pr.reviewers;
+}
+
 /** GitHub, as this session reviews and is reviewed. */
 function githubFor(input: ManagerContextInput): ManagerMcpContext["github"] {
-  const { session, dirs, workflow, reviewer, broker } = input;
+  const { session, dirs, reviewer, broker } = input;
   const { github } = input.services;
   if (!github) return undefined;
   return makeGithubBinding(
     github,
     dirs,
     session.chatId,
-    workflow.pr.reviewers,
+    askedReviewers(input),
     broker.onPrSnapshot,
     reviewer?.policy.enabled
       ? {
@@ -409,7 +418,7 @@ function prApprovalFor(input: ManagerContextInput): ManagerMcpContext["prApprova
       // what the human authored is exactly what gets enforced.
       requireChecks: workflow.pr.requireChecks,
       requireReview: workflow.pr.requireReview,
-      reviewers: workflow.pr.reviewers,
+      reviewers: askedReviewers(input),
     },
     // An `allowNoReview`/`allowNoChecks` that actually suppresses a
     // blocker goes to the HUMAN on the ordinary permission channel.

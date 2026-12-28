@@ -452,7 +452,7 @@ const FIXTURES: Record<string, Fixture> = {
     project: { workflow: REVIEW_FLOW as never },
     late: () => ({
       ...lateServices("late"),
-      resolveReviewer: (async () => ({ policy: { ...REVIEW_POLICY, identity: "dedicated" }, token: "ghs_y" })) as never,
+      resolveReviewer: (async () => ({ policy: { ...REVIEW_POLICY, identity: "dedicated" }, reviewers: ["alice", "dispatch-review"], token: "ghs_y" })) as never,
     }),
     outline: {
       permissionMode: "auto",
@@ -818,6 +818,16 @@ describe("what a session is started with", () => {
       expect(map.filter((l) => /^- (Bundled|Plugins|Project):/.test(l))).toEqual(lines);
     });
   }
+
+  it("asks the dedicated reviewer everywhere a PR's reviewers are named, though the workflow lists only alice", async () => {
+    const { context } = await capture("asked reviewers", FIXTURES["a reviewer chat under a dedicated reviewer account"]!);
+    const asked = ["alice", "dispatch-review"];
+    expect(context).toMatchObject({
+      prCreate: { reviewers: asked },
+      github: { defaultReviewers: asked },
+      prApproval: { policy: { reviewers: asked } },
+    });
+  });
 
   it("reads what the container assigns later when a tool is called, not when the session is built", async () => {
     const captured = await capture("late binding", FIXTURES["a project chat with everything wired"]!);

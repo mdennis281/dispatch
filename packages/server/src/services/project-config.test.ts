@@ -935,6 +935,22 @@ describe("ProjectConfigService — vacuous auto-merge warning", () => {
     expect(warn?.message).not.toMatch(/is empty/);
   });
 
+  it("counts a dedicated reviewer the list never mentions, but only while it has an account and is on", async () => {
+    const warned = async (reviewers: string) => {
+      await manifest(
+        `  profile: review\n  autoMerge: on-green\n  pr:\n    reviewers: ${reviewers}\n` +
+          "    reviewAgent: { enabled: true, identity: dedicated }\n",
+      );
+      const svc = new ProjectConfigService({ store, bus, watch: () => null });
+      const res = await svc.load(await seedProject());
+      return res.errors.some((e) => /vacuous/.test(e.message));
+    };
+    expect(await warned("[]")).toBe(true);
+    await store.saveReviewer({ login: "dispatch-review", token: "t", addedAt: 1 });
+    expect(await warned("[]")).toBe(false);
+    expect(await warned("[{ login: dispatch-review, enabled: false }]")).toBe(true);
+  });
+
   it("stays quiet once the repo has a CI workflow", async () => {
     await manifest("  profile: review\n  autoMerge: on-green\n  pr:\n    reviewers: []\n");
     await mkdir(join(repoDir, ".github", "workflows"), { recursive: true });

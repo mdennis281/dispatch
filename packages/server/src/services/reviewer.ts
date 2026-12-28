@@ -28,7 +28,9 @@
  */
 import {
   applyReviewAgentDefaults,
+  asksReviewer,
   resolveWorkflow,
+  withDedicatedReviewer,
   type Project,
   type ResolvedReviewAgent,
   type ReviewerCheck,
@@ -71,6 +73,12 @@ export interface ReviewerResolution {
    * there is no credential, this comes back **disabled** — see `problem`.
    */
   policy: ResolvedReviewAgent;
+  /**
+   * Who `create_pr` and `request_review` ask: the reviewers switched on in
+   * `workflow.pr.reviewers`, plus the dedicated account. Read this, not
+   * `workflow.pr.reviewers` — that one cannot know the account's login.
+   */
+  reviewers: string[];
   /** The dedicated account's token. Absent for self-review, by definition. */
   token?: string;
   /**
@@ -102,7 +110,8 @@ export async function resolveReviewer(
     project.workflow?.pr?.reviewAgent,
     (await store.settingsOrNull())?.reviewAgent,
   );
-  if (!policy.enabled || policy.identity !== "dedicated") return { policy };
+  const { reviewers } = pr;
+  if (!policy.enabled || policy.identity !== "dedicated") return { policy, reviewers };
 
   const cred = await store.getReviewer().catch(readFault("reviewer credential"));
   if (!cred) {
@@ -110,65 +119,32 @@ export async function resolveReviewer(
     // honest answer to "there is no somebody else" is to do nothing and say so.
     return {
       policy: { ...policy, enabled: false },
+      reviewers,
       problem:
         "This project reviews as a dedicated account, but no reviewer account is set up. " +
         "Add one in Config → Reviewer, or switch the project to self-review.",
     };
   }
-  // A dedicated reviewer is spawned off GitHub's OWN review queue and nothing
-  // else: `maybeSpawnReview` arms the row only when `policy.login` is sitting in
-  // it, and `claimReviewAgent` opens with `if (!state.requestedAt) return null`.
-  // The local-request path that self-review uses is deliberately withheld here
-  // (see `armPrWatch` in pr-review-hooks.ts), on the assumption that `create_pr` put
-  // the account in the queue — but `create_pr` requests `pr.reviewers` verbatim
-  // and never appends the login. So an account missing from that list is a
-  // reviewer that can never run, on every PR of the project, and until this
-  // check existed it said so nowhere: `hivebreak` carried this config across 19
-  // pull requests without one armed row, and the misconfiguration only surfaced
-  // when the unrelated bot it listed instead stopped reviewing too.
-  //
-  // NOT `enabled: false`, unlike the missing-credential case above: the identity
-  // resolves fine and `post_review` works, so a review triggered by any other
-  // means must still post. What is broken is only the trigger.
-  if (!pr.reviewers.some((r) => sameLogin(r, cred.login))) {
-    // Switched off is its own diagnosis, not a missing entry. Telling someone to
-    // "add" a login they can SEE in the list — greyed out, one click from
-    // working — is the kind of advice that makes a reader distrust the rest of
-    // the message.
-    const muted = pr.reviewerRoster.some((r) => !r.enabled && sameLogin(r.login, cred.login));
-    return {
-      policy: { ...policy, login: cred.login },
-      token: cred.token,
-      problem: muted
-        ? `This project reviews as \`${cred.login}\`, but that account is switched OFF in ` +
-          `\`workflow.pr.reviewers\`` +
-          (pr.reviewers.length ? ` — it asks ${pr.reviewers.join(", ")} instead` : "") +
-          `. The reviewer only ever starts when its own login appears in GitHub's review ` +
-          `queue, and \`create_pr\` requests only the reviewers that are on, so no review ` +
-          `will spawn on this project until it is switched back on in Config → Reviewer.`
-        : `This project reviews as \`${cred.login}\`, but \`workflow.pr.reviewers\` does not ` +
-          `list that account` +
-          (pr.reviewers.length ? ` — it asks ${pr.reviewers.join(", ")}` : " (the list is empty)") +
-          `. The reviewer only ever starts when its own login appears in GitHub's review queue, ` +
-          `and \`create_pr\` requests exactly \`pr.reviewers\`, so no review will ever spawn on ` +
-          `this project. Add \`${cred.login}\` to \`workflow.pr.reviewers\` in ` +
-          `\`.dispatch/project.yaml\`; it must also be a collaborator on the repo.`,
-    };
-  }
-  return { policy: { ...policy, login: cred.login }, token: cred.token };
-}
-
-/**
- * Compare two reviewer logins.
- *
- * `[bot]` is stripped because the two halves of this comparison are written in
- * different dialects: `pr.reviewers` is hand-authored and GitHub's own UI shows
- * bots suffixed, while the API reports the bare login. A literal compare made
- * every bot reviewer look absent from its own project's list.
- */
-function sameLogin(a: string, b: string): boolean {
-  const norm = (s: string) => s.trim().toLowerCase().replace(/\[bot\]$/, "");
-  return norm(a) === norm(b);
+  const resolved = {
+    policy: { ...policy, login: cred.login },
+    reviewers: withDedicatedReviewer(pr.reviewerRoster, cred.login),
+    token: cred.token,
+  };
+  if (asksReviewer(resolved.reviewers, cred.login)) return resolved;
+  // Switched OFF in the list. The reviewer only starts when its login appears in
+  // GitHub's review queue, so say that it never will. NOT `enabled: false`,
+  // unlike the missing credential: the identity resolves fine and `post_review`
+  // works, so a review triggered by any other means must still post.
+  return {
+    ...resolved,
+    problem:
+      `This project reviews as \`${cred.login}\`, but that account is switched OFF in ` +
+      `\`workflow.pr.reviewers\`` +
+      (reviewers.length ? ` — it asks ${reviewers.join(", ")} instead` : "") +
+      `. The reviewer only ever starts when its own login appears in GitHub's review ` +
+      `queue, and \`create_pr\` requests only the reviewers that are on, so no review ` +
+      `will spawn on this project until it is switched back on in Config → Reviewer.`,
+  };
 }
 
 /**
