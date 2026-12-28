@@ -14,7 +14,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { WorkflowConfig } from "@dispatch/shared";
-import { ReviewerList, ReviewerSection } from "./ReviewerSection.js";
+import { ReviewerList } from "./ReviewerList.js";
+import { ReviewerSection } from "./ReviewerSection.js";
 
 const render = (wf: WorkflowConfig): string =>
   renderToStaticMarkup(<ReviewerSection value={wf} onChange={() => {}} />);
