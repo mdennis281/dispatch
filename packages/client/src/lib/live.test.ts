@@ -36,15 +36,17 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 /** The server's side of it: whether this browser still has a session, and what stands in front. */
 let session: boolean;
+let signInOn: boolean;
 let refreshAnswer: (() => Response) | null;
 let calls: string[];
 
-async function startedTab() {
+async function startedTab(enabled = true) {
   const { useAuth } = await import("../stores/auth.js");
   const { useConnection } = await import("../stores/connection.js");
   const { startLiveApp } = await import("./live.js");
-  useAuth.setState({ ready: true, accessToken: "a0", user: owner as never,
-    status: { enabled: true, configured: true, firstRunDismissed: true, user: owner } as never });
+  const user = enabled ? owner : null;
+  useAuth.setState({ ready: true, accessToken: enabled ? "a0" : null, user: user as never,
+    status: { enabled, configured: enabled, firstRunDismissed: true, user } as never });
   startLiveApp({ shell: true });
   await vi.advanceTimersByTimeAsync(0);
   FakeSocket.all.at(-1)!.greet();
@@ -58,6 +60,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   FakeSocket.all = [];
   session = true;
+  signInOn = true;
   refreshAnswer = null;
   calls = [];
   vi.stubGlobal("WebSocket", FakeSocket);
@@ -71,6 +74,7 @@ beforeEach(() => {
       return session ? json(200, { accessToken: "a1", expiresIn: 600, user: owner })
         : json(401, { error: "Session revoked.", signedOut: true });
     }
+    if (path === "/api/auth/status") return json(200, { enabled: signInOn, configured: signInOn, firstRunDismissed: true, user: null });
     if (path === "/api/auth/ws-ticket") return session ? json(200, { ticket: "t" }) : json(401, { error: "Authentication required." });
     return json(200, []);
   }));
@@ -112,6 +116,62 @@ describe("a tab whose session ends while it is open", () => {
     expect(Date.now() - useConnection.getState().downSince!).toBeLessThan(1_000);
     FakeSocket.all.at(-1)!.greet();
     expect(useConnection.getState().state).toBe("open");
+  });
+});
+
+describe("somebody else signing in where a session ended", () => {
+  it.each([
+    ["the form, or the service worker passing on another tab's", async (auth: typeof import("../stores/auth.js")) => {
+      auth.useAuth.getState().applySession({ accessToken: "b1", expiresIn: 600, user: { ...owner, id: "u2" } } as never);
+    }],
+    ["this tab asking again and finding their cookie", async (auth: typeof import("../stores/auth.js")) => {
+      await vi.advanceTimersByTimeAsync(31_000);
+      refreshAnswer = () => json(200, { accessToken: "b1", expiresIn: 600, user: { ...owner, id: "u2" } });
+      await auth.sessionFetch("/api/auth/ws-ticket", { method: "POST" });
+    }],
+  ])("gets a fresh page, not the last person's chats and unsent messages: %s", async (_how, signIn) => {
+    const { useAuth, sockets } = await startedTab();
+    session = false;
+    FakeSocket.all.at(-1)!.serverCloses(4401, "session revoked");
+    await vi.advanceTimersByTimeAsync(1_000);
+    const before = sockets();
+    await signIn(await import("../stores/auth.js"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(location.reload).toHaveBeenCalledTimes(1);
+    expect(useAuth.getState().user).toBeNull(); // the form stays up until the page is gone
+    expect(sockets()).toBe(before);
+  });
+});
+
+describe("a tab opened with sign-in off", () => {
+  it("goes to the form once sign-in has been turned on somewhere else", async () => {
+    // It has no reason to ask for a ticket or a token, so every upgrade is
+    // refused, and nothing it does would ever tell it why.
+    const { recheckSignIn } = await import("./live.js");
+    const { useAuth, useConnection, sockets } = await startedTab(false);
+    session = false;
+    FakeSocket.all.at(-1)!.serverCloses(4401, "authentication changed");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(useConnection.getState().liveStarted).toBe(true);
+
+    await recheckSignIn(); // what the connecting screen does while it is up
+    expect(useAuth.getState()).toMatchObject({ user: null, status: { enabled: true } });
+    expect(useConnection.getState().liveStarted).toBe(false);
+    const before = sockets();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sockets()).toBe(before);
+  });
+
+  it("is left to its own retries while sign-in is still off", async () => {
+    signInOn = false;
+    const { recheckSignIn } = await import("./live.js");
+    const { useConnection, sockets } = await startedTab(false);
+    FakeSocket.all.at(-1)!.serverCloses(1006, "");
+    const { nextRetryAt } = useConnection.getState();
+    const before = sockets();
+    await recheckSignIn();
+    expect(sockets()).toBe(before);
+    expect(useConnection.getState()).toMatchObject({ liveStarted: true, nextRetryAt });
   });
 });
 

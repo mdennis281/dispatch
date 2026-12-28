@@ -38,11 +38,29 @@ function tellWorker(token: string | null): void {
   navigator.serviceWorker?.ready.then((registration) => registration.active?.postMessage({ type: "auth-token", token })).catch(() => {});
 }
 
+/**
+ * Somebody else signed in where a session ended. This tab still holds the last
+ * person's chats, their cached artifacts and any message that was waiting for
+ * the connection, which would now go out under the new person's name. The
+ * cookie is already the new person's, so a fresh page is theirs.
+ *
+ * Imported here and not at the top: the cache reads through `lib/api.ts`, which
+ * needs this module first.
+ */
+async function startOver(): Promise<void> {
+  try { await (await import("../lib/artifactCache.js")).clearArtifactCacheOnLogout(); }
+  finally { location.reload(); }
+}
+
 export const useAuth = create<AuthStore>((set, get) => ({
   ready: false, status: null, unreachable: false, accessToken: null, user: null, ended: null,
   applyStatus: (status) => set({ ready: true, status, user: status.user, unreachable: false }),
   markUnreachable: () => set({ unreachable: true }),
   applySession: (session) => {
+    // Here, because every way in passes here: the form, the service worker
+    // handing on another tab's session, and our own refresh finding their cookie.
+    const before = get().ended?.userId;
+    if (before && before !== session.user.id) { void startOver(); return; }
     tellWorker(session.accessToken);
     set((state) => ({ accessToken: session.accessToken, user: session.user, ended: null,
       status: state.status ? { ...state.status, user: session.user } : state.status }));

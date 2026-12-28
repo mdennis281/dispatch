@@ -6,19 +6,12 @@ import { Button } from "../ui/Button.js";
 import { Field, InlineError, TextInput } from "../sidebar/Modal.js";
 import { authPost, useAuth } from "../../stores/auth.js";
 import { startLiveApp } from "../../lib/live.js";
-import { clearArtifactCacheOnLogout } from "../../lib/artifactCache.js";
 import { BootScreen } from "../brand/BootScreen.js";
 
-async function enter(session: AuthSessionResponse): Promise<void> {
-  const before = useAuth.getState().ended?.userId;
-  if (before && before !== session.user.id) {
-    // Somebody else, in a tab still holding the last person's chats, cached
-    // artifacts and unsent messages. The cookie is already the new person's.
-    await clearArtifactCacheOnLogout();
-    location.reload();
-    return;
-  }
+function enter(session: AuthSessionResponse): void {
   useAuth.getState().applySession(session);
+  // Not taken: somebody else's session ended here, and the page is reloading.
+  if (!useAuth.getState().user) return;
   const status = useAuth.getState().status;
   if (status) useAuth.getState().applyStatus({ ...status, enabled: true, configured: true, firstRunDismissed: true, user: session.user });
   // The gate only ever renders inside the full shell, never the log popup.
@@ -55,7 +48,7 @@ function Login() {
         ? { code: setup, username, password }
         : { username, password, totp: totp || undefined });
       if (redeem) history.replaceState(null, "", location.pathname);
-      await enter(session);
+      enter(session);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
@@ -65,7 +58,7 @@ function Login() {
     try {
       const begin = await authPost<{ id: string; options: Parameters<typeof startAuthentication>[0]["optionsJSON"] }>("/api/auth/passkeys/login/options");
       const response = await startAuthentication({ optionsJSON: begin.options });
-      await enter(await authPost<AuthSessionResponse>("/api/auth/passkeys/login/verify", { id: begin.id, response }));
+      enter(await authPost<AuthSessionResponse>("/api/auth/passkeys/login/verify", { id: begin.id, response }));
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }

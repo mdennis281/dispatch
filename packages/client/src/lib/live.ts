@@ -1,5 +1,5 @@
 import { startLiveData, useConnection } from "../stores/index.js";
-import { isSignedOut, useAuth } from "../stores/auth.js";
+import { initializeAuth, isSignedOut, useAuth } from "../stores/auth.js";
 import { ws } from "./ws.js";
 import { startClientPlugins } from "../plugins/start.js";
 import { startTtsFeeder } from "./ttsFeeder.js";
@@ -26,6 +26,29 @@ function followSession(): void {
     if (out) ws.close();
     else ws.reopen();
   });
+}
+
+/**
+ * The server answers and the socket will not open: is sign-in really off, as
+ * this tab believes? Asked by the connecting screen while it is up.
+ *
+ * The belief is a guess when the tab booted during an outage (`unreachable`),
+ * and out of date when sign-in was turned on from another device. Either way
+ * the tab asks for no ticket, every upgrade is refused with a 401 the browser
+ * does not show us, and it would go on like that for good. A tab that knows
+ * sign-in is on needs none of this: it finds out by asking for its ticket.
+ */
+export async function recheckSignIn(): Promise<void> {
+  const before = useAuth.getState();
+  if (before.status?.enabled) return;
+  await initializeAuth();
+  const now = useAuth.getState();
+  // Nobody signed in: `followSession` has stopped the socket, and a retry would
+  // start it again.
+  if (isSignedOut(now)) return;
+  // The next attempt now knows whether to fetch a ticket, so don't sit out the
+  // backoff. If nothing changed there is nothing new to try.
+  if (now.status?.enabled || (before.unreachable && !now.unreachable)) ws.retryNow();
 }
 
 /**

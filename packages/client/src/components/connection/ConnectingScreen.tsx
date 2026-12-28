@@ -37,8 +37,8 @@ import { Button } from "../ui/Button.js";
 import { ConnectionPipeline } from "./ConnectionPipeline.js";
 import { useConnection } from "../../stores/connection.js";
 import { useUpdate } from "../../stores/update.js";
-import { initializeAuth, isSignedOut, useAuth } from "../../stores/auth.js";
 import { LAYER } from "../../lib/layers.js";
+import { recheckSignIn } from "../../lib/live.js";
 import { ws } from "../../lib/ws.js";
 import { probeServer } from "../../lib/connectionProbe.js";
 import {
@@ -83,14 +83,9 @@ function useServerProbe(active: boolean): void {
     const run = async (): Promise<void> => {
       const probe = await probeServer();
       if (cancelled) return;
-      if (probe.kind === "ok" && useAuth.getState().unreachable) {
-        await initializeAuth();
+      if (probe.kind === "ok") {
+        await recheckSignIn();
         if (cancelled) return;
-        // The next attempt now knows whether to fetch a ticket. Don't make the
-        // user sit out the remaining backoff to find out. Unless the answer was
-        // that nobody is signed in: then there is nothing to connect for yet,
-        // and a retry would undo the stop (lib/live.ts).
-        if (!isSignedOut(useAuth.getState())) ws.retryNow();
       }
       setProbe(probe);
       timer = setTimeout(() => void run(), POLL_MS);
