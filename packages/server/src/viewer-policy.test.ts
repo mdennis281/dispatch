@@ -26,7 +26,7 @@ describe("viewerRefusal", () => {
 
 describe("viewerMaySend", () => {
   it("allows only subscription bookkeeping and the keepalive, and refuses names it has never heard of", () => {
-    expect(["ping", "subscribe", "unsubscribe"].every(viewerMaySend)).toBe(true);
+    expect(["ping", "connection-lost", "subscribe", "unsubscribe"].every(viewerMaySend)).toBe(true);
     expect(viewerMaySend("send-message")).toBe(false);
     expect(viewerMaySend("question-activity")).toBe(false);
     expect(viewerMaySend("future-action")).toBe(false);

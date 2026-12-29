@@ -15,6 +15,15 @@ import { dispatchClientAction } from "./dispatch.js";
 import type { PermissionActor } from "../services/session-broker.js";
 import { READ_ONLY_MESSAGE, viewerMaySend } from "../viewer-policy.js";
 import { watchSocketIdentity } from "./socket-identity.js";
+import { logger } from "../log.js";
+
+/**
+ * Who connected, when it ended, and (from the browser, on its next connection)
+ * why. Until these lines existed a device that kept dropping left no trace, and
+ * the only evidence was the proxy's list of sessions. The lines of one
+ * connection share its `reqId`.
+ */
+const log = logger("socket");
 
 /** ws readyState OPEN (avoids importing the `ws` package for a constant). */
 const WS_OPEN = 1;
@@ -104,7 +113,18 @@ export function registerWsRoutes(app: FastifyInstance): void {
       clearInterval(pingTimer);
     };
 
+    const openedAt = Date.now();
+    let heardAt = openedAt;
+    let lossReported = false;
+    const about = {
+      reqId: String(req.id),
+      ip: req.ip,
+      browser: req.headers["user-agent"]?.slice(0, 200),
+    };
+    log.info("connected", { ...about, ...(sessionIdentity ? { userId: sessionIdentity.user.id } : {}) });
+
     socket.on("message", (raw: unknown) => {
+      heardAt = Date.now();
       let json: unknown;
       try {
         json = JSON.parse(String(raw));
@@ -128,6 +148,15 @@ export function registerWsRoutes(app: FastifyInstance): void {
         send({ type: "pong", nonce: parsed.data.nonce });
         return;
       }
+      if (parsed.data.type === "connection-lost") {
+        // A connection has one predecessor, so more than one report is a client
+        // filling the log.
+        if (lossReported) return;
+        lossReported = true;
+        const { type: _type, ...loss } = parsed.data;
+        log.info("previous connection was lost", { ...about, ...loss });
+        return;
+      }
       // Checked after parsing so a viewer's malformed frame still gets the
       // same "invalid" answer as anyone's, and before dispatch so a refused
       // action never reaches a service. Default-deny: see viewer-policy.ts.
@@ -138,7 +167,13 @@ export function registerWsRoutes(app: FastifyInstance): void {
       void dispatchClientAction(app.services, parsed.data, actor);
     });
 
-    socket.on("close", cleanup);
+    socket.on("close", (code: unknown) => {
+      cleanup();
+      const now = Date.now();
+      // `quietMs` tells a device that vanished from one that hung up: a live tab
+      // sends a heartbeat every 25 s, or once a minute in the background.
+      log.info("disconnected", { reqId: about.reqId, ip: about.ip, code, upMs: now - openedAt, quietMs: now - heardAt });
+    });
     socket.on("error", cleanup);
   });
 }

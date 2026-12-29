@@ -198,12 +198,14 @@ export function viewerRefusal(method: string, path: string): string | null {
  * a set of allowed names so that adding an action to `WsClientActionSchema`
  * FAILS TO COMPILE until someone writes down whether a viewer may send it.
  *
- * Only subscription bookkeeping and the keepalive are reads. `question-activity`
+ * Only subscription bookkeeping, the keepalive and the report of a lost
+ * connection (a line in the log, like `/api/client-errors`) are reads. `question-activity`
  * looks harmless but extends an agent's question timeout; `gh-action: refresh`
  * spends the owner's GitHub quota — both are writes in the sense that matters.
  */
 const WS_ACTION_ACCESS = {
   ping: "read",
+  "connection-lost": "read",
   subscribe: "read",
   unsubscribe: "read",
   "create-chat": "write",
