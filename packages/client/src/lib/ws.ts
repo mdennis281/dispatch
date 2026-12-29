@@ -127,6 +127,8 @@ export class WsClient {
    * rather than waiting in the outbox for the next one.
    */
   private openEpoch: number | null = null;
+  /** When the current socket was created, which is when `openTimer` starts. */
+  private dialledAt = 0;
   /** When the current socket shook hands; null until its `hello`. */
   private helloAt: number | null = null;
   /** When anything last arrived on the current socket. */
@@ -219,6 +221,7 @@ export class WsClient {
     // send that went out on it sits "sending" forever with no Retry.
     this.retireEpoch();
     this.socket = socket;
+    this.dialledAt = Date.now();
     // The old socket may have died during the ticket fetch above and armed a
     // retry while this attempt was already in flight.
     this.clearReconnect();
@@ -522,8 +525,12 @@ export class WsClient {
     }
     if (this.connecting) return;
     if (socket) {
+      // CLOSING: its close event is on the way, with the real code and reason.
+      if (socket.readyState !== WebSocket.CONNECTING) return;
       // An attempt from before the page slept: its own deadline passed unseen.
-      if (Date.now() - this.lastAttemptAt < OPEN_TIMEOUT_MS) return;
+      // Not `lastAttemptAt`, which is from before the ticket was fetched: on a
+      // slow radio that ended attempts with most of their time left.
+      if (Date.now() - this.dialledAt < OPEN_TIMEOUT_MS) return;
       this.forceClose(socket, "timed out opening");
       this.reconnectNow();
       return;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WsClient } from "./ws.js";
+import { useAuth } from "../stores/auth.js";
 import { useConnection } from "../stores/connection.js";
 import { usePendingSends } from "../stores/pendingSends.js";
 
@@ -333,6 +334,57 @@ describe("WsClient — coming back to the page", () => {
     vi.setSystemTime(Date.now() + 1_000);
     setHidden(false);
     expect(useConnection.getState().returnedAt).toBeUndefined();
+  });
+
+  it("replaces an attempt that slept with the page, and leaves a recent one alone", () => {
+    client = new WsClient();
+    client.connect();
+    const dialled = FakeSocket.last!;
+    setHidden(true);
+    vi.setSystemTime(Date.now() + 5_000);
+    setHidden(false);
+    expect(FakeSocket.last).toBe(dialled);
+    setHidden(true);
+    vi.setSystemTime(Date.now() + MINUTE);
+    setHidden(false);
+    expect(FakeSocket.last).not.toBe(dialled);
+  });
+
+  it("counts an attempt's time from the socket, not from the ticket before it", async () => {
+    const auth = useAuth.getState().status;
+    let ticketArrives!: () => void;
+    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise((resolve) => {
+      ticketArrives = () => resolve(new Response(JSON.stringify({ ticket: "t" }), { status: 200 }));
+    }));
+    try {
+      useAuth.setState({ status: { ...auth, enabled: true } as typeof auth });
+      client = new WsClient();
+      client.connect();
+      await vi.advanceTimersByTimeAsync(8_000);
+      ticketArrives();
+      await vi.advanceTimersByTimeAsync(0);
+      const dialled = FakeSocket.last!;
+      expect(dialled).not.toBeNull();
+      setHidden(true);
+      vi.setSystemTime(Date.now() + 5_000);
+      setHidden(false);
+      expect(FakeSocket.last).toBe(dialled);
+      expect(useConnection.getState().lastClose).toBeUndefined();
+    } finally {
+      useAuth.setState({ status: auth });
+      fetched.mockRestore();
+    }
+  });
+
+  it("waits for the close event of a socket that is closing, which has the reason", () => {
+    const first = connected();
+    client = first.client;
+    vi.setSystemTime(Date.now() + 60_000);
+    first.socket.readyState = FakeSocket.CLOSING;
+    setHidden(true);
+    setHidden(false);
+    expect(FakeSocket.last).toBe(first.socket);
+    expect(useConnection.getState().lastClose).toBeUndefined();
   });
 
   it("reports a missed pong in a page that was in front all along", () => {
