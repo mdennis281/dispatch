@@ -5,6 +5,7 @@
  * as the inbound validator at the WS boundary.
  */
 import * as z from "zod";
+import { ConnectionLostActionSchema, PingActionSchema } from "./socket-actions.js";
 import {
   ChatStatusSchema,
   AgentActivitySchema,
@@ -1022,14 +1023,9 @@ export const GhActionSchema = z.object({
   inputs: z.record(z.string(), z.string()).optional(),
 });
 
-/** Liveness probe. The server answers with `pong` carrying the same nonce. */
-export const PingActionSchema = z.object({
-  type: z.literal("ping"),
-  nonce: z.string(),
-});
-
 export const WsClientActionSchema = z.discriminatedUnion("type", [
   PingActionSchema,
+  ConnectionLostActionSchema,
   CreateChatActionSchema,
   SubscribeActionSchema,
   UnsubscribeActionSchema,

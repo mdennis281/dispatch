@@ -29,6 +29,7 @@
 import {
   WsServerEventSchema,
   WsClientActionSchema,
+  type ConnectionLostAction,
   type WsClientAction,
 } from "@dispatch/shared";
 import { applyServerEvent, useConnection } from "../stores/index.js";
@@ -74,6 +75,15 @@ const PONG_TIMEOUT_MS = 10_000;
 /** The same, when the probe was triggered by the user coming back to the tab. */
 const WAKE_PONG_TIMEOUT_MS = 5_000;
 
+/**
+ * Silence that a page which is running cannot produce, so it was suspended and
+ * its connection is not worth asking: on a phone the socket is dead by then, and
+ * waiting for a pong that cannot come was five seconds of a frozen app. Above
+ * the once a minute to which browsers slow the heartbeat of a background tab,
+ * because replacing a healthy connection costs a full reload of the lists.
+ */
+const SUSPENDED_MS = 90_000;
+
 /** Floor between wake-triggered reconnects, so alt-tabbing can't be a hammer. */
 const WAKE_MIN_INTERVAL_MS = 2_000;
 
@@ -83,6 +93,10 @@ export interface WsClientOptions {
 }
 
 type Timer = ReturnType<typeof setTimeout>;
+type LossCause = ConnectionLostAction["cause"];
+
+/** How long after coming back a loss still counts as found on return. */
+const JUST_RETURNED_MS = 10_000;
 
 export class WsClient {
   private socket: WebSocket | null = null;
@@ -113,6 +127,17 @@ export class WsClient {
    * rather than waiting in the outbox for the next one.
    */
   private openEpoch: number | null = null;
+  /** When the current socket was created, which is when `openTimer` starts. */
+  private dialledAt = 0;
+  /** When the current socket shook hands; null until its `hello`. */
+  private helloAt: number | null = null;
+  /** When anything last arrived on the current socket. */
+  private heardAt = 0;
+  /** When the page went into the background; null while it is in front. */
+  private hiddenAt: number | null = null;
+  private returnedAt = 0;
+  /** The last working connection's end, until the next one can report it. */
+  private loss: (Omit<ConnectionLostAction, "type" | "downMs" | "attempts"> & { at: number }) | null = null;
   private epochSeq = 0;
 
   constructor(private opts: WsClientOptions = {}) {}
@@ -150,7 +175,7 @@ export class WsClient {
       this.probeLiveness(WAKE_PONG_TIMEOUT_MS);
       return;
     }
-    if (socket) this.forceClose(socket, "retry requested");
+    if (socket) this.forceClose(socket, "retry requested", "retry");
     this.connect();
   }
 
@@ -194,8 +219,11 @@ export class WsClient {
     // `connect()`) means ITS close event will be thrown away by the stale-socket
     // guard in `handleClose` — so its generation has to be retired here, or a
     // send that went out on it sits "sending" forever with no Retry.
+    // The same goes for how it ended, or the report would be about this attempt.
     this.retireEpoch();
+    this.noteLoss(1006, "closed");
     this.socket = socket;
+    this.dialledAt = Date.now();
     // The old socket may have died during the ticket fetch above and armed a
     // retry while this attempt was already in flight.
     this.clearReconnect();
@@ -215,6 +243,7 @@ export class WsClient {
       this.clearTimer("openTimer");
       useConnection.getState().setState("open");
       this.openEpoch = ++this.epochSeq;
+      this.heardAt = Date.now();
       // Deliberately NOT resetting `backoff` here — see `onMessage`. An open
       // socket proves the TCP handshake worked and nothing else.
       this.helloTimer = setTimeout(() => {
@@ -258,9 +287,11 @@ export class WsClient {
   private handleClose(
     socket: WebSocket,
     info: { code: number; reason: string; wasClean: boolean },
+    cause: LossCause = "closed",
   ): void {
     if (this.socket !== socket) return;
     this.socket = null;
+    this.noteLoss(info.code, cause);
     this.clearSocketTimers();
     this.retireEpoch();
 
@@ -276,6 +307,35 @@ export class WsClient {
     this.scheduleReconnect();
   }
 
+  /** Keep how a working connection ended. An attempt that never shook hands is only counted. */
+  private noteLoss(code: number, cause: LossCause): void {
+    if (this.helloAt === null) return;
+    const now = Date.now();
+    this.loss = {
+      cause,
+      code,
+      page: this.hiddenAt !== null ? "hidden" : now - this.returnedAt < JUST_RETURNED_MS ? "returned" : "visible",
+      // The device's clock can be set back while we run, and the schema refuses
+      // a negative duration.
+      upMs: Math.max(0, now - this.helloAt),
+      quietMs: Math.max(0, now - this.heardAt),
+      at: now,
+    };
+    this.helloAt = null;
+  }
+
+  private reportLoss(): void {
+    if (!this.loss) return;
+    const { at, ...loss } = this.loss;
+    this.loss = null;
+    this.send({
+      type: "connection-lost",
+      ...loss,
+      downMs: Math.max(0, Date.now() - at),
+      attempts: useConnection.getState().attempts,
+    });
+  }
+
   /** The open socket's generation is over: its unanswered sends are in doubt. */
   private retireEpoch(): void {
     if (this.openEpoch === null) return;
@@ -287,7 +347,7 @@ export class WsClient {
     useConnection.getState().noteClose({ ...info, at: Date.now() });
   }
 
-  private forceClose(socket: WebSocket, reason: string): void {
+  private forceClose(socket: WebSocket, reason: string, cause?: LossCause): void {
     if (this.socket !== socket) return;
     this.forcedReason = reason;
     try {
@@ -299,10 +359,11 @@ export class WsClient {
     // still CONNECTING is exactly the case where engines have historically been
     // inconsistent about firing one, and this path exists to escape sockets that
     // don't report for themselves.
-    this.handleClose(socket, { code: 1006, reason, wasClean: false });
+    this.handleClose(socket, { code: 1006, reason, wasClean: false }, cause);
   }
 
   private onMessage(raw: unknown): void {
+    this.heardAt = Date.now();
     let json: unknown;
     try {
       json = JSON.parse(String(raw));
@@ -337,7 +398,9 @@ export class WsClient {
       // on every cycle and retry twice a second forever. A `hello` is the first
       // moment we know the connection actually carried something.
       this.backoff = MIN_BACKOFF;
+      this.helloAt = Date.now();
       this.startHeartbeat();
+      this.reportLoss();
     }
 
     applyServerEvent(parsed.data);
@@ -347,7 +410,12 @@ export class WsClient {
 
   private startHeartbeat(): void {
     this.stopHeartbeat();
-    this.heartbeatTimer = setInterval(() => this.probeLiveness(PONG_TIMEOUT_MS), HEARTBEAT_MS);
+    this.heartbeatTimer = setInterval(() => {
+      // A laptop that slept with the app in front gets no visibility event; the
+      // first beat after it is what notices.
+      if (this.replaceIfSuspended()) return;
+      this.probeLiveness(PONG_TIMEOUT_MS);
+    }, HEARTBEAT_MS);
   }
 
   private stopHeartbeat(): void {
@@ -371,7 +439,7 @@ export class WsClient {
     try {
       socket.send(JSON.stringify({ type: "ping", nonce }));
     } catch {
-      this.forceClose(socket, "connection is not writable");
+      this.forceClose(socket, "connection is not writable", "unwritable");
       return;
     }
     this.pongTimer = setTimeout(() => {
@@ -380,8 +448,30 @@ export class WsClient {
       // `readyState` still says OPEN and the peer is gone — a proxy idle-reap, a
       // laptop that slept, a network that moved. No `close` is coming for this
       // socket; it has to be abandoned deliberately.
-      this.forceClose(socket, "no response to heartbeat");
+      this.forceClose(socket, "no response to heartbeat", "no-pong");
     }, timeout);
+  }
+
+  /** Swap a socket that slept with the page for a new one, now. True when it did. */
+  private replaceIfSuspended(): boolean {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    if (Date.now() - this.heardAt < SUSPENDED_MS) return false;
+    if (this.hiddenAt === null) this.noteReturned(this.heardAt);
+    this.forceClose(socket, "the page was suspended", "suspended");
+    this.reconnectNow();
+    return true;
+  }
+
+  private reconnectNow(): void {
+    this.backoff = MIN_BACKOFF;
+    this.clearReconnect();
+    this.connect();
+  }
+
+  private noteReturned(awaySince: number): void {
+    this.returnedAt = Date.now();
+    useConnection.getState().noteReturned(awaySince);
   }
 
   private onPong(nonce: string): void {
@@ -402,8 +492,18 @@ export class WsClient {
     window.addEventListener("offline", () => useConnection.getState().setOnline(false));
     window.addEventListener("focus", () => this.wake(false));
     if (typeof document !== "undefined") {
+      if (document.hidden) this.hiddenAt = Date.now();
       document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) this.wake(false);
+        if (document.hidden) {
+          this.hiddenAt ??= Date.now();
+          return;
+        }
+        if (this.hiddenAt !== null) {
+          const awaySince = this.hiddenAt;
+          this.hiddenAt = null;
+          this.noteReturned(awaySince);
+        }
+        this.wake(false);
       });
     }
   }
@@ -421,14 +521,24 @@ export class WsClient {
     if (socket && socket.readyState === WebSocket.OPEN) {
       // Precisely when a socket is most likely to be a corpse: the machine was
       // asleep, or the network moved under it, and `readyState` has no idea.
+      if (this.replaceIfSuspended()) return;
       this.probeLiveness(WAKE_PONG_TIMEOUT_MS);
       return;
     }
-    if (this.connecting || socket) return;
+    if (this.connecting) return;
+    if (socket) {
+      // CLOSING: its close event is on the way, with the real code and reason.
+      if (socket.readyState !== WebSocket.CONNECTING) return;
+      // An attempt from before the page slept: its own deadline passed unseen.
+      // Not `lastAttemptAt`, which is from before the ticket was fetched: on a
+      // slow radio that ended attempts with most of their time left.
+      if (Date.now() - this.dialledAt < OPEN_TIMEOUT_MS) return;
+      this.forceClose(socket, "timed out opening");
+      this.reconnectNow();
+      return;
+    }
     if (!immediate && Date.now() - this.lastAttemptAt < WAKE_MIN_INTERVAL_MS) return;
-    this.backoff = MIN_BACKOFF;
-    this.clearReconnect();
-    this.connect();
+    this.reconnectNow();
   }
 
   /* ------------------------------------------------------------- schedule */
@@ -534,6 +644,7 @@ export class WsClient {
       // the close without arming a retry.
       this.handleClose(socket, { code: 1000, reason: "closed by the app", wasClean: true });
     }
+    this.loss = null; // on purpose, so not a loss
     // …and the diagnosis stands down. This is a teardown, not a fault: the app
     // is no longer trying to hold a connection, which is the same condition as
     // before `startLiveApp` ever ran. Without this the screen would come up two

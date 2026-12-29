@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WsClient } from "./ws.js";
+import { useAuth } from "../stores/auth.js";
 import { useConnection } from "../stores/connection.js";
 import { usePendingSends } from "../stores/pendingSends.js";
 
@@ -231,6 +232,206 @@ describe("WsClient — heartbeat", () => {
     expect(useConnection.getState().state).toBe("open");
     expect(useConnection.getState().badFrames).toBe(0);
     client.close();
+  });
+});
+
+describe("WsClient — coming back to the page", () => {
+  const MINUTE = 60_000;
+  let hidden: boolean;
+  let onVisibility: () => void;
+  let client: WsClient;
+  const saved = { window: globals.window, document: globals.document };
+
+  const setHidden = (next: boolean) => {
+    hidden = next;
+    onVisibility();
+  };
+  const frames = (socket: FakeSocket, type: string) =>
+    socket.sent.map((f) => JSON.parse(f) as Record<string, unknown>).filter((f) => f.type === type);
+  const shakeHands = (socket: FakeSocket) => {
+    socket.fireOpen();
+    socket.fireMessage({ type: "hello", serverTime: 2 });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    hidden = false;
+    globals.window = { addEventListener: () => {} };
+    globals.document = {
+      get hidden() { return hidden; },
+      addEventListener: (_type: string, fn: () => void) => { onVisibility = fn; },
+    };
+    resetStore();
+    useConnection.setState({ returnedAt: undefined });
+  });
+  afterEach(() => {
+    client.close();
+    vi.useRealTimers();
+    globals.window = saved.window;
+    globals.document = saved.document;
+  });
+
+  it("replaces the socket at once when the page slept, and says so on the next one", () => {
+    const first = connected();
+    client = first.client;
+    setHidden(true);
+    // Suspended: the clock moves and no timer runs.
+    vi.setSystemTime(Date.now() + 5 * MINUTE);
+    setHidden(false);
+
+    const next = FakeSocket.last!;
+    expect(next).not.toBe(first.socket);
+    expect(frames(first.socket, "ping")).toHaveLength(0);
+    expect(useConnection.getState().returnedAt).toBe(Date.now());
+
+    vi.setSystemTime(Date.now() + 700);
+    shakeHands(next);
+    expect(frames(next, "connection-lost")).toEqual([{
+      type: "connection-lost", cause: "suspended", code: 1006, page: "returned",
+      upMs: 5 * MINUTE, quietMs: 5 * MINUTE, downMs: 700, attempts: 1,
+    }]);
+    expect(useConnection.getState().returnedAt).toBeUndefined();
+  });
+
+  it("only asks a socket that was heard from lately, and keeps it when it answers", () => {
+    const first = connected();
+    client = first.client;
+    setHidden(true);
+    vi.setSystemTime(Date.now() + 20_000);
+    setHidden(false);
+
+    const [ping] = frames(first.socket, "ping");
+    expect(ping).toBeDefined();
+    first.socket.fireMessage({ type: "pong", nonce: ping!.nonce });
+    vi.advanceTimersByTime(6_000);
+    expect(FakeSocket.last).toBe(first.socket);
+  });
+
+  it("keeps a background tab's socket whose heartbeat the browser slowed to once a minute", () => {
+    const first = connected();
+    client = first.client;
+    setHidden(true);
+    vi.setSystemTime(Date.now() + 65_000);
+    setHidden(false);
+    expect(FakeSocket.last).toBe(first.socket);
+  });
+
+  it("notices on the next heartbeat when the machine slept with the page in front", () => {
+    const first = connected();
+    client = first.client;
+    vi.setSystemTime(Date.now() + 10 * MINUTE);
+    vi.advanceTimersByTime(25_000);
+    expect(FakeSocket.last).not.toBe(first.socket);
+    expect(useConnection.getState().returnedAt).toBeDefined();
+  });
+
+  it("does not count a return to a page the connecting screen already covered", () => {
+    const first = connected();
+    client = first.client;
+    first.socket.flushClose();
+    vi.setSystemTime(Date.now() + 3_000);
+    setHidden(true);
+    vi.setSystemTime(Date.now() + 1_000);
+    setHidden(false);
+    expect(useConnection.getState().returnedAt).toBeUndefined();
+  });
+
+  it("counts every return while the screen has not been up, however long the outage", () => {
+    const first = connected();
+    client = first.client;
+    useConnection.setState({ hydrated: true });
+    setHidden(true);
+    first.socket.flushClose();
+    vi.setSystemTime(Date.now() + 5 * MINUTE);
+    setHidden(false);
+    // Away again before the reconnect is through.
+    vi.setSystemTime(Date.now() + 3_000);
+    setHidden(true);
+    vi.setSystemTime(Date.now() + 30_000);
+    setHidden(false);
+    expect(useConnection.getState().returnedAt).toBe(Date.now());
+    useConnection.setState({ hydrated: false });
+  });
+
+  it("reports the loss of a socket that was replaced while closing", () => {
+    const first = connected();
+    client = first.client;
+    vi.setSystemTime(Date.now() + 4_000);
+    first.socket.close();
+    client.send({ type: "subscribe", chatId: "c" });
+    first.socket.flushClose();
+    vi.setSystemTime(Date.now() + 500);
+    shakeHands(FakeSocket.last!);
+    expect(frames(FakeSocket.last!, "connection-lost")).toMatchObject([{ cause: "closed", upMs: 4_000, downMs: 500 }]);
+  });
+
+  it("replaces an attempt that slept with the page, and leaves a recent one alone", () => {
+    client = new WsClient();
+    client.connect();
+    const dialled = FakeSocket.last!;
+    setHidden(true);
+    vi.setSystemTime(Date.now() + 5_000);
+    setHidden(false);
+    expect(FakeSocket.last).toBe(dialled);
+    setHidden(true);
+    vi.setSystemTime(Date.now() + MINUTE);
+    setHidden(false);
+    expect(FakeSocket.last).not.toBe(dialled);
+  });
+
+  it("counts an attempt's time from the socket, not from the ticket before it", async () => {
+    const auth = useAuth.getState().status;
+    let ticketArrives!: () => void;
+    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise((resolve) => {
+      ticketArrives = () => resolve(new Response(JSON.stringify({ ticket: "t" }), { status: 200 }));
+    }));
+    try {
+      useAuth.setState({ status: { ...auth, enabled: true } as typeof auth });
+      client = new WsClient();
+      client.connect();
+      await vi.advanceTimersByTimeAsync(8_000);
+      ticketArrives();
+      await vi.advanceTimersByTimeAsync(0);
+      const dialled = FakeSocket.last!;
+      expect(dialled).not.toBeNull();
+      setHidden(true);
+      vi.setSystemTime(Date.now() + 5_000);
+      setHidden(false);
+      expect(FakeSocket.last).toBe(dialled);
+      expect(useConnection.getState().lastClose).toBeUndefined();
+    } finally {
+      useAuth.setState({ status: auth });
+      fetched.mockRestore();
+    }
+  });
+
+  it("waits for the close event of a socket that is closing, which has the reason", () => {
+    const first = connected();
+    client = first.client;
+    vi.setSystemTime(Date.now() + 60_000);
+    first.socket.readyState = FakeSocket.CLOSING;
+    setHidden(true);
+    setHidden(false);
+    expect(FakeSocket.last).toBe(first.socket);
+    expect(useConnection.getState().lastClose).toBeUndefined();
+  });
+
+  it("reports a missed pong in a page that was in front all along", () => {
+    const first = connected();
+    client = first.client;
+    vi.advanceTimersByTime(25_000 + 10_000);
+    vi.advanceTimersByTime(1_000);
+    shakeHands(FakeSocket.last!);
+    expect(frames(FakeSocket.last!, "connection-lost")).toMatchObject([{ cause: "no-pong", page: "visible", quietMs: 35_000 }]);
+  });
+
+  it("reports nothing after a close of our own", () => {
+    const first = connected();
+    client = first.client;
+    client.close();
+    client.reopen();
+    shakeHands(FakeSocket.last!);
+    expect(frames(FakeSocket.last!, "connection-lost")).toHaveLength(0);
   });
 });
 

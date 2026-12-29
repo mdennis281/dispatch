@@ -58,6 +58,7 @@ export * from "./text-match.js";
 export * from "./chat-search.js";
 export * from "./version.js";
 export * from "./scheduler.js";
+export * from "./socket-actions.js";
 export * from "./wire.js";
 export * from "./panel-events.js";
 export * from "./metrics.js";

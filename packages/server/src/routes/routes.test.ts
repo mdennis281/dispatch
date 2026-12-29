@@ -24,6 +24,7 @@ import { GitHubService, type ExecaLike } from "../services/github.js";
 import { CiService } from "../services/ci.js";
 import { GLOBAL_PROJECT_ID, providerIds, type WsServerEvent } from "@dispatch/shared";
 import { claudeOnlyRegistry, seedDefaultProvider } from "../harness/registry.testkit.js";
+import { captureLogs } from "../log.js";
 import { removeTemp } from "../temp.testkit.js";
 
 /* --------------------------------------------------------------- scripted SDK */
@@ -1503,5 +1504,27 @@ describe("routes — first-run setup", () => {
     const first = await app.inject({ method: "POST", url: "/api/setup/complete" });
     const second = await app.inject({ method: "POST", url: "/api/setup/complete" });
     expect(second.json().completedAt).toBe(first.json().completedAt);
+  });
+
+  it("logs who connected, why the browser lost the one before, and how this one ended", async () => {
+    await boot(makeFakeQuery(() => [resultMsg()]));
+    const logs = captureLogs({ level: "info" });
+    try {
+      const ws = await connect(port);
+      await ws.waitFor((e) => e.type === "hello");
+      const loss = { type: "connection-lost", cause: "suspended", code: 1006, page: "returned", upMs: 9, quietMs: 8, downMs: 7, attempts: 1 };
+      ws.send(loss);
+      ws.send(loss); // only the first counts
+      ws.send({ type: "ping", nonce: "n" });
+      await ws.waitFor((e) => e.type === "pong");
+      ws.close();
+      const lines = () => logs.records.filter((r) => r.scope === "socket");
+      await vi.waitFor(() => expect(lines().map((r) => r.msg)).toEqual(["connected", "previous connection was lost", "disconnected"]));
+      const [opened, lost, ended] = lines();
+      expect(lost).toMatchObject({ cause: "suspended", page: "returned", downMs: 7, reqId: opened!.reqId });
+      expect(ended).toMatchObject({ reqId: opened!.reqId, upMs: expect.any(Number), quietMs: expect.any(Number), code: expect.any(Number) });
+    } finally {
+      logs.restore();
+    }
   });
 });

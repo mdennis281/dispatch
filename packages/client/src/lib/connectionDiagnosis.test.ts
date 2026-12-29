@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   classifyReach,
   describeClose,
+  connectingScreenDueAt,
   diagnose,
+  GRACE_MS,
+  RETURN_GRACE_MS,
   isStaleBundle,
   pipeline,
   STALE_FRAME_LIMIT,
@@ -316,5 +319,23 @@ describe("pipeline", () => {
     const d = diagnose(input({ state: "open", handshaken: true, serverVersion: "2026.08.21.00002" }));
     expect(tones(d)).toEqual(["ok", "ok", "ok", "fail"]);
     expect(pipeline(d.checks).active).toBe(3);
+  });
+});
+
+describe("connectingScreenDueAt", () => {
+  it("is never due while connected", () => {
+    expect(connectingScreenDueAt({ hydrated: true, returnedAt: 5 })).toBeUndefined();
+  });
+  it("counts from the drop when nobody was away", () => {
+    expect(connectingScreenDueAt({ downSince: 1_000, hydrated: true })).toBe(1_000 + GRACE_MS);
+  });
+  it("counts from the return when the connection died in the background", () => {
+    expect(connectingScreenDueAt({ downSince: 1_000, returnedAt: 600_000, hydrated: true })).toBe(600_000 + RETURN_GRACE_MS);
+  });
+  it("does not wait longer over a page with nothing on it", () => {
+    expect(connectingScreenDueAt({ downSince: 1_000, returnedAt: 600_000, hydrated: false })).toBe(1_000 + GRACE_MS);
+  });
+  it("forgets a return from long before the drop", () => {
+    expect(connectingScreenDueAt({ downSince: 900_000, returnedAt: 1_000, hydrated: true })).toBe(900_000 + GRACE_MS);
   });
 });

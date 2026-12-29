@@ -83,15 +83,15 @@ function clearWorktreeAttribution(
  * Route one inbound client action to the services. Never throws — any failure is
  * caught and published as an `error` event tagged with the action's chatId.
  *
- * `ping` is excluded from the parameter type rather than given a dead `case`
- * here: it is answered at the socket (see routes/ws.ts), which is the only place
- * that HAS the socket to answer on. Excluding it keeps the exhaustive switch
+ * `ping` and `connection-lost` are excluded from the parameter type rather than
+ * given a dead `case` here: they are about the socket itself and handled there
+ * (see routes/ws.ts). Excluding them keeps the exhaustive switch
  * below meaningful — if the socket layer ever stops intercepting it, this stops
  * compiling instead of silently swallowing every heartbeat.
  */
 export async function dispatchClientAction(
   services: Services,
-  action: Exclude<WsClientAction, { type: "ping" }>,
+  action: Exclude<WsClientAction, { type: "ping" | "connection-lost" }>,
   /**
    * Who is on the other end of the socket. Read by exactly one case today:
    * a PLUGIN approval card is the owner's alone to answer, and this is the
