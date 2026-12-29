@@ -64,6 +64,13 @@ interface ConnectionStore {
    * period runs off, so a 400ms server restart never flashes a diagnostic panel.
    */
   downSince?: number;
+  /**
+   * When the person last came back to a page whose connection had been fine when
+   * they left. A phone cuts the connection of an app in the background, so on
+   * return it is down through no fault of anything, and usually back within a
+   * second or two: see `connectingScreenDueAt`.
+   */
+  returnedAt?: number;
   /** Epoch ms of the next scheduled reconnect, for the countdown. */
   nextRetryAt?: number;
   lastClose?: CloseInfo;
@@ -148,6 +155,8 @@ interface ConnectionStore {
   /** The user chose to go into the shell without a snapshot. One-way. */
   hydrateSkipped: boolean;
   setState: (s: ConnState) => void;
+  /** The page is in front again after being away since `awaySince`. */
+  noteReturned: (awaySince: number) => void;
   noteAttempt: () => void;
   setNextRetry: (at?: number) => void;
   noteClose: (info: CloseInfo) => void;
@@ -194,6 +203,8 @@ export const useConnection = create<ConnectionStore>((set) => ({
       downSince: state === "open" ? p.downSince : (p.downSince ?? Date.now()),
       ...(state === "open" ? { nextRetryAt: undefined } : {}),
     })),
+  noteReturned: (awaySince) =>
+    set((p) => (p.downSince === undefined || p.downSince >= awaySince ? { returnedAt: Date.now() } : {})),
   noteAttempt: () => set((p) => ({ attempts: p.attempts + 1 })),
   setNextRetry: (nextRetryAt) => set({ nextRetryAt }),
   noteClose: (lastClose) => set({ lastClose }),
@@ -227,6 +238,7 @@ export const useConnection = create<ConnectionStore>((set) => ({
       lastOpenAt: Date.now(),
       attempts: 0,
       downSince: undefined,
+      returnedAt: undefined,
       nextRetryAt: undefined,
       lastClose: undefined,
       // A fresh handshake means the schemas in play are whatever this pairing

@@ -23,7 +23,8 @@
  *   3. **It waits.** A server restart takes a few hundred milliseconds, and
  *      throwing a diagnostic panel up for that would make every restart look
  *      like a fault. Nothing appears until the connection has been down past
- *      `GRACE_MS`.
+ *      `GRACE_MS`, and someone coming back to the app gets longer
+ *      (`connectingScreenDueAt`), with the status in the top bar to say so.
  *
  * It renders OUTSIDE `AuthGate`, like `UpdatingScreen`, because a server you
  * can't reach is also a server you can't authenticate against — putting a login
@@ -43,20 +44,11 @@ import { ws } from "../../lib/ws.js";
 import { probeServer } from "../../lib/connectionProbe.js";
 import {
   classifyReach,
+  connectingScreenDueAt,
   diagnose,
   isStaleBundle,
   STALE_FRAME_LIMIT,
 } from "../../lib/connectionDiagnosis.js";
-
-/**
- * How long the connection must be down before this takes over.
- *
- * Long enough that a normal server restart — which is well under a second on
- * loopback — never shows it, short enough that a real outage doesn't leave you
- * clicking into a dead UI wondering. Measured from `downSince`, which a `hello`
- * clears and nothing else does.
- */
-const GRACE_MS = 2_000;
 
 /** Re-probe cadence while the screen is up. Two stats and a small JSON read. */
 const POLL_MS = 4_000;
@@ -99,24 +91,23 @@ function useServerProbe(active: boolean): void {
   }, [active, setProbe]);
 }
 
-/** True once `downSince` is older than `GRACE_MS`; false whenever we're connected. */
-function useAfterGrace(downSince: number | undefined): boolean {
-  const [elapsed, setElapsed] = useState(false);
+/**
+ * Whether the clock has passed `at`; false when there is nothing to wait for.
+ *
+ * Read from the clock on every render instead of being kept in state: a page in
+ * the background runs its timer late or on return, and a kept `true` drew the
+ * screen for a moment before the new deadline replaced it.
+ */
+function useReached(at: number | undefined): boolean {
+  const [, force] = useState(0);
   useEffect(() => {
-    if (downSince === undefined) {
-      setElapsed(false);
-      return;
-    }
-    const remaining = downSince + GRACE_MS - Date.now();
-    if (remaining <= 0) {
-      setElapsed(true);
-      return;
-    }
-    setElapsed(false);
-    const timer = setTimeout(() => setElapsed(true), remaining);
+    if (at === undefined) return;
+    const remaining = at - Date.now();
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => force((n) => n + 1), remaining + 1);
     return () => clearTimeout(timer);
-  }, [downSince]);
-  return elapsed;
+  }, [at]);
+  return at !== undefined && Date.now() >= at;
 }
 
 /** Seconds until the next scheduled retry, ticking; null when none is armed. */
@@ -134,6 +125,8 @@ function useCountdown(nextRetryAt: number | undefined, active: boolean): number 
 export function ConnectingScreen() {
   const state = useConnection((s) => s.state);
   const downSince = useConnection((s) => s.downSince);
+  const returnedAt = useConnection((s) => s.returnedAt);
+  const hydrated = useConnection((s) => s.hydrated);
   const nextRetryAt = useConnection((s) => s.nextRetryAt);
   const attempts = useConnection((s) => s.attempts);
   const lastClose = useConnection((s) => s.lastClose);
@@ -151,7 +144,7 @@ export function ConnectingScreen() {
   const updating = useUpdate((s) => s.flight !== null);
 
   const clientVersion = typeof __BUILD_VERSION__ === "string" ? __BUILD_VERSION__ : "dev";
-  const graced = useAfterGrace(downSince);
+  const graced = useReached(connectingScreenDueAt({ downSince, returnedAt, hydrated }));
   // A protocol break is the exception to the grace gate, and it has to be: it is
   // the failure that presents as SUCCESS. The socket is open, `hello` landed —
   // so `downSince` is clear and the timer would never fire — and frames are

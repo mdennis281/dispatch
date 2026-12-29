@@ -453,3 +453,38 @@ export function pipeline(checks: Check[]): Pipeline {
   if (verdict !== -1) active = verdict;
   return { stages, active: active === -1 ? stages.length - 1 : active, reach };
 }
+
+/**
+ * How long the connection must be down before the connecting screen takes over.
+ *
+ * Long enough that a normal server restart, which is well under a second on
+ * loopback, never shows it, short enough that a real outage doesn't leave you
+ * clicking into a dead UI wondering.
+ */
+export const GRACE_MS = 2_000;
+
+/**
+ * The same, counted from coming back to the page. Reconnecting from a phone is a
+ * new TLS connection, a ticket and an upgrade over a radio that is waking up too.
+ */
+export const RETURN_GRACE_MS = 8_000;
+
+/**
+ * When the connecting screen may cover the app; undefined while connected.
+ *
+ * Counting from `downSince` alone was wrong for a page that had been away: the
+ * phone cut the connection minutes ago, so the grace was long over and every
+ * return to the app began with the full screen over whatever was being read.
+ *
+ * `hydrated` because the longer wait is for the sake of what is on screen, and
+ * before the first snapshot there is nothing there to keep.
+ */
+export function connectingScreenDueAt(c: {
+  downSince?: number;
+  returnedAt?: number;
+  hydrated: boolean;
+}): number | undefined {
+  if (c.downSince === undefined) return undefined;
+  const due = c.downSince + GRACE_MS;
+  return c.hydrated && c.returnedAt !== undefined ? Math.max(due, c.returnedAt + RETURN_GRACE_MS) : due;
+}
