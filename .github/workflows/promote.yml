@@ -358,3 +358,20 @@ jobs:
             --latest \
             --title "Dispatch $TAG"
           echo "Promoted $TAG to stable." >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # AFTER the flip, never before it: the notes are written by a Dispatch server
+  # on a home machine, and its being off must not hold back a build that passed
+  # the gate. If they come out as the bare commit list, run `Release notes` by
+  # hand once the server is back.
+  # ---------------------------------------------------------------------------
+  notes:
+    name: release notes
+    needs: [resolve, promote]
+    uses: ./.github/workflows/release-notes.yml
+    with:
+      tag: ${{ needs.resolve.outputs.tag }}
+    secrets:
+      DISPATCH_URL: ${{ secrets.DISPATCH_URL }}
+      DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+      DISPATCH_PROJECT_ID: ${{ secrets.DISPATCH_PROJECT_ID }}
