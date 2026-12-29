@@ -149,15 +149,19 @@ export async function askDispatch({
       if (err.status >= 400 && err.status < 500 && err.status !== 429) throw err;
       continue;
     }
-    const notes = extractNotes(page.rows);
-    if (notes) return notes;
     const { status } = page.chat;
+    const resting = status === "idle" || status === "done";
+    // Only from a chat at rest: a reply written on the way there may name the
+    // tags ("I'll put them between <release-notes> and </release-notes>"), and
+    // the word between them would be published.
+    const notes = resting ? extractNotes(page.rows) : null;
+    if (notes) return notes;
     if (status === "failed" || status === "error" || status === "awaiting-input") {
       throw new Error(`chat ${chat.chatId} stopped without notes (${status})`);
     }
     // `idle` is also what a chat reads as before its first turn opens, so only
     // a chat that has spoken and then stayed at rest is finished.
-    restedPolls = page.rows.length && (status === "idle" || status === "done") ? restedPolls + 1 : 0;
+    restedPolls = page.rows.length && resting ? restedPolls + 1 : 0;
     if (restedPolls >= 3) throw new Error(`chat ${chat.chatId} finished without a <release-notes> block`);
   }
   throw new Error(`chat ${chat.chatId} wrote no notes within ${Math.round(timeoutMs / 60_000)} minutes`);
@@ -218,7 +222,13 @@ async function main() {
   const { tag } = values;
   if (!tag || !BUILD_TAG.test(tag)) throw new Error("--tag must be a build stamp (vYYYY.MM.DD.SSSSS)");
 
-  const previous = previousStable(await listReleases(tag), tag);
+  const releases = await listReleases(tag);
+  // By hand, any tag can be typed. A preview of the next promotion is useful;
+  // telling an unstable release's readers it "was just promoted" is not.
+  if (!values["dry-run"] && releases.find((r) => r.tagName === tag).isPrerelease) {
+    throw new Error(`${tag} is not on the stable channel; use --dry-run to preview its notes`);
+  }
+  const previous = previousStable(releases, tag);
   if (!previous) {
     console.log(`${tag} has no earlier stable release to compare with; leaving its notes alone.`);
     return;

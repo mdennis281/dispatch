@@ -81,6 +81,12 @@ test("waits through a slow start and a dropped connection", async () => {
   assert.equal(d.calls.filter((c) => c.init.method === "POST").length, 1);
 });
 
+test("tags named in a reply on the way are not the notes", async () => {
+  const early = "I'll put them between <release-notes> and </release-notes>.";
+  const d = dispatch([page("running", early), page("idle", early, "<release-notes>Real</release-notes>")]);
+  assert.equal(await askDispatch(d.options), "Real");
+});
+
 test("gives up with a reason when no notes will come", async () => {
   await assert.rejects(askDispatch(dispatch([page("failed")]).options), /failed/);
   await assert.rejects(askDispatch(dispatch([page("idle", "Sorry")]).options), /without a <release-notes> block/);
