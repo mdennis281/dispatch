@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { connectingScreenDueAt } from "../lib/connectionDiagnosis.js";
 
 export type ConnState = "connecting" | "open" | "reconnecting" | "closed";
 
@@ -65,8 +66,8 @@ interface ConnectionStore {
    */
   downSince?: number;
   /**
-   * When the person last came back to a page whose connection had been fine when
-   * they left. A phone cuts the connection of an app in the background, so on
+   * When the person last came back to a page that was not covered by the
+   * connecting screen when they left. A phone cuts the connection of an app in the background, so on
    * return it is down through no fault of anything, and usually back within a
    * second or two: see `connectingScreenDueAt`.
    */
@@ -204,7 +205,11 @@ export const useConnection = create<ConnectionStore>((set) => ({
       ...(state === "open" ? { nextRetryAt: undefined } : {}),
     })),
   noteReturned: (awaySince) =>
-    set((p) => (p.downSince === undefined || p.downSince >= awaySince ? { returnedAt: Date.now() } : {})),
+    set((p) => {
+      // Already up when they left: a real outage, and looking away does not hide it.
+      const due = connectingScreenDueAt(p);
+      return due === undefined || due > awaySince ? { returnedAt: Date.now() } : {};
+    }),
   noteAttempt: () => set((p) => ({ attempts: p.attempts + 1 })),
   setNextRetry: (nextRetryAt) => set({ nextRetryAt }),
   noteClose: (lastClose) => set({ lastClose }),

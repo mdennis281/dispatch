@@ -325,15 +325,44 @@ describe("WsClient — coming back to the page", () => {
     expect(useConnection.getState().returnedAt).toBeDefined();
   });
 
-  it("does not count a return to a page whose connection was already down", () => {
+  it("does not count a return to a page the connecting screen already covered", () => {
     const first = connected();
     client = first.client;
     first.socket.flushClose();
-    vi.setSystemTime(Date.now() + 1_000);
+    vi.setSystemTime(Date.now() + 3_000);
     setHidden(true);
     vi.setSystemTime(Date.now() + 1_000);
     setHidden(false);
     expect(useConnection.getState().returnedAt).toBeUndefined();
+  });
+
+  it("counts every return while the screen has not been up, however long the outage", () => {
+    const first = connected();
+    client = first.client;
+    useConnection.setState({ hydrated: true });
+    setHidden(true);
+    first.socket.flushClose();
+    vi.setSystemTime(Date.now() + 5 * MINUTE);
+    setHidden(false);
+    // Away again before the reconnect is through.
+    vi.setSystemTime(Date.now() + 3_000);
+    setHidden(true);
+    vi.setSystemTime(Date.now() + 30_000);
+    setHidden(false);
+    expect(useConnection.getState().returnedAt).toBe(Date.now());
+    useConnection.setState({ hydrated: false });
+  });
+
+  it("reports the loss of a socket that was replaced while closing", () => {
+    const first = connected();
+    client = first.client;
+    vi.setSystemTime(Date.now() + 4_000);
+    first.socket.close();
+    client.send({ type: "subscribe", chatId: "c" });
+    first.socket.flushClose();
+    vi.setSystemTime(Date.now() + 500);
+    shakeHands(FakeSocket.last!);
+    expect(frames(FakeSocket.last!, "connection-lost")).toMatchObject([{ cause: "closed", upMs: 4_000, downMs: 500 }]);
   });
 
   it("replaces an attempt that slept with the page, and leaves a recent one alone", () => {

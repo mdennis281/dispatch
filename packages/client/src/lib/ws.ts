@@ -219,7 +219,9 @@ export class WsClient {
     // `connect()`) means ITS close event will be thrown away by the stale-socket
     // guard in `handleClose` — so its generation has to be retired here, or a
     // send that went out on it sits "sending" forever with no Retry.
+    // The same goes for how it ended, or the report would be about this attempt.
     this.retireEpoch();
+    this.noteLoss(1006, "closed");
     this.socket = socket;
     this.dialledAt = Date.now();
     // The old socket may have died during the ticket fetch above and armed a
