@@ -1,0 +1,68 @@
+# Writes the description of a STABLE release: what changed since the last
+# stable one, in prose by a Dispatch chat, above the exact list of commits and
+# builds. See tools/release/notes.mjs.
+#
+# Its own workflow so the notes can be written again by hand — for a release
+# promoted while the Dispatch server was off, or one from before this existed —
+# without promoting anything.
+#
+# SECRETS. All three are secrets because this repo and its logs are public:
+#   DISPATCH_URL         the server's public address
+#   DISPATCH_TOKEN       a `dsp_` token with ONLY chats:create and chats:read,
+#                        limited to the Dispatch project
+#   DISPATCH_PROJECT_ID  that project's id
+# Without them the commit list is still published, with a warning on the run.
+name: Release notes
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      DISPATCH_URL:
+        required: false
+      DISPATCH_TOKEN:
+        required: false
+      DISPATCH_PROJECT_ID:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable release tag to describe"
+        required: true
+        type: string
+      dry_run:
+        description: "Print the notes in the log instead of publishing them"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    name: write release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # The script comes from the revision that was dispatched, not from the
+      # tag, which may be older than the script. Full history, for the range.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Write the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DISPATCH_URL: ${{ secrets.DISPATCH_URL }}
+          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+          DISPATCH_PROJECT_ID: ${{ secrets.DISPATCH_PROJECT_ID }}
+        run: |
+          ARGS=(--tag "$TAG")
+          if [ "$DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          node tools/release/notes.mjs "${ARGS[@]}"
