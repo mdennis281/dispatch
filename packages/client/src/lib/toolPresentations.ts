@@ -96,7 +96,8 @@ export interface ToolPresentationHandler {
   present(use: ToolUseRow): ToolPresentation | null;
 }
 
-function stringArg(use: ToolUseRow, key: string): string | undefined {
+/** A text argument of a call, or undefined when it is missing, blank or something else. */
+export function stringArg(use: ToolUseRow, key: string): string | undefined {
   const value = use.input[key];
   return typeof value === "string" && value.trim() ? value : undefined;
 }
@@ -193,7 +194,8 @@ const handlers: readonly ToolPresentationHandler[] = [
   },
 ];
 
-function numberArg(use: ToolUseRow, key: string): number | undefined {
+/** A numeric argument of a call, or undefined when it is missing or not a finite number. */
+export function numberArg(use: ToolUseRow, key: string): number | undefined {
   const value = use.input[key];
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }

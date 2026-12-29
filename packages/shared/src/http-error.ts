@@ -22,6 +22,11 @@
  * too, and because the client reads the same envelope.
  */
 
+/** What a caught value says, whatever was thrown: `throw` takes strings and objects too. */
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 /** The response header every reply carries, holding {@link ApiErrorBody.requestId}. */
 export const REQUEST_ID_HEADER = "x-request-id";
 

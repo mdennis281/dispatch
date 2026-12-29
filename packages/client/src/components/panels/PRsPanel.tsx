@@ -20,12 +20,14 @@ import {
   ChevronRight,
   type LucideIcon,
 } from "lucide-react";
-import type {
-  Chat,
-  PRInfo,
-  CheckRun,
-  ReviewThread,
-  ReviewDecision,
+import {
+  HOLD_LABELS,
+  isHeldByLabel,
+  type Chat,
+  type PRInfo,
+  type CheckRun,
+  type ReviewThread,
+  type ReviewDecision,
 } from "@dispatch/shared";
 import { usePanels } from "../../stores/panels.js";
 import { loadProjectPanels, refreshPr } from "../../stores/projectLoads.js";
@@ -45,9 +47,6 @@ import { SectionLabel } from "../ui/Panel.js";
 import { TaskLauncherDialog } from "../tasks/TaskLauncherDialog.js";
 import { cn } from "../../lib/cn.js";
 import { relTime } from "../../lib/format.js";
-
-/** Labels that hold a PR from the auto-merge job (house convention). */
-const HOLD_LABELS = new Set(["hold", "no-automerge", "do-not-merge", "wip"]);
 
 /** Track which gh op is in-flight so a click gives immediate feedback. */
 function useBusy() {
@@ -278,7 +277,7 @@ function LabelsRow({ pr, chatId }: { pr: PRInfo; chatId: string }) {
       <Tag className="size-3 text-faint" />
       {labels.length === 0 && <span className="text-2xs text-faint">no labels</span>}
       {labels.map((l) => (
-        <Chip key={l} tone={HOLD_LABELS.has(l) ? "warn" : "neutral"} className="group/label">
+        <Chip key={l} tone={isHeldByLabel([l]) ? "warn" : "neutral"} className="group/label">
           {l}
           <button
             className="ml-0.5 text-faint hover:text-danger [&_svg]:size-2.5"
@@ -329,7 +328,7 @@ function AddLabelForm({ chatId, prNumber, onDone }: { chatId: string; prNumber: 
         className="h-7 w-full rounded-md border border-line bg-inset px-2 text-xs text-primary outline-none placeholder:text-faint focus:border-line-strong"
       />
       <div className="flex items-center gap-1">
-        {[...HOLD_LABELS].slice(0, 3).map((l) => (
+        {HOLD_LABELS.slice(0, 3).map((l) => (
           <button
             key={l}
             onClick={() => setLabel(l)}
@@ -403,7 +402,7 @@ function PrCard({
   }
 
   const isOpen = pr.state === "open";
-  const held = (pr.labels ?? []).some((l) => HOLD_LABELS.has(l));
+  const held = isHeldByLabel(pr.labels);
   const hasFailed = pr.checks.some(checkIsFailing);
   const notMergeable = pr.mergeable === false;
   const review = reviewDecisionChip(pr.reviewDecision, isOpen);

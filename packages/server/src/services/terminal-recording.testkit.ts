@@ -10,12 +10,11 @@
  * file's body has run. Only types from terminal.ts: a value import would load the
  * service before `node:child_process` is mocked.
  */
-import { createHash } from "node:crypto";
 import { getEventListeners } from "node:events";
 import { vi } from "vitest";
 import type { TerminalBackend, TerminalLineRecord, TerminalRecord } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
-import { captureLogs, resetLoggingForTest } from "../log.js";
+import { recordOutput, recordTimers, shorten, turn } from "../recording.testkit.js";
 import type { Store } from "../store/index.js";
 import type {
   BackgroundEnd,
@@ -72,13 +71,6 @@ function faulty(what: string): boolean {
   return true;
 }
 
-/** Text on the tape. A long one is its length, a digest and its two ends: any change to it still shows. */
-function shorten(s: string): string {
-  if (s.length <= 1200) return s;
-  const digest = createHash("sha1").update(s).digest("hex").slice(0, 12);
-  return `${s.slice(0, 40)}…<${s.length} characters, ${digest}>…${s.slice(-40)}`;
-}
-
 export function show(value: unknown): string {
   if (value instanceof Error) return JSON.stringify({ error: value.name, message: shorten(value.message) });
   const text = JSON.stringify(value, (_key, v: unknown) => {
@@ -112,54 +104,6 @@ export function recordedTreeKill(pid: number, signal: string, done: () => void):
   note(`tree-kill(${pid}, ${signal})`, "tree-kill");
   done();
 }
-
-/* ----------------------------------------------------------------- timers */
-
-/**
- * Fake timers, with every one that is set, cleared or let go of on the tape.
- * Returns the way back. `vi.useRealTimers()` alone does not know the wrappers for
- * its own and DELETES the globals, so its own are put back first.
- */
-function recordTimers(): () => void {
-  vi.useFakeTimers({ now: T0, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-  const names = new Map<unknown, string>();
-  let n = 0;
-  const faked = {
-    setTimeout: globalThis.setTimeout,
-    setInterval: globalThis.setInterval,
-    clearTimeout: globalThis.clearTimeout,
-    clearInterval: globalThis.clearInterval,
-  };
-  const set = (how: "setTimeout" | "setInterval") => (fn: () => void, ms?: number): unknown => {
-    const name = `${how === "setTimeout" ? "timer" : "interval"} ${++n}`;
-    note(`${name} set, ${ms}ms`, `${how === "setTimeout" ? "timer" : "interval"}:${ms}`);
-    const t = faked[how](() => {
-      note(`${name} fires`, "fires");
-      fn();
-    }, ms);
-    names.set(t, name);
-    const unref = t.unref.bind(t);
-    t.unref = () => {
-      note(`${name} does not hold the process`, "unref");
-      return unref();
-    };
-    return t;
-  };
-  const clear = (how: "clearTimeout" | "clearInterval") => (t: unknown): void => {
-    if (names.has(t)) note(`${names.get(t)} cleared`, "clear");
-    faked[how](t as never);
-  };
-  globalThis.setTimeout = set("setTimeout") as never;
-  globalThis.setInterval = set("setInterval") as never;
-  globalThis.clearTimeout = clear("clearTimeout") as never;
-  globalThis.clearInterval = clear("clearInterval") as never;
-  return () => {
-    Object.assign(globalThis, faked);
-    vi.useRealTimers();
-  };
-}
-
-const turn = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 /* ----------------------------------------------------------------- fakes */
 
@@ -583,22 +527,10 @@ export type Story = (r: Rig) => Promise<void>;
 export async function record(make: MakeService, story: Story, world: World, fault?: number): Promise<{ entries: Entry[]; ops: string[] }> {
   ids = 0;
   Object.assign(tape, { on: false, entries: [], ops: [], fault });
-  resetLoggingForTest();
-  const realTimers = recordTimers();
-  const logs = captureLogs();
-  const { push } = logs.records;
-  logs.records.push = (...records) => {
-    for (const { time: _time, pid: _pid, err, ...rec } of records as Array<{ time: unknown; pid: unknown; err?: { message?: string } }>) {
-      note(`log ${show({ ...rec, ...(err ? { err: err.message } : {}) })}`, "log");
-    }
-    return push.apply(logs.records, records);
-  };
+  const realTimers = recordTimers(note, T0, { intervals: true });
+  const restoreOutput = recordOutput(note, show, () => "log");
   const rig = new Rig(world, make);
   current = rig;
-  // One nobody handles would take the server down, so it belongs on the tape.
-  const others = process.listeners("unhandledRejection");
-  process.removeAllListeners("unhandledRejection");
-  process.on("unhandledRejection", (err) => note(`UNHANDLED REJECTION ${show(err)}`, "UNHANDLED"));
   tape.on = true;
   try {
     await story(rig);
@@ -609,9 +541,7 @@ export async function record(make: MakeService, story: Story, world: World, faul
   } finally {
     tape.on = false;
     current = undefined;
-    process.removeAllListeners("unhandledRejection");
-    for (const fn of others) process.on("unhandledRejection", fn);
-    logs.restore();
+    restoreOutput();
     realTimers();
   }
 }

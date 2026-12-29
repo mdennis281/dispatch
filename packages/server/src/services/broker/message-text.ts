@@ -117,14 +117,6 @@ export function buildManagerToolsDirective(caps: {
 
 /* ------------------------------------------------------- internal helpers */
 
-export function safeHandoffJson(value: unknown): string {
-  try {
-    const text = JSON.stringify(value);
-    return text.length > 4_000 ? `${text.slice(0, 4_000)}…` : text;
-  } catch {
-    return String(value);
-  }
-}
 
 /**
  * The invisible blocks that ride in FRONT of a message's text on the way to the

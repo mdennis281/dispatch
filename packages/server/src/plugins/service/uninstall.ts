@@ -1,6 +1,6 @@
 /** Removing a plugin and, when asked, everything it kept outside its own folder. */
 import { realpath } from "node:fs/promises";
-import { pluginSecretAllowed, type PluginUninstallPreview, type PluginUninstallResult } from "@dispatch/shared";
+import { errorMessage, pluginSecretAllowed, type PluginUninstallPreview, type PluginUninstallResult } from "@dispatch/shared";
 import { logger } from "../../log.js";
 import type { Store } from "../../store/index.js";
 import type { PluginCleanupQueue } from "../cleanup.js";
@@ -8,7 +8,7 @@ import type { PluginContextDeps } from "../context.js";
 import { removePlugin } from "../manifest.js";
 import type { PluginProcessHost } from "../processes.js";
 import type { PluginDependencies } from "./dependencies.js";
-import { describe, PluginLifecycleError, PluginNotFound } from "./errors.js";
+import { PluginLifecycleError, PluginNotFound } from "./errors.js";
 import { originOf, type PluginRecord } from "./record.js";
 import type { PluginStopper } from "./stopping.js";
 
@@ -193,7 +193,7 @@ export class PluginUninstaller {
     try {
       await removePlugin(this.deps.configDir, id);
     } catch (err) {
-      const why = `could not remove ${rec.dir}: ${describe(err)}`;
+      const why = `could not remove ${rec.dir}: ${errorMessage(err)}`;
       // Still installed and no longer running, which is what a plugin switched on
       // since boot is too. Without this its row went on saying "active".
       if (goesDown) rec.needsRestart = rec.enabled;
@@ -212,7 +212,7 @@ export class PluginUninstaller {
   private async removeLeftovers(id: string, purge: PluginUninstallPreview["data"] | undefined): Promise<string[]> {
     const { ctxDeps, cleanups, store } = this.deps;
     const failed: string[] = [];
-    const remove = async (what: string, run: () => unknown, reason = describe) => {
+    const remove = async (what: string, run: () => unknown, reason = errorMessage) => {
       try {
         await run();
       } catch (err) {

@@ -46,6 +46,7 @@ import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { readFault } from "../store/read-fault.js";
 import type { PrPollSnapshot } from "./github.js";
+import { FAILING_CONCLUSIONS } from "./mcp/pr-tool-kit.js";
 import { catalogFault, type PrScope } from "./pr-registry.js";
 import { clearSweepTimer, drainWithin, setSweepTimer } from "./sweep-timer.js";
 import { alreadyLogged, logger, traced, type LogFields } from "../log.js";
@@ -57,18 +58,6 @@ const prFailed = (msg: string, f: LogFields & { repo?: string; number: number })
 
 /** How often the watcher sweeps every chat's open PRs. */
 export const PR_REVIEW_POLL_MS = 90_000;
-
-/**
- * Check conclusions that count as FAILING — the ones that are actionable work.
- * Same set `watch_pr` uses; `neutral`/`skipped`/`success` are not news.
- */
-const FAILING_CONCLUSIONS: ReadonlySet<string> = new Set([
-  "failure",
-  "timed_out",
-  "action_required",
-  "cancelled",
-  "stale",
-]);
 
 /**
  * How often discovery runs — the pass that finds open PRs NO chat owns.

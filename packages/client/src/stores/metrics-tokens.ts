@@ -11,7 +11,6 @@
 import { create } from "zustand";
 import { clearFilterDim, toggleFilterValue } from "./metrics-filter.js";
 import type {
-  BucketCoarsening,
   MetricBucket,
   TokenDimension,
   TokenFilter,
@@ -19,25 +18,15 @@ import type {
   TokenReport,
 } from "@dispatch/shared";
 import { api } from "../lib/api.js";
-import { latestLoad, REMOUNT_FRESH_MS } from "../lib/latestLoad.js";
 import type { ChartKind } from "./metrics.js";
-import { metricRequest } from "./metrics-window.js";
+import { NO_REPORT, reportLoader, type ReportState } from "./metrics-report.js";
 
-interface TokenMetricsStore {
-  rangeId: string;
+interface TokenMetricsStore extends ReportState<TokenReport> {
   filter: TokenFilter;
   groupBy: TokenDimension;
   measure: TokenMeasure;
-  bucket: MetricBucket;
   limit: number;
   chart: ChartKind;
-
-  report: TokenReport | null;
-  /** Set when the picked bucket was too fine for the window and was stepped up. */
-  coarsened: BucketCoarsening | null;
-  loading: boolean;
-  refetching: boolean;
-  error: string | null;
 
   setRange: (id: string) => void;
   setGroupBy: (dim: TokenDimension) => void;
@@ -63,50 +52,14 @@ function queryKey(
 }
 
 export const useTokenMetrics = create<TokenMetricsStore>((set, get) => {
-  /** See `stores/metrics.ts` — the last click must win, not the slowest reply. */
-  const loader = latestLoad(async ({ signal, current, landed }) => {
-    const state = get();
-    const { rangeId, filter, groupBy, measure, limit, report } = state;
-    set({ refetching: true, loading: report === null, error: null });
-    // "All time" starts at the token ledger's oldest row, which every report
-    // carries. Before the first report there is none, and `from` 0 is still
-    // all time — the server anchors auto sizing at the oldest row itself, and
-    // an explicit fine bucket on a first-ever "All time" load is not a state
-    // the page can reach (it opens on 30 days).
-    const req = metricRequest(rangeId, state.bucket, report?.oldest ?? null);
-    try {
-      const res = await api.metrics.tokens(
-        {
-          ...(rangeId === "all" && report?.oldest == null ? {} : { from: req.from }),
-          to: req.to,
-          filter,
-          groupBy,
-          measure,
-          bucket: req.bucket,
-          limit,
-        },
-        signal,
-      );
-      if (!current()) return;
-      set({ report: res, coarsened: req.coarsened, loading: false, refetching: false });
-      landed(queryKey(state));
-    } catch (err) {
-      if (!current()) return;
-      set({
-        error: err instanceof Error ? err.message : "Could not load token usage.",
-        loading: false,
-        refetching: false,
-      });
-    }
+  const { applyAndLoad, ...loads } = reportLoader<TokenReport, TokenMetricsStore>({
+    set,
+    get,
+    queryKey,
+    ask: ({ filter, groupBy, measure, limit }, scope, signal) =>
+      api.metrics.tokens({ ...scope, filter, groupBy, measure, limit }, signal),
+    failed: "Could not load token usage.",
   });
-
-  const load = (): Promise<void> => loader.run();
-
-  /** Apply a change and re-query once the controls settle. */
-  const applyAndLoad = (patch: Partial<TokenMetricsStore>) => {
-    set({ ...patch, refetching: true });
-    loader.schedule();
-  };
 
   return {
     rangeId: "30d",
@@ -119,11 +72,7 @@ export const useTokenMetrics = create<TokenMetricsStore>((set, get) => {
     limit: 8,
     chart: "stacked-bar",
 
-    report: null,
-    coarsened: null,
-    loading: false,
-    refetching: false,
-    error: null,
+    ...NO_REPORT,
 
     setRange: (rangeId) => applyAndLoad({ rangeId }),
     setGroupBy: (groupBy) => applyAndLoad({ groupBy }),
@@ -136,12 +85,6 @@ export const useTokenMetrics = create<TokenMetricsStore>((set, get) => {
     toggleFilter: (dim, value) => applyAndLoad({ filter: toggleFilterValue(get().filter, dim, value) }),
     clearFilter: (dim) => applyAndLoad({ filter: clearFilterDim(get().filter, dim) }),
 
-    load,
-    loadIfStale: () =>
-      loader.fresh(queryKey(get()), REMOUNT_FRESH_MS) ? Promise.resolve() : load(),
-    cancel: () => {
-      loader.cancel();
-      set({ loading: false, refetching: false });
-    },
+    ...loads,
   };
 });

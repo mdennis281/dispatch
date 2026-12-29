@@ -15,7 +15,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ChatProcessService } from "./chat-processes.js";
 import { createProcTableReader, type ProcTableReader } from "./proc-table-reader.js";
 import { ProcessTracker } from "./process-tracker.js";
-import { ProcessService, defaultAlive } from "./processes.js";
+import { pidAlive } from "@dispatch/cli/core";
+import { ProcessService } from "./processes.js";
 
 /**
  * A parent that starts one busy child and prints its pid, then idles — the
@@ -76,10 +77,10 @@ async function startTree(): Promise<{ parent: ChildProcess; childPid: number }> 
 async function waitDead(pid: number, ms = 15_000): Promise<boolean> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
-    if (!defaultAlive(pid)) return true;
+    if (!pidAlive(pid)) return true;
     await new Promise((r) => setTimeout(r, 100));
   }
-  return !defaultAlive(pid);
+  return !pidAlive(pid);
 }
 
 describe("ProcessTracker on the real process table", () => {

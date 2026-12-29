@@ -22,7 +22,7 @@
  * that reason — there is no shared lease table to adopt from.
  */
 import { resolve } from "node:path";
-import type { RunnerInstance, SubApp, PluginProcess, PluginContext } from "@dispatch/shared";
+import { isRunnerActive, type RunnerInstance, type SubApp, type PluginProcess, type PluginContext } from "@dispatch/shared";
 import type { RunnerLaunchContext } from "../services/runner.js";
 import { isPortFree } from "../services/mcp-session.js";
 import { pluginProcessOwner } from "./contributions.js";
@@ -44,7 +44,6 @@ export interface PluginProcessHostDeps {
   log?: (line: string) => void;
 }
 
-const ACTIVE = new Set<RunnerInstance["status"]>(["starting", "running", "stopping"]);
 
 /** The host for every plugin's processes; `for(pluginId)` narrows it to one. */
 export class PluginProcessHost {
@@ -103,7 +102,7 @@ export class PluginProcessHost {
   private async running(pluginId: string, id: string): Promise<RunnerInstance | undefined> {
     const owner = pluginProcessOwner(pluginId);
     const rows = (await this.runner.list()).filter(
-      (r) => r.owner === owner && r.subAppId === id && ACTIVE.has(r.status),
+      (r) => r.owner === owner && r.subAppId === id && isRunnerActive(r),
     );
     for (const row of rows) {
       if (row.adopted) {
@@ -180,7 +179,7 @@ export class PluginProcessHost {
    */
   async stopAll(pluginId: string): Promise<void> {
     const owner = pluginProcessOwner(pluginId);
-    const rows = (await this.runner.list()).filter((r) => r.owner === owner && ACTIVE.has(r.status));
+    const rows = (await this.runner.list()).filter((r) => r.owner === owner && isRunnerActive(r));
     await Promise.all(rows.map((r) => this.runner.stop(r.id).catch(() => {})));
   }
 

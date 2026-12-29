@@ -15,7 +15,7 @@
 import { EMPTY_REFRESH_REPORT, type SecretRefreshReport } from "@dispatch/shared";
 import type { ProjectConfigService } from "./project-config.js";
 import type { RunnerService } from "./runner.js";
-import type { SecretKey } from "./secrets.js";
+import { secretSlot, type SecretKey } from "./secrets.js";
 import { logger } from "../log.js";
 
 export interface SecretRefresherDeps {
@@ -49,7 +49,7 @@ export class SecretRefresher {
   constructor(private readonly deps: SecretRefresherDeps) {}
 
   lastReport(key: SecretKey): SecretRefreshReport | undefined {
-    return this.last.get(reportKey(key));
+    return this.last.get(secretSlot(key));
   }
 
   async refresh(changed: SecretKey[]): Promise<SecretRefreshReport> {
@@ -132,15 +132,11 @@ export class SecretRefresher {
     report.mcpServers = [...new Set(report.mcpServers)];
     report.chatsRefreshed = [...new Set(report.chatsRefreshed)];
     report.chatsOnNextSession = [...new Set(report.chatsOnNextSession)];
-    for (const key of changed) this.last.set(reportKey(key), report);
+    for (const key of changed) this.last.set(secretSlot(key), report);
     return report;
   }
 }
 
 function mergeInto(into: SecretRefreshReport, part: SecretRefreshReport): void {
   for (const k of Object.keys(into) as (keyof SecretRefreshReport)[]) into[k].push(...part[k]);
-}
-
-function reportKey(k: SecretKey): string {
-  return `${k.scope}|${k.scope === "project" ? (k.projectId ?? "") : ""}|${k.name}`;
 }

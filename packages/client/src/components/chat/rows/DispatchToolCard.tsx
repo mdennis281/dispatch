@@ -30,6 +30,7 @@ import {
   displayResultText,
   peerChatIdFromResult,
   peerResultProse,
+  stringArg,
   terminalWaitOutcome,
   toolPresentation,
   type DispatchToolCategory,
@@ -123,11 +124,6 @@ function progressColor(category: DispatchToolCategory): string {
   return "bg-line-strong";
 }
 
-function textInput(use: ToolUseRow, key: string): string | undefined {
-  const value = use.input[key];
-  return typeof value === "string" && value.trim() ? value : undefined;
-}
-
 function numberInput(use: ToolUseRow, key: string): number | undefined {
   const value = use.input[key];
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
@@ -161,44 +157,44 @@ function commandPreview(
   // the title is what the reader recognises from the sidebar.
   const who = peer?.title ? plainTitle(peer.title) : peer?.chatId;
   if (tool === "wait_for_chat") return `wait for ${who ?? "chat"}`;
-  if (tool === "chat_send") return `send ${who ?? "chat"} · ${firstLine(textInput(use, "message")) ?? ""}`;
-  if (tool === "chat_ask") return `ask ${who ?? "chat"} · ${firstLine(textInput(use, "question")) ?? ""}`;
-  if (tool === "chat_reply") return `reply${who ? ` ${who}` : ""} · ${firstLine(textInput(use, "answer")) ?? ""}`;
+  if (tool === "chat_send") return `send ${who ?? "chat"} · ${firstLine(stringArg(use, "message")) ?? ""}`;
+  if (tool === "chat_ask") return `ask ${who ?? "chat"} · ${firstLine(stringArg(use, "question")) ?? ""}`;
+  if (tool === "chat_reply") return `reply${who ? ` ${who}` : ""} · ${firstLine(stringArg(use, "answer")) ?? ""}`;
   if (tool === "chat_state") return `state ${who ?? "chat"}`;
   if (tool === "chat_read") {
-    const query = textInput(use, "query");
+    const query = stringArg(use, "query");
     return `read ${who ?? "chat"}${query ? ` · ${query}` : ""}`;
   }
-  if (tool === "chat_find") return `find ${textInput(use, "query") ?? textInput(use, "project") ?? "chats"}`;
+  if (tool === "chat_find") return `find ${stringArg(use, "query") ?? stringArg(use, "project") ?? "chats"}`;
   if (tool === "spawn_chat") {
     // Until the result lands there is no chat to resolve, so the requested
     // title stands in — flattened like a real one, or the row reads
     // `spawn **save**: …` for the whole approval wait and then flips.
-    const requested = textInput(use, "title");
-    return `spawn ${who ?? (requested ? plainTitle(requested) : firstLine(textInput(use, "prompt")) ?? "chat")}`;
+    const requested = stringArg(use, "title");
+    return `spawn ${who ?? (requested ? plainTitle(requested) : firstLine(stringArg(use, "prompt")) ?? "chat")}`;
   }
   if (tool === "recall" || tool === "memory_search") {
-    return textInput(use, "query") ?? subject ?? "search";
+    return stringArg(use, "query") ?? subject ?? "search";
   }
-  if (tool === "remember") return textInput(use, "name") ?? subject ?? "save memory";
-  if (tool === "forget") return textInput(use, "name") ?? subject ?? "remove memory";
+  if (tool === "remember") return stringArg(use, "name") ?? subject ?? "save memory";
+  if (tool === "forget") return stringArg(use, "name") ?? subject ?? "remove memory";
   if (tool === "memory_list") return "list";
-  if (tool === "create_pr") return `open ${textInput(use, "title") ?? subject ?? "pull request"}`;
+  if (tool === "create_pr") return `open ${stringArg(use, "title") ?? subject ?? "pull request"}`;
   if (tool === "watch_pr") return `watch ${subject ?? "pull request"}`;
   if (tool === "approve_pr") return `merge ${subject ?? "pull request"}`;
   if (tool === "resolve_thread") return `resolve ${subject ?? "review thread"}`;
   if (tool === "request_review") return `request review${subject ? ` for ${subject}` : ""}`;
   if (tool === "post_review") return `review ${subject ?? "pull request"}`;
-  if (tool === "request_human_review") return textInput(use, "title") ?? activity;
-  if (tool === "request_browser_takeover") return firstLine(textInput(use, "reason")) ?? activity;
+  if (tool === "request_human_review") return stringArg(use, "title") ?? activity;
+  if (tool === "request_browser_takeover") return firstLine(stringArg(use, "reason")) ?? activity;
   if (tool === "run_subapp") return `${use.input.stop === true ? "stop" : "start"} ${subject ?? "app"}`;
   if (tool === "terminal_output") return `read ${subject ?? "terminal"}`;
-  if (tool === "issue_list") return `list ${textInput(use, "state") ?? "open"}`;
+  if (tool === "issue_list") return `list ${stringArg(use, "state") ?? "open"}`;
   if (tool === "issue_read") return `read ${subject ?? "issue"}`;
-  if (tool === "issue_create") return `open ${textInput(use, "title") ?? "issue"}`;
+  if (tool === "issue_create") return `open ${stringArg(use, "title") ?? "issue"}`;
   if (tool === "issue_comment") return `comment ${subject ?? "issue"}`;
   if (tool === "issue_update") {
-    const state = textInput(use, "state");
+    const state = stringArg(use, "state");
     return `${state === "closed" ? "close" : state === "open" ? "reopen" : "update"} ${subject ?? "issue"}`;
   }
   return subject ?? activity;
@@ -328,7 +324,7 @@ function DispatchToolCardBody({
   const isMemory = presentation.tool === "remember" || presentation.tool === "recall";
   const recalled = presentation.tool === "recall" && state === "ok" ? parseRecallResult(response) : null;
   const prose = PEER_PROSE[presentation.tool];
-  const proseText = prose ? textInput(use, prose.key) : undefined;
+  const proseText = prose ? stringArg(use, prose.key) : undefined;
   const request = proseText ?? safeJson(use.input);
   const requestPreview = commandPreview(use, presentation.tool, presentation.subject, presentation.activity, {
     chatId: peerChatId,

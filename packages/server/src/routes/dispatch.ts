@@ -13,6 +13,7 @@
  * chat-creation.ts.
  */
 import {
+  errorMessage,
   composeMessageText,
   type WsClientAction,
   type ImageRef,
@@ -51,10 +52,6 @@ function sendsSeen(services: Services): Map<string, "running" | "done"> {
   let m = seenSends.get(services);
   if (!m) seenSends.set(services, (m = new Map()));
   return m;
-}
-
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**
@@ -154,7 +151,7 @@ export async function dispatchClientAction(
               type: "send-ack",
               chatId: action.chatId,
               clientId,
-              error: errText(err),
+              error: errorMessage(err),
             });
           }
           throw err;
@@ -440,7 +437,7 @@ export async function dispatchClientAction(
     emitError(
       services,
       `action "${action.type}" failed`,
-      errText(err),
+      errorMessage(err),
       chatId,
       err instanceof ProviderUnavailableError ? err.code : undefined,
     );

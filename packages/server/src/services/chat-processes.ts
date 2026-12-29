@@ -20,7 +20,7 @@
  *                             SERVER, not off the session
  */
 import type { KillResult, ProcRow } from "./processes.js";
-import { defaultAlive } from "./processes.js";
+import { pidAlive } from "@dispatch/cli/core";
 import { sameProcess, type ProcessTracker } from "./process-tracker.js";
 
 /** What one chat is holding, split by who reaps it. */
@@ -65,7 +65,7 @@ export class ChatProcessService {
     this.tracker = deps.tracker;
     this.killShells = deps.killShells;
     this.killPids = deps.killPids;
-    this.alive = deps.alive ?? defaultAlive;
+    this.alive = deps.alive ?? pidAlive;
   }
 
   /** Every chat's process total, from the latest background sweep. */

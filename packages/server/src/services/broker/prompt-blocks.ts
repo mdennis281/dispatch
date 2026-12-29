@@ -18,7 +18,8 @@ import { unreadable } from "../../store/unreadable.js";
 import { buildWorkflowDirective } from "../workflow.js";
 import type { LiveSession, RecordUse } from "./live-session.js";
 import type { SessionMcp } from "./mcp-servers.js";
-import { buildManagerToolsDirective, safeHandoffJson } from "./message-text.js";
+import { cappedJson } from "../capped-json.js";
+import { buildManagerToolsDirective } from "./message-text.js";
 import type { SessionServices } from "./options.js";
 
 /**
@@ -279,9 +280,9 @@ async function buildHarnessHandoff(store: Store, chatId: string): Promise<string
       case "assistant":
         return row.text ? [`ASSISTANT: ${row.text}`] : [];
       case "tool_use":
-        return [`TOOL CALL ${row.name}: ${safeHandoffJson(row.input)}`];
+        return [`TOOL CALL ${row.name}: ${cappedJson(row.input)}`];
       case "tool_result":
-        return [`TOOL RESULT ${row.toolUseId} (${row.ok ? "ok" : "error"}): ${safeHandoffJson(row.content)}`];
+        return [`TOOL RESULT ${row.toolUseId} (${row.ok ? "ok" : "error"}): ${cappedJson(row.content)}`];
       case "notice":
         return [`DISPATCH NOTICE: ${row.text}`];
       default:

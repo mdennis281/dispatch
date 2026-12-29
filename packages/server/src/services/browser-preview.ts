@@ -37,6 +37,7 @@ import {
   type BrowserPreviewTarget,
   type WsServerEvent,
 } from "@dispatch/shared";
+import { pidAlive } from "@dispatch/cli/core";
 import type { EventBus } from "../bus.js";
 import { browserOwnerDir, isBrowserMcpServer } from "./mcp/browser-mcp.js";
 import { logger } from "../log.js";
@@ -59,17 +60,6 @@ export interface PreviewDescriptor {
 /** `<owner dir>/preview-<server>.json` — must match the shim's name. */
 export function previewDescriptorPath(ownerDir: string, server: BrowserMcpServer): string {
   return join(ownerDir, `preview-${server}.json`);
-}
-
-/** Whether a pid is alive. Signal 0 tests without signalling, on Windows too. */
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM: it exists, we just may not signal it.
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 /* ---------------------------------------------------------------- CDP i/o */

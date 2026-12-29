@@ -4,10 +4,6 @@
  */
 import { HttpError } from "@dispatch/shared";
 
-export function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** A settings write refused by the plugin's schema — every reason, for the 400 and for `ctx.settings.set`'s throw. */
 export class PluginSettingsInvalid extends HttpError {
   constructor(

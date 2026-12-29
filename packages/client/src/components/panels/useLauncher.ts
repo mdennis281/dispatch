@@ -9,9 +9,10 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
-import type { BranchInfo, RunnerRow } from "@dispatch/shared";
+import { isRunnerActive, type BranchInfo, type RunnerRow } from "@dispatch/shared";
 import { api } from "../../lib/api.js";
 import { actions } from "../../lib/actions.js";
+import { canonPath } from "../../lib/runLocation.js";
 import { usePanels } from "../../stores/panels.js";
 import { samePath } from "./panelBus.js";
 
@@ -39,12 +40,8 @@ function toTarget(b: BranchInfo, dirtyByPath: Map<string, boolean>): LaunchTarge
     worktreePath: b.worktreePath,
     editedAt: b.lastCommitAt,
     isCurrent: b.isCurrent,
-    isDirty: b.worktreePath ? dirtyByPath.get(norm(b.worktreePath)) : undefined,
+    isDirty: b.worktreePath ? dirtyByPath.get(canonPath(b.worktreePath)) : undefined,
   };
-}
-
-function norm(p: string): string {
-  return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
 /**
@@ -82,7 +79,7 @@ export function useLaunchTargets(projectId: string | undefined): {
   }, [reload, worktreeKey]);
 
   const dirtyByPath = new Map(
-    worktrees.map((w) => [norm(w.path), !!w.isDirty] as const),
+    worktrees.map((w) => [canonPath(w.path), !!w.isDirty] as const),
   );
   const targets = branches.map((b) => toTarget(b, dirtyByPath));
   return { targets, loading, reload };
@@ -206,7 +203,6 @@ export function findRunner(
   runners: Record<string, RunnerRow>,
   opts: { subAppId: string; branch?: string; worktreePath?: string; chatId?: string },
 ): RunnerRow | undefined {
-  const active = new Set(["starting", "running", "stopping"]);
   const mine = Object.values(runners).filter((r) => {
     if (r.subAppId !== opts.subAppId) return false;
     if (opts.chatId !== undefined && r.chatId !== opts.chatId) return false;
@@ -216,5 +212,5 @@ export function findRunner(
   }).sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
   // Active wins even when an older run record happens to precede it; otherwise
   // the newest terminal result is the one the sidebar should explain.
-  return mine.find((r) => active.has(r.status)) ?? mine[0];
+  return mine.find((r) => isRunnerActive(r)) ?? mine[0];
 }

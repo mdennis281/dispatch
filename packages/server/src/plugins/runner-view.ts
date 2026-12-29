@@ -18,12 +18,13 @@
  * So the deny-list is about what is RESERVED, not only what is bound, and it
  * is built from config and declarations rather than a port scan.
  */
-import type {
-  PluginProcess,
-  PluginReservedPort,
-  PluginRunnerProcess,
-  PluginRunnerView,
-  RunnerInstance,
+import {
+  isRunnerActive,
+  type PluginProcess,
+  type PluginReservedPort,
+  type PluginRunnerProcess,
+  type PluginRunnerView,
+  type RunnerInstance,
 } from "@dispatch/shared";
 
 /** A port Dispatch itself owns, with why. */
@@ -41,7 +42,6 @@ export interface RunnerViewDeps {
   dispatchPorts: () => Promise<DispatchPort[]>;
 }
 
-const LIVE = new Set<RunnerInstance["status"]>(["starting", "running", "stopping"]);
 
 /** `plugin:<id>` → `<id>`; anything else → undefined. Mirrors `pluginProcessOwner`. */
 function pluginOf(owner: string | undefined): string | undefined {
@@ -56,7 +56,7 @@ function portsOf(r: RunnerInstance): number[] {
 export function createRunnerView(deps: RunnerViewDeps): PluginRunnerView {
   return {
     async list(): Promise<PluginRunnerProcess[]> {
-      const rows = (await deps.runner.list()).filter((r) => LIVE.has(r.status));
+      const rows = (await deps.runner.list()).filter((r) => isRunnerActive(r));
       return rows.map((r): PluginRunnerProcess => {
         const plugin = pluginOf(r.owner);
         return {
@@ -98,7 +98,7 @@ export function createRunnerView(deps: RunnerViewDeps): PluginRunnerView {
       // one is busy.
       for (const r of await deps.runner.list()) {
         const plugin = pluginOf(r.owner);
-        if (!plugin || !LIVE.has(r.status)) continue;
+        if (!plugin || !isRunnerActive(r)) continue;
         for (const port of portsOf(r)) {
           add(port, `plugin:${plugin}`, `held by plugin "${plugin}"'s process "${r.subAppId}"`);
         }

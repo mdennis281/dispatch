@@ -22,56 +22,52 @@ import { visibleChildren } from "./visibleChildren.js";
  * opinion about it. A live chat underneath is drawn either way — see
  * {@link isLive}.
  */
-export function ChatBranchRows({
-  branch,
-  activeChatId,
-  attentionByChat,
-  runtimeByChat,
-  now,
-  onSelect,
-}: {
-  branch: ChatBranch;
-  activeChatId: string | null;
-  attentionByChat: Set<string>;
-  runtimeByChat: Record<string, number>;
-  now: number;
-  onSelect: (id: string) => void;
-}) {
-  const { chat, children, descendants } = branch;
-  const [expanded, setExpanded] = useState(false);
-  const { shown, live } = visibleChildren(children, expanded, activeChatId, attentionByChat);
+export function ChatBranchRows({ branch, ...ctx }: { branch: ChatBranch } & RowContext) {
+  const { shown, row } = useBranchRow(branch, ctx);
 
   return (
-    <div data-flip-id={chat.id}>
-      <ChatRow
-        chat={chat}
-        active={chat.id === activeChatId}
-        needsInput={attentionByChat.has(chat.id)}
-        now={now}
-        runtimeMs={branchRuntimeMs(runtimeByChat, chat.id, descendants)}
-        // `childChats`, not `children`: React reads a `children` prop as the
-        // element's body, so passing the list under that name would put it one
-        // typo away from being rendered instead of counted.
-        childChats={descendants}
-        childrenNeedInput={descendants.some((c) => attentionByChat.has(c.id))}
-        expanded={expanded}
-        liveShown={live}
-        onToggleChildren={() => setExpanded((v) => !v)}
-        onClick={() => onSelect(chat.id)}
-      />
-      {shown.length > 0 && (
-        <ChildRows
-          branches={shown}
-          depth={1}
-          activeChatId={activeChatId}
-          attentionByChat={attentionByChat}
-          runtimeByChat={runtimeByChat}
-          now={now}
-          onSelect={onSelect}
-        />
-      )}
+    <div data-flip-id={row.chat.id}>
+      <ChatRow {...row} />
+      {shown.length > 0 && <ChildRows branches={shown} depth={1} {...ctx} />}
     </div>
   );
+}
+
+/**
+ * One branch's own row, at any depth: what it is told, and which of the chats
+ * under it are drawn. The top-level row and the folded ones differ in the
+ * component, never in this.
+ */
+function useBranchRow(
+  { chat, children, descendants }: ChatBranch,
+  { activeChatId, attentionByChat, runtimeByChat, now, onSelect }: RowContext,
+) {
+  const [expanded, setExpanded] = useState(false);
+  // A live grandchild is drawn through every fold between it and the root, and
+  // nothing else is.
+  const { shown, live } = visibleChildren(children, expanded, activeChatId, attentionByChat);
+  return {
+    shown,
+    row: {
+      chat,
+      active: chat.id === activeChatId,
+      needsInput: attentionByChat.has(chat.id),
+      now,
+      // The whole sub-branch: a spawned chat's agent time includes the reviewers
+      // reading what it wrote, which is time this chat caused and the only row in
+      // a position to say so.
+      runtimeMs: branchRuntimeMs(runtimeByChat, chat.id, descendants),
+      // `childChats`, not `children`: React reads a `children` prop as the
+      // element's body, so passing the list under that name would put it one
+      // typo away from being rendered instead of counted.
+      childChats: descendants,
+      childrenNeedInput: descendants.some((c) => attentionByChat.has(c.id)),
+      expanded,
+      liveShown: live,
+      onToggleChildren: () => setExpanded((v) => !v),
+      onClick: () => onSelect(chat.id),
+    },
+  };
 }
 
 /** What every row in the tree needs, whatever depth it is drawn at. */
@@ -126,49 +122,15 @@ function ChildRows({
 function ChildBranchRows({
   branch,
   depth,
-  activeChatId,
-  attentionByChat,
-  runtimeByChat,
-  now,
-  onSelect,
+  ...ctx
 }: { branch: ChatBranch; depth: number } & RowContext) {
-  const { chat, children, descendants } = branch;
-  const [expanded, setExpanded] = useState(false);
-  // Same rule as the top-level row, one level down: a live grandchild is drawn
-  // through every fold between it and the root, and nothing else is.
-  const { shown, live } = visibleChildren(children, expanded, activeChatId, attentionByChat);
-  const Row = isReviewerChat(chat) ? ReviewRow : SpawnRow;
+  const { shown, row } = useBranchRow(branch, ctx);
+  const Row = isReviewerChat(row.chat) ? ReviewRow : SpawnRow;
 
   return (
     <>
-      <Row
-        chat={chat}
-        depth={depth}
-        active={chat.id === activeChatId}
-        needsInput={attentionByChat.has(chat.id)}
-        now={now}
-        // The whole sub-branch, like the top-level row: a spawned chat's agent
-        // time now includes the reviewers reading what it wrote, which is time
-        // this chat caused and the only row in a position to say so.
-        runtimeMs={branchRuntimeMs(runtimeByChat, chat.id, descendants)}
-        childChats={descendants}
-        childrenNeedInput={descendants.some((c) => attentionByChat.has(c.id))}
-        expanded={expanded}
-        liveShown={live}
-        onToggleChildren={() => setExpanded((v) => !v)}
-        onClick={() => onSelect(chat.id)}
-      />
-      {shown.length > 0 && (
-        <ChildRows
-          branches={shown}
-          depth={depth + 1}
-          activeChatId={activeChatId}
-          attentionByChat={attentionByChat}
-          runtimeByChat={runtimeByChat}
-          now={now}
-          onSelect={onSelect}
-        />
-      )}
+      <Row {...row} depth={depth} />
+      {shown.length > 0 && <ChildRows branches={shown} depth={depth + 1} {...ctx} />}
     </>
   );
 }

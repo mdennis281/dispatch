@@ -18,6 +18,7 @@
  */
 import { useState } from "react";
 import { Power } from "lucide-react";
+import { isRunnerActive } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
 import { SectionLabel } from "../ui/Panel.js";
 import { api } from "../../lib/api.js";
@@ -29,7 +30,6 @@ import { useNotices } from "../../stores/notices.js";
 /** Chat statuses that mean a session is mid-flight and would be interrupted. */
 export const BUSY: ReadonlySet<string> = new Set(["running", "queued", "awaiting-input"]);
 /** Runner statuses that own a live OS process. */
-const LIVE: ReadonlySet<string> = new Set(["starting", "running", "stopping"]);
 
 /** "3 agents and 2 sub-apps", or null when nothing is actually in flight. */
 function describeLosses(chats: number, runners: number): string | null {
@@ -45,7 +45,7 @@ export function StopDispatch() {
     (s) => Object.values(s.byId).filter((c) => BUSY.has(c.status ?? "")).length,
   );
   const liveRunners = useRunners(
-    (s) => Object.values(s.byId).filter((r) => LIVE.has(r.status)).length,
+    (s) => Object.values(s.byId).filter(isRunnerActive).length,
   );
   const pushToast = useNotices((s) => s.push);
 

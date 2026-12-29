@@ -180,8 +180,11 @@ const ALLOWED_DIR = join(SRC, "components", "ui");
  * above) became a `Select` inside a `LayeredField` row, like every other
  * override on that pane — the cards were the one field on it with no
  * "inheriting …" line and no way back.
+ *
+ * 87 → 86: `sidebar/ReviewRow` and `sidebar/SpawnRow` were the same full-bleed
+ * row button twice; both now fill in `ChildRowShell`.
  */
-const BASELINE = 87;
+const BASELINE = 86;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {

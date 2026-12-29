@@ -37,6 +37,7 @@
  */
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
+  errorMessage,
   HttpError,
   PLUGIN_API_VERSION,
   PLUGIN_RECONCILE_BUDGET_MS,
@@ -83,7 +84,7 @@ import { logger } from "../log.js";
 import { PluginActivator } from "./service/activation.js";
 import { PluginsContributed } from "./service/contributed.js";
 import { PluginDependencies } from "./service/dependencies.js";
-import { describe, PluginLifecycleError, PluginNotFound } from "./service/errors.js";
+import { PluginLifecycleError, PluginNotFound } from "./service/errors.js";
 import { PluginLinks } from "./service/links.js";
 import { type PluginRecord } from "./service/record.js";
 import { PluginRows } from "./service/rows.js";
@@ -708,7 +709,7 @@ export class PluginService implements PluginContributionSource {
       keys = await this.ctxDeps.ssh?.pluginRemoved(id);
     } catch (err) {
       throw new PluginLifecycleError(
-        `"${id}" was not installed, because SSH key grants left by an earlier plugin with this id could not be revoked: ${describe(err)}`,
+        `"${id}" was not installed, because SSH key grants left by an earlier plugin with this id could not be revoked: ${errorMessage(err)}`,
         500,
       );
     }

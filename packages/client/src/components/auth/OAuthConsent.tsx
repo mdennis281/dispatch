@@ -15,16 +15,10 @@ import type { OAuthDecisionResult, OAuthRequestView } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
 import { Chip } from "../ui/Chip.js";
 import { InlineError } from "../sidebar/Modal.js";
-import { sessionFetch, useAuth } from "../../stores/auth.js";
+import { useAuth } from "../../stores/auth.js";
 import { useOAuthConsent } from "../../stores/oauthConsent.js";
 import { scopeHint } from "../../lib/scopeHints.js";
-import { failureOf } from "../../lib/apiError.js";
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await sessionFetch(path, init);
-  if (!response.ok) throw await failureOf(response, { method: init?.method, fallback: "Request failed" });
-  return (await response.json().catch(() => ({}))) as T;
-}
+import { sessionJson } from "../../lib/sessionJson.js";
 
 export function OAuthConsent({ nonce }: { nonce: string }) {
   const user = useAuth((s) => s.user);
@@ -36,7 +30,7 @@ export function OAuthConsent({ nonce }: { nonce: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    request<OAuthRequestView>(`/api/oauth/requests/${encodeURIComponent(nonce)}`)
+    sessionJson<OAuthRequestView>(`/api/oauth/requests/${encodeURIComponent(nonce)}`)
       .then((v) => {
         if (!cancelled) setView(v);
       })
@@ -52,7 +46,7 @@ export function OAuthConsent({ nonce }: { nonce: string }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await request<OAuthDecisionResult>(`/api/oauth/requests/${encodeURIComponent(nonce)}/decision`, {
+      const result = await sessionJson<OAuthDecisionResult>(`/api/oauth/requests/${encodeURIComponent(nonce)}/decision`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ approve }),

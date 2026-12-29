@@ -32,6 +32,7 @@ import {
   type ChatStatus,
   type MetricState,
 } from "@dispatch/shared";
+import { cappedJson } from "./capped-json.js";
 import { spawnedSubagent } from "./metrics-classify.js";
 
 /** The main loop's run id. Empty string, matching the NULL-is-"" convention. */
@@ -158,15 +159,6 @@ function isRemoteWait(n: string, tool: string | undefined): boolean {
 }
 
 /** JSON that can't throw on a cycle or a bigint — inputs come from a runtime. */
-function safeJson(value: unknown): string {
-  try {
-    const text = JSON.stringify(value);
-    return text.length > 4_000 ? `${text.slice(0, 4_000)}…` : text;
-  } catch {
-    return String(value);
-  }
-}
-
 /**
  * The ONE state a tool call puts its caller in.
  *
@@ -185,7 +177,7 @@ export function classifyActivity(name: string, input?: Record<string, unknown>):
   const tool = dispatchTool(name);
   // Codex routes some calls through a generic `functions.exec` carrier, so the
   // real tool is in the payload rather than the name.
-  const payload = input ? safeJson(input).toLowerCase() : "";
+  const payload = input ? cappedJson(input).toLowerCase() : "";
   // Both spellings: a payload recorded before the split names the retired
   // server, and Codex transcripts are re-read for as long as the chat exists.
   // Fixing `dispatchTool` above and not this line left exactly half the bug.

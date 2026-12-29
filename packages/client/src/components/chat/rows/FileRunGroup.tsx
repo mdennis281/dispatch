@@ -23,7 +23,7 @@ import { useChats } from "../../../stores/chats.js";
 import { usePanels } from "../../../stores/panels.js";
 import { samePath } from "../../panels/panelBus.js";
 import { openCodeViewer, resolveChatFile, type WorktreeTarget } from "../../monaco/index.js";
-import { resultText, toolPresentation, type FileToolPresentation } from "../../../lib/toolPresentations.js";
+import { numberArg, resultText, toolPresentation, type FileToolPresentation } from "../../../lib/toolPresentations.js";
 
 export interface FileRunEntry {
   use: ToolUseRow;
@@ -32,11 +32,6 @@ export interface FileRunEntry {
 }
 
 /* ------------------------------------------------------------------- stats */
-
-function numberArg(input: Record<string, unknown>, key: string): number | undefined {
-  const value = input[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
 
 /**
  * The `+n −m` for a write/edit. `fileStat` is the server's answer, taken before
@@ -54,8 +49,8 @@ function readStatOf(use: ToolUseRow, result?: ToolResultRow): FileToolStat | nul
   // A clipped result with no carried stat (its tool_use paged in separately)
   // would COUNT THE PREVIEW and report a range shorter than what was read. The
   // range the call asked for is less precise but never wrong.
-  const offset = numberArg(use.input, "offset");
-  const limit = numberArg(use.input, "limit");
+  const offset = numberArg(use, "offset");
+  const limit = numberArg(use, "limit");
   if (offset === undefined && limit === undefined) return null;
   const startLine = offset ?? 1;
   return { startLine, endLine: limit ? startLine + limit - 1 : undefined, lines: limit };

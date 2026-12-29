@@ -16,7 +16,8 @@ import {
 import { textResult } from "./tool-result.js";
 
 /**
- * Check conclusions that count as a FAILING check for `watch_pr` — the ones an
+ * Check conclusions that count as a FAILING check for `watch_pr` and for the
+ * background watcher (`pr-review-watcher.ts`) — the ones an
  * agent must react to (a red build, a required check it must satisfy). `neutral`,
  * `skipped`, and `success` are not actionable.
  */

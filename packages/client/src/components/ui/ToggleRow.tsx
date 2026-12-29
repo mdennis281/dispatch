@@ -8,11 +8,9 @@
  * drifts, the disabled state gets forgotten, and the accent stops matching the
  * pane next to it.
  *
- * The picker deliberately still has its own private versions. Adopting these
- * there would be a visual change to a pane this work is not about, and the point
- * of extracting them now is that the NEXT pane doesn't start a third copy.
- * `SwitchTrack` therefore matches the picker's measurements exactly rather than
- * improving on them.
+ * The picker takes `SwitchTrack` from here and deliberately keeps its own rows and
+ * cards: adopting these there would be a visual change, and the point of
+ * extracting them is that the NEXT pane doesn't start a third copy.
  *
  * They live in `ui/` because both are genuinely a bare `<button>`: the clickable
  * thing is the WHOLE ROW (or the whole card), and `Button` cannot be that without
@@ -30,11 +28,6 @@ import { cn } from "../../lib/cn.js";
  * switch here would be a nested interactive element: invalid markup, and two
  * overlapping hit targets for one decision. This is a plain span showing the
  * state its row toggles.
- *
- * The measurements are copied verbatim from `WorkflowProfilePicker`'s private
- * twin rather than rounded to the nearest Tailwind step, because the two sit on
- * adjacent pages of the same settings view and a switch that is one pixel
- * different on each is worse than either.
  */
 export function SwitchTrack({ checked, disabled }: { checked: boolean; disabled?: boolean }) {
   return (
