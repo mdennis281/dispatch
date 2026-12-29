@@ -78,7 +78,7 @@ test("waits through a slow start and a dropped connection", async () => {
   assert.equal(await askDispatch(d.options), "Hi");
   assert.equal(d.calls[0].url, "https://dispatch.example/api/integration/chats");
   assert.equal(JSON.parse(d.calls[0].init.body).modeId, "dontAsk");
-  assert.equal(JSON.parse(d.calls[0].init.body).title, `GH Release: notes for ${TAG}`);
+  assert.equal(JSON.parse(d.calls[0].init.body).title, `**GH Release**: notes for ${TAG}`);
   assert.equal(d.calls.filter((c) => c.init.method === "POST").length, 1);
 });
 

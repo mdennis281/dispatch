@@ -128,7 +128,7 @@ export async function askDispatch({
     method: "POST",
     body: JSON.stringify({
       projectId,
-      title: `GH Release: notes for ${tag}`,
+      title: `**GH Release**: notes for ${tag}`,
       text: prompt,
       // Refuses what is not already allowed instead of asking. Any mode that
       // asks would leave the job waiting on a card nobody is watching.
