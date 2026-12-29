@@ -127,10 +127,10 @@ export class SecretsService {
    */
   resolve(projectId: string | undefined, name: string): string | undefined {
     if (projectId) {
-      const own = this.values.get(slot({ name, scope: "project", projectId }));
+      const own = this.values.get(secretSlot({ name, scope: "project", projectId }));
       if (own !== undefined) return own;
     }
-    return this.values.get(slot({ name, scope: "global" }));
+    return this.values.get(secretSlot({ name, scope: "global" }));
   }
 
   /** A resolver bound to one project, in the shape `expandEnvVars` takes. */
@@ -166,13 +166,13 @@ export class SecretsService {
       const entry: Entry = {
         ...k,
         // The entry's identity is the AAD (see `seal`).
-        ...seal(await this.keys.get(), slot(k), value),
+        ...seal(await this.keys.get(), secretSlot(k), value),
         // Strictly after any previous save, so a card that raced a same-millisecond
         // write can still tell its own save happened.
         updatedAt: Math.max(Date.now(), (this.entries.find((e) => sameKey(e, k))?.updatedAt ?? 0) + 1),
       };
       await this.write([...this.entries.filter((e) => !sameKey(e, k)), entry]);
-      this.values.set(slot(k), value);
+      this.values.set(secretSlot(k), value);
       return { name: k.name, scope: k.scope, ...(k.projectId ? { projectId: k.projectId } : {}), updatedAt: entry.updatedAt };
     });
     return summary;
@@ -186,7 +186,7 @@ export class SecretsService {
       const next = this.entries.filter((e) => !sameKey(e, k));
       if (next.length === this.entries.length) return false;
       await this.write(next);
-      this.values.delete(slot(k));
+      this.values.delete(secretSlot(k));
       return true;
     });
     return removed;
@@ -214,13 +214,13 @@ export class SecretsService {
     const parsed = raw === undefined ? { version: 1 as const, entries: [] } : FileSchema.safeParse(raw).data;
     if (!parsed) throw new Error(`${this.file} is not a valid secrets file`);
     const first = !this.loaded;
-    const before = new Map(this.entries.map((e) => [slot(e), e.updatedAt]));
+    const before = new Map(this.entries.map((e) => [secretSlot(e), e.updatedAt]));
     const values = new Map<string, string>();
     if (parsed.entries.length) {
       const dataKey = await this.keys.get();
       for (const e of parsed.entries) {
         try {
-          values.set(slot(e), unseal(dataKey, slot(e), e));
+          values.set(secretSlot(e), unseal(dataKey, secretSlot(e), e));
         } catch {
           log.warn("a secret could not be decrypted and is ignored", { name: e.name, secretScope: e.scope });
         }
@@ -232,8 +232,8 @@ export class SecretsService {
     this.loaded = true;
     if (first) return;
     const changed: SecretKey[] = [];
-    const after = new Map(parsed.entries.map((e) => [slot(e), e]));
-    for (const e of parsed.entries) if (before.get(slot(e)) !== e.updatedAt) changed.push(keyOf(e));
+    const after = new Map(parsed.entries.map((e) => [secretSlot(e), e]));
+    for (const e of parsed.entries) if (before.get(secretSlot(e)) !== e.updatedAt) changed.push(keyOf(e));
     for (const s of before.keys()) if (!after.has(s)) changed.push(parseSlot(s));
     if (changed.length) void this.emit(changed);
   }
@@ -289,7 +289,8 @@ function normalize(key: SecretKey): SecretKey {
     : { name: key.name, scope: "global" };
 }
 
-function slot(k: SecretKey): string {
+/** One string per secret, for maps keyed by which secret it is. {@link parseSlot} reads it back. */
+export function secretSlot(k: SecretKey): string {
   return `${k.scope}|${k.scope === "project" ? (k.projectId ?? "") : ""}|${k.name}`;
 }
 
@@ -303,5 +304,5 @@ function keyOf(e: Entry): SecretKey {
 }
 
 function sameKey(a: SecretKey, b: SecretKey): boolean {
-  return slot(a) === slot(b);
+  return secretSlot(a) === secretSlot(b);
 }

@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import {
+  errorMessage,
   PLUGIN_API_VERSION,
   PLUGIN_COLLECTION_FILE,
   PLUGIN_MANIFEST_FILE,
@@ -36,6 +37,7 @@ import {
   pluginDependencyLine,
   pluginProvidesLine,
 } from "@dispatch/shared";
+import { pidAlive } from "./pid.js";
 import { CmError } from "./manifest.js";
 
 /* ------------------------------------------------------------- discovery */
@@ -62,10 +64,6 @@ export function pluginsRoot(configDir: string): string {
   return join(configDir, PLUGINS_DIR_NAME);
 }
 
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /**
  * Validate one plugin directory. `add` runs this on the candidate BEFORE
  * copying, so a broken manifest never reaches the root; the server runs it on
@@ -84,14 +82,14 @@ export async function readPluginDir(dir: string, expectedId?: string): Promise<D
   try {
     raw = await readFile(join(abs, PLUGIN_MANIFEST_FILE), "utf8");
   } catch (err) {
-    out.error = `cannot read ${PLUGIN_MANIFEST_FILE}: ${describe(err)}`;
+    out.error = `cannot read ${PLUGIN_MANIFEST_FILE}: ${errorMessage(err)}`;
     return out;
   }
   let doc: unknown;
   try {
     doc = parseYaml(raw);
   } catch (err) {
-    out.error = `${PLUGIN_MANIFEST_FILE} is not valid YAML: ${describe(err)}`;
+    out.error = `${PLUGIN_MANIFEST_FILE} is not valid YAML: ${errorMessage(err)}`;
     return out;
   }
   const parsed = PluginManifestSchema.safeParse(doc);
@@ -121,7 +119,7 @@ export async function readPluginDir(dir: string, expectedId?: string): Promise<D
       // A bad settings schema costs the plugin its form, not its activation —
       // a plugin that runs without settings is strictly more useful than one
       // refused over a stray comma in a file the host only renders.
-      out.error = `settings schema ${manifest.settings} could not be read: ${describe(err)}`;
+      out.error = `settings schema ${manifest.settings} could not be read: ${errorMessage(err)}`;
     }
   }
   return out;
@@ -311,7 +309,7 @@ export async function collectionIn(root: string): Promise<{ members: CollectionM
   try {
     manifest = parseYaml(await readFile(join(root, PLUGIN_COLLECTION_FILE), "utf8")) ?? {};
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") errors.push(`${PLUGIN_COLLECTION_FILE}: ${describe(err)}`);
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") errors.push(`${PLUGIN_COLLECTION_FILE}: ${errorMessage(err)}`);
   }
   const found: string[] = [];
   // Depth-bounded: a collection is a directory of plugin directories, not a
@@ -566,17 +564,6 @@ async function swapInto(root: string, id: string, staged: string, replacing: boo
 
 const SWAP_ENTRY = /^\.([a-z0-9][a-z0-9-]{0,39})\.(\d+)\.(tmp|old)$/;
 
-/** Whether `pid` is a running process — `kill(pid, 0)` signals nothing, it only checks. */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM: it exists, it just is not ours to signal.
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 /**
  * Clean up after an install that died mid-swap (see `swapInto`), in a process
  * that is no longer running: an `.old` whose plugin directory is missing is
@@ -595,7 +582,7 @@ export async function recoverInterruptedSwaps(root: string): Promise<void> {
   }
   const stale = names
     .map((n) => SWAP_ENTRY.exec(n))
-    .filter((m): m is RegExpExecArray => !!m && Number(m[2]) !== process.pid && !alive(Number(m[2])))
+    .filter((m): m is RegExpExecArray => !!m && Number(m[2]) !== process.pid && !pidAlive(Number(m[2])))
     // Restores before deletes, newest pid's aside first if there are several.
     .sort((a, b) => (a[3] === b[3] ? Number(b[2]) - Number(a[2]) : a[3] === "old" ? -1 : 1));
   for (const m of stale) {
@@ -798,7 +785,7 @@ export async function updatePluginEntry(
   try {
     current = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
   } catch (err) {
-    if (existsSync(file)) throw new CmError(`could not read ${file}: ${describe(err)}`);
+    if (existsSync(file)) throw new CmError(`could not read ${file}: ${errorMessage(err)}`);
   }
   const plugins = { ...((current.plugins as Record<string, PluginSettingsEntry> | undefined) ?? {}) };
   const next = fn(plugins[id]);

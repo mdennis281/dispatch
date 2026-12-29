@@ -17,26 +17,10 @@
  * every keystroke, and re-running git for each one would be both slow and
  * pointless — the tree doesn't change between two characters of typing.
  */
-import { execBinary } from "./exec-binary.js";
 import { join } from "node:path";
-import type { ExecFn, ExecResult } from "./worktree.js";
+import { captureExec, type ExecFn, type ExecResult } from "./capture-exec.js";
 
-/** Default runner: execa with an argument array, never rejecting. */
-const realExec: ExecFn = async (file, args, opts) => {
-  try {
-    const r = await execBinary(file, args, {
-      cwd: opts.cwd,
-      reject: false,
-      stripFinalNewline: false,
-      windowsHide: true,
-    });
-    // No code means it never answered (timed out, could not start), which is not a 0.
-    return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", exitCode: r.exitCode ?? (r.failed ? 1 : 0) };
-  } catch (err) {
-    const e = err as { stdout?: string; stderr?: string; message?: string };
-    return { stdout: e.stdout ?? "", stderr: e.stderr ?? e.message ?? "", exitCode: 1 };
-  }
-};
+const realExec = captureExec({ stripFinalNewline: false });
 
 /** How long a root's listing is reused before git runs again. */
 export const CACHE_TTL_MS = 10_000;

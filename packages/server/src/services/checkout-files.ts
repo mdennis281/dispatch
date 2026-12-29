@@ -15,6 +15,7 @@
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { isMissing } from "../store/fsq.js";
 
 export interface Checkout {
   /** This checkout's own git directory: `.git`, or `.git/worktrees/<name>`. */
@@ -22,11 +23,6 @@ export interface Checkout {
   /** The one every worktree of the repository shares. */
   commonDir: string;
 }
-
-const isMissing = (err: unknown): boolean => {
-  const code = (err as NodeJS.ErrnoException)?.code;
-  return code === "ENOENT" || code === "ENOTDIR";
-};
 
 /** The checkout whose ROOT is `dir`, or null for anything else, a folder inside one included. */
 export async function checkoutAt(dir: string): Promise<Checkout | null> {

@@ -6,14 +6,13 @@
 import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { applySettingsPatch, type PluginContext, type PluginLiveChat, type PluginLog, type PluginModule } from "@dispatch/shared";
+import { errorMessage, applySettingsPatch, type PluginContext, type PluginLiveChat, type PluginLog, type PluginModule } from "@dispatch/shared";
 import type { Store } from "../../store/index.js";
 import type { PluginCleanupQueue } from "../cleanup.js";
 import { buildPluginContext, newOwnedResources } from "../context.js";
 import type { PluginProcessHost } from "../processes.js";
 import type { PluginServiceOptions } from "../service.js";
 import { withBudget } from "./budget.js";
-import { describe } from "./errors.js";
 import type { PluginLinks } from "./links.js";
 import type { PluginRecord } from "./record.js";
 import type { PluginStopper } from "./stopping.js";
@@ -128,7 +127,7 @@ export class PluginActivator {
       rec.reconciling = this.reconcileOne(rec, mod);
     } catch (err) {
       rec.phase = "error";
-      rec.activationError = describe(err);
+      rec.activationError = errorMessage(err);
       // A half-activated provider serves nothing: an export it registered
       // before throwing may close over state that never finished.
       rec.exports = undefined;
@@ -201,7 +200,7 @@ export class PluginActivator {
   private async autostartProcesses(rec: PluginRecord, log: PluginLog): Promise<void> {
     if (!this.deps.processHost || !rec.contributions.processes.length) return;
     await this.deps.processHost.autostart(rec.id, (id, err) => {
-      log.error(`process "${id}" failed to start: ${describe(err)}`, err);
+      log.error(`process "${id}" failed to start: ${errorMessage(err)}`, err);
     });
   }
 

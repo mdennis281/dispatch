@@ -4,6 +4,7 @@ import { Markdown } from "../Markdown.js";
 import { CodeBlock } from "../CodeBlock.js";
 import { Chip } from "../../ui/Chip.js";
 import { safeJson } from "../../../lib/format.js";
+import { stringArg } from "../../../lib/toolPresentations.js";
 
 /** One memory as `recall` writes it back: `### name (type)[ — linked]\ndescription\n\nbody`. */
 export interface RecalledMemory {
@@ -87,22 +88,17 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function str(use: ToolUseRow, key: string): string | undefined {
-  const value = use.input[key];
-  return typeof value === "string" && value.trim() ? value : undefined;
-}
-
 /**
  * The request pane for a memory call. A `remember` is a markdown document with
  * three bits of metadata; dumped as JSON its body becomes one long line of
  * `\n` escapes, which is the one part a reader actually wants to read.
  */
 export function MemoryArguments({ use, tool }: { use: ToolUseRow; tool: string }) {
-  const name = str(use, "name");
-  const type = str(use, "type");
-  const query = str(use, "query");
-  const description = str(use, "description");
-  const body = str(use, "body");
+  const name = stringArg(use, "name");
+  const type = stringArg(use, "type");
+  const query = stringArg(use, "query");
+  const description = stringArg(use, "description");
+  const body = stringArg(use, "body");
   return (
     <div className="space-y-3">
       {(name || type || query) && (

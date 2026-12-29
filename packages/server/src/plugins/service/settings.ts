@@ -3,11 +3,11 @@
  * taking over what the other instance wrote there.
  */
 import { unwatchFile, watchFile } from "node:fs";
-import { checkPluginSettings, sameSettingsValue } from "@dispatch/shared";
+import { errorMessage, checkPluginSettings, sameSettingsValue } from "@dispatch/shared";
 import type { EventBus } from "../../bus.js";
 import { KeyedMutex } from "../../store/fsq.js";
 import type { Store } from "../../store/index.js";
-import { describe, PluginNotFound, PluginSettingsInvalid } from "./errors.js";
+import { PluginNotFound, PluginSettingsInvalid } from "./errors.js";
 import type { PluginRecord } from "./record.js";
 
 /** How often the shared config.json is polled for the other instance's writes — the secrets watcher's interval. */
@@ -103,7 +103,7 @@ export class PluginSettingsFile {
     if (this.stopSettingsWatch) return;
     const file = this.deps.store.settingsFilePath();
     const onChange = () => {
-      void this.reconcileSettings().catch((err: unknown) => this.deps.log(`[dispatch] plugin settings reload failed: ${describe(err)}`));
+      void this.reconcileSettings().catch((err: unknown) => this.deps.log(`[dispatch] plugin settings reload failed: ${errorMessage(err)}`));
     };
     watchFile(file, { interval: SETTINGS_WATCH_MS, persistent: false }, onChange);
     this.stopSettingsWatch = () => {

@@ -22,7 +22,7 @@
  *     on a feature branch is someone's workspace; don't drop commits on it),
  *   - and never fatally: a failure emits a notice and leaves the files dirty.
  */
-import { execBinary } from "./exec-binary.js";
+import { captureExec, type ExecFn } from "./capture-exec.js";
 import { isAbsolute, relative } from "node:path";
 import { resolveWorkflow, realProjects} from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
@@ -37,37 +37,13 @@ const log = logger("memory-committer");
 /* --------------------------------------------------------------- exec seam */
 
 /** Normalized result of running a subprocess. Never throws. */
-export interface ExecResult {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-}
-
-/** Injectable process runner (tests mock this; prod = execa). */
-export type ExecFn = (
-  file: string,
-  args: string[],
-  opts: { cwd: string },
-) => Promise<ExecResult>;
+export type { ExecFn, ExecResult } from "./capture-exec.js";
 
 /**
  * The production ExecFn. Exported so trunk-sync and memory-history take this
  * one instead of each carrying a byte-identical copy that could drift.
  */
-export const realExec: ExecFn = async (file, args, opts) => {
-  try {
-    const r = await execBinary(file, args, {
-      cwd: opts.cwd,
-      reject: false,
-      stripFinalNewline: true,
-      windowsHide: true,
-    });
-    // No code means it never answered (timed out, could not start), which is not a 0.
-    return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", exitCode: r.exitCode ?? (r.failed ? 1 : 0) };
-  } catch (err) {
-    return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
-  }
-};
+export const realExec: ExecFn = captureExec({ stripFinalNewline: true });
 
 /* ------------------------------------------------------------------ options */
 

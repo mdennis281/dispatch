@@ -70,8 +70,8 @@ import {
   type FsFilter,
 } from "@dispatch/shared";
 import { scorePath } from "./file-index.js";
-import type { ExecFn } from "./worktree.js";
-import { execBinary } from "./exec-binary.js";
+import { captureExec, type ExecFn } from "./capture-exec.js";
+import { mapLimit } from "./map-limit.js";
 import { FsPathError, unreadableFolder } from "./fs-errors.js";
 
 /* ------------------------------------------------------------------- limits */
@@ -378,41 +378,7 @@ export function uniqueName(name: string, taken: ReadonlySet<string>): string {
 
 /* ------------------------------------------------------------------- helpers */
 
-/** Run `work` over `items` with at most `limit` in flight. */
-async function mapLimit<T, R>(
-  items: T[],
-  limit: number,
-  work: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    for (;;) {
-      const i = next++;
-      if (i >= items.length) return;
-      out[i] = await work(items[i] as T);
-    }
-  });
-  await Promise.all(runners);
-  return out;
-}
-
-/** Default runner: execa with an argument array, never rejecting. */
-const realExec: ExecFn = async (file, args, opts) => {
-  try {
-    const r = await execBinary(file, args, {
-      cwd: opts.cwd,
-      reject: false,
-      stripFinalNewline: true,
-      windowsHide: true,
-      timeout: 10_000,
-    });
-    return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", exitCode: r.exitCode ?? (r.failed ? 1 : 0) };
-  } catch (err) {
-    const e = err as { stdout?: string; stderr?: string; message?: string };
-    return { stdout: e.stdout ?? "", stderr: e.stderr ?? e.message ?? "", exitCode: 1 };
-  }
-};
+const realExec = captureExec({ stripFinalNewline: true, timeout: 10_000 });
 
 /** Move a path to the OS trash. Swapped for a spy in tests. */
 export type TrashFn = (paths: string[]) => Promise<void>;

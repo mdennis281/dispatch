@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { RunnerRow, RunnerLogLine } from "@dispatch/shared";
+import { isRunnerActive, type RunnerRow, type RunnerLogLine } from "@dispatch/shared";
 
 export type { RunnerLogLine } from "@dispatch/shared";
 
@@ -64,7 +64,5 @@ export function belongsToChat(
   projectId: string | undefined,
 ): boolean {
   if (r.chatId) return r.chatId === chatId;
-  const active =
-    r.status === "starting" || r.status === "running" || r.status === "stopping";
-  return active && !!projectId && r.projectId === projectId;
+  return isRunnerActive(r) && !!projectId && r.projectId === projectId;
 }

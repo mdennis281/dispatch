@@ -47,6 +47,7 @@ import {
   normalizeText,
   significantTokens,
   stem,
+  toAuthoredName,
   tokenize,
 } from "@dispatch/shared";
 import { KeyedMutex } from "../store/fsq.js";
@@ -169,12 +170,7 @@ export interface MemoryInput {
 
 /** Kebab-case slug — the memory's stable identity/filename within its project. */
 export function slugifyMemoryName(name: string): string {
-  return String(name)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64)
-    .replace(/-+$/g, "");
+  return toAuthoredName(String(name)) ?? "";
 }
 
 /** Collapse a (possibly multi-line) description to a single trimmed line. */

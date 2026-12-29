@@ -29,6 +29,7 @@ import {
 } from "@dispatch/shared";
 import { Chip } from "../ui/Chip.js";
 import { SegmentedControl } from "../ui/SegmentedControl.js";
+import { SwitchTrack } from "../ui/ToggleRow.js";
 import { cn } from "../../lib/cn.js";
 
 interface ProfileOption {
@@ -81,32 +82,6 @@ const MERGE_METHODS: { value: WorkflowMergeMethod; label: string }[] = [
   { value: "merge", label: "Merge" },
   { value: "rebase", label: "Rebase" },
 ];
-
-/**
- * The switch's LOOK, with none of its behaviour — deliberately not `ui/Switch`.
- * Every one of these sits inside a row that is itself the clickable control, so
- * the real switch would be a nested interactive element: invalid markup, and two
- * overlapping hit targets for one decision. This is a plain span that shows the
- * state its row toggles.
- */
-function Switch({ checked, disabled }: { checked: boolean; disabled?: boolean }) {
-  return (
-    <span
-      className={cn(
-        "relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full border transition-colors",
-        checked ? "border-accent-line bg-accent-dim/80" : "border-line bg-inset",
-        disabled && "opacity-60",
-      )}
-    >
-      <span
-        className={cn(
-          "absolute size-3 rounded-full bg-primary shadow transition-transform",
-          checked ? "translate-x-[14px]" : "translate-x-[3px]",
-        )}
-      />
-    </span>
-  );
-}
 
 export function WorkflowProfilePicker({
   value,
@@ -209,7 +184,7 @@ export function WorkflowProfilePicker({
             aria-checked={autoMerge}
             className="flex w-full items-start gap-2 text-left disabled:opacity-60"
           >
-            <Switch checked={autoMerge} disabled={disabled} />
+            <SwitchTrack checked={autoMerge} disabled={disabled} />
             <span className="min-w-0">
               <span className="flex items-center gap-1.5 [&_svg]:size-3.5">
                 <GitMerge className={autoMerge ? "text-accent" : "text-muted"} />

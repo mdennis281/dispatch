@@ -115,6 +115,7 @@ export {
   type MintOptions,
 } from "./integration-tokens.js";
 export { withFileLock, type FileLockOptions } from "./file-lock.js";
+export { pidAlive } from "./pid.js";
 export {
   serverLogFiles,
   listLogFiles,

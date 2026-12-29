@@ -63,7 +63,7 @@ function emptyLocation(): RunLocation {
 /* ------------------------------------------------------------------- paths */
 
 /** Forward-slash, drop a trailing separator, case-fold (Windows is the host). */
-function canon(p: string): string {
+export function canonPath(p: string): string {
   return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
@@ -75,8 +75,8 @@ export function rootLabel(root: string): string {
 
 /** Is `child` at or below `root`? Segment-aware, so `/a/bc` is not under `/a/b`. */
 function isUnder(child: string, root: string): boolean {
-  const c = canon(child);
-  const r = canon(root);
+  const c = canonPath(child);
+  const r = canonPath(root);
   return c === r || c.startsWith(`${r}/`);
 }
 
@@ -134,7 +134,7 @@ export function collectWorkRoots(
 ): string[] {
   const seen = new Map<string, string>();
   const add = (p: string): void => {
-    const key = canon(p);
+    const key = canonPath(p);
     if (key && !seen.has(key)) seen.set(key, p);
   };
   for (const p of known) if (p) add(p);
@@ -146,7 +146,7 @@ export function collectWorkRoots(
   }
   const named = [...seen.values()];
   for (const p of siblingRoots(named, messages)) add(p);
-  return [...seen.values()].sort((a, b) => canon(b).length - canon(a).length);
+  return [...seen.values()].sort((a, b) => canonPath(b).length - canonPath(a).length);
 }
 
 /**
@@ -174,9 +174,9 @@ function siblingRoots(known: string[], messages: ChatMessage[]): string[] {
   for (const r of known) {
     const parent = parentDir(r);
     if (!parent) continue;
-    const key = canon(parent);
+    const key = canonPath(parent);
     spelling.set(key, parent);
-    (kids.get(key) ?? kids.set(key, new Set()).get(key)!).add(canon(r));
+    (kids.get(key) ?? kids.set(key, new Set()).get(key)!).add(canonPath(r));
   }
   const containers = [...kids.entries()]
     .filter(([, set]) => set.size >= 2)
@@ -189,14 +189,14 @@ function siblingRoots(known: string[], messages: ChatMessage[]): string[] {
     const p = namedPath(row) ?? bashCd(row);
     if (!p) continue;
     for (const container of containers) {
-      if (!isUnder(p, container) || canon(p) === canon(container)) continue;
+      if (!isUnder(p, container) || canonPath(p) === canonPath(container)) continue;
       // The direct child of the container, in the PATH's own spelling — sliced
       // by segment count rather than by index, so a mixed-separator or
       // differently-cased container can't shift the cut.
       const segs = p.split(/[\\/]/);
       const depth = container.replace(/[\\/]+$/, "").split(/[\\/]/).length;
       const root = segs.slice(0, depth + 1).join(p.includes("\\") ? "\\" : "/");
-      if (!found.has(canon(root))) found.set(canon(root), root);
+      if (!found.has(canonPath(root))) found.set(canonPath(root), root);
       break;
     }
   }
@@ -263,7 +263,7 @@ export function deriveRunLocations(
       const root = rootOf(path, roots);
       if (!root) continue; // outside every named root — not attributable
 
-      if (!loc.roots.some((r) => canon(r) === canon(root))) loc.roots.push(root);
+      if (!loc.roots.some((r) => canonPath(r) === canonPath(root))) loc.roots.push(root);
       loc.current = root;
       // Home is claimed by the first root seen — unless the spawner was already
       // off its own home, in which case this run inherits the spawner's.
@@ -272,7 +272,7 @@ export function deriveRunLocations(
       if (WRITE_TOOLS.has(row.name) && named) {
         if (!loc.files.includes(named)) loc.files.push(named);
         if (loc.home && !isUnder(named, loc.home)) {
-          if (!loc.strayRoots.some((r) => canon(r) === canon(root))) {
+          if (!loc.strayRoots.some((r) => canonPath(r) === canonPath(root))) {
             loc.strayRoots.push(root);
           }
           if (!loc.strayFiles.includes(named)) loc.strayFiles.push(named);

@@ -41,6 +41,7 @@
  * every shell running on it.
  */
 import {
+  errorMessage,
   LOCAL_TERMINAL_BACKEND,
   TERMINAL_BACKEND_FALLBACKS,
   TERMINAL_BACKEND_ID_PATTERN,
@@ -205,10 +206,6 @@ const LOCAL_LABEL = "this machine (the Dispatch host)";
 const refuseNote = (label: string) =>
   `When ${label} cannot start a shell, the command FAILS — it is never run on the Dispatch host ` +
   `instead. Retry it, or tell the user ${label} is unavailable; do not re-run it through Bash.`;
-
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 export class TerminalBackendRegistry implements TerminalBackendSource {
   private readonly entries = new Map<string, Entry>();
@@ -894,7 +891,7 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
       this.opts.cleanups?.succeeded(key);
     } catch (err) {
       this.opts.log?.(`terminal backend "${backend.id}": onChatDeleted failed for chat ${e.chatId} — will retry`, err);
-      this.opts.cleanups?.failed(key, describe(err), e.projectId);
+      this.opts.cleanups?.failed(key, errorMessage(err), e.projectId);
       // A hook that was merely SLOW still counts: when it lands, the retry it
       // caused is withdrawn rather than repeating a destroy that already ran.
       call.then(
@@ -918,7 +915,7 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
       await this.bounded(Promise.resolve().then(() => fn.call(entry.backend, e)), "onChatDeleted");
       return { ok: true };
     } catch (err) {
-      return { ok: false, error: describe(err) };
+      return { ok: false, error: errorMessage(err) };
     }
   }
 

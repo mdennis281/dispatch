@@ -11,13 +11,12 @@
  */
 import { useEffect, useMemo } from "react";
 import { Terminal, ExternalLink } from "lucide-react";
-import type { RunnerRow } from "@dispatch/shared";
+import { isRunnerActive } from "@dispatch/shared";
 import { useRunners } from "../../stores/runners.js";
 import { useConnection } from "../../stores/index.js";
 import { StatusDot } from "../ui/StatusDot.js";
 import { RunnerTranscript } from "./RunnerTranscript.js";
 
-const ACTIVE = new Set<RunnerRow["status"]>(["starting", "running", "stopping"]);
 
 /** Open the read-only log terminal for a runner in a detached popup window. */
 export function openRunnerLogWindow(runnerId: string, label?: string): void {
@@ -44,7 +43,7 @@ export function RunnerLogWindow() {
   }, [runner]);
 
   const status = runner?.status;
-  const active = status ? ACTIVE.has(status) : false;
+  const active = status ? isRunnerActive({ status }) : false;
 
   return (
     <div className="flex h-screen flex-col bg-inset text-primary">

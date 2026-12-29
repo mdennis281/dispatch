@@ -21,7 +21,7 @@
  * so branch names / paths can never be shell-injected. Domain changes publish
  * `worktree-update` / `chat-update` / `notice` events on the EventBus.
  */
-import { execBinary } from "./exec-binary.js";
+import { captureExec, type ExecFn } from "./capture-exec.js";
 import { parseWorktreePorcelain, WorktreeLists } from "./worktree-list.js";
 import { FileTooLargeError, fileFault, GitCommandError, GitInputError, WorktreeConflictError } from "./git-errors.js";
 import { restoreLinks, severLinks, type SeveredLink } from "./tree-links.js";
@@ -57,58 +57,10 @@ import { logger } from "../log.js";
 
 /* --------------------------------------------------------------- exec seam */
 
-/** Normalized result of running a subprocess. Never throws. */
-export interface ExecResult {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-}
+export type { ExecFn, ExecResult } from "./capture-exec.js";
 
-/**
- * Injectable process runner (tests mock this; prod = execa).
- *
- * `timeout` exists for the one caller that needs a ceiling rather than an
- * answer: WorktreeReaper's cleanliness probe, where a `git status` inside a
- * worktree of this repo costs ~35s and a wedged one must not hold a sweep open
- * forever. A timeout surfaces as a NON-ZERO exit, never as a clean result.
- */
-export type ExecFn = (
-  file: string,
-  args: string[],
-  opts: { cwd: string; timeout?: number },
-) => Promise<ExecResult>;
-
-/** Default runner: execa with an argument array, never rejecting. */
-export const realExec: ExecFn = async (file, args, opts) => {
-  try {
-    const r = await execBinary(file, args, {
-      cwd: opts.cwd,
-      ...(opts.timeout ? { timeout: opts.timeout } : {}),
-      reject: false,
-      stripFinalNewline: false,
-      windowsHide: true,
-    });
-    return {
-      stdout: String(r.stdout ?? ""),
-      stderr: String(r.stderr ?? ""),
-      exitCode:
-        typeof r.exitCode === "number" ? r.exitCode : r.failed ? 1 : 0,
-    };
-  } catch (err) {
-    const e = err as {
-      stdout?: unknown;
-      stderr?: unknown;
-      shortMessage?: unknown;
-      message?: unknown;
-      exitCode?: unknown;
-    };
-    return {
-      stdout: String(e.stdout ?? ""),
-      stderr: String(e.stderr ?? e.shortMessage ?? e.message ?? ""),
-      exitCode: typeof e.exitCode === "number" ? e.exitCode : 1,
-    };
-  }
-};
+/** Default runner. Output is parsed line by line, so it comes back untouched. */
+export const realExec: ExecFn = captureExec({ stripFinalNewline: false });
 
 /* ------------------------------------------------------------- diff shapes */
 

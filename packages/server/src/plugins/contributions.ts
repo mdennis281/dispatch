@@ -28,6 +28,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
 import { assertValidServerName } from "@dispatch/cli/core";
 import {
+  errorMessage,
   PluginMcpServersFileSchema,
   PluginProcessesFileSchema,
   expandEnvList,
@@ -87,10 +88,6 @@ export const EMPTY_CONTRIBUTIONS: PluginContributions = Object.freeze({
   warnings: [],
 }) as PluginContributions;
 
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** Parse one YAML contribution file, or `null` (with a warning) when it is missing or malformed. */
 function readYamlFile(dir: string, rel: string, what: string, warnings: string[]): unknown {
   const path = resolve(dir, rel);
@@ -101,7 +98,7 @@ function readYamlFile(dir: string, rel: string, what: string, warnings: string[]
   try {
     return parseYaml(readFileSync(path, "utf8")) ?? {};
   } catch (err) {
-    warnings.push(`${what}: ${rel} is not valid YAML: ${describe(err)}`);
+    warnings.push(`${what}: ${rel} is not valid YAML: ${errorMessage(err)}`);
     return null;
   }
 }
@@ -193,7 +190,7 @@ function readMcpServersFile(
       // reserved `dispatch-` prefix is refused here with the same sentence.
       assertValidServerName(server.name);
     } catch (err) {
-      warnings.push(`contributes.mcpServers: ${describe(err)}`);
+      warnings.push(`contributes.mcpServers: ${errorMessage(err)}`);
       continue;
     }
     if (seen.has(server.name)) {

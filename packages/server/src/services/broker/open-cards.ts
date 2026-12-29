@@ -51,12 +51,50 @@ export interface CardHost {
   now: () => number;
 }
 
+/** What a card on the list says, whoever raised it. */
+export interface OpenCard {
+  request: PermissionRequest;
+  attentionId: string;
+  kind: "question" | "permission";
+  /** The Attention Queue's line. */
+  summary: string;
+  /** The chat's status line while it waits. */
+  label: string;
+}
+
+/**
+ * Put a card in front of the human: the chat's status, the card, the queue entry,
+ * in that order. Register the pending entry, its timer and its cancellation
+ * FIRST — a caller that disappears during delivery must find something to resolve.
+ */
+export function publishCard(
+  host: Pick<CardHost, "bus" | "setStatus" | "now">,
+  session: LiveSession,
+  { request, attentionId, kind, summary, label }: OpenCard,
+): void {
+  host.setStatus(session, "awaiting-input", { state: "awaiting", label, toolName: request.toolName });
+  host.bus.publish({ type: "permission-request", chatId: session.chatId, request });
+  host.bus.publish({
+    type: "attention-add",
+    item: {
+      id: attentionId,
+      chatId: session.chatId,
+      kind,
+      summary,
+      projectId: session.projectId || undefined,
+      permissionRequestId: request.id,
+      createdAt: host.now(),
+    },
+  });
+}
+
 export interface OpenCardsDeps extends CardHost {
   media: Pick<TranscriptMedia, "resolveHarnessImages">;
   posture: Pick<PostureLookup, "rememberAutoAllow">;
 }
 
 export class OpenCards {
+  private readonly host: Pick<CardHost, "bus" | "setStatus" | "now">;
   private readonly bus: OpenCardsDeps["bus"];
   private readonly sessions: OpenCardsDeps["sessions"];
   private readonly acquireSlot: OpenCardsDeps["acquireSlot"];
@@ -68,6 +106,7 @@ export class OpenCards {
   private readonly posture: OpenCardsDeps["posture"];
 
   constructor(deps: OpenCardsDeps) {
+    this.host = deps;
     this.bus = deps.bus;
     this.sessions = deps.sessions;
     this.acquireSlot = deps.acquireSlot;
@@ -97,46 +136,48 @@ export class OpenCards {
     // pairing the span with the registration is the only shape in which a
     // future one can't quietly go untimed.
     session.activity.blocked(runId, requestId, "waiting_human", toolName, this.now());
-    const request: PermissionRequest = {
-      id: requestId,
-      chatId: session.chatId,
-      toolName,
-      input,
-      displayName: opts.displayName,
-      title: opts.title,
-      description: opts.description,
-      createdAt: this.now(),
-    };
-    const attentionId = `att-perm-${requestId}`;
-    const isQuestion = toolName === "AskUserQuestion";
-    const summary = isQuestion ? questionSummary(input) : (opts.title ?? `Permission: ${toolName}`);
+    const card = this.toolCard(session, requestId, toolName, input, opts);
 
     session.pendingPermissions.set(requestId, {
       harnessSession: session.harnessSession,
       questions,
       toolName,
       input,
-      request,
-      attentionId,
+      request: card.request,
+      attentionId: card.attentionId,
     });
-    this.setStatus(session, "awaiting-input", {
-      state: "awaiting",
-      label: isQuestion ? summary : (opts.title ?? `Allow ${toolName}?`),
-      toolName,
-    });
-    this.bus.publish({ type: "permission-request", chatId: session.chatId, request });
-    this.bus.publish({
-      type: "attention-add",
-      item: {
-        id: attentionId,
+    publishCard(this.host, session, card);
+  }
+
+  /** The card a tool call gets, whether the harness holds it or the broker does. */
+  private toolCard(
+    session: LiveSession,
+    requestId: string,
+    toolName: string,
+    input: Record<string, unknown>,
+    opts: { title?: string; displayName?: string; description?: string },
+  ): OpenCard {
+    // AskUserQuestion rides the permission channel but is a *question*, not a
+    // scary permission gate — categorize it so the triage list shows the
+    // question tone/label and the dedicated `question` branch is reachable.
+    const isQuestion = toolName === "AskUserQuestion";
+    const summary = isQuestion ? questionSummary(input) : (opts.title ?? `Permission: ${toolName}`);
+    return {
+      request: {
+        id: requestId,
         chatId: session.chatId,
-        kind: isQuestion ? "question" : "permission",
-        summary,
-        projectId: session.projectId || undefined,
-        permissionRequestId: requestId,
+        toolName,
+        input,
+        displayName: opts.displayName,
+        title: opts.title,
+        description: opts.description,
         createdAt: this.now(),
       },
-    });
+      attentionId: `att-perm-${requestId}`,
+      kind: isQuestion ? "question" : "permission",
+      summary,
+      label: isQuestion ? summary : (opts.title ?? `Allow ${toolName}?`),
+    };
   }
 
   handlePermission(
@@ -164,25 +205,7 @@ export class OpenCards {
       return Promise.resolve({ behavior: "allow", updatedInput: input });
     }
     const requestId = this.genId();
-    const request: PermissionRequest = {
-      id: requestId,
-      chatId: session.chatId,
-      toolName,
-      input,
-      displayName: opts?.displayName,
-      title: opts?.title,
-      description: opts?.description,
-      createdAt: this.now(),
-    };
-    const attentionId = `att-perm-${requestId}`;
-
-    // AskUserQuestion rides the same `canUseTool` channel but is a *question*,
-    // not a scary permission gate — categorize it so the triage list shows the
-    // question tone/label and the dedicated `question` branch is reachable.
-    const isQuestion = toolName === "AskUserQuestion";
-    const summary = isQuestion
-      ? questionSummary(input)
-      : (opts?.title ?? `Permission: ${toolName}`);
+    const card = this.toolCard(session, requestId, toolName, input, opts);
 
     // Attributed to the main loop: `canUseTool` is handed a tool name and its
     // input and nothing else, so this path has no parent run id to offer. A
@@ -195,8 +218,8 @@ export class OpenCards {
         resolve,
         toolName,
         input,
-        request,
-        attentionId,
+        request: card.request,
+        attentionId: card.attentionId,
         timeoutMs: opts.timeoutMs,
         call: opts.call,
       };
@@ -219,24 +242,7 @@ export class OpenCards {
       // Register cancellation and the resolver BEFORE publishing the card. A
       // caller that disappears during delivery now resolves and removes it,
       // instead of leaving a clickable question nobody is listening to.
-      this.setStatus(session, "awaiting-input", {
-        state: "awaiting",
-        label: isQuestion ? summary : (opts?.title ?? `Allow ${toolName}?`),
-        toolName,
-      });
-      this.bus.publish({ type: "permission-request", chatId: session.chatId, request });
-      this.bus.publish({
-        type: "attention-add",
-        item: {
-          id: attentionId,
-          chatId: session.chatId,
-          kind: isQuestion ? "question" : "permission",
-          summary,
-          projectId: session.projectId || undefined,
-          permissionRequestId: requestId,
-          createdAt: this.now(),
-        },
-      });
+      publishCard(this.host, session, card);
     });
   }
 

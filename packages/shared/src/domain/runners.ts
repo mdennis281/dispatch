@@ -13,6 +13,17 @@ export const RunnerStatusSchema = z.enum([
 ]);
 export type RunnerStatus = z.infer<typeof RunnerStatusSchema>;
 
+const ACTIVE_RUNNER_STATUSES: ReadonlySet<RunnerStatus> = new Set(["starting", "running", "stopping"]);
+
+/**
+ * Is there still a process behind this runner? `stopping` counts: it holds its
+ * port until it is gone. Nine files each spelled this set out, so a new status
+ * would have been live in some panels and finished in others.
+ */
+export function isRunnerActive(r: { status: RunnerStatus }): boolean {
+  return ACTIVE_RUNNER_STATUSES.has(r.status);
+}
+
 /** A live subApp process (or docker-compose stack) under RunnerService. */
 export const RunnerInstanceSchema = z.object({
   id: z.string(),

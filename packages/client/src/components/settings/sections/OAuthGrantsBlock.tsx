@@ -14,25 +14,19 @@ import { ScopeChips } from "../../ui/ScopeChips.js";
 import { InlineError } from "../../sidebar/Modal.js";
 import { Select } from "../../ui/Select.js";
 import { TRUST_CONFIRM, TRUST_OPTIONS } from "../../../lib/trustLevels.js";
-import { sessionFetch, useAuth } from "../../../stores/auth.js";
+import { useAuth } from "../../../stores/auth.js";
 import { relTime } from "../../../lib/format.js";
-import { failureOf } from "../../../lib/apiError.js";
+import { sessionJson } from "../../../lib/sessionJson.js";
 import { cn } from "../../../lib/cn.js";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await sessionFetch(path, init);
-  if (!response.ok) throw await failureOf(response, { method: init?.method, fallback: "Request failed" });
-  return (await response.json().catch(() => ({}))) as T;
-}
-
-const listGrants = () => request<{ grants: OAuthGrantSummary[] }>("/api/auth/oauth/grants");
+const listGrants = () => sessionJson<{ grants: OAuthGrantSummary[] }>("/api/auth/oauth/grants");
 const setGrantTrust = (id: string, trust: IntegrationTrust) =>
-  request<{ ok: true }>(`/api/auth/oauth/grants/${encodeURIComponent(id)}`, {
+  sessionJson<{ ok: true }>(`/api/auth/oauth/grants/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ trust }),
   });
-const revokeGrant = (id: string) => request<{ ok: true }>(`/api/auth/oauth/grants/${encodeURIComponent(id)}`, { method: "DELETE" });
+const revokeGrant = (id: string) => sessionJson<{ ok: true }>(`/api/auth/oauth/grants/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 function grantState(g: OAuthGrantSummary, now: number): "active" | "expired" | "revoked" {
   if (g.revokedAt !== undefined) return "revoked";

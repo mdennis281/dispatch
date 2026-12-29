@@ -34,6 +34,7 @@ import {
   type SubApp,
   type WsServerEvent,
 } from "@dispatch/shared";
+import { pidAlive } from "@dispatch/cli/core";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
 import { envNames } from "../config.js";
@@ -289,16 +290,6 @@ const defaultGetPort: GetPortFn = (preferred) => {
 const defaultKillTree: KillTreeFn = (pid) =>
   new Promise((res) => treeKill(pid, "SIGTERM", () => res()));
 
-function defaultIsPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    // EPERM = process exists but we can't signal it → still alive.
-    return (e as { code?: string }).code === "EPERM";
-  }
-}
-
 /**
  * Substitute `{port}` / `{portN}` placeholders (1-indexed; `{port}` == `{port1}`)
  * with the allocated ports. An out-of-range placeholder is left as-is. Used for
@@ -397,7 +388,7 @@ export class RunnerService {
     this.runOnce = deps.runOnce ?? defaultRunOnce;
     this.getPort = deps.getPort ?? defaultGetPort;
     this.killTree = deps.killTree ?? defaultKillTree;
-    this.isPidAlive = deps.isPidAlive ?? defaultIsPidAlive;
+    this.isPidAlive = deps.isPidAlive ?? pidAlive;
     this.now = deps.now ?? (() => Date.now());
     this.genId = deps.genId ?? (() => nanoid());
     this.maxLogLines = deps.maxLogLines ?? 2000;

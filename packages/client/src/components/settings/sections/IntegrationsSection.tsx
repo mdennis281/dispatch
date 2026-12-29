@@ -5,7 +5,7 @@
  *
  * Nothing here lives in the app-settings draft — a token is minted and revoked
  * the moment you click, like a session — so the section takes no pane props
- * and ignores the save bar. Every request goes through `sessionFetch`: the
+ * and ignores the save bar. Every request goes through `sessionJson`: the
  * token routes sit behind the auth gate and a bare fetch would 401.
  *
  * THE VALUE IS SHOWN ONCE. The create response is the only copy that will ever
@@ -32,24 +32,18 @@ import { ScopeChips } from "../../ui/ScopeChips.js";
 import { Select } from "../../ui/Select.js";
 import { Field, InlineError, TextInput } from "../../sidebar/Modal.js";
 import { Switch } from "../../ui/Switch.js";
-import { sessionFetch, useAuth } from "../../../stores/auth.js";
+import { useAuth } from "../../../stores/auth.js";
 import { useRealProjects } from "../../../stores/projects.js";
 import { relTime } from "../../../lib/format.js";
-import { failureOf } from "../../../lib/apiError.js";
+import { sessionJson } from "../../../lib/sessionJson.js";
 import { cn } from "../../../lib/cn.js";
 import { SCOPE_HINT } from "../../../lib/scopeHints.js";
 import { TRUST_CONFIRM, TRUST_DETAIL, TRUST_OPTIONS } from "../../../lib/trustLevels.js";
 
 /* ------------------------------------------------------------------ api */
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await sessionFetch(path, init);
-  if (!response.ok) throw await failureOf(response, { method: init?.method, fallback: "Request failed" });
-  return (await response.json().catch(() => ({}))) as T;
-}
-
-const listTokens = () => request<{ tokens: IntegrationTokenSummary[] }>("/api/auth/tokens");
-const revokeToken = (id: string) => request<{ ok: true }>(`/api/auth/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+const listTokens = () => sessionJson<{ tokens: IntegrationTokenSummary[] }>("/api/auth/tokens");
+const revokeToken = (id: string) => sessionJson<{ ok: true }>(`/api/auth/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
 const createToken = (body: {
   name: string;
   scopes: string[];
@@ -57,13 +51,13 @@ const createToken = (body: {
   expiresAt?: number;
   trust?: IntegrationTrust;
 }) =>
-  request<IntegrationTokenCreated>("/api/auth/tokens", {
+  sessionJson<IntegrationTokenCreated>("/api/auth/tokens", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
 const updateToken = (id: string, patch: IntegrationTokenUpdateRequest) =>
-  request<{ token: IntegrationTokenSummary }>(`/api/auth/tokens/${encodeURIComponent(id)}`, {
+  sessionJson<{ token: IntegrationTokenSummary }>(`/api/auth/tokens/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(patch),

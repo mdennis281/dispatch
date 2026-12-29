@@ -30,6 +30,8 @@
  */
 import { execBinary } from "./exec-binary.js";
 import treeKill from "tree-kill";
+import { pidAlive } from "@dispatch/cli/core";
+import { isRunnerActive } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { PORT_SCAN_RANGE } from "./runner.js";
 import { readFault } from "../store/read-fault.js";
@@ -146,7 +148,6 @@ export interface ProcessDeps {
   portWindow?: number;
 }
 
-const ACTIVE_STATUSES = new Set(["starting", "running", "stopping"]);
 
 /** A live chat shell, resolved to the chat that owns it. */
 interface ShellRoot {
@@ -497,23 +498,6 @@ export async function posixProcTable(): Promise<ProcRow[]> {
   return parsePsTable(res.stdout ?? "", true, Date.now());
 }
 
-/**
- * Signal 0: no signal is sent, it just asks whether the pid is addressable.
- *
- * `EPERM` means the process EXISTS but this user may not signal it — reporting
- * that as dead would turn a kill that genuinely failed into a reported success,
- * which is the one answer this probe must never give. Only `ESRCH` ("no such
- * process") and anything else unrecognized count as gone.
- */
-export const defaultAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException)?.code === "EPERM";
-  }
-};
-
 const defaultKillTree: KillTreeFn = (pid) =>
   new Promise((res, rej) =>
     treeKill(pid, "SIGTERM", (err) => (err ? rej(err) : res())),
@@ -541,7 +525,7 @@ export class ProcessService {
     this.procTable = deps.procTable ?? defaultProcTable;
     this.listingTable = deps.listingTable ?? this.procTable;
     this.terminals = deps.terminals;
-    this.alive = deps.alive ?? defaultAlive;
+    this.alive = deps.alive ?? pidAlive;
   }
 
   /**
@@ -560,7 +544,7 @@ export class ProcessService {
     // An ADOPTED record describes a process the other instance spawned; its
     // port is still a port this instance must account for.
     const runners = (await this.store.listRunners().catch(readFault("runner list", { projectId }, [])))
-      .filter((r) => (r.projectId === projectId || !!r.owner) && ACTIVE_STATUSES.has(r.status));
+      .filter((r) => (r.projectId === projectId || !!r.owner) && isRunnerActive(r));
     const shells = await this.shellsForProject(projectId);
 
     // Candidate ports: declared bases + hop window, plus runner-allocated ports.

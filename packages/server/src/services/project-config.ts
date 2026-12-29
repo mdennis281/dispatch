@@ -71,7 +71,9 @@ import {
   type McpServerConfig,
   type IssueConfig,
   type ProjectConfigDefaults,
+  errorMessage,
   migrateToolList,
+  toAuthoredName,
   isReservedServerName,
   MANAGER_SERVER_PREFIX,
   realProjects,
@@ -202,12 +204,7 @@ export function mergeById<T extends { id: string }>(
 
 /** Kebab-case slug — a stable id from a free-text name / filename. */
 export function slugifyConfigName(name: string): string {
-  return String(name)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64)
-    .replace(/-+$/g, "");
+  return toAuthoredName(String(name)) ?? "";
 }
 
 /** What a project with no config loads as. */
@@ -656,7 +653,7 @@ export class ProjectConfigService {
     try {
       manifestRaw = await readFile(manifestPath, "utf8");
     } catch (err) {
-      errors.push({ scope: "io", file: MANIFEST_FILE, message: msg(err) });
+      errors.push({ scope: "io", file: MANIFEST_FILE, message: errorMessage(err) });
       return ProjectConfigResultSchema.parse({ sourceDir, config: null, errors });
     }
 
@@ -664,7 +661,7 @@ export class ProjectConfigService {
     try {
       manifestData = parseYaml(manifestRaw);
     } catch (err) {
-      errors.push({ scope: "manifest", file: MANIFEST_FILE, message: `YAML parse error: ${msg(err)}` });
+      errors.push({ scope: "manifest", file: MANIFEST_FILE, message: `YAML parse error: ${errorMessage(err)}` });
       return ProjectConfigResultSchema.parse({ sourceDir, config: null, errors });
     }
 
@@ -726,7 +723,7 @@ export class ProjectConfigService {
           text: text.replace(/\r\n/g, "\n").trimEnd(),
         });
       } catch (err) {
-        errors.push({ scope: "instruction", file: rel, message: msg(err) });
+        errors.push({ scope: "instruction", file: rel, message: errorMessage(err) });
       }
     }
     const instructionsText = instructions
@@ -904,7 +901,7 @@ export class ProjectConfigService {
       result = ProjectConfigResultSchema.parse({
         sourceDir: this.resolveDir(project).dir,
         config: null,
-        errors: [{ scope: "io", message: msg(err) }],
+        errors: [{ scope: "io", message: errorMessage(err) }],
       });
     }
 
@@ -1055,7 +1052,7 @@ export class ProjectConfigService {
         .filter((e) => e.isFile() && e.name.endsWith(".md"))
         .map((e) => e.name);
     } catch (err) {
-      errors.push({ scope: "agent", message: msg(err) });
+      errors.push({ scope: "agent", message: errorMessage(err) });
       return [];
     }
     files.sort();
@@ -1096,7 +1093,7 @@ export class ProjectConfigService {
         seen.add(id);
         out.push(agent);
       } catch (err) {
-        errors.push({ scope: "agent", file, message: msg(err) });
+        errors.push({ scope: "agent", file, message: errorMessage(err) });
       }
     }
     return out;
@@ -1121,7 +1118,7 @@ export class ProjectConfigService {
         .filter((e) => e.isFile() && e.name.endsWith(".md"))
         .map((e) => e.name);
     } catch (err) {
-      errors.push({ scope: "schedule", message: msg(err) });
+      errors.push({ scope: "schedule", message: errorMessage(err) });
       return [];
     }
     files.sort();
@@ -1179,7 +1176,7 @@ export class ProjectConfigService {
           }),
         );
       } catch (err) {
-        errors.push({ scope: "schedule", file, message: msg(err) });
+        errors.push({ scope: "schedule", file, message: errorMessage(err) });
       }
     }
     return out;
@@ -1197,7 +1194,7 @@ export class ProjectConfigService {
         .filter((e) => e.isFile() && (e.name.endsWith(".yaml") || e.name.endsWith(".yml")))
         .map((e) => e.name);
     } catch (err) {
-      errors.push({ scope: "mode", message: msg(err) });
+      errors.push({ scope: "mode", message: errorMessage(err) });
       return [];
     }
     files.sort();
@@ -1239,7 +1236,7 @@ export class ProjectConfigService {
         seen.add(id);
         out.push(mode);
       } catch (err) {
-        errors.push({ scope: "mode", file, message: msg(err) });
+        errors.push({ scope: "mode", file, message: errorMessage(err) });
       }
     }
     return out;
@@ -1266,7 +1263,7 @@ export class ProjectConfigService {
         isFile: e.isFile(),
       }));
     } catch (err) {
-      errors.push({ scope: "skill", message: msg(err) });
+      errors.push({ scope: "skill", message: errorMessage(err) });
       return [];
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
@@ -1336,17 +1333,12 @@ export class ProjectConfigService {
       seen.add(id);
       out.push(skill);
     } catch (err) {
-      errors.push({ scope: "skill", file: src.rel, message: msg(err) });
+      errors.push({ scope: "skill", file: src.rel, message: errorMessage(err) });
     }
   }
 }
 
 /* ------------------------------------------------------------- merge helpers */
-
-/** Error-message extractor. */
-function msg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /**
  * Produce the effective project record: authored `.dispatch/` fields

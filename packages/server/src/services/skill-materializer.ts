@@ -34,6 +34,7 @@ import { join, dirname } from "node:path";
 import { cp, mkdir, writeFile, rm, readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { pidAlive } from "@dispatch/cli/core";
 import type { SkillConfig } from "@dispatch/shared";
 import { excludePathsFromGit, unexcludePathsFromGit } from "./git-exclude.js";
 
@@ -91,13 +92,7 @@ export function markerOwnerAlive(marker: string): boolean {
   const pid = Number.parseInt(id.split("-")[0]!, 10);
   if (!Number.isInteger(pid) || pid <= 0) return true;
   if (pid === process.pid) return false; // our pid, not our run → provably stale
-  try {
-    process.kill(pid, 0); // signal 0 tests existence without delivering anything
-    return true;
-  } catch (err) {
-    // EPERM = it exists, we're just not allowed to signal it (another user).
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
+  return pidAlive(pid);
 }
 
 /** What a reclamation pass did, so the caller can tell "gone" from "still broken". */

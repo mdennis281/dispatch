@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, GitBranch, SquareTerminal } from "lucide-react";
-import type { RunnerRow, SubApp } from "@dispatch/shared";
+import { isRunnerActive, type RunnerRow, type SubApp } from "@dispatch/shared";
 import { useRunners } from "../../stores/runners.js";
 import { cn } from "../../lib/cn.js";
 import { relTimeShort } from "../../lib/format.js";
@@ -12,7 +12,6 @@ import { StatusDot } from "../ui/StatusDot.js";
 import { RunnerTranscript } from "./RunnerTranscript.js";
 import { openRunnerLogWindow } from "./RunnerLogWindow.js";
 
-const ACTIVE = new Set<RunnerRow["status"]>(["starting", "running", "stopping"]);
 
 export function sortSubAppRuns(
   runs: RunnerRow[],
@@ -22,7 +21,7 @@ export function sortSubAppRuns(
   return runs
     .filter((run) => run.projectId === projectId && run.subAppId === subAppId)
     .sort((a, b) => {
-      const active = Number(ACTIVE.has(b.status)) - Number(ACTIVE.has(a.status));
+      const active = Number(isRunnerActive(b)) - Number(isRunnerActive(a));
       return active || (b.startedAt ?? 0) - (a.startedAt ?? 0);
     });
 }
@@ -51,7 +50,7 @@ function RunRow({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const active = ACTIVE.has(run.status);
+  const active = isRunnerActive(run);
   const result = outcome(run);
   return (
     <Button
@@ -151,7 +150,7 @@ function RunsMenu({ app, projectId }: { app: SubApp; projectId: string }) {
             </div>
             <RunnerTranscript
               runnerId={selected.id}
-              active={ACTIVE.has(selected.status)}
+              active={isRunnerActive(selected)}
               className="min-h-0 flex-1"
             />
           </div>

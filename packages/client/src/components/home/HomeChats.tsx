@@ -82,6 +82,7 @@ import { relTimeShort } from "../../lib/format.js";
 import { cn } from "../../lib/cn.js";
 import { useProjectChats } from "../../stores/chats.js";
 import { useDisplayStatus } from "../../stores/scheduler.js";
+import { atDepth } from "../sidebar/nesting.js";
 import { BranchMark, OrphanPrRow, PrMark } from "./rowBits.js";
 import {
   orphanLabel,
@@ -310,9 +311,6 @@ interface RowContext {
  */
 const ROW_INDENT = ["pl-3", "pl-8", "pl-[52px]"] as const;
 const RAIL_INSET = ["left-[19px]", "left-[43px]"] as const;
-
-const atDepth = <T,>(table: readonly [T, ...T[]], depth: number): T =>
-  table[Math.min(Math.max(depth, 0), table.length - 1)] ?? table[0];
 
 /**
  * Is this chat doing something, or blocked on somebody?

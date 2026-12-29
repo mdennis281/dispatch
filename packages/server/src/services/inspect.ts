@@ -52,6 +52,7 @@ import {
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { readFault } from "../store/read-fault.js";
+import { mapLimit } from "./map-limit.js";
 
 /* ------------------------------------------------------------------ limits */
 
@@ -641,25 +642,6 @@ function parseRow(line: string): RawRow | null {
   } catch {
     return null;
   }
-}
-
-/** Run `work` over `items` with bounded concurrency, preserving input order. */
-async function mapLimit<T, R>(
-  items: T[],
-  limit: number,
-  work: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    for (;;) {
-      const i = next++;
-      if (i >= items.length) return;
-      out[i] = await work(items[i]!, i);
-    }
-  });
-  await Promise.all(runners);
-  return out;
 }
 
 /* ------------------------------------------------------------ InspectService */

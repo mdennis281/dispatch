@@ -22,7 +22,7 @@ import {
   type PermissionActor,
 } from "./cards.js";
 import type { LiveSession } from "./live-session.js";
-import type { CardHost } from "./open-cards.js";
+import { publishCard, type CardHost } from "./open-cards.js";
 import type { SlotRules } from "./slot-rules.js";
 
 export interface PluginApprovalsDeps extends CardHost {
@@ -179,23 +179,12 @@ export class PluginApprovals {
       timer = setTimeout(() => approval.close("timeout"), timeoutSeconds * 1000);
       timer.unref?.();
       req.signal?.addEventListener("abort", onAbort, { once: true });
-      this.setStatus(session, "awaiting-input", {
-        state: "awaiting",
+      publishCard({ bus: this.bus, setStatus: this.setStatus, now: () => requestedAt }, session, {
+        request,
+        attentionId,
+        kind: "permission",
+        summary,
         label: summary,
-        toolName: PLUGIN_APPROVAL_TOOL,
-      });
-      this.bus.publish({ type: "permission-request", chatId, request });
-      this.bus.publish({
-        type: "attention-add",
-        item: {
-          id: attentionId,
-          chatId,
-          kind: "permission",
-          summary,
-          projectId: session.projectId || undefined,
-          permissionRequestId: requestId,
-          createdAt: requestedAt,
-        },
       });
     });
   }
