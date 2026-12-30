@@ -269,10 +269,20 @@ export class SidebarRig extends RecordingRig {
     await this.rail.locator(ROWS).first().waitFor({ timeout: 60_000 });
   }
 
-  /** Time passes: the clock moves on and every poll that is due by then goes out. */
+  /**
+   * Time passes: the clock moves on and every poll that is due by then goes out.
+   *
+   * The server is heard from in between. To the client (lib/ws.ts) an hour with
+   * nothing on the socket is a laptop that slept: the first heartbeat after it would
+   * replace the connection, and the recording be of a reconnect. No ping has this
+   * nonce, so being heard is all the frame does.
+   */
   async beat(ms: number): Promise<void> {
     this.now += ms;
     await this.page.clock.setFixedTime(this.now);
+    this.emit({ type: "pong", nonce: "beat" });
+    // A string, because the module is the page's: the same URL is the app's own instance.
+    await expect.poll(() => this.page.evaluate<number>('import("/src/lib/ws.ts").then((m) => m.ws.heardAt)')).toBe(this.now);
     await this.page.evaluate((ms) => (window as unknown as { __beat: (ms: number) => void }).__beat(ms), ms);
   }
 

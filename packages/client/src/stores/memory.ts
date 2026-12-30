@@ -5,7 +5,7 @@ import type { ProjectMemory } from "@dispatch/shared";
 interface MemoryStore {
   /** projectId → its memories (kept sorted by name). */
   byProject: Record<string, ProjectMemory[]>;
-  /** projectIds whose list we've fetched this session (avoids refetch loops). */
+  /** projectIds whose list we've fetched since the last connect (avoids refetch loops). */
   loaded: Record<string, boolean>;
 
   /** Replace a project's full list (REST hydrate). */
@@ -14,8 +14,12 @@ interface MemoryStore {
   upsert: (memory: ProjectMemory) => void;
   /** Remove one memory by name (WS `memory-deleted`). */
   remove: (projectId: string, name: string) => void;
-  /** Drop all cached memory (reconnect reset). */
-  reset: () => void;
+  /**
+   * After a connect every list may be behind, so each is read again. The rows
+   * stay until the new ones arrive: that read waits for git and GitHub, and
+   * emptied lists had the sidebar say "Memory 0" for as long as it took.
+   */
+  forgetLoaded: () => void;
 }
 
 function sortByName(list: ProjectMemory[]): ProjectMemory[] {
@@ -50,7 +54,7 @@ export const useMemory = create<MemoryStore>((set) => ({
       };
     }),
 
-  reset: () => set({ byProject: {}, loaded: {} }),
+  forgetLoaded: () => set({ loaded: {} }),
 }));
 
 const EMPTY: ProjectMemory[] = [];

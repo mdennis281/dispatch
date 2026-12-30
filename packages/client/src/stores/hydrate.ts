@@ -241,7 +241,7 @@ export async function hydrateFromServer(): Promise<boolean> {
   // nothing will ever deliver the rest of a delta we stopped listening for.
   useMessages.getState().resetStreaming();
   useCheckpoints.getState().reset();
-  useMemory.getState().reset();
+  useMemory.getState().forgetLoaded();
   useMcp.getState().reset();
   useConfig.getState().reset();
   usePanels.getState().hydrate({ worktrees: [], diffs: {}, prs: [], workflowRuns: [] });

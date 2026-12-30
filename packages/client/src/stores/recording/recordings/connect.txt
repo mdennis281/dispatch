@@ -48,7 +48,7 @@
   prs.hydrate([<PR record 7>])
   messages.resetStreaming()
   checkpoints.reset()
-  memory.reset()
+  memory.forgetLoaded()
   mcp.reset()
   config.reset()
   panels.hydrate({worktrees: [], diffs: {}, prs: [], workflowRuns: []})
