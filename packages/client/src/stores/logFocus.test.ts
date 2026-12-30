@@ -6,12 +6,13 @@ import { useView } from "./view.js";
 afterEach(() => useLogFocus.getState().taken());
 
 describe("opening the log on one request", () => {
-  it("goes to Server log, out from under whatever covered it on a phone", () => {
+  it("goes to Server log, out from under an overlay, leaving the phone where it was", () => {
     useLayout.setState({ leftOpen: true, pane: "run" });
     useView.setState({ view: "chat", overlay: "mcp" });
     openRequestLog("3f9a2b1c0d");
     expect(useView.getState()).toMatchObject({ view: "app-settings", appSection: "logs", overlay: null });
-    expect(useLayout.getState()).toMatchObject({ leftOpen: false, pane: "chat" });
+    // Neither is drawn under settings, so both are kept for the way back.
+    expect(useLayout.getState()).toMatchObject({ leftOpen: true, pane: "run" });
     expect(useLogFocus.getState().reqId).toBe("3f9a2b1c0d");
   });
 });

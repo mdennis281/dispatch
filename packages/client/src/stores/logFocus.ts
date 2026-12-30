@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { useLayout, dismissLeftDrawer } from "./layout.js";
 import { openAppSettings, useView } from "./view.js";
 
 /**
@@ -20,10 +19,9 @@ export const useLogFocus = create<LogFocusStore>((set) => ({
 /** Show one request's lines in Settings → Server log. */
 export function openRequestLog(reqId: string): void {
   useLogFocus.setState({ reqId });
-  // On a phone the chat list, a Ship/Run pane or an overlay covers the page, and
-  // a tap that opens something underneath looks like a tap that did nothing.
+  // An overlay covers the page, and a tap that opens something underneath looks
+  // like a tap that did nothing. The phone's chat list and Ship/Run pane are not
+  // drawn while settings is up, so they stay as they are for the way back.
   useView.getState().closeOverlay();
-  useLayout.getState().setPane("chat");
-  dismissLeftDrawer();
   openAppSettings("logs");
 }

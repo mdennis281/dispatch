@@ -7,7 +7,6 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { DEFAULT_AUTO_ALLOW_TOOLS, pluginToolQualifiedName, type ModeCatalogEntry } from "@dispatch/shared";
 import { api } from "../lib/api.js";
-import { dismissLeftDrawer, useLayout } from "./layout.js";
 import { useProjects } from "./projects.js";
 import { openAppSettings, useView } from "./view.js";
 
@@ -117,9 +116,8 @@ export function openPermissions(focus: PermissionsFocus = { kind: "page" }): voi
   usePermissions.setState({ focus });
   // Before the page is drawn, so that it knows the modes it kept are old ones.
   void usePermissions.getState().load();
-  // On a phone the chat list, a Ship/Run pane or an overlay covers the page.
+  // An overlay covers the page. The phone's chat list and Ship/Run pane do not
+  // (see `openRequestLog`), and are left for the way back.
   useView.getState().closeOverlay();
-  useLayout.getState().setPane("chat");
-  dismissLeftDrawer();
   openAppSettings("permissions");
 }

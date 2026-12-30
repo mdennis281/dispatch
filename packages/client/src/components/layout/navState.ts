@@ -40,6 +40,8 @@ export interface NavPlace {
    * list on screen to reveal a panel reading "pick a chat from the sidebar".
    */
   hasChat: boolean;
+  /** App settings is showing one section rather than its index (`sm` only). */
+  settingsDetail?: boolean;
 }
 
 /**
@@ -60,8 +62,12 @@ export interface NavPlace {
  */
 export function currentSlot({ view, pane, leftOpen, moreOpen }: NavPlace): NavSlot | null {
   if (moreOpen) return "more";
+  // Before `leftOpen`: opening settings leaves the picker's flag alone so that
+  // leaving can go back to it, but the picker itself is not on screen. Lit as
+  // More, because the sheet is how the bar gets here.
+  if (view === "app-settings") return "more";
   if (leftOpen) return "chats";
-  // The two full-bleed views, neither of which the bar can reach: project setup
+  // The two full-window views the bar cannot reach: project setup
   // and the homepage. These are where "nothing here is where you are" is the
   // honest answer. Lighting More for the homepage would be the specific lie
   // this module exists to prevent — More does not open it, the brand lockup and
@@ -98,6 +104,8 @@ export function chatsAction({ mode, view, pane, leftOpen, moreOpen, hasChat }: N
   // Above `sm` the sidebar is an inline column, so there is no picker to toggle
   // and the slot is a plain destination.
   if (mode !== "sm") return "go-chat";
+  // Same reason as in `currentSlot`: the flag is kept, the picker is not there.
+  if (view === "app-settings") return "go-chat";
   if (leftOpen) return hasChat ? "close-picker" : "stay";
   if (moreOpen || view !== "chat" || pane !== "chat") return "go-chat";
   return "open-picker";

@@ -25,7 +25,7 @@ describe("slideDirection", () => {
   it("leaves home for any shell view the same way it leaves for the chat", () => {
     // The palette can land you on Metrics from the homepage; that is the same
     // journey as landing on the transcript, and must not travel the other way.
-    for (const v of ["memory", "git", "ci", "files", "metrics", "app-settings"] as const) {
+    for (const v of ["memory", "git", "ci", "files", "metrics", "project-settings"] as const) {
       expect(slideDirection("home", v)).toBe("forward");
       expect(slideDirection(v, "home")).toBe("back");
     }
@@ -35,7 +35,15 @@ describe("slideDirection", () => {
     // These swap one panel, not the whole window — they never read as a cut.
     expect(slideDirection("git", "files")).toBeNull();
     expect(slideDirection("chat", "metrics")).toBeNull();
-    expect(slideDirection("project-settings", "app-settings")).toBeNull();
+    expect(slideDirection("chat", "project-settings")).toBeNull();
+  });
+
+  it("travels forward into app settings from anywhere, and back out", () => {
+    // It takes the whole window, so arriving replaces the sidebar too.
+    for (const v of ["home", "new-project", "chat", "git", "project-settings"] as const) {
+      expect(slideDirection(v, "app-settings")).toBe("forward");
+      expect(slideDirection("app-settings", v)).toBe("back");
+    }
   });
 
   it("does not travel when the view did not change", () => {

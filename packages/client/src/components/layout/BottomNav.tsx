@@ -25,7 +25,7 @@ import {
   dismissLeftDrawer,
   type Pane,
 } from "../../stores/layout.js";
-import { useView, openOverlay, type AppView } from "../../stores/view.js";
+import { useView, openOverlay, toggleAppSettings, type AppView } from "../../stores/view.js";
 import { openWorkspace } from "../../stores/workspace.js";
 import { useAttention } from "../../stores/attention.js";
 import { useProjectMemories } from "../../stores/memory.js";
@@ -301,6 +301,8 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
         else if (view !== "chat") setView("chat");
         setPane("chat");
         dismissSheets();
+        // Settings opened from the list has no chat to go back to, only the list.
+        if (view === "app-settings" && !chat) openPicker();
         break;
     }
   };
@@ -482,10 +484,8 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
             label="MCP tools"
             onClick={() => goOverlay("mcp")}
           />
-          {/* Both settings surfaces are pages now, so they go through `goView`
-              with the rest of the destinations rather than `goOverlay` — which
-              is also what makes them toggle back to the transcript on a second
-              tap, the way Memory and Source Control already did. */}
+          {/* Both settings surfaces are pages, so a second tap leaves them, the
+              way it does Memory and Source Control. */}
           <SheetRow
             icon={<FileCog />}
             label="Project settings"
@@ -496,9 +496,12 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
           <SheetRow
             icon={<Settings />}
             label="Settings"
-            onClick={() =>
-              goView(view === "app-settings" ? "chat" : "app-settings")
-            }
+            // Not `goView`: settings covers the picker and the pane rather than
+            // replacing them, so both stay put for the way back.
+            onClick={() => {
+              toggleAppSettings();
+              setMoreOpen(false);
+            }}
           />
           <div className="my-1 h-px bg-line-soft" />
           {/* An iPhone can't be inspected remotely from Windows, and the shell

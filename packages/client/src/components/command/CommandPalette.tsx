@@ -85,6 +85,7 @@ import { useKeybindHandler, useKeybindMap } from "../../stores/keybinds.js";
 import { formatChord, type KeybindId } from "../../lib/keybinds.js";
 import { isApple } from "../../lib/submitHint.js";
 import { cn } from "../../lib/cn.js";
+import { isFullWindow } from "../../lib/fullWindow.js";
 import { LAYER } from "../../lib/layers.js";
 import { fuzzyScore } from "../../lib/fuzzy.js";
 import { ago } from "../metrics/chrome.js";
@@ -590,7 +591,13 @@ export function CommandPalette({
         group: "Projects",
         icon: <FolderGit2 />,
         keywords: `project repo ${p.repoPath ?? ""}`,
-        run: () => selectProject(p.id),
+        run: () => {
+          selectProject(p.id);
+          // Home and settings don't show which project is active, so switching
+          // under one of them looks like the command did nothing.
+          const { view, setView } = useView.getState();
+          if (isFullWindow(view)) setView("chat");
+        },
       });
     }
 

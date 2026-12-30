@@ -41,6 +41,11 @@ describe("currentSlot", () => {
     }
   });
 
+  it("ignores the picker's flag under app settings, which covers the picker", () => {
+    expect(currentSlot(at({ view: "app-settings", leftOpen: true }))).toBe("more");
+    expect(chatsAction(at({ view: "app-settings", leftOpen: true }))).toBe("go-chat");
+  });
+
   it("stops lighting Chats once a view has replaced the transcript", () => {
     // The bug this whole module exists for: `pane` is still "chat" here, and the
     // transcript is nowhere on screen.

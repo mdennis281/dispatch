@@ -286,6 +286,8 @@ export function HoverCard({
             // Focusable only programmatically: the keyboard path above moves
             // focus here so the card's own controls come next in the tab order.
             tabIndex={-1}
+            // Escape closes this card, so `useLeaveOnEscape` must not also act on it.
+            data-hover-card=""
             onMouseEnter={openNow}
             onMouseLeave={closeSoon}
             // A press or a focus landing inside also cancels a pending close.

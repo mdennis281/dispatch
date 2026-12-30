@@ -53,6 +53,7 @@ import { ViewportDebug } from "./components/layout/ViewportDebug.js";
 import { ShellEntranceMark } from "./components/layout/ShellEntranceMark.js";
 import { startViewportTracking } from "./stores/viewport.js";
 import { cn } from "./lib/cn.js";
+import { isFullWindow } from "./lib/fullWindow.js";
 import { RegionErrorBoundary } from "./components/ErrorBoundary.js";
 import { ArtifactPaneHost } from "./components/artifacts/ArtifactPaneHost.js";
 import { BrowserPaneHost } from "./components/browser/BrowserPane.js";
@@ -87,12 +88,9 @@ export default function App() {
   // empty state.
   const chat = useChats((s) => visibleChat(s, activeProjectId));
   const view = useView((s) => s.view);
-  // Two surfaces aren't ABOUT the active project, so both take the whole window
-  // under the top bar. Project setup is how a project comes to EXIST; the
-  // homepage is how you choose BETWEEN them, and it carries its own grid — a
-  // sidebar whose top control is a second project picker beside it would have
-  // two controls on one screen disagreeing about which project is active.
-  const fullBleed = view === "new-project" || view === "home";
+  // The surfaces that aren't ABOUT the active project take the whole window
+  // under the top bar: see lib/fullWindow for which, and why.
+  const fullWindow = isFullWindow(view);
 
   // Breakpoint (see lib/useBreakpoint + stores/layout). `lg` is the layout this
   // app has always had and must stay pixel-identical: both `Drawer`s are
@@ -104,6 +102,7 @@ export default function App() {
   const pane = useLayout((s) => s.pane);
   const setLeftOpen = useLayout((s) => s.setLeftOpen);
   const setPane = useLayout((s) => s.setPane);
+  const settingsDetail = useView((s) => s.settingsDetail);
 
   // Every global shortcut (Settings → Keyboard) dispatches from one window
   // listener installed here, in the one component that is mounted for the life
@@ -128,7 +127,7 @@ export default function App() {
   useEdgeSwipe(
     swipeEnabled,
     (dir) => {
-      const move = swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat }, dir);
+      const move = swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, settingsDetail }, dir);
       if (move) runSwipe(move);
     },
     // Asked once per gesture, at `touchstart`. The same `place` resolves the
@@ -137,7 +136,7 @@ export default function App() {
     // this returns a grip on, and that is painted outside React.
     (dir) => {
       const target = swipeDrag(
-        swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat }, dir),
+        swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, settingsDetail }, dir),
       );
       return target ? beginPanelDrag(target.panel, target.toOpen) : null;
     },
@@ -354,7 +353,7 @@ export default function App() {
           staggered row entrance would look cheap and animate hundreds of
           elements to say one thing. */}
       <div data-cm-surface="" className="relative flex min-h-0 flex-1">
-        {!fullBleed && (
+        {!fullWindow && (
           <Drawer
             open={leftOpen}
             enabled={mode === "sm"}

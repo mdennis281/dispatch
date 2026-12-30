@@ -17,7 +17,8 @@
  *     subpage the whole screen. A rail squeezed beside a detail pane at 390px
  *     gives you two things you can't read instead of one you can.
  *
- * The shell owns the drill-down state and the search box, and NOTHING else.
+ * The shell owns the drill-down state (unless a page passes `drill`, because
+ * something outside it has to read it) and the search box, and NOTHING else.
  * Which section is selected lives in the view store (see stores/view), so the
  * command palette can address a subpage directly and the choice survives a
  * trip to a chat and back.
@@ -30,7 +31,8 @@
  * settings themselves, live, from every section at once.
  */
 import { Fragment, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
-import { ChevronLeft, Search, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, Search, X } from "lucide-react";
+import { Button } from "../ui/Button.js";
 import { Chip } from "../ui/Chip.js";
 import { IconButton } from "../ui/IconButton.js";
 import { ScrollArea } from "../ui/ScrollArea.js";
@@ -78,7 +80,10 @@ export function SettingsShell<Id extends string>({
   sections,
   active,
   onSelect,
+  leave,
+  drill,
   search,
+  searchLabel = `Search ${title.toLowerCase()}`,
   landing,
   actions,
   indexFooter,
@@ -92,7 +97,17 @@ export function SettingsShell<Id extends string>({
   active: Id;
   /** `focus` is the setting a search hit was opened on — see `ShellSearch`. */
   onSelect: (id: Id, focus?: string) => void;
+  /**
+   * The way out, for a page with no sidebar beside it to leave by. Its subtitle
+   * is then shown at every width: with nothing around the page to say what it
+   * is about, the header has to.
+   */
+  leave?: () => void;
+  /** Whether `sm` is on a section rather than the index, when the page's owner keeps it. */
+  drill?: { detail: boolean; setDetail: (detail: boolean) => void };
   search?: ShellSearch<Id>;
+  /** What the search box says and is called. */
+  searchLabel?: string;
   /** Set while something outside the page is opening `active` itself: at `sm` it skips the index. */
   landing?: boolean;
   /** Header-right controls, shown on every subpage. */
@@ -107,20 +122,22 @@ export function SettingsShell<Id extends string>({
   const compact = useLayoutMode() === "sm";
   // Only consulted at `sm`. You arrive on the index, because arriving on
   // whichever subpage you last opened hides the fact that there are others.
-  const [showIndex, setShowIndex] = useState(true);
+  const [ownDetail, setOwnDetail] = useState(false);
+  const showIndex = !(drill?.detail ?? ownDetail);
+  const setDetail = drill?.setDetail ?? setOwnDetail;
   // Coming back from a wide layout, the index is the honest starting point
   // again — the detail you were on was reached from a rail that no longer exists.
   useEffect(() => {
-    if (compact) setShowIndex(true);
-  }, [compact]);
+    if (compact) setDetail(false);
+  }, [compact, setDetail]);
   const [query, setQuery] = useState("");
   // After the effect above, which also runs on arrival and would put the index back.
   // A live search goes too: it shows its matches in place of the page being opened.
   useEffect(() => {
     if (!landing) return;
-    setShowIndex(false);
+    setDetail(true);
     setQuery("");
-  }, [landing]);
+  }, [landing, setDetail]);
 
   const searching = !!search && query.trim() !== "";
   const hits = useMemo(() => (search && query.trim() ? search.hits(query) : null), [search, query]);
@@ -136,7 +153,7 @@ export function SettingsShell<Id extends string>({
   // results while one is live, so keeping it would open nothing you could see.
   const pick = (id: Id, focus?: string) => {
     onSelect(id, focus);
-    setShowIndex(false);
+    setDetail(true);
     if (searching) setQuery("");
   };
 
@@ -174,8 +191,8 @@ export function SettingsShell<Id extends string>({
                 setQuery("");
               }
             }}
-            placeholder={`Search ${title.toLowerCase()}…`}
-            aria-label={`Search ${title.toLowerCase()}`}
+            placeholder={`${searchLabel}…`}
+            aria-label={searchLabel}
             className={cn(
               "w-full rounded-md border border-line bg-inset py-1.5 pl-7 pr-7 text-sm text-primary",
               "placeholder:text-faint outline-none transition-colors hover:border-line-strong focus:border-accent-line",
@@ -284,7 +301,7 @@ export function SettingsShell<Id extends string>({
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-3">
         {compact && !showIndex ? (
           <>
-            <IconButton size="sm" tip="All sections" onClick={() => setShowIndex(true)}>
+            <IconButton size="sm" tip="All sections" onClick={() => setDetail(false)}>
               <ChevronLeft />
             </IconButton>
             <span className="min-w-0 flex-1 truncate text-base font-semibold text-primary">
@@ -293,15 +310,25 @@ export function SettingsShell<Id extends string>({
           </>
         ) : (
           <>
-            <span className="shrink-0 text-muted [&_svg]:size-4">{icon}</span>
-            <span className="min-w-0 truncate text-base font-semibold text-primary">
-              {title}
-            </span>
-            {subtitle && (
-              <span className="hidden min-w-0 truncate text-xs text-faint md:block">
-                {subtitle}
-              </span>
+            {leave && (
+              <>
+                <Button variant="ghost" leftIcon={<ArrowLeft />} onClick={leave} title="Back to where you were (Esc)">
+                  Back
+                </Button>
+                <span aria-hidden className="h-5 w-px shrink-0 bg-line" />
+              </>
             )}
+            <span className="shrink-0 text-muted [&_svg]:size-4">{icon}</span>
+            <div className={cn("flex min-w-0", leave && compact ? "flex-col" : "items-center gap-2")}>
+              <span className="min-w-0 truncate text-base font-semibold leading-tight text-primary">
+                {title}
+              </span>
+              {subtitle && (
+                <span className={cn("min-w-0 truncate text-xs text-faint", !leave && "hidden md:block")}>
+                  {subtitle}
+                </span>
+              )}
+            </div>
           </>
         )}
         {actions && <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div>}
