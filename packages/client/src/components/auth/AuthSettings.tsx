@@ -52,8 +52,8 @@ function SetupAuth() {
   return <div className="rounded-lg border border-line bg-inset/40 p-3">
     <p className="mb-3 text-xs leading-relaxed text-muted">{status.configured ? "Authenticate as the existing owner to turn login back on." : "Create the bootstrap owner. Existing installs remain open until this form is completed."}</p>
     <form className="space-y-2" onSubmit={submit}>
-      <Field label="Owner username"><TextInput value={username} onChange={(e) => setUsername(e.target.value)} /></Field>
-      <Field label="Password" hint="12 characters minimum"><TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+      <Field label="Owner username"><TextInput autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} /></Field>
+      <Field label="Password" hint="12 characters minimum"><TextInput type="password" autoComplete={status.configured ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       {!status.configured && <Field label="Canonical URL" hint="localhost or HTTPS"><TextInput value={canonicalUrl} onChange={(e) => setCanonicalUrl(e.target.value)} /></Field>}
       <InlineError message={error} />
       <Button type="submit" variant="primary" disabled={busy}>{status.configured ? "Enable authentication" : "Create owner & enable"}</Button>
@@ -117,11 +117,17 @@ export function AuthSettings() {
         })}>Sign out</Button>
       </div>
 
-      <div className="rounded-lg border border-line p-3">
+      <form className="rounded-lg border border-line p-3" onSubmit={(event) => {
+        event.preventDefault();
+        void guard(async () => { await authPost("/api/auth/password", { currentPassword, password: newPassword }); setCurrentPassword(""); setNewPassword(""); })();
+      }}>
         <p className="mb-2 text-xs font-medium text-secondary">Change password</p>
-        <div className="grid grid-cols-2 gap-2"><TextInput type="password" placeholder="Current password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /><TextInput type="password" placeholder="New password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></div>
-        <Button className="mt-2" onClick={guard(async () => { await authPost("/api/auth/password", { currentPassword, password: newPassword }); setCurrentPassword(""); setNewPassword(""); })}>Update password</Button>
-      </div>
+        {/* Names the account for password managers. Without a username field
+            they guess one, and the guess was the settings search box. */}
+        <input type="text" hidden readOnly autoComplete="username" value={user?.username ?? ""} />
+        <div className="grid grid-cols-2 gap-2"><TextInput type="password" autoComplete="current-password" placeholder="Current password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} /><TextInput type="password" autoComplete="new-password" placeholder="New password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></div>
+        <Button className="mt-2" type="submit">Update password</Button>
+      </form>
 
       {user?.owner && <div className="rounded-lg border border-line p-3">
         <p className="text-xs font-medium text-secondary">Passkey origin</p>
