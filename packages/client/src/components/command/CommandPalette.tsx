@@ -383,25 +383,11 @@ export function CommandPalette({
         run: () => createChatAndFocus({ projectId: project.id }),
         keybind: "chat.new",
       });
-      // One entry per subpage. This is what the modal couldn't do: its section
-      // was local state, so "Skills" was somewhere you had to arrive at rather
-      // than somewhere you could go. Each section's own `blurb` is the subtitle,
-      // so the palette explains what it is on the way there.
-      for (const s of SECTIONS) {
-        list.push({
-          id: `project-config-${s.id}`,
-          title: `Project settings › ${s.label}`,
-          subtitle: s.blurb,
-          group: "Navigate",
-          icon: <s.icon />,
-          keywords: `config Dispatch ${s.noun} ${s.blurb}`,
-          run: () => openProjectSettings(s.id),
-        });
-      }
     }
 
     // The sidebar's Controls, and the only place each is found by what is IN it
-    // ("pr" finds Workspace, "disk" finds Files).
+    // ("pr" finds Workspace, "disk" finds Files). Before the settings subpages: a tie
+    // goes to the earlier one, and "project settings" is asking for the page.
     if (current) {
       for (const c of controls) {
         list.push({
@@ -415,6 +401,24 @@ export function CommandPalette({
           // Opens, where the sidebar's button toggles: somebody who typed the
           // name of the page they are on did not mean to leave it.
           run: () => openPage(c.view),
+        });
+      }
+    }
+
+    if (project) {
+      // One entry per subpage. This is what the modal couldn't do: its section
+      // was local state, so "Skills" was somewhere you had to arrive at rather
+      // than somewhere you could go. Each section's own `blurb` is the subtitle,
+      // so the palette explains what it is on the way there.
+      for (const s of SECTIONS) {
+        list.push({
+          id: `project-config-${s.id}`,
+          title: `Project settings › ${s.label}`,
+          subtitle: s.blurb,
+          group: "Navigate",
+          icon: <s.icon />,
+          keywords: `config Dispatch ${s.noun} ${s.blurb}`,
+          run: () => openProjectSettings(s.id),
         });
       }
     }
@@ -472,10 +476,11 @@ export function CommandPalette({
 
     list.push({
       id: "open-settings",
-      title: "Open Settings",
+      // Starts with the word people type, as its subpages do, or they outrank it.
+      title: "Settings",
       group: "Navigate",
       icon: <SlidersHorizontal />,
-      keywords: "preferences theme webhook config gear notifications",
+      keywords: "open settings preferences theme webhook config gear notifications",
       run: () => openAppSettings(),
       keybind: "settings.app",
     });

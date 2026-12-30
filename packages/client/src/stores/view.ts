@@ -231,9 +231,14 @@ export function openPage(view: AppView): void {
   dismissLeftDrawer();
 }
 
-/** {@link openPage}, or back to the chat when it is the page you are on. */
+/**
+ * {@link openPage}, or back to the chat when it is the page you are on. A phone's
+ * chat list covers the page without leaving it, so there the press uncovers it.
+ */
 export function togglePage(view: AppView): void {
-  openPage(useView.getState().view === view ? "chat" : view);
+  const { mode, leftOpen } = useLayout.getState();
+  const covered = mode === "sm" && leftOpen;
+  openPage(useView.getState().view === view && !covered ? "chat" : view);
 }
 
 /**

@@ -40,6 +40,17 @@ describe("pressControl", () => {
     expect(useView.getState().view).toBe("chat");
   });
 
+  it("uncovers the page when a phone's chat list is over it", () => {
+    useView.setState({ view: "files" });
+    useLayout.setState({ mode: "sm", leftOpen: true });
+    pressControl(files);
+    expect(useView.getState().view).toBe("files");
+    expect(useLayout.getState().leftOpen).toBe(false);
+    pressControl(files);
+    expect(useView.getState().view).toBe("chat");
+    useLayout.setState({ mode: "lg" });
+  });
+
   it("clears what a phone would draw over the page", () => {
     useView.setState({ view: "chat" });
     useLayout.setState({ leftOpen: true, moreOpen: true, pane: "run" });
