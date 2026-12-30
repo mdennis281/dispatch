@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { slideDirection, runViewSlide } from "../lib/viewSlide.js";
+import { dismissLeftDrawer, useLayout } from "./layout.js";
 import type { ConfigSection } from "@dispatch/shared";
 
 /** The app's primary surface. "home" = the cross-project overview and project
@@ -122,6 +123,8 @@ interface ViewStore {
   setView: (view: AppView) => void;
   /** The view app settings was opened over, which is where leaving it goes. */
   settingsReturn: AppView;
+  /** Back to it. Nothing to do from any other view. */
+  leaveSettings: () => void;
   /**
    * At `sm`, app settings is an index and then one section; true on the section.
    * Here rather than in the page because the back swipe has to know which of
@@ -158,12 +161,23 @@ export const useView = create<ViewStore>((set, get) => ({
     const from = get().view;
     // Recorded here so that every way in leaves a way back, whoever opened it.
     if (view === "app-settings" && from !== view) set({ settingsReturn: from });
+    // The phone's chat list and Ship/Run pane stay set under settings so that
+    // `leaveSettings` can put you back on them. Anywhere else you go from there
+    // is somewhere new, and either would be drawn over it.
+    if (from === "app-settings" && from !== view) {
+      useLayout.getState().setPane("chat");
+      dismissLeftDrawer();
+    }
     const dir = slideDirection(from, view);
     if (!dir) {
       set({ view });
       return;
     }
     runViewSlide(dir, () => set({ view }));
+  },
+  leaveSettings: () => {
+    const { view, settingsReturn } = get();
+    if (view === "app-settings") runViewSlide("back", () => set({ view: settingsReturn }));
   },
   settingsReturn: "chat",
   settingsDetail: false,
@@ -221,8 +235,7 @@ export function openAppSettings(section?: AppSettingsSection): void {
 
 /** Back to whatever app settings was opened over. Nothing to do anywhere else. */
 export function leaveAppSettings(): void {
-  const { view, settingsReturn } = useView.getState();
-  if (view === "app-settings") setView(settingsReturn);
+  useView.getState().leaveSettings();
 }
 
 /** What the gear does: open, or leave if that is where you are. */

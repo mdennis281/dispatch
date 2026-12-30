@@ -301,6 +301,8 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
         else if (view !== "chat") setView("chat");
         setPane("chat");
         dismissSheets();
+        // Settings opened from the list has no chat to go back to, only the list.
+        if (view === "app-settings" && !chat) openPicker();
         break;
     }
   };

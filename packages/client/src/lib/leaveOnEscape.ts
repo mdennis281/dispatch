@@ -6,7 +6,7 @@ export type EscapeOutcome = "ignore" | "blur" | "leave";
 export function escapeOutcome(press: {
   /** Handled already, or a held key repeating after the press that was. */
   handled: boolean;
-  /** A dialog or sheet was open when the key went down. */
+  /** A dialog, a sheet or a hover card was open when the key went down. */
   dialogOpen: boolean;
   /** The caret is in a text field, a select or an editor. */
   inField: boolean;
@@ -24,10 +24,10 @@ const inField = (el: Element | null): boolean =>
 /**
  * Leave the page on Escape, unless something on it wanted the key.
  *
- * Whether a dialog is open is read in the CAPTURE phase. `Modal` closes itself
- * from a `document` listener without marking the event, so by the time the press
- * bubbles up to `window` the dialog can already be gone, and one Escape would
- * close the dialog and the page behind it.
+ * Whether something is open over the page is read in the CAPTURE phase. `Modal`
+ * and `HoverCard` close themselves without marking the event, so by the time the
+ * press bubbles up to `window` one can already be gone, and a single Escape
+ * would close it and the page behind it.
  */
 export function useLeaveOnEscape(leave: () => void): void {
   useEffect(() => {
@@ -57,5 +57,5 @@ export function useLeaveOnEscape(leave: () => void): void {
 
 /** A closed `Drawer` stays mounted with `aria-modal` on it, marked `inert`. */
 function isDialogOpen(): boolean {
-  return document.querySelector('[aria-modal="true"]:not([inert])') !== null;
+  return document.querySelector('[aria-modal="true"]:not([inert]), [data-hover-card]') !== null;
 }

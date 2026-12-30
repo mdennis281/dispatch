@@ -1,5 +1,6 @@
+import { useLayout } from "./layout.js";
 import { beforeEach, describe, expect, it } from "vitest";
-import { leaveAppSettings, openAppSettings, openProjectSettings, toggleAppSettings, useView, type AppView } from "./view.js";
+import { leaveAppSettings, openAppSettings, openProjectSettings, setView, toggleAppSettings, useView, type AppView } from "./view.js";
 
 const now = () => useView.getState().view;
 
@@ -30,6 +31,19 @@ describe("app settings", () => {
     expect(now()).toBe("app-settings");
     toggleAppSettings();
     expect(now()).toBe("chat");
+  });
+
+  // On a phone both are drawn over the main area, so a chat opened from settings
+  // was hidden behind the list that settings had been opened from.
+  it("keeps the phone's list and pane for the way back, and drops them for anywhere else", () => {
+    const covered = { leftOpen: true, pane: "run" } as const;
+    useLayout.setState(covered);
+    openAppSettings();
+    leaveAppSettings();
+    expect(useLayout.getState()).toMatchObject(covered);
+    openAppSettings();
+    setView("chat");
+    expect(useLayout.getState()).toMatchObject({ leftOpen: false, pane: "chat" });
   });
 
   it("does nothing when asked to leave from somewhere else", () => {
