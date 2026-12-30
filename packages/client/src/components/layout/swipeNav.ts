@@ -17,7 +17,7 @@
  * no JSX, so a rule expressed as a ternary inside a touch handler can only be
  * checked on a phone, and a rule expressed here is checked by calling it.
  */
-import { goHome, leaveHome, openPicker } from "../../stores/navigation.js";
+import { backToPicker, goHome, leaveHome } from "../../stores/navigation.js";
 import { useLayout } from "../../stores/layout.js";
 import { leaveAppSettings, useView } from "../../stores/view.js";
 import type { SwipeDir } from "../../lib/edgeSwipe.js";
@@ -141,9 +141,9 @@ export function runSwipe(move: SwipeMove): void {
     case "open-picker":
       // Not `setLeftOpen(true)`: arriving at the list closes the chat behind it
       // so the nav beside it stops being scoped to one you have left. See
-      // `openPicker` in stores/navigation — the one definition of that, shared
+      // `backToPicker` in stores/navigation — the one definition of that, shared
       // with the Chats slot and the homepage grid.
-      openPicker();
+      backToPicker();
       return;
     case "close-picker":
       layout.setLeftOpen(false);
@@ -166,7 +166,7 @@ export function runSwipe(move: SwipeMove): void {
       // was. The chat going again is the same rule as everywhere else: the
       // picker is a place, and it doesn't hold a chat open behind it.
       leaveHome();
-      openPicker();
+      backToPicker();
       return;
   }
 }

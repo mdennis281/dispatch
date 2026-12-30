@@ -139,8 +139,12 @@ interface WorkspaceStore {
   killAll: (ids: { projectId?: string; chatId?: string }) => Promise<number>;
 }
 
+type Ids = { projectId?: string; chatId?: string };
+
 /** Whose rows the store holds: a project's, a chat's, or everybody's. */
 let owner: string | undefined;
+/** What the page last asked about, for a reload that outlives a project switch. */
+let showing: Ids | undefined;
 
 export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   ...loadPersisted(),
@@ -168,18 +172,19 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   setQ: (q) => set({ q }),
 
   load: async ({ projectId, chatId }, { again = false } = {}) => {
-    const { kind } = get();
+    const { kind, scope } = get();
+    const mine = scope === "all" ? "all" : `${scope}:${scope === "chat" ? chatId : projectId}`;
+    // The project can be switched with the page up. The last one's rows must not
+    // stand under the new one's name, now or when a slow answer comes in late.
+    // Before the PRs' early return: the other two tabs show their counts there.
+    if (owner !== mine) set({ worktrees: [], terminals: [] });
+    owner = mine;
+    showing = { projectId, chatId };
     // They arrive over the socket from here on, and are 3.6 MB to read again.
     if (kind === "prs" && usePrs.getState().complete && !again) {
       set({ loading: false, error: undefined });
       return;
     }
-    const { scope } = get();
-    const mine = scope === "all" ? "all" : `${scope}:${scope === "chat" ? chatId : projectId}`;
-    // The project can be switched with the page up. The last one's rows must not
-    // stand under the new one's name, now or when a slow answer comes in late.
-    if (owner !== mine) set({ worktrees: [], terminals: [] });
-    owner = mine;
     const query = buildQuery(get(), { projectId, chatId });
     set({ loading: true, error: undefined });
     try {
@@ -219,7 +224,9 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
       // the fields the view filters on.
       const { killed } = await api.terminals.killAll(buildQuery(get(), ids, { withText: true }));
       set({ killing: false });
-      await get().load(ids);
+      // Not `ids`: the project can be switched while the kill runs, and those
+      // would put the old one's shells back under the new one's name.
+      await get().load(showing ?? ids);
       return killed;
     } catch (err) {
       set({

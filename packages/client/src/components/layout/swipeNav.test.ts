@@ -13,6 +13,7 @@ import type { NavPlace } from "./navState.js";
 import { useLayout } from "../../stores/layout.js";
 import { openAppSettings, useView } from "../../stores/view.js";
 import { useChats } from "../../stores/chats.js";
+import { useSidebarGroups } from "../../stores/sidebarGroups.js";
 
 /** The phone, on the transcript, nothing else open. */
 const AT_CHAT: NavPlace = {
@@ -145,6 +146,22 @@ describe("runSwipe", () => {
     useChats.setState({ activeChatId: "c1" });
     runSwipe("open-picker");
     expect(useChats.getState().activeChatId).toBeNull();
+  });
+
+  it("goes back to the chats from a chat, and to the open group from a page", () => {
+    const { openGroup } = useSidebarGroups.getState();
+    const open = () => useSidebarGroups.getState().open;
+    openGroup("controls");
+    useView.setState({ view: "git" });
+    useChats.setState({ activeChatId: "c1" });
+    runSwipe("open-picker");
+    expect(open()).toBe("controls");
+
+    useLayout.setState({ leftOpen: false });
+    useView.setState({ view: "chat" });
+    useChats.setState({ activeChatId: "c1" });
+    runSwipe("open-picker");
+    expect(open()).toBe("chats");
   });
 
   it("resets a Ship/Run pane when it closes the chat under it", () => {

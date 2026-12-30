@@ -18,11 +18,10 @@ import {
   type Pane,
 } from "../../stores/layout.js";
 import { useView, toggleAppSettings } from "../../stores/view.js";
-import { useSidebarGroups } from "../../stores/sidebarGroups.js";
 import { useAttention } from "../../stores/attention.js";
 import { useViewport } from "../../stores/viewport.js";
 import { currentSlot, chatsAction } from "./navState.js";
-import { leaveHome, openPicker } from "../../stores/navigation.js";
+import { leaveHome, openChatList } from "../../stores/navigation.js";
 import { pressControl, useControlCount, useControls, type ControlDef } from "../../lib/controls.js";
 import { LAYER } from "../../lib/layers.js";
 import { watchTextEntry } from "../../lib/textEntryFocus.js";
@@ -274,15 +273,15 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
         // Closes the chat on the way — the list is a place, not a sheet over
         // the transcript, and the Ship/Run slots beside this one must not stay
         // live for a chat that is no longer on screen. See `openPicker`.
-        openPicker();
-        // This slot is called Chats, so it does not land on another group.
-        useSidebarGroups.getState().openGroup("chats");
+        openChatList();
         break;
       case "close-picker":
         setLeftOpen(false);
         break;
       case "stay":
-        // Already on the deepest surface there is. See `chatsAction`.
+        // Already on the deepest surface there is (see `chatsAction`), though
+        // perhaps not on the chats: another of the sidebar's groups can be open.
+        openChatList();
         break;
       case "go-chat":
         // From the homepage this is the SAME return the brand lockup performs —
@@ -294,7 +293,7 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
         setPane("chat");
         dismissSheets();
         // Settings opened from the list has no chat to go back to, only the list.
-        if (view === "app-settings" && !chat) openPicker();
+        if (view === "app-settings" && !chat) openChatList();
         break;
     }
   };

@@ -788,6 +788,12 @@ export function McpCatalogView() {
   useEffect(() => {
     load();
   }, [load]);
+  // Every reconnect drops the catalogs, and this page can be up when it does.
+  // Not after an error, which would ask again for as long as it kept failing.
+  const dropped = !catalog && !loading && !error;
+  useEffect(() => {
+    if (dropped) load();
+  }, [dropped, load]);
 
   const servers = catalog?.servers ?? [];
   const custom = useMemo(() => servers.filter((s) => s.kind === "custom"), [servers]);

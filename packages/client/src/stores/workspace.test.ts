@@ -189,6 +189,35 @@ describe("workspace store — the project changing under it", () => {
     expect(useWorkspace.getState().terminals.map((t) => t.id)).toEqual(["b1", "b2"]);
     expect(useWorkspace.getState().loading).toBe(false);
   });
+
+  it("drops them on the PRs tab too, which has nothing to fetch", async () => {
+    useWorkspace.setState({ kind: "terminals", scope: "project" });
+    terminalsList.mockResolvedValueOnce([shell("a1")]);
+    await useWorkspace.getState().load({ projectId: "a" });
+    useWorkspace.getState().setKind("prs");
+    await useWorkspace.getState().load({ projectId: "a" });
+    expect(usePrs.getState().complete).toBe(true);
+    expect(useWorkspace.getState().terminals).toHaveLength(1);
+
+    await useWorkspace.getState().load({ projectId: "b" });
+    expect(useWorkspace.getState().terminals).toEqual([]);
+    expect(prsList).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads the project on screen when a kill for the last one finishes", async () => {
+    useWorkspace.setState({ kind: "terminals", scope: "project" });
+    terminalsList.mockImplementation(async (q: { projectId: string }) => [shell(`${q.projectId}1`)]);
+    await useWorkspace.getState().load({ projectId: "a" });
+
+    let done!: (r: { killed: number; ids: string[] }) => void;
+    killAll.mockReturnValueOnce(new Promise((resolve) => (done = resolve)));
+    const kill = useWorkspace.getState().killAll({ projectId: "a" });
+    await useWorkspace.getState().load({ projectId: "b" });
+    done({ killed: 1, ids: ["a1"] });
+    await kill;
+    expect(killAll.mock.calls[0]![0]).toMatchObject({ projectId: "a" });
+    expect(useWorkspace.getState().terminals.map((t) => t.id)).toEqual(["b1"]);
+  });
 });
 
 describe("workspace store — persistence", () => {
