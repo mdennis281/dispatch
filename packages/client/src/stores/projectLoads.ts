@@ -114,7 +114,7 @@ export async function loadProjectMemory(projectId: string): Promise<void> {
     const memories = await api.memory.list(projectId);
     useMemory.getState().setForProject(projectId, memories);
   } catch {
-    /* a failed fetch just leaves the panel empty until the next attempt */
+    /* a failed fetch leaves the list as it was until the next attempt */
   }
 }
 
