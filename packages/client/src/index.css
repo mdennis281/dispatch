@@ -1118,11 +1118,12 @@
 /*
  * NAVIGATION SLIDE — the shell's back stack, finally visible.
  *
- * The homepage and the project-setup form are full-bleed: arriving at either
- * replaces the sidebar AND the whole main area in one commit, so the swap used
- * to be a hard cut of every pixel under the top bar. The stack order is the one
- * `components/layout/swipeNav.ts` has always walked — home underneath the chat
- * workspace, the setup form on top of it — so going home travels BACK (the
+ * The homepage, the project-setup form and app settings take the whole window
+ * (lib/fullWindow): arriving at one replaces the sidebar AND the whole main area
+ * in one commit, so the swap used to be a hard cut of every pixel under the top
+ * bar. The stack order is the one `components/layout/swipeNav.ts` walks — home
+ * underneath the chat workspace, the setup form on top of it, settings on top of
+ * whatever it was opened over — so going home travels BACK (the
  * surface you were on leaves to the right, home comes in from the left) and
  * leaving home travels FORWARD (the mirror). The edge swipe on the phone moves
  * in exactly those directions; this is the same motion for everyone else.

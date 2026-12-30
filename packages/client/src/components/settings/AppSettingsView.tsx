@@ -16,6 +16,9 @@
  * from at any moment and half-typed settings should not be the price (see
  * stores/settingsDraft).
  *
+ * It takes the whole window, with no sidebar (lib/fullWindow). Beside one
+ * project's chats it read as that project's settings.
+ *
  * Only the settings the server actually stores are exposed (see
  * AppSettingsSchema); saving merges + revalidates server-side.
  */
@@ -31,11 +34,12 @@ import {
   type HarnessInfo,
 } from "../../lib/api.js";
 import { enforceArtifactCacheLimits } from "../../lib/artifactCache.js";
+import { useLeaveOnEscape } from "../../lib/leaveOnEscape.js";
 import { useNotices } from "../../stores/notices.js";
 import { usePermissions } from "../../stores/permissions.js";
 import { useLogFocus } from "../../stores/logFocus.js";
 import { useSettings } from "../../stores/settings.js";
-import { useView, type AppSettingsSection } from "../../stores/view.js";
+import { leaveAppSettings, useView, type AppSettingsSection } from "../../stores/view.js";
 import {
   useAppSettingsDraft,
   appSettingsDirty,
@@ -210,6 +214,10 @@ function SettingsPage({
   footer: ReturnType<typeof settingsSaveBar>;
   loadError: string | null;
 }) {
+  useLeaveOnEscape(leaveAppSettings);
+  const detail = useView((s) => s.settingsDetail);
+  const setDetail = useView((s) => s.setSettingsDetail);
+  const drill = useMemo(() => ({ detail, setDetail }), [detail, setDetail]);
   const sections = useAppSections();
   const registry = useSettingsRegistry();
   const env = useSettingsEnv();
@@ -280,8 +288,11 @@ function SettingsPage({
   return (
     <SettingsShell<AppSettingsSection>
       icon={<SlidersHorizontal />}
-      title="Settings"
-      subtitle="App-wide preferences, persisted server-side"
+      title="Dispatch settings"
+      subtitle="For all of Dispatch, in every project"
+      searchLabel="Search settings"
+      leave={leaveAppSettings}
+      drill={drill}
       sections={sections.map((s) => ({
         id: s.id,
         icon: s.icon,

@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import type { AppView } from "../stores/view.js";
+import { isFullWindow } from "./fullWindow.js";
 
 /** Which way the shell travelled. Drives the CSS in index.css. */
 export type NavDir = "forward" | "back";
@@ -14,32 +15,31 @@ export type NavDir = "forward" | "back";
  * relationship on the phone for a while; this is the same stack, finally said
  * out loud for the pointer too.
  *
- * Everything else — memory, git, files, metrics, settings — is the chat
+ * App settings is on TOP of everything, because it can be opened from any of
+ * them and leaving it always goes back down to the one you were on.
+ *
+ * Everything else — memory, git, files, metrics, project settings — is the chat
  * workspace with a different panel in it. Same rung, so moving between them is
  * not travel and gets no slide.
  */
 function depth(view: AppView): number {
   if (view === "home") return 0;
   if (view === "new-project") return 2;
+  if (view === "app-settings") return 3;
   return 1;
-}
-
-/** The two views that take the whole window under the top bar. */
-function fullBleed(view: AppView): boolean {
-  return view === "home" || view === "new-project";
 }
 
 /**
  * Which way a view change travels, or `null` for one that doesn't.
  *
- * Only crossings in or out of a full-bleed view count. Those are the ones that
+ * Only crossings in or out of a full-window view count. Those are the ones that
  * replace the sidebar AND the entire main area in a single commit — every pixel
  * under the top bar at once, which is what reads as a glitch rather than as
  * navigation. Swapping one panel for another inside the shell never did.
  */
 export function slideDirection(prev: AppView, next: AppView): NavDir | null {
   if (prev === next) return null;
-  if (!fullBleed(prev) && !fullBleed(next)) return null;
+  if (!isFullWindow(prev) && !isFullWindow(next)) return null;
   return depth(next) > depth(prev) ? "forward" : "back";
 }
 

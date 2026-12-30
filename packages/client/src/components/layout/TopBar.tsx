@@ -18,8 +18,9 @@ import { CommandPalette } from "../command/CommandPalette.js";
 import { IconButton } from "../ui/IconButton.js";
 import {
   openOverlay,
-  openAppSettings,
   openProjectSettings,
+  toggleAppSettings,
+  useView,
 } from "../../stores/view.js";
 import { openWorkspace } from "../../stores/workspace.js";
 import { useLayout } from "../../stores/layout.js";
@@ -233,6 +234,7 @@ function Actions({
   attention,
 }: BarProps & { attention: false | "pill" | "icon" }) {
   const readOnly = useReadOnly();
+  const inSettings = useView((s) => s.view === "app-settings");
   return (
     <div className="flex shrink-0 items-center gap-1">
       {/* Always on screen for a viewer, so a control that is missing or greyed
@@ -279,7 +281,12 @@ function Actions({
           <IconButton tip="Pull requests" onClick={() => openWorkspace("prs")}>
             <GitPullRequest />
           </IconButton>
-          <IconButton tip="Settings" onClick={() => openAppSettings()}>
+          <IconButton
+            tip={inSettings ? "Leave settings" : "Settings"}
+            active={inSettings}
+            aria-current={inSettings ? "page" : undefined}
+            onClick={toggleAppSettings}
+          >
             <Settings />
           </IconButton>
         </>

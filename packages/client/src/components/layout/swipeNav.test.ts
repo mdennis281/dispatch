@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { swipeMove, runSwipe, swipeDrag } from "./swipeNav.js";
 import type { NavPlace } from "./navState.js";
 import { useLayout } from "../../stores/layout.js";
-import { useView } from "../../stores/view.js";
+import { openAppSettings, useView } from "../../stores/view.js";
 import { useChats } from "../../stores/chats.js";
 
 /** The phone, on the transcript, nothing else open. */
@@ -72,6 +72,15 @@ describe("swipeMove — back", () => {
       "leave-new-project",
     );
     expect(swipeMove(at({ view: "new-project" }), "back")).toBe("leave-new-project");
+  });
+
+  it("unwinds app settings a section at a time, then leaves it", () => {
+    // Read before the picker's flag, which stays set under settings: "go-home"
+    // here would walk past the screen settings was opened over.
+    const settings = at({ view: "app-settings", leftOpen: true });
+    expect(swipeMove({ ...settings, settingsDetail: true }, "back")).toBe("settings-index");
+    expect(swipeMove(settings, "back")).toBe("leave-settings");
+    expect(swipeMove(settings, "forward")).toBeNull();
   });
 
   it("stands down above sm, where none of these surfaces are off-canvas", () => {
@@ -160,6 +169,18 @@ describe("runSwipe", () => {
     expect(useLayout.getState().leftOpen).toBe(true);
   });
 
+  it("leaves app settings for the screen it was opened over", () => {
+    useView.setState({ view: "git" });
+    useLayout.setState({ pane: "run" });
+    openAppSettings();
+    useView.getState().setSettingsDetail(true);
+    runSwipe("settings-index");
+    expect(useView.getState()).toMatchObject({ view: "app-settings", settingsDetail: false });
+    runSwipe("leave-settings");
+    expect(useView.getState().view).toBe("git");
+    expect(useLayout.getState().pane).toBe("run");
+  });
+
   it("closes the More sheet and a pane", () => {
     useLayout.setState({ moreOpen: true, pane: "run" });
     runSwipe("close-more");
@@ -209,6 +230,8 @@ describe("swipeDrag", () => {
     expect(swipeDrag("go-home")).toBeNull();
     expect(swipeDrag("leave-home")).toBeNull();
     expect(swipeDrag("leave-new-project")).toBeNull();
+    expect(swipeDrag("settings-index")).toBeNull();
+    expect(swipeDrag("leave-settings")).toBeNull();
   });
 
   it("leaves the More sheet alone — it arrives from the bottom", () => {

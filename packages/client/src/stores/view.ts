@@ -10,17 +10,16 @@ import type { ConfigSection } from "@dispatch/shared";
  *  "files" = the filesystem browser (this machine's disks, not just the repo);
  *  "metrics" = the ledger, in two subpages — usage (which agent reached for
  *  which tool, and when) and runtime (where the wall clock went);
- *  "new-project" = the full-bleed project setup page;
+ *  "new-project" = the full-window project setup page;
  *  "project-settings" / "app-settings" = the two settings pages.
  *
- *  "home" and "new-project" are the two views that also hide the SIDEBAR.
- *  Neither is scoped to the active project — one is how a project comes to
- *  exist, the other is how you choose between them — so a rail of the current
- *  project's chats and apps beside either is noise at best and a misread at
- *  worst ("am I editing that one?"). The homepage carries its own project grid,
- *  which IS the picker, so a sidebar beside it would also be two project
+ *  "home", "new-project" and "app-settings" also hide the SIDEBAR (see
+ *  lib/fullWindow). None is scoped to the active project, so a rail of the
+ *  current project's chats and apps beside one is noise at best and a misread
+ *  at worst ("am I editing that one?"). The homepage carries its own project
+ *  grid, which IS the picker, so a sidebar beside it would also be two project
  *  pickers on one screen disagreeing about which project is "active".
- *  Everything else keeps its chrome. */
+ *  Everything else keeps its chrome, project settings included. */
 export type AppView =
   | "home"
   | "chat"
@@ -121,6 +120,15 @@ export type MetricsSection =
 interface ViewStore {
   view: AppView;
   setView: (view: AppView) => void;
+  /** The view app settings was opened over, which is where leaving it goes. */
+  settingsReturn: AppView;
+  /**
+   * At `sm`, app settings is an index and then one section; true on the section.
+   * Here rather than in the page because the back swipe has to know which of
+   * the two it is unwinding (see `swipeMove`).
+   */
+  settingsDetail: boolean;
+  setSettingsDetail: (detail: boolean) => void;
   /** Which subpage of the project-settings view is showing. */
   projectSection: ConfigSection;
   setProjectSection: (section: ConfigSection) => void;
@@ -141,19 +149,25 @@ interface ViewStore {
 export const useView = create<ViewStore>((set, get) => ({
   view: "chat",
   // Routed through `runViewSlide` HERE rather than at the call sites because
-  // this is the one chokepoint every entry to a full-bleed view goes through —
+  // this is the one chokepoint every entry to a full-window view goes through —
   // `goHome`, `leaveHome`, the sidebar's Add project, the command palette and
   // the edge swipe. A slide wired per caller would be a slide the next caller
   // forgets. Crossings that aren't travel (git → files) resolve to `null` and
   // take the plain path, so this costs them nothing.
   setView: (view) => {
-    const dir = slideDirection(get().view, view);
+    const from = get().view;
+    // Recorded here so that every way in leaves a way back, whoever opened it.
+    if (view === "app-settings" && from !== view) set({ settingsReturn: from });
+    const dir = slideDirection(from, view);
     if (!dir) {
       set({ view });
       return;
     }
     runViewSlide(dir, () => set({ view }));
   },
+  settingsReturn: "chat",
+  settingsDetail: false,
+  setSettingsDetail: (settingsDetail) => set({ settingsDetail }),
   projectSection: "workflow",
   setProjectSection: (projectSection) => set({ projectSection }),
   appSection: "appearance",
@@ -196,15 +210,23 @@ export function setView(view: AppView): void {
  * palette's "Stop Dispatch", a deep link) says so and wins.
  */
 export function openProjectSettings(section?: ConfigSection): void {
-  useView.setState({
-    view: "project-settings",
-    ...(section ? { projectSection: section } : {}),
-  });
+  if (section) useView.setState({ projectSection: section });
+  setView("project-settings");
 }
 
 export function openAppSettings(section?: AppSettingsSection): void {
-  useView.setState({
-    view: "app-settings",
-    ...(section ? { appSection: section } : {}),
-  });
+  if (section) useView.setState({ appSection: section });
+  setView("app-settings");
+}
+
+/** Back to whatever app settings was opened over. Nothing to do anywhere else. */
+export function leaveAppSettings(): void {
+  const { view, settingsReturn } = useView.getState();
+  if (view === "app-settings") setView(settingsReturn);
+}
+
+/** What the gear does: open, or leave if that is where you are. */
+export function toggleAppSettings(): void {
+  if (useView.getState().view === "app-settings") leaveAppSettings();
+  else openAppSettings();
 }
