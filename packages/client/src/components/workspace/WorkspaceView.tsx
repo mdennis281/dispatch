@@ -657,6 +657,10 @@ export function WorkspaceView() {
             {kind === "terminals" && (
               <div className="ml-auto">
                 <KillAllButton
+                  // Unarmed for each new target. The sidebar is beside this
+                  // page, so the project can change under an armed button while
+                  // the count and "in this project" both stay as they were.
+                  key={`${scope}:${projectId}:${chatId}`}
                   count={runningCount}
                   scopeLabel={scopeLabel}
                   busy={killing}

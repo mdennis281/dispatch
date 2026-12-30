@@ -78,9 +78,16 @@ describe("swipeMove — back", () => {
     // Read before the picker's flag, which stays set under settings: "go-home"
     // here would walk past the screen settings was opened over.
     const settings = at({ view: "app-settings", leftOpen: true });
-    expect(swipeMove({ ...settings, settingsDetail: true }, "back")).toBe("settings-index");
+    expect(swipeMove({ ...settings, pageDetail: true }, "back")).toBe("page-index");
     expect(swipeMove(settings, "back")).toBe("leave-settings");
     expect(swipeMove(settings, "forward")).toBeNull();
+  });
+
+  it("goes from an MCP server to the list of them before it leaves the page", () => {
+    expect(swipeMove(at({ view: "mcp", pageDetail: true }), "back")).toBe("page-index");
+    expect(swipeMove(at({ view: "mcp" }), "back")).toBe("open-picker");
+    // The picker is over the page, so it is what a swipe is about.
+    expect(swipeMove(at({ view: "mcp", pageDetail: true, leftOpen: true }), "back")).toBe("go-home");
   });
 
   it("stands down above sm, where none of these surfaces are off-canvas", () => {
@@ -173,9 +180,9 @@ describe("runSwipe", () => {
     useView.setState({ view: "git" });
     useLayout.setState({ pane: "run" });
     openAppSettings();
-    useView.getState().setSettingsDetail(true);
-    runSwipe("settings-index");
-    expect(useView.getState()).toMatchObject({ view: "app-settings", settingsDetail: false });
+    useView.getState().setPageDetail(true);
+    runSwipe("page-index");
+    expect(useView.getState()).toMatchObject({ view: "app-settings", pageDetail: false });
     runSwipe("leave-settings");
     expect(useView.getState().view).toBe("git");
     expect(useLayout.getState().pane).toBe("run");
@@ -230,7 +237,7 @@ describe("swipeDrag", () => {
     expect(swipeDrag("go-home")).toBeNull();
     expect(swipeDrag("leave-home")).toBeNull();
     expect(swipeDrag("leave-new-project")).toBeNull();
-    expect(swipeDrag("settings-index")).toBeNull();
+    expect(swipeDrag("page-index")).toBeNull();
     expect(swipeDrag("leave-settings")).toBeNull();
   });
 

@@ -129,12 +129,13 @@ interface ViewStore {
   /** Back to it. Nothing to do from any other view. */
   leaveSettings: () => void;
   /**
-   * At `sm`, app settings is an index and then one section; true on the section.
-   * Here rather than in the page because the back swipe has to know which of
-   * the two it is unwinding (see `swipeMove`).
+   * At `sm`, some pages are an index and then one thing from it (app settings,
+   * MCP tools); true on the thing. Here rather than in the page because the back
+   * swipe has to know which of the two it is unwinding (see `swipeMove`). A page
+   * is always entered on its index.
    */
-  settingsDetail: boolean;
-  setSettingsDetail: (detail: boolean) => void;
+  pageDetail: boolean;
+  setPageDetail: (detail: boolean) => void;
   /** Which subpage of the project-settings view is showing. */
   projectSection: ConfigSection;
   setProjectSection: (section: ConfigSection) => void;
@@ -172,19 +173,17 @@ export const useView = create<ViewStore>((set, get) => ({
       dismissLeftDrawer();
     }
     const dir = slideDirection(from, view);
-    if (!dir) {
-      set({ view });
-      return;
-    }
-    runViewSlide(dir, () => set({ view }));
+    const apply = () => set(view === from ? { view } : { view, pageDetail: false });
+    if (dir) runViewSlide(dir, apply);
+    else apply();
   },
   leaveSettings: () => {
     const { view, settingsReturn } = get();
-    if (view === "app-settings") runViewSlide("back", () => set({ view: settingsReturn }));
+    if (view === "app-settings") runViewSlide("back", () => set({ view: settingsReturn, pageDetail: false }));
   },
   settingsReturn: "chat",
-  settingsDetail: false,
-  setSettingsDetail: (settingsDetail) => set({ settingsDetail }),
+  pageDetail: false,
+  setPageDetail: (pageDetail) => set({ pageDetail }),
   projectSection: "workflow",
   setProjectSection: (projectSection) => set({ projectSection }),
   appSection: "appearance",

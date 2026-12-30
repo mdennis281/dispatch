@@ -102,7 +102,7 @@ export default function App() {
   const pane = useLayout((s) => s.pane);
   const setLeftOpen = useLayout((s) => s.setLeftOpen);
   const setPane = useLayout((s) => s.setPane);
-  const settingsDetail = useView((s) => s.settingsDetail);
+  const pageDetail = useView((s) => s.pageDetail);
 
   // Every global shortcut (Settings → Keyboard) dispatches from one window
   // listener installed here, in the one component that is mounted for the life
@@ -127,7 +127,7 @@ export default function App() {
   useEdgeSwipe(
     swipeEnabled,
     (dir) => {
-      const move = swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, settingsDetail }, dir);
+      const move = swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, pageDetail }, dir);
       if (move) runSwipe(move);
     },
     // Asked once per gesture, at `touchstart`. The same `place` resolves the
@@ -136,7 +136,7 @@ export default function App() {
     // this returns a grip on, and that is painted outside React.
     (dir) => {
       const target = swipeDrag(
-        swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, settingsDetail }, dir),
+        swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, pageDetail }, dir),
       );
       return target ? beginPanelDrag(target.panel, target.toOpen) : null;
     },

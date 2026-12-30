@@ -166,6 +166,31 @@ describe("workspace store — kill all", () => {
   });
 });
 
+describe("workspace store — the project changing under it", () => {
+  const shell = (id: string) => ({ id, name: id }) as never;
+
+  it("drops the last project's rows at once, and its answer if that comes late", async () => {
+    useWorkspace.setState({ kind: "terminals", scope: "project" });
+    terminalsList.mockResolvedValueOnce([shell("a1")]);
+    await useWorkspace.getState().load({ projectId: "a" });
+    expect(useWorkspace.getState().terminals).toHaveLength(1);
+
+    let late!: (rows: never[]) => void;
+    terminalsList.mockReturnValueOnce(new Promise((done) => (late = done)));
+    const again = useWorkspace.getState().load({ projectId: "a" });
+    expect(useWorkspace.getState().terminals).toHaveLength(1);
+
+    terminalsList.mockResolvedValueOnce([shell("b1"), shell("b2")]);
+    const other = useWorkspace.getState().load({ projectId: "b" });
+    expect(useWorkspace.getState().terminals).toEqual([]);
+    await other;
+    late([shell("a1")]);
+    await again;
+    expect(useWorkspace.getState().terminals.map((t) => t.id)).toEqual(["b1", "b2"]);
+    expect(useWorkspace.getState().loading).toBe(false);
+  });
+});
+
 describe("workspace store — persistence", () => {
   const reload = async (saved?: object) => {
     localStorage.clear();

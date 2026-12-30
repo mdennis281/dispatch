@@ -79,6 +79,7 @@ import { copyToClipboard } from "../../lib/clipboard.js";
 import { cn } from "../../lib/cn.js";
 import { McpScopePicker } from "./McpScopePicker.js";
 import { useLayoutMode } from "../../stores/layout.js";
+import { useView } from "../../stores/view.js";
 
 /* --------------------------------------------------------------- status */
 
@@ -716,7 +717,8 @@ export function McpCatalogView() {
   const compact = useLayoutMode() === "sm";
   // Consulted only when compact. You arrive on the list, because arriving on
   // the first server hides the fact that there are others.
-  const [onServer, setOnServer] = useState(false);
+  const onServer = useView((s) => s.pageDetail);
+  const setOnServer = useView((s) => s.setPageDetail);
   const project = useProjects((s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null);
   const projectId = project?.id ?? null;
   const { catalog, loading, error } = useProjectMcp(projectId);

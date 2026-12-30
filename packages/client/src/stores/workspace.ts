@@ -139,6 +139,9 @@ interface WorkspaceStore {
   killAll: (ids: { projectId?: string; chatId?: string }) => Promise<number>;
 }
 
+/** Whose rows the store holds: a project's, a chat's, or everybody's. */
+let owner: string | undefined;
+
 export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   ...loadPersisted(),
   q: "",
@@ -171,21 +174,30 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
       set({ loading: false, error: undefined });
       return;
     }
+    const { scope } = get();
+    const mine = scope === "all" ? "all" : `${scope}:${scope === "chat" ? chatId : projectId}`;
+    // The project can be switched with the page up. The last one's rows must not
+    // stand under the new one's name, now or when a slow answer comes in late.
+    if (owner !== mine) set({ worktrees: [], terminals: [] });
+    owner = mine;
     const query = buildQuery(get(), { projectId, chatId });
     set({ loading: true, error: undefined });
     try {
       if (kind === "worktrees") {
-        set({ worktrees: await api.worktrees.list(query), loading: false });
+        const worktrees = await api.worktrees.list(query);
+        if (owner === mine) set({ worktrees, loading: false });
       } else if (kind === "prs") {
         // PRs live in their own STANDING store, fed by `pr-record-update`, so the
         // tab renders from what is there and this adds what a connect left out.
         // Deliberately unscoped: the store holds every tracked PR and the view narrows.
         await loadAllPrs();
-        set({ loading: false });
+        if (owner === mine) set({ loading: false });
       } else {
-        set({ terminals: await api.terminals.list(query), loading: false });
+        const terminals = await api.terminals.list(query);
+        if (owner === mine) set({ terminals, loading: false });
       }
     } catch (err) {
+      if (owner !== mine) return;
       set({
         loading: false,
         error: err instanceof Error ? err.message : String(err),

@@ -215,8 +215,8 @@ function SettingsPage({
   loadError: string | null;
 }) {
   useLeaveOnEscape(leaveAppSettings);
-  const detail = useView((s) => s.settingsDetail);
-  const setDetail = useView((s) => s.setSettingsDetail);
+  const detail = useView((s) => s.pageDetail);
+  const setDetail = useView((s) => s.setPageDetail);
   const drill = useMemo(() => ({ detail, setDetail }), [detail, setDetail]);
   const sections = useAppSections();
   const registry = useSettingsRegistry();

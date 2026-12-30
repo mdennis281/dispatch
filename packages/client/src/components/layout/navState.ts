@@ -40,8 +40,8 @@ export interface NavPlace {
    * list on screen to reveal a panel reading "pick a chat from the sidebar".
    */
   hasChat: boolean;
-  /** App settings is showing one section rather than its index (`sm` only). */
-  settingsDetail?: boolean;
+  /** The page is showing one thing rather than its index (`sm` only): see `pageDetail` in stores/view. */
+  pageDetail?: boolean;
 }
 
 /**

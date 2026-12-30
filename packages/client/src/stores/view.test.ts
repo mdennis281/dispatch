@@ -6,6 +6,15 @@ const now = () => useView.getState().view;
 
 beforeEach(() => useView.setState({ view: "chat", settingsReturn: "chat", appSection: "appearance" }));
 
+it("enters every page on its index, whatever the last one was on", () => {
+  setView("mcp");
+  useView.getState().setPageDetail(true);
+  setView("mcp");
+  expect(useView.getState().pageDetail).toBe(true);
+  setView("app-settings");
+  expect(useView.getState().pageDetail).toBe(false);
+});
+
 describe("app settings", () => {
   it("goes back to the view it was opened over, whichever that was", () => {
     for (const view of ["chat", "home", "git", "project-settings", "new-project"] as AppView[]) {
