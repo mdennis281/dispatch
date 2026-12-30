@@ -1,5 +1,5 @@
 /**
- * What the Workspace modal actually ASKS the server.
+ * What the Workspace page actually ASKS the server.
  *
  * The whole point of putting the sort and the facets in `RegistryQuery` is that
  * the controls describe one question the server answers — so the thing worth
@@ -167,6 +167,31 @@ describe("workspace store — kill all", () => {
 });
 
 describe("workspace store — persistence", () => {
+  const reload = async (saved?: object) => {
+    localStorage.clear();
+    if (saved) localStorage.setItem("dispatch:workspace.view", JSON.stringify(saved));
+    vi.resetModules();
+    return (await import("./workspace.js")).useWorkspace;
+  };
+
+  it("starts on the project", async () => {
+    expect((await reload()).getState().scope).toBe("project");
+  });
+
+  // Every save wrote every field, so an old "chat" is the old default far more
+  // often than a choice, and somebody who had only changed the tab kept it.
+  it("moves an older save off the old default, and keeps a scope somebody chose", async () => {
+    const old = { kind: "prs", scope: "chat", sort: "name", filters: {} };
+    expect((await reload(old)).getState()).toMatchObject({ kind: "prs", scope: "project", sort: "name" });
+    expect((await reload({ ...old, scope: "all" })).getState().scope).toBe("all");
+  });
+
+  it("keeps This chat once it has been picked", async () => {
+    (await reload()).getState().setScope("chat");
+    const saved = JSON.parse(localStorage.getItem("dispatch:workspace.view")!) as object;
+    expect((await reload(saved)).getState().scope).toBe("chat");
+  });
+
   it("restores kind, scope, sort and filters, and ignores junk from an older build", async () => {
     useWorkspace.getState().setKind("terminals");
     useWorkspace.getState().setScope("all");

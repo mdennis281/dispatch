@@ -48,14 +48,7 @@ function rounds(v: { round: number; maxRounds?: number }): string {
   return v.maxRounds != null ? ` ${v.round}/${v.maxRounds}` : ` ${v.round}`;
 }
 
-export function ReviewAgentChip({
-  state,
-  /** Called after the reviewer chat is selected — an overlay closes itself here. */
-  onNavigate,
-}: {
-  state?: PrReviewAgentState;
-  onNavigate?: () => void;
-}) {
+export function ReviewAgentChip({ state }: { state?: PrReviewAgentState }) {
   const v = prReviewAgentView(state);
   if (!v) return null;
 
@@ -128,10 +121,7 @@ export function ReviewAgentChip({
       size="sm"
       className="gap-1 px-1.5 text-2xs"
       title={`${title} Open the reviewer's chat.`}
-      onClick={() => {
-        selectChat(v.chatId!);
-        onNavigate?.();
-      }}
+      onClick={() => selectChat(v.chatId!)}
     >
       <span className="[&_svg]:size-3">{icon}</span>
       {label}

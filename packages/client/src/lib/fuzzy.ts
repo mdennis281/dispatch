@@ -45,3 +45,29 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
 export function fuzzyScore(query: string, text: string): number | null {
   return fuzzyMatch(query, text)?.score ?? null;
 }
+
+/**
+ * A palette command's score: its whole text, or its keywords by themselves if
+ * they do better.
+ *
+ * The match is greedy from the left, so a query that IS one of the keywords can
+ * be spent on scattered letters of the title first. "pr" took the p and the r of
+ * "Workspace worktrees" and never reached the "pr" that was put there for it.
+ *
+ * On top of the letters, it counts when a word starts with the query (or "pr"
+ * would sooner find the initials of "pipeline" and "rerun"), more when a word IS
+ * the query (or every "Project settings" page would come before the one listed
+ * under "pr"), and when the title starts with it: "memory" is asking for Memory,
+ * not for a page about it.
+ */
+export function commandScore(query: string, shown: string, keywords = ""): number | null {
+  const text = `${shown} ${keywords}`;
+  const whole = fuzzyScore(query, text);
+  if (whole === null || !query) return whole;
+  const best = Math.max(whole, fuzzyScore(query, keywords) ?? 0);
+  const q = query.toLowerCase();
+  const words = ` ${text.toLowerCase()} `;
+  const bonus =
+    (words.includes(` ${q}`) ? 1 : 0) + (words.includes(` ${q} `) ? 2 : 0) + (words.startsWith(` ${q}`) ? 1 : 0);
+  return best + bonus * 2 * query.length;
+}

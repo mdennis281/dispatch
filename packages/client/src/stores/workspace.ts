@@ -7,7 +7,7 @@
  * the ACTIVE CHAT's live data and are fed by the WS event stream. This view asks
  * a wider question ("every shell on this machine", "whose worktree is that?")
  * whose answer no chat-scoped store has, and asking it should cost a fetch when
- * the modal opens rather than a standing subscription to everything.
+ * the page is shown rather than a standing subscription to everything.
  *
  * The filter fields are `RegistryQuery`'s, because the server filters with the
  * same shape: what the controls here describe is exactly what the API is asked,
@@ -27,13 +27,13 @@ import type {
 } from "@dispatch/shared";
 import { api } from "../lib/api.js";
 import { loadAllPrs, usePrs } from "./prs.js";
-import { openOverlay } from "./view.js";
+import { openPage } from "./view.js";
 
 /** Which catalog is on screen. */
 export type WorkspaceKind = "worktrees" | "terminals" | "prs";
 
 /**
- * The narrowings the modal offers, by the `RegistryQuery` field each drives.
+ * The narrowings the page offers, by the `RegistryQuery` field each drives.
  * Two per tab: the question that tab exists to answer, and the noise it
  * accumulates.
  */
@@ -57,6 +57,13 @@ const NO_FILTERS: WorkspaceFilters = {
 
 const STORAGE_KEY = "dispatch:workspace.view";
 
+/**
+ * Raised when a saved field stops meaning what somebody chose. The scope used to
+ * default to "chat" and every save writes every field, so an older save says
+ * "chat" whether or not anybody picked it. That one value is not carried over.
+ */
+const SAVED_VERSION = 2;
+
 interface Persisted {
   kind: WorkspaceKind;
   scope: RegistryScope;
@@ -66,24 +73,27 @@ interface Persisted {
 
 const SORTS: RegistrySort[] = ["recent", "created", "name"];
 
-/** Last view, so reopening the modal resumes where you left it. */
+/** Last view, so coming back to the page resumes where you left it. */
 function loadPersisted(): Persisted {
   const fallback: Persisted = {
     kind: "worktrees",
-    scope: "chat",
+    // Not "chat": the page is opened to see past the chat you are in, and most
+    // chats have no PR, which made the PRs tab look broken.
+    scope: "project",
     sort: "recent",
     filters: NO_FILTERS,
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<Persisted>;
+    const parsed = JSON.parse(raw) as Partial<Persisted> & { v?: number };
     const kind = parsed.kind;
     const scope = parsed.scope;
     const sort = parsed.sort;
     return {
       kind: kind === "terminals" || kind === "prs" ? kind : "worktrees",
-      scope: scope === "chat" || scope === "project" || scope === "all" ? scope : "chat",
+      scope:
+        scope === "all" || (scope === "chat" && parsed.v === SAVED_VERSION) ? scope : "project",
       sort: sort && SORTS.includes(sort) ? sort : "recent",
       // Key-by-key, never a spread of whatever was in storage: a stale build's
       // filter names would otherwise ride along as junk in the query string and
@@ -96,7 +106,7 @@ function loadPersisted(): Persisted {
       },
     };
   } catch {
-    /* a corrupt/blocked localStorage is not worth failing the modal over */
+    /* a corrupt/blocked localStorage is not worth failing the page over */
     return fallback;
   }
 }
@@ -210,17 +220,13 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
 }));
 
 /**
- * Open the Workspace modal on a specific catalog.
- *
- * The entry points that used to open a separate project-PR overlay (the top bar
- * button, ⌘K, the chat header's PR badge, the mobile nav) all land here now.
- * There is one PR list, and it is a tab of the one place long-lived resources
- * are listed — two lists that answered the same question slightly differently
- * was the state this replaced.
+ * Open the Workspace page on a specific catalog — how the chat header's PR and
+ * worktree badges get there. There is one PR list, and it is a tab of the one
+ * place long-lived resources are listed.
  */
 export function openWorkspace(kind: WorkspaceKind): void {
   useWorkspace.getState().setKind(kind);
-  openOverlay("workspace");
+  openPage("workspace");
 }
 
 /**
@@ -262,7 +268,7 @@ function persist(s: Persisted): void {
   try {
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ kind: s.kind, scope: s.scope, sort: s.sort, filters: s.filters }),
+      JSON.stringify({ v: SAVED_VERSION, kind: s.kind, scope: s.scope, sort: s.sort, filters: s.filters }),
     );
   } catch {
     /* best-effort */

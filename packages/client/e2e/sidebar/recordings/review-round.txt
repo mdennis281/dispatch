@@ -12,10 +12,7 @@
   toasts:
     (none)
   apps:
-    "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
-    "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
-    "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
-    "Docs site" secondary | circle muted, square-terminal secondary, play secondary
+    (none)
   rows:
     chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
     chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
@@ -36,26 +33,13 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - button "Memory 2"
-      - button "Source Control 3"
-      - button "CI/CD"
-      - button "Files"
-      - button "Metrics"
-      - text: Apps 4
-      - button "main"
-      - text: Game client :4321
-      - button "Current and recent runs"
-      - button "Stop"
-      - text: Metrics exit 1
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Studio SIGKILL
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Docs site
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Chats 24 New
+      - heading "Controls" [level=2]:
+        - button "Controls"
+      - heading "Apps 4" [level=2]:
+        - button "Apps 4"
+      - heading "Chats 24" [level=2]:
+        - button "Chats 24" [disabled] [expanded]
+      - text: New
       - button "India unstarted New · 17h"
       - button "Chat options"
       - text: Needs input
@@ -154,8 +138,10 @@
     + chat "Delta landed" secondary, "PR done" success, "12h" muted, "2m 10s" accent-2 | 10px | dot success, messages-square accent, square-terminal faint | tray out | titles: "2m 10s of agent time — this chat, its subagents, and 2 chats"
     + review "#104" secondary, "Running" accent, "now" muted | 28px | git-pull-request-arrow accent live | titles: "Pull request 104"
   screen:
-    -   - text: Chats 24 New
-    +   - text: Chats 25 New
+    -   - heading "Chats 24" [level=2]:
+    -     - button "Chats 24" [disabled] [expanded]
+    +   - heading "Chats 25" [level=2]:
+    +     - button "Chats 25" [disabled] [expanded]
     -   - text: Idle
     -   - 'button "1 review of #104 — all idle Delta landed PR done · 12h · 2m 10s"'
     -   - 'button "Hide 1 review of #104" [expanded]'
@@ -218,8 +204,10 @@
     + review "#104" secondary, "no comments" info, "now" muted | 28px | git-pull-request-arrow faint | fold: chevron-right muted half open | titles: "Pull request 104"
     + spawn "Review helper" secondary, "Running" accent, "now" muted | 48px | messages-square accent live | titles: "Review helper"
   screen:
-    -   - text: Chats 25 New
-    +   - text: Chats 26 New
+    -   - heading "Chats 25" [level=2]:
+    -     - button "Chats 25" [disabled] [expanded]
+    +   - heading "Chats 26" [level=2]:
+    +     - button "Chats 26" [disabled] [expanded]
     -   - text: Idle
     -   - 'button "2 reviews of #104 — all idle Delta landed PR done · 12h · 2m 10s"'
     -   - 'button "Hide 2 reviews of #104" [expanded]'

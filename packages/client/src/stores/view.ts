@@ -11,6 +11,8 @@ import type { ConfigSection } from "@dispatch/shared";
  *  "files" = the filesystem browser (this machine's disks, not just the repo);
  *  "metrics" = the ledger, in two subpages — usage (which agent reached for
  *  which tool, and when) and runtime (where the wall clock went);
+ *  "workspace" = every worktree, shell and PR, at chat, project or app scope;
+ *  "mcp" = every MCP server and tool the project's agents can call;
  *  "new-project" = the full-window project setup page;
  *  "project-settings" / "app-settings" = the two settings pages.
  *
@@ -29,6 +31,8 @@ export type AppView =
   | "ci"
   | "files"
   | "metrics"
+  | "workspace"
+  | "mcp"
   | "new-project"
   | "project-settings"
   | "app-settings";
@@ -86,13 +90,12 @@ export type AppSettingsSection = BuiltinAppSettingsSection | (string & {});
  * also the fix for the old bug where two of these could be stacked on top of
  * each other with no way to tell which Esc would dismiss.
  *
- * `config` and `settings` are no longer in this list: both outgrew a dialog and
- * are now full views (see `AppView` above), which is also what let their
- * subpages become addressable.
+ * `config`, `settings`, `workspace` and `mcp` are no longer in this list: each
+ * outgrew a dialog and is now a view (see `AppView` above). `prs` is gone too:
+ * the PR roster is a tab of Workspace, so there is one list rather than two that
+ * answered the same question differently.
  */
-/* `prs` is gone: the PR roster is a tab of the Workspace modal now, so there
- * is one list rather than two that answered the same question differently. */
-export type AppOverlay = "workspace" | "mcp" | "agents" | "processes";
+export type AppOverlay = "agents" | "processes";
 
 /**
  * The Metrics view's subpages — the two halves of the ledger.
@@ -195,7 +198,7 @@ export const useView = create<ViewStore>((set, get) => ({
 
 /**
  * Everything an overlay component needs, in the shape `<Modal>` already takes:
- * `const { open, close } = useOverlay("mcp")`.
+ * `const { open, close } = useOverlay("processes")`.
  *
  * Subscribing to the BOOLEAN rather than to `overlay` itself is the point — an
  * overlay re-renders when it opens or closes, not every time some other one does.
@@ -217,6 +220,24 @@ export function setView(view: AppView): void {
 }
 
 /**
+ * Show a page from anywhere, clear of what a phone draws over the main area: the
+ * chat list, the Ship/Run pane and the More sheet. Without that a tap that opens
+ * a page underneath one looks like a tap that did nothing.
+ */
+export function openPage(view: AppView): void {
+  setView(view);
+  const layout = useLayout.getState();
+  layout.setPane("chat");
+  layout.setMoreOpen(false);
+  dismissLeftDrawer();
+}
+
+/** {@link openPage}, or back to the chat when it is the page you are on. */
+export function togglePage(view: AppView): void {
+  openPage(useView.getState().view === view ? "chat" : view);
+}
+
+/**
  * Open a settings page, optionally on a named subpage.
  *
  * Both pages remember which subpage you were last on, so omitting the argument
@@ -225,7 +246,7 @@ export function setView(view: AppView): void {
  */
 export function openProjectSettings(section?: ConfigSection): void {
   if (section) useView.setState({ projectSection: section });
-  setView("project-settings");
+  openPage("project-settings");
 }
 
 export function openAppSettings(section?: AppSettingsSection): void {

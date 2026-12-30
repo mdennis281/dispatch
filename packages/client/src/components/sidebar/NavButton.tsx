@@ -1,8 +1,8 @@
-import type { LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
 import { cn } from "../../lib/cn.js";
 import { ActiveRail } from "./ActiveRail.js";
 
-/** A chat-independent, project-scoped surface toggle (Memory, Source Control). */
+/** One control: a page of the project, which a second press leaves. */
 export function NavButton({
   icon: Icon,
   label,
@@ -10,7 +10,7 @@ export function NavButton({
   active,
   onClick,
 }: {
-  icon: LucideIcon;
+  icon: ComponentType<{ className?: string }>;
   label: string;
   /** Right-aligned tally; hidden when undefined (never rendered as "0"). */
   count?: number;

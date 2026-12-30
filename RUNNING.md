@@ -45,7 +45,7 @@ nor the field. The production build is unaffected; it still uses `tsconfig.json`
 4. **Right panel:** worktree diff-vs-main, subApp **Runner** (see below), **Ports & processes**,
    and **PRs + GitHub Actions** (ship / merge / label / rerun / dispatch).
 5. **Roll back** any message (hover it) to restore code + conversation to that point.
-6. **Source Control** (left sidebar, under Memory) — the working copy for the project
+6. **Source Control** (left sidebar, under **Controls**) — the working copy for the project
    checkout **or any of its worktrees** (pick with the repo selector). See [Source
    control](#source-control) below.
 
@@ -354,7 +354,7 @@ offset at all without touching that code. Leave it off `ports` in the manifest a
 one instance at a time — see `the-salesman`'s manifest for a worked example.
 
 ### Launching one
-From the right-panel **Runner** (or the left **Sidebar**):
+From the right-panel **Runner** (or **Apps** in the left sidebar):
 1. Pick a **launch target** with the branch/worktree picker. Three kinds:
    - 🏠 **primary checkout** — the repo's current branch,
    - 📁 **worktree** — an existing worktree, or
@@ -421,7 +421,7 @@ dispatch mcp add linear --transport http --url https://mcp.linear.app/mcp \
 An unset variable expands to an empty string and shows up as a project-config
 warning rather than breaking the project.
 
-Open the **MCP catalog** in the UI (top bar / command palette) to see every
+Open **MCP tools** (left sidebar, under **Controls**, or the command palette) to see every
 configured server's live connection status and its tools, command by command,
 grouped by server.
 

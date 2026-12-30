@@ -2,10 +2,6 @@ import { useState } from "react";
 import {
   Search,
   Settings,
-  GitPullRequest,
-  Blocks,
-  FileCog,
-  FolderGit2,
   Eye,
 } from "lucide-react";
 import { AttentionPopover } from "../attention/AttentionPopover.js";
@@ -16,13 +12,7 @@ import { BrandLockup } from "./BrandLockup.js";
 import { GaugeSep } from "./Gauge.js";
 import { CommandPalette } from "../command/CommandPalette.js";
 import { IconButton } from "../ui/IconButton.js";
-import {
-  openOverlay,
-  openProjectSettings,
-  toggleAppSettings,
-  useView,
-} from "../../stores/view.js";
-import { openWorkspace } from "../../stores/workspace.js";
+import { toggleAppSettings, useView } from "../../stores/view.js";
 import { useLayout } from "../../stores/layout.js";
 import { controlsOnLeft, useWindowControlsOverlay } from "../../lib/windowControls.js";
 import { Chip } from "../ui/Chip.js";
@@ -40,7 +30,7 @@ import { useReadOnly } from "../../stores/auth.js";
  * two-line surface rather than a strip stacked on a toolbar:
  *
  *   [mark]                 CPU ╱╲╱╲ 37%   5H ▬▬▬▭ 42%          — ☐ ✕
- *   [    ]  Dispatch ●     MEM ‾‾‾‾ 74%   [Attention 2]    ⌕ ▫▫▫▫▫
+ *   [    ]  Dispatch ●     MEM ‾‾‾‾ 74%   [Attention 2]        ⌕ ▫
  *
  * (the lockup is centred across both lines)
  *
@@ -66,7 +56,7 @@ import { useReadOnly } from "../../stores/auth.js";
  * less.
  *
  * A PHONE keeps the single row at touch height and drops to the essentials —
- * the destinations live in the bottom nav's More sheet there. The readings stay,
+ * app settings lives in the bottom nav's More sheet there. The readings stay,
  * stripped to their figures: CPU, memory and usage are three ~50px words, which
  * is what a sparkline alone used to cost.
  */
@@ -223,10 +213,12 @@ function SlimBar({ compact, onSearch }: BarProps) {
  * GLYPH with its count pinned on — the labelled pill would eat a third of a
  * 390px row, but the right half of that row was empty beside the search icon,
  * and "is anything waiting on me" is worth more there than the sheet trip it
- * used to cost. The destinations still move into the bottom nav's More sheet
- * (layout/BottomNav): seven occasional destinations fit a sheet better than a
- * row of unlabelled 24px icons. The queue does not, because it is not a
- * destination — it is a number you want without opening anything.
+ * used to cost.
+ *
+ * No project's pages are here. They are the sidebar's Controls (lib/controls):
+ * a row of unlabelled icons up here, over every project, said nothing about
+ * which project they opened. App settings stays because it belongs to none, and
+ * on a phone it moves into the bottom nav's More sheet.
  */
 function Actions({
   compact,
@@ -259,28 +251,6 @@ function Actions({
       </IconButton>
       {!compact && (
         <>
-          {/* Two of these five are full PAGES rather than overlays (see
-              stores/view). They keep their slot here because from the bar
-              they're the same gesture: what you were doing stays put, and you
-              come back to it. */}
-          <IconButton
-            tip="Workspace — worktrees, terminals, PRs"
-            onClick={() => openOverlay("workspace")}
-          >
-            <FolderGit2 />
-          </IconButton>
-          <IconButton
-            tip="Project settings"
-            onClick={() => openProjectSettings()}
-          >
-            <FileCog />
-          </IconButton>
-          <IconButton tip="MCP tools" onClick={() => openOverlay("mcp")}>
-            <Blocks />
-          </IconButton>
-          <IconButton tip="Pull requests" onClick={() => openWorkspace("prs")}>
-            <GitPullRequest />
-          </IconButton>
           <IconButton
             tip={inSettings ? "Leave settings" : "Settings"}
             active={inSettings}

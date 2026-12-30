@@ -102,8 +102,9 @@ export class SidebarRig extends RecordingRig {
     await page.clock.setFixedTime(fx.NOW);
     const rig = new SidebarRig(page, info, scenario, opts);
     await rig.load();
-    // The counts beside "Memory" and "Apps" are the last things to land.
-    await expect(rig.rail.getByRole("button", { name: /^Memory 2/ })).toBeAttached();
+    // The count beside "Apps" and the project's memories are the last things to land.
+    await expect(rig.header("Apps")).toHaveText("Apps4");
+    await expect.poll(() => page.evaluate<number>('import("/src/stores/memory.ts").then((m) => Object.values(m.useMemory.getState().byProject).flat().length)')).toBe(2);
     await rig.settle();
     rig.events.length = 0;
     return rig;
@@ -258,6 +259,10 @@ export class SidebarRig extends RecordingRig {
   chevron(id: string): Locator {
     return this.row(id).locator("xpath=preceding-sibling::button");
   }
+  /** A group's header: Controls, Apps or Chats. */
+  header(group: "Controls" | "Apps" | "Chats"): Locator {
+    return this.rail.locator("h2").getByRole("button", { name: new RegExp(`^${group}`) });
+  }
   nav(name: RegExp | string): Locator {
     return this.rail.getByRole("button", { name });
   }
@@ -289,6 +294,13 @@ export class SidebarRig extends RecordingRig {
   /** The last thing this page put on the clipboard. */
   copied(): Promise<string | undefined> {
     return this.page.evaluate(() => (window as unknown as { __copied?: string }).__copied);
+  }
+
+  /** Press one of the controls, opening their group first if it is not the open one. */
+  async control(name: RegExp): Promise<void> {
+    const header = this.header("Controls");
+    if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
+    await this.nav(name).click();
   }
 
   /** Point at a row, then press a button in the tray that brings out. */
@@ -383,7 +395,8 @@ export class SidebarRig extends RecordingRig {
             return `${icon ?? (hollow ? "ring" : "dot")} ${tone(el, root)}${live ? " live" : ""}${turned}`;
           });
 
-        const rows = [...rail.querySelectorAll<HTMLElement>(ROWS)].map((row) => {
+        // A closed Chats keeps its rows in the document. Nobody can see them.
+        const rows = [...rail.querySelectorAll<HTMLElement>(ROWS)].filter((row) => row.checkVisibility()).map((row) => {
           const kind = row.dataset.testid!.replace("-row", "");
           const cell = row.closest(".group\\/row");
           const beside = cell ? (cell.querySelector(".group\\/rail") ?? cell) : row.previousElementSibling;
@@ -416,12 +429,12 @@ export class SidebarRig extends RecordingRig {
         return {
           "in the main area": words(main?.querySelector("h1")) || "(no chat open)",
           drawer: !drawer || getComputedStyle(drawer).display === "contents" ? "" : drawer.hasAttribute("inert") ? "shut" : "open",
-          selected: [...rail.querySelectorAll(".cm-rail-in")].map((r) => words(r.parentElement!.querySelector(".truncate") ?? r.parentElement!.querySelector(".flex-1"))).join("\n") || "(nothing)",
+          selected: [...rail.querySelectorAll(".cm-rail-in")].filter((r) => r.checkVisibility()).map((r) => words(r.parentElement!.querySelector(".truncate") ?? r.parentElement!.querySelector(".flex-1"))).join("\n") || "(nothing)",
           focus: !el || el === document.body ? "nothing" : where === "elsewhere" ? where : `${where}: ${el.ariaLabel || words(el).slice(0, 60) || el.tagName}`,
           tooltip: words(document.querySelector("[role=tooltip]")),
           toasts: [...document.querySelectorAll(TOAST_CLOSE)].map((b) => words(b.parentElement)).join("\n"),
           apps: apps.join("\n") || "(none)",
-          rows: rows.join("\n"),
+          rows: rows.join("\n") || "(none)",
         };
       },
       [RAIL, ROWS, TOAST_CLOSE] as const,

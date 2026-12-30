@@ -31,7 +31,7 @@ export class TerminalCatalog {
   /**
    * The CATALOG: this process's shells plus every archived row, filtered by the
    * shared registry predicate — the same one the REST route parses and the
-   * Workspace view drives its controls from, so "what the modal shows" and "what
+   * Workspace view drives its controls from, so "what the page shows" and "what
    * an agent's `list` returns" cannot disagree.
    *
    * Ordering is the query's now (default: most-recently-active first) rather

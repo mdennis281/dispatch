@@ -14,10 +14,7 @@
   toasts:
     (none)
   apps:
-    "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
-    "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
-    "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
-    "Docs site" secondary | circle muted, square-terminal secondary, play secondary
+    (none)
   rows:
     chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
     chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
@@ -37,26 +34,13 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - button "Memory 2"
-      - button "Source Control 3"
-      - button "CI/CD"
-      - button "Files"
-      - button "Metrics"
-      - text: Apps 4
-      - button "main"
-      - text: Game client :4321
-      - button "Current and recent runs"
-      - button "Stop"
-      - text: Metrics exit 1
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Studio SIGKILL
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Docs site
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Chats 23 New
+      - heading "Controls" [level=2]:
+        - button "Controls"
+      - heading "Apps 4" [level=2]:
+        - button "Apps 4"
+      - heading "Chats 23" [level=2]:
+        - button "Chats 23" [disabled] [expanded]
+      - text: New
       - button "India unstarted New · 17h"
       - button "Chat options"
       - text: Needs input
@@ -102,9 +86,6 @@
   GET /api/git/status?repoPath=C%3A%2Fwork%2Fsidebar-fixture -> 200
   GET /api/metrics/chat-runtime -> 200
   GET /api/chats/processes -> 200
-  screen:
-    -   - button "Source Control 3"
-    +   - button "Source Control 2"
 
 ## an hour later every row has aged
   GET /api/git/status?repoPath=C%3A%2Fwork%2Fsidebar-fixture -> 200

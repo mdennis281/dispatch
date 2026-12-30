@@ -149,7 +149,7 @@ async function cmdGet(args: ParsedArgs): Promise<void> {
       process.stdout.write(`  header:    ${k}: ${v}\n`);
     }
   }
-  process.stdout.write(`  tools:     visible in the manager UI (MCP catalog → ${server.name})\n`);
+  process.stdout.write(`  tools:     visible in the manager UI (Controls → MCP tools → ${server.name})\n`);
 }
 
 /* ----------------------------------------------------------------- remove */

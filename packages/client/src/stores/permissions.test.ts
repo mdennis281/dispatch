@@ -25,7 +25,7 @@ afterEach(async () => {
 describe("opening the Permissions page", () => {
   it("comes out from under an overlay, leaving the phone where it was", () => {
     useLayout.setState({ leftOpen: true, pane: "run" });
-    useView.setState({ view: "chat", overlay: "mcp" });
+    useView.setState({ view: "chat", overlay: "processes" });
     openPermissions({ kind: "check", modeId: "edit", tool: "Bash" });
     expect(useView.getState()).toMatchObject({ view: "app-settings", appSection: "permissions", overlay: null });
     // Neither is drawn under settings, so both are kept for the way back.

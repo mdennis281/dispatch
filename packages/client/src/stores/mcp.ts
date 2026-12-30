@@ -34,8 +34,8 @@ interface McpStore {
   reset: () => void;
 }
 
-/** The per-project MCP catalog — the catalog overlay's data spine. Pure REST
- *  (no WS): the overlay fetches on open / project change and on Refresh. */
+/** The per-project MCP catalog — the MCP tools page's data spine. Pure REST
+ *  (no WS): the page fetches when shown / on project change and on Refresh. */
 export const useMcp = create<McpStore>((set, get) => ({
   byProject: {},
   loading: {},

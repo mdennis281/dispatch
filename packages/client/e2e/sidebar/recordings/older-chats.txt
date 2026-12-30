@@ -13,10 +13,7 @@
   toasts:
     (none)
   apps:
-    "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
-    "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
-    "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
-    "Docs site" secondary | circle muted, square-terminal secondary, play secondary
+    (none)
   rows:
     chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
     chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
@@ -36,26 +33,13 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - button "Memory 2"
-      - button "Source Control 3"
-      - button "CI/CD"
-      - button "Files"
-      - button "Metrics"
-      - text: Apps 4
-      - button "main"
-      - text: Game client :4321
-      - button "Current and recent runs"
-      - button "Stop"
-      - text: Metrics exit 1
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Studio SIGKILL
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Docs site
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Chats 23 New
+      - heading "Controls" [level=2]:
+        - button "Controls"
+      - heading "Apps 4" [level=2]:
+        - button "Apps 4"
+      - heading "Chats 23" [level=2]:
+        - button "Chats 23" [disabled] [expanded]
+      - text: New
       - button "India unstarted New · 17h"
       - button "Chat options"
       - text: Needs input
@@ -108,8 +92,10 @@
     + chat "Papa from last month" secondary, "Idle" faint, "1mo" muted | 10px | dot faint, messages-square secondary, square-terminal faint
     + chat "Quebec from last month" secondary, "Idle" faint, "1mo" muted | 10px | dot faint, messages-square faint, square-terminal faint
   screen:
-    -   - text: Chats 23 New
-    +   - text: Chats 26 New
+    -   - heading "Chats 23" [level=2]:
+    -     - button "Chats 23" [disabled] [expanded]
+    +   - heading "Chats 26" [level=2]:
+    +     - button "Chats 26" [disabled] [expanded]
     -   - button "Loading…" [disabled]
     +   - button "1 chat — all idle Papa from last month Idle · 1mo"
     +   - button "Show 1 chat"
@@ -140,12 +126,6 @@
     (nothing)
   focus:
     nothing
-  apps:
-    - "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
-    - "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
-    - "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
-    - "Docs site" secondary | circle muted, square-terminal secondary, play secondary
-    + (none)
   rows:
     - chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
     - chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
@@ -168,26 +148,12 @@
     + chat "Mike elsewhere" secondary, "Idle" faint, "21h" muted | 10px | dot faint, messages-square faint, square-terminal faint
   screen:
     -   - button "Sidebar fixture C:/work/sidebar-fixture"
-    -   - button "Memory 2"
-    -   - button "Source Control 3"
     +   - button "Other repo C:/work/other-repo"
-    +   - button "Memory 0"
-    +   - button "Source Control"
-    -   - text: Apps 4
-    -   - button "main"
-    -   - text: Game client :4321
-    -   - button "Current and recent runs"
-    -   - button "Stop"
-    -   - text: Metrics exit 1
-    -   - button "Current and recent runs"
-    -   - button "Run"
-    -   - text: Studio SIGKILL
-    -   - button "Current and recent runs"
-    -   - button "Run"
-    -   - text: Docs site
-    -   - button "Current and recent runs"
-    -   - button "Run"
-    -   - text: Chats 26 New
+    -   - heading "Apps 4" [level=2]:
+    -     - button "Apps 4"
+    -   - heading "Chats 26" [level=2]:
+    -     - button "Chats 26" [disabled] [expanded]
+    -   - text: New
     -   - button "India unstarted New · 17h"
     -   - button "Chat options"
     -   - text: Needs input
@@ -199,16 +165,16 @@
     -   - button "Show all — 2 chats"
     -   - button "Chat options"
     -   - button "Juliet asker Awaiting input"
-    -   - text: Working
+    +   - heading "Apps 0" [level=2]:
+    +     - button "Apps 0"
+    +   - heading "Chats 2" [level=2]:
+    +     - button "Chats 2" [disabled] [expanded]
     -   - button "Hotel writes a skill Queued · 16h"
     -   - button "Chat options"
     -   - button "1 session process Charlie running Running · 11h · 42s"
     -   - button "Chat options"
     -   - 'button "1 review of #103 and 3 chats — 2 working Bravo busy below Idle · 6h · 11m 1s"'
     -   - 'button "Show all — 1 review of #103 and 3 chats"'
-    +   - text: Apps 0
-    +   - paragraph: No apps configured.
-    +   - text: Chats 2 Working
     +   - button "November elsewhere Running · 22h"
     -   - 'button "Show all — 1 review of #103"'
     -   - button "Bravo worker Running 11m 1s 7h"

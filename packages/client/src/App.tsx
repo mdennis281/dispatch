@@ -116,7 +116,7 @@ export default function App() {
    * a swipe.
    *
    * Installed only at `sm` — above it every surface in that stack is inline or
-   * absent — and only while no OVERLAY is up. An overlay (Workspace, MCP tools,
+   * absent — and only while no OVERLAY is up. An overlay (running processes,
    * the agent inspector) renders at the dialog layer above the nav, so moving
    * the shell underneath one would strand it over a screen it has nothing to do
    * with. Modals that aren't in this store are refused by the gesture itself,
@@ -405,6 +405,10 @@ export default function App() {
             <FilesView />
           ) : view === "metrics" ? (
             <MetricsView />
+          ) : view === "workspace" ? (
+            <WorkspaceView />
+          ) : view === "mcp" ? (
+            <McpCatalogView />
           ) : view === "project-settings" ? (
             <ProjectSettingsView />
           ) : view === "app-settings" ? (
@@ -469,9 +473,7 @@ export default function App() {
           this whole subtree and needs all three. The file dialog in particular
           is the browser's missing one, and `pickPath()` has to work from
           anywhere without each call site rendering its own modal. */}
-      <WorkspaceView />
       <ProcessesOverlay />
-      <McpCatalogView />
       <ManageConfigDialog />
       <ViewportDebug />
       {/* An update also stops the server, and "Dispatch has stopped, start it

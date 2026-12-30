@@ -219,6 +219,7 @@ scenario("sub-apps", "running the project's apps", {}, async (rig) => {
     await app(name).getByRole("button", { name: button, exact: true }).click();
   };
   const docs = (more: Parameters<typeof fx.runner>[2]) => rig.emit({ type: "runner-update", runner: { kind: "process", ...fx.runner("run_docs", "docs", { startedAt: fx.NOW, ...more }) } });
+  await rig.step("open the group", () => rig.header("Apps").click());
   await rig.step("start one", () => press("Docs site", "Run"));
   await rig.step("the server says it is starting", () => docs({ status: "starting" }));
   await rig.step("it is up", () => docs({ status: "running", port: 5555 }));
@@ -252,7 +253,7 @@ scenario("new-chat", "the row a new chat will land in", {}, async (rig) => {
     rig.update("chat_ours", { title: "New chat", sessionId: undefined, createdAt: fx.NOW, updatedAt: fx.NOW });
   });
   await rig.step("from the memory view, by keyboard", async () => {
-    await rig.nav(/^Memory/).click();
+    await rig.control(/^Memory/);
     await create.focus();
     await rig.page.keyboard.press("Enter");
   });
@@ -301,7 +302,8 @@ scenario("row-menu", "what a row's menu does", {}, async (rig) => {
     await rig.choose(ECHO, "Rename");
     await expect(page.getByRole("textbox", { name: "Rename chat" })).toBeFocused();
     await page.keyboard.type("Echo renamed");
-    await rig.rail.getByText("Chats", { exact: true }).click();
+    // Forced, as below: the header of the open group says it has nothing to do.
+    await rig.header("Chats").click({ force: true });
   });
   await rig.step("write a new title", () => rig.choose(CHARLIE, "Regenerate title"));
   await rig.step("copy the id", () => rig.choose(CHARLIE, "Copy chat ID"));
@@ -351,13 +353,19 @@ scenario("processes", "ending what a branch is holding", {}, async (rig) => {
 
 scenario("switching", "chats, views and projects", {}, async (rig) => {
   await rig.step("open another chat", () => rig.row(CHARLIE).click());
-  await rig.step("open the memory view", () => rig.nav(/^Memory/).click());
-  await rig.step("press it again: back to the chat", () => rig.nav(/^Memory/).click());
-  await rig.step("source control", () => rig.nav(/^Source Control/).click());
-  await rig.step("CI", () => rig.nav(/^CI\/CD/).click());
-  await rig.step("files", () => rig.nav(/^Files/).click());
-  await rig.step("metrics", () => rig.nav(/^Metrics$/).click());
-  await rig.step("a chat, from there", () => rig.row(KILO).click());
+  await rig.step("open the memory view", () => rig.control(/^Memory/));
+  await rig.step("press it again: back to the chat", () => rig.control(/^Memory/));
+  await rig.step("project settings", () => rig.control(/^Project settings/));
+  await rig.step("workspace", () => rig.control(/^Workspace/));
+  await rig.step("MCP tools", () => rig.control(/^MCP tools/));
+  await rig.step("source control", () => rig.control(/^Source Control/));
+  await rig.step("CI", () => rig.control(/^CI\/CD/));
+  await rig.step("files", () => rig.control(/^Files/));
+  await rig.step("metrics", () => rig.control(/^Metrics$/));
+  await rig.step("a chat, from there", async () => {
+    await rig.header("Chats").click();
+    await rig.row(KILO).click();
+  });
   await rig.step("another project", () => rig.pickProject("Other repo"));
   await rig.step("a chat in it", () => rig.row(MIKE).click());
   await rig.step("an empty project", () => rig.pickProject("Empty repo"));
@@ -440,6 +448,43 @@ scenario("viewer", "somebody who may only look", { auth: fx.VIEWER }, async (rig
   rig.note("put on the clipboard", await rig.copied());
 });
 
+/* ------------------------------------------------------------ the groups */
+
+scenario("groups", "Controls, Apps and Chats: one open at a time", { height: 700 }, async (rig) => {
+  const { page } = rig;
+  const list = rig.rail.locator("#sidebar-group-chats");
+  const scrolled = () => list.evaluate((el) => el.scrollTop);
+  await rig.step("unfold a branch and scroll the chats", async () => {
+    await rig.useTray(ALPHA, /^Show/);
+    await list.evaluate((el) => (el.scrollTop = 150));
+  });
+  await rig.step("open Controls: Chats closes, and says how many wait for an answer", () => rig.header("Controls").click());
+  await rig.step("one of them is answered", () => {
+    rig.status(ECHO, "running");
+    rig.emit({ type: "attention-resolve", id: `ask_${ECHO}`, chatId: ECHO });
+  });
+  await rig.step("a page: the group stays open", () => rig.control(/^Workspace/));
+  await rig.step("open Apps: Controls keeps the mark of the page that is showing", () => rig.header("Apps").click());
+  await rig.step("open Chats by keyboard: the branch is still unfolded", async () => {
+    await rig.header("Chats").focus();
+    await page.keyboard.press("Enter");
+  });
+  rig.note("still scrolled by", `${await scrolled()}px`);
+  await rig.step("press the open one: it stays", () => rig.header("Chats").click({ force: true }));
+  await rig.step("a new chat, from Controls: Chats opens to show it", async () => {
+    await rig.header("Controls").click();
+    await rig.nav("New chat").click();
+  });
+  await rig.step("Apps, then a project without a repo: no such group, so Chats", async () => {
+    await rig.header("Apps").click();
+    await rig.rail.locator('button[aria-haspopup="menu"]').first().click();
+    await rig.menu.getByRole("button", { name: "Global chat" }).click();
+  });
+  await rig.step("its controls are the ones that need no repo", () => rig.header("Controls").click());
+  await rig.step("back in a project with apps", () => rig.pickProject("Sidebar fixture"));
+  rig.note("remembered on this device", await page.evaluate(() => localStorage.getItem("dispatch:sidebar-group")));
+});
+
 /* ----------------------------------------------------------- on a phone */
 
 scenario("phone", "on a phone", PHONE, async (rig) => {
@@ -451,7 +496,7 @@ scenario("phone", "on a phone", PHONE, async (rig) => {
   await rig.step("hold a row: its tray comes out and the chat does not open", () => rig.press(rig.row(ALPHA), 600));
   await rig.step("tap a button in the tray", () => rig.tray(ALPHA, /^Show/).tap());
   await rig.step("hold another row", () => rig.press(rig.row(BRAVO), 600));
-  await rig.step("press anywhere else: it goes back in", () => rig.rail.getByText("Chats", { exact: true }).tap());
+  await rig.step("press anywhere else: it goes back in", () => rig.header("Chats").tap({ force: true }));
   await rig.step("a short press opens the chat", () => rig.press(rig.row(KILO), 80));
   await rig.step("the menu from a held row", async () => {
     await picker.tap();
@@ -463,7 +508,7 @@ scenario("phone", "on a phone", PHONE, async (rig) => {
     await page.keyboard.type("Kilo by thumb");
     await page.keyboard.press("Enter");
   });
-  await rig.step("open a view", () => rig.nav(/^Memory/).tap());
+  await rig.step("open a view", () => rig.control(/^Memory/));
   await rig.step("from a view, the bar's Chats goes back to the chat first", () => picker.tap());
   await rig.step("start a chat", async () => {
     await picker.tap();
@@ -496,6 +541,14 @@ scenario("slide", "which rows slide when the order changes", {}, async (rig) => 
   rig.note("told to slide, from", await moved());
   await rig.step("unfold a branch: the rows under it are simply lower", () => rig.useTray(ALPHA, /^Show/));
   rig.note("told to slide, from", await moved());
+  await rig.step("another starts while the group is closed, and it is opened again", async () => {
+    await rig.header("Controls").click();
+    rig.status(DELTA, "running");
+    await expect.poll(() => rig.page.evaluate(`import("/src/stores/chats.ts").then((m) => m.useChats.getState().byId["${DELTA}"].status)`)).toBe("running");
+    await rig.header("Chats").click();
+  });
+  // Nobody saw the row leave its old place, so nothing may move now.
+  rig.note("told to slide, from", await moved());
 });
 
 for (const theme of ["dark", "light"] as const) {
@@ -520,8 +573,10 @@ for (const theme of ["dark", "light"] as const) {
     await page.keyboard.press("Escape");
     await rig.nav("New chat").click();
     await rig.shot("creating");
-    await rig.nav(/^Memory/).click();
+    await rig.control(/^Memory/);
     await rig.shot("view");
+    await rig.header("Apps").click();
+    await rig.shot("apps");
     await rig.pickProject("Empty repo");
     await rig.shot("empty");
     await rig.step("at the end");
