@@ -153,10 +153,15 @@ export function SettingsShell<Id extends string>({
       aria-label={`${title} sections`}
     >
       <div className="shrink-0 px-2 pt-2">
-        <div className="relative">
+        {/* Its own form, so a password manager can't take this box for the
+            username of a password field in the open section: loose inputs are
+            grouped page-wide, and a saved login filled in here became a search
+            that replaced the Authentication section with its results. */}
+        <form role="search" className="relative" onSubmit={(e) => e.preventDefault()}>
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
           <input
             type="search"
+            autoComplete="off"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -179,6 +184,7 @@ export function SettingsShell<Id extends string>({
           />
           {query && (
             <IconButton
+              type="button"
               size="sm"
               tip="Clear search"
               className="absolute right-0.5 top-1/2 -translate-y-1/2"
@@ -187,7 +193,7 @@ export function SettingsShell<Id extends string>({
               <X />
             </IconButton>
           )}
-        </div>
+        </form>
       </div>
       {compact && searching ? (
         // At `sm` the rail IS the page, so the results replace the index
