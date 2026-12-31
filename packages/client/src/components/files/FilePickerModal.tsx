@@ -103,7 +103,15 @@ function FilePickerModal() {
    * i.e. leaving the place you already are to point at it from outside. Files
    * get no equivalent: there is no "current file" to fall back to.
    */
-  const canPickCwd = filter.select !== "file" && !browser.selected.length && !!browser.cwd;
+  const canPickCwd =
+    filter.select !== "file" &&
+    !browser.selected.length &&
+    // Only a folder that actually opened, and not while searching: the rows are
+    // then the question, and answering with the folder searched IN is wrong.
+    !browser.query.trim() &&
+    !browser.loading &&
+    !browser.error &&
+    !!browser.cwd;
   const canSelect = browser.selected.length > 0 || canPickCwd;
   const commit = () => (canPickCwd ? settle?.([browser.cwd]) : browser.commit());
 
@@ -138,6 +146,7 @@ function FilePickerModal() {
       // one key doing the two things the mouse does with a double-click and the
       // Select button, which is what makes the whole flow keyboard-only.
       if (at) browser.activate(at);
+      else if (browser.query.trim()) browser.submitQuery();
       else if (canSelect) commit();
     } else if (e.key === "Backspace" && !browser.query) {
       // Only when the search box is empty — otherwise this eats the character
@@ -226,7 +235,7 @@ function FilePickerModal() {
               ref={inputRef}
               value={browser.query}
               onChange={(e) => browser.setQuery(e.target.value)}
-              placeholder="Search this folder…"
+              placeholder="Search in this folder, or paste a path…"
               className="min-w-0 flex-1 bg-transparent text-sm text-primary placeholder:text-faint outline-none"
               spellCheck={false}
               autoComplete="off"
@@ -270,7 +279,7 @@ function FilePickerModal() {
           <span className="min-w-0 flex-1 truncate text-xs text-muted">
             {browser.selected.length > 1
               ? `${browser.selected.length} selected`
-              : (browser.selected[0] ?? "")}
+              : (browser.selected[0] ?? (canPickCwd ? browser.cwd : ""))}
           </span>
           <span className="hidden items-center gap-1 text-2xs text-faint sm:flex">
             <Kbd>
@@ -316,7 +325,9 @@ function EntryList({ browser }: { browser: ReturnType<typeof useFsBrowser> }) {
   if (!browser.entries.length) {
     return (
       <div className="px-3 py-10 text-center text-sm text-muted">
-        {browser.query
+        {browser.searching
+          ? "Searching…"
+          : browser.query
           ? `Nothing here matches “${browser.query}”.`
           : browser.showHidden
             ? "This folder is empty."
@@ -331,8 +342,14 @@ function EntryList({ browser }: { browser: ReturnType<typeof useFsBrowser> }) {
     // and `option`/`aria-selected` is what actually tells a screen reader which
     // row is chosen, which a pile of buttons never did.
     <div role="listbox" aria-label="Files and folders">
-      {browser.entries.map((entry) => (
-        <Row key={entry.path} entry={entry} browser={browser} />
+      {browser.entries.map((entry, i) => (
+        <Row
+          key={entry.path}
+          entry={entry}
+          browser={browser}
+          // The row Enter would open, shown before it is pressed.
+          next={i === 0 && !browser.cursor && !!browser.query.trim()}
+        />
       ))}
       {browser.listing?.truncated && !browser.results && (
         // Silence here would read as "that's all of them", which is the one
@@ -348,13 +365,17 @@ function EntryList({ browser }: { browser: ReturnType<typeof useFsBrowser> }) {
 function Row({
   entry,
   browser,
+  next,
 }: {
   entry: FsEntry;
   browser: ReturnType<typeof useFsBrowser>;
+  next: boolean;
 }) {
   const selectable = browser.isSelectable(entry);
   const selected = browser.selected.includes(entry.path);
-  const cursor = browser.cursor === entry.path;
+  const cursor = next || browser.cursor === entry.path;
+  // Search reaches into subfolders, where three rows can share one name.
+  const within = browser.results ? entry.path.slice(0, -entry.name.length - 1) : null;
   const Icon = entry.unreadable ? UNREADABLE_ICON : entryIcon(entry);
   const isDir = entry.kind === "directory";
 
@@ -397,6 +418,7 @@ function Row({
       />
       <span className="min-w-0 flex-1 truncate text-sm text-primary">
         {entry.name}
+        {within && <span className="ml-2 text-2xs text-faint">{within}</span>}
         {entry.link && !entry.link.broken && (
           <span className="ml-1.5 text-2xs text-faint">→ {entry.link.target}</span>
         )}

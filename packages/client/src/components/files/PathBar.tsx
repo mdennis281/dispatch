@@ -49,6 +49,8 @@ export function PathBar({
   className,
 }: PathBarProps) {
   const trailRef = useRef<HTMLDivElement>(null);
+  /** Enter or Escape already answered, so the blur that follows must not. */
+  const answered = useRef(false);
 
   /**
    * Keep the CURRENT directory in view.
@@ -75,7 +77,17 @@ export function PathBar({
           // when Enter commits it, and holding it in state here would re-render
           // the whole browser on every keystroke of a path nobody has navigated
           // to yet.
-          onBlur={() => onEditingChange(false)}
+          onFocus={() => {
+            answered.current = false;
+          }}
+          // Leaving the field keeps what was typed. It used to be dropped, so
+          // typing a path and clicking "Select this folder" returned the folder
+          // you were in before.
+          onBlur={(e) => {
+            const next = e.currentTarget.value.trim();
+            if (!answered.current && next && next !== cwd) onNavigate(next);
+            onEditingChange(false);
+          }}
           onKeyDown={(e) => {
             // A text field consumes its own keystrokes. Both surfaces bind
             // Enter / Backspace / arrows to list navigation, so without this,
@@ -83,9 +95,11 @@ export function PathBar({
             // up instead of deleting a character.
             e.stopPropagation();
             if (e.key === "Enter") {
+              answered.current = true;
               onNavigate(e.currentTarget.value);
               onEditingChange(false);
             } else if (e.key === "Escape") {
+              answered.current = true;
               onEditingChange(false);
             }
           }}

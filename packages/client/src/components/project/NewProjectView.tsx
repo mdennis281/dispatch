@@ -70,6 +70,7 @@ import {
   emptySubApp,
   resolvedWorktreeRoot,
   withName,
+  withPath,
   type NewProjectDraft,
   type SubAppDraft,
 } from "./newProjectDraft.js";
@@ -223,6 +224,7 @@ export function NewProjectView({ setup = false, onBack, onDone }: NewProjectView
 
   const [draft, setDraft] = useState<NewProjectDraft>(emptyDraft);
   const [projectsRoot, setProjectsRoot] = useState("");
+  const [home, setHome] = useState<string | null>(null);
   const [probe, setProbe] = useState<PathProbe | null>(null);
   const [probing, setProbing] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -234,10 +236,11 @@ export function NewProjectView({ setup = false, onBack, onDone }: NewProjectView
   useEffect(() => {
     let live = true;
     void api.fs
-      .roots()
+      .roots({ quick: true })
       .then((r) => {
         if (!live) return;
         setProjectsRoot(r.projectsRoot);
+        setHome(r.home);
         // A name typed before the roots landed still gets its path.
         setDraft((d) => (d.name && !d.repoPath ? withName(d, d.name, r.projectsRoot) : d));
       })
@@ -455,7 +458,7 @@ export function NewProjectView({ setup = false, onBack, onDone }: NewProjectView
             {/* The controls stop at a readable measure even when the column
                 doesn't — a 900px-wide text input is worse, not better. */}
             <div className="mx-auto max-w-[640px] space-y-6">
-              <Section title="Identity" hint="the path follows the name until you edit it">
+              <Section title="Identity" hint="fill in either one and the other follows">
                 <Field label="Name" required={!adoptedConfig} hint={ownedHint}>
                   <TextInput
                     autoFocus
@@ -482,12 +485,7 @@ export function NewProjectView({ setup = false, onBack, onDone }: NewProjectView
                       mono
                       className="min-w-0 flex-1"
                       value={draft.repoPath}
-                      onChange={(e) =>
-                        patch({
-                          repoPath: e.target.value,
-                          touched: { ...draft.touched, repoPath: true },
-                        })
-                      }
+                      onChange={(e) => setDraft((d) => withPath(d, e.target.value, home))}
                       placeholder={projectsRoot ? `${projectsRoot}/acme-billing` : "…/acme-billing"}
                     />
                     <Button
@@ -501,9 +499,7 @@ export function NewProjectView({ setup = false, onBack, onDone }: NewProjectView
                           // human keeps their projects.
                           initialPath: draft.repoPath.trim() || projectsRoot || undefined,
                         });
-                        if (picked) {
-                          patch({ repoPath: picked, touched: { ...draft.touched, repoPath: true } });
-                        }
+                        if (picked) setDraft((d) => withPath(d, picked, home));
                       }}
                     >
                       Browse

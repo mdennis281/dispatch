@@ -66,6 +66,19 @@ export function nextCursor(
 }
 
 /**
+ * The rows whose name contains `query`, names that START with it first.
+ *
+ * Shown while the server's deeper search is still walking, so the list answers
+ * the keystroke instead of sitting there unfiltered.
+ */
+export function matchByName(entries: FsEntry[], query: string): FsEntry[] {
+  const q = query.toLowerCase();
+  const at = (e: FsEntry) => e.name.toLowerCase().indexOf(q);
+  const hits = entries.filter((e) => at(e) >= 0);
+  return [...hits.filter((e) => at(e) === 0), ...hits.filter((e) => at(e) > 0)];
+}
+
+/**
  * Drop selected paths that are no longer in the list.
  *
  * A listing refresh after a delete or an external change can remove rows that

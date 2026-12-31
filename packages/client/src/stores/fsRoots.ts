@@ -37,6 +37,14 @@ let inFlight: Promise<void> | null = null;
 async function fetchRoots(set: (partial: Partial<FsRootsState>) => void): Promise<void> {
   set({ loading: true, error: null });
   try {
+    // The first load takes the quick answer before the full one. The full list
+    // runs git in every project, and a picker that waited for it sat empty for
+    // seconds. A refresh skips this: its list would lose the worktrees and get
+    // them back a moment later.
+    if (!useFsRoots.getState().platform) {
+      const q = await api.fs.roots({ quick: true });
+      set({ platform: q.platform, roots: q.roots, home: q.home });
+    }
     const r = await api.fs.roots();
     set({ platform: r.platform, roots: r.roots, home: r.home, loading: false });
   } catch (err) {

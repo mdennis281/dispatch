@@ -15,6 +15,7 @@
  * `touched` flag rather than one global one, so correcting the path doesn't also
  * freeze the branch.
  */
+import { cleanTypedPath } from "../../lib/typedPath.js";
 import type { Project, SubApp, WorkflowConfig } from "@dispatch/shared";
 
 /**
@@ -65,7 +66,7 @@ export interface NewProjectDraft {
   workflow: WorkflowConfig;
   subApps: SubAppDraft[];
   /** Fields the human has edited by hand; these stop following their source. */
-  touched: { repoPath?: boolean; worktreeRoot?: boolean; defaultBranch?: boolean };
+  touched: { name?: boolean; repoPath?: boolean; worktreeRoot?: boolean; defaultBranch?: boolean };
 }
 
 let keySeq = 0;
@@ -118,12 +119,16 @@ export function slug(s: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** `<root>/<dir>` with forward slashes — the path the form suggests. */
+/**
+ * `<root>/<dir>` with forward slashes — the path the form suggests. Nothing
+ * until the root is known: a bare `acme` is a relative path, which the server
+ * refuses, and a name typed quickly used to be stuck with one.
+ */
 export function derivedRepoPath(projectsRoot: string, name: string): string {
   const dir = dirNameFromProjectName(name);
   if (!dir) return "";
   const root = projectsRoot.replace(/\\/g, "/").replace(/\/+$/, "");
-  return root ? `${root}/${dir}` : dir;
+  return root ? `${root}/${dir}` : "";
 }
 
 /**
@@ -163,7 +168,29 @@ export function withName(
   return {
     ...draft,
     name,
+    touched: { ...draft.touched, name: !!name.trim() },
     repoPath: draft.touched.repoPath ? draft.repoPath : derivedRepoPath(projectsRoot, name),
+  };
+}
+
+/**
+ * Apply a path edit, typed or picked. The name follows it until you type one:
+ * choosing an existing folder used to leave Name empty and Create disabled.
+ * Clearing the path hands it back to the name.
+ */
+export function withPath(
+  draft: NewProjectDraft,
+  raw: string,
+  home: string | null,
+): NewProjectDraft {
+  const repoPath = cleanTypedPath(raw, home);
+  const folder = repoPath.trim().split(/[\\/]+/).filter(Boolean).pop() ?? "";
+  return {
+    ...draft,
+    repoPath,
+    // A bare drive (`C:`) is not a name.
+    name: draft.touched.name ? draft.name : folder.endsWith(":") ? "" : folder,
+    touched: { ...draft.touched, repoPath: !!repoPath.trim() },
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { fsIsSelectable, type FsEntry } from "@dispatch/shared";
-import { rangeSelection, nextCursor, pruneSelection } from "./fsSelection.js";
+import { rangeSelection, matchByName, nextCursor, pruneSelection } from "./fsSelection.js";
 
 const entry = (name: string, kind: FsEntry["kind"] = "file"): FsEntry => ({
   name,
@@ -113,5 +113,12 @@ describe("pruneSelection", () => {
 
   it("empties out when nothing survives", () => {
     expect(pruneSelection([], ["/x/a"])).toEqual([]);
+  });
+});
+
+describe("matchByName", () => {
+  it("keeps names containing the query, those starting with it first", () => {
+    const rows = ["my-api", "docs", "API-two"].map((name) => ({ name, path: `/p/${name}` }) as FsEntry);
+    expect(matchByName(rows, "api").map((e) => e.name)).toEqual(["API-two", "my-api"]);
   });
 });

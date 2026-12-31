@@ -38,7 +38,15 @@ export function inferProjectsRoot(projects: Project[], home: string): string {
   return fwd(existsSync(conventional) ? conventional : home);
 }
 
-export async function fsRoots({ store, worktrees, fsExplorer }: Pick<Services, "store" | "worktrees" | "fsExplorer">) {
+/**
+ * `quick` leaves the worktrees out. Listing them runs git in every project,
+ * which takes seconds on a machine with a few busy repos, and a picker needs
+ * only the home folder and the path rules before it can open anywhere.
+ */
+export async function fsRoots(
+  { store, worktrees, fsExplorer }: Pick<Services, "store" | "worktrees" | "fsExplorer">,
+  { quick = false }: { quick?: boolean } = {},
+) {
   const home = homedir();
   // Real repos only: the pseudo-project's dir is an empty scratch folder,
   // which is noise in a file picker and has no worktrees to list.
@@ -46,9 +54,9 @@ export async function fsRoots({ store, worktrees, fsExplorer }: Pick<Services, "
   // Worktrees are best-effort: they cost a `git worktree list` per project,
   // and a picker that fails to open because one repo is mid-rebase would be a
   // bad trade for a few extra shortcuts.
-  const trees = await worktrees
-    .listAll(projects)
-    .catch(() => [] as Array<{ path: string; branch?: string; projectId?: string }>);
+  const trees: Array<{ path: string; branch?: string; projectId?: string }> = quick
+    ? []
+    : await worktrees.listAll(projects).catch(() => []);
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
   return {
     home: fwd(home),

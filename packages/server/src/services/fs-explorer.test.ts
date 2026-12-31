@@ -930,6 +930,30 @@ describe("search", () => {
     expect(files.every((f) => f.kind === "file")).toBe(true);
   });
 
+  it("ranks an exact name first and leaves out what is merely inside a match", async () => {
+    await mkdir(join(dir, "acme-old"), { recursive: true });
+    await mkdir(join(dir, "code", "acme", "docs"), { recursive: true });
+    const hits = await svc().search(wire, "acme", { filter: { select: "directory" } });
+    expect(hits.map((h) => h.name)).toEqual(["acme", "acme-old"]);
+  });
+
+  it("matches a query with a slash against the path", async () => {
+    const hits = await svc().search(wire, "src/comp", { filter: { select: "directory" } });
+    expect(hits.map((h) => h.name)).toEqual(["components"]);
+  });
+
+  it("finds a deeply buried folder when nothing nearer matches", async () => {
+    await mkdir(join(dir, ..."abcdefgh", "buried"), { recursive: true });
+    const only = { filter: { select: "directory" as const } };
+    expect((await svc().search(wire, "buried", only)).map((h) => h.name)).toEqual(["buried"]);
+    await mkdir(join(dir, "buried-near"));
+    expect((await svc().search(wire, "buried", only)).map((h) => h.name)).toEqual(["buried-near"]);
+  });
+
+  it("stops when nobody is waiting for the answer", async () => {
+    expect(await svc().search(wire, "Button", { signal: AbortSignal.abort() })).toEqual([]);
+  });
+
   it("filters by extension", async () => {
     const hits = await svc().search(wire, "", { filter: { select: "file", extensions: ["md"] } });
     expect(hits.map((h) => h.name)).toEqual(["README.md"]);

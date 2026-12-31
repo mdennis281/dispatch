@@ -2,7 +2,7 @@
  * REST for "is this path any good?" — the two questions the new-project form has
  * to ask the disk before it can let you press a button.
  *
- *   GET /api/fs/roots        → { home, projectsRoot, sep }
+ *   GET /api/fs/roots        → { home, projectsRoot, sep, … }; `?quick=true` skips worktrees
  *   GET /api/fs/probe?path=  → { path, exists, isDirectory, isGit, empty }
  *
  * A browser page cannot see a filesystem. It can't tell you that the directory
@@ -31,6 +31,7 @@ const extList = z.string().optional().transform((v) => {
   return parts.length ? parts : undefined;
 });
 
+const RootsQuery = z.object({ quick: queryFlag.default(false) });
 const PathQuery = z.object({ path: trimmedText });
 const ListQuery = PathQuery.extend({ limit: queryNumber({ min: 1 }) });
 const SearchQuery = z.object({
@@ -53,7 +54,7 @@ export function registerFsRoutes(app: FastifyInstance): void {
    * because the new-project form reads them; `platform` and `roots` are
    * additive. Keeping the old keys means this endpoint didn't need a version.
    */
-  app.get("/api/fs/roots", () => fsRoots(app.services));
+  app.get("/api/fs/roots", (req) => fsRoots(app.services, parseQuery(req, RootsQuery)));
 
   app.get("/api/fs/probe", async (req) => probePath(parseQuery(req, PathQuery).path));
 
@@ -64,9 +65,14 @@ export function registerFsRoutes(app: FastifyInstance): void {
 
   app.get("/api/fs/details", async (req) => fsExplorer.details(parseQuery(req, PathQuery).path));
 
-  app.get("/api/fs/search", async (req) => {
+  app.get("/api/fs/search", async (req, reply) => {
     const { root, q, limit, select, ext, showHidden, includeIgnored } = parseQuery(req, SearchQuery);
+    // Each pause in typing starts a search and abandons the last one. Without
+    // this the abandoned walks kept running and slowed the one being waited on.
+    const abort = new AbortController();
+    reply.raw.once("close", () => abort.abort());
     const results = await fsExplorer.search(root, q, {
+      signal: abort.signal,
       limit,
       includeIgnored,
       filter: { select, extensions: ext, showHidden },

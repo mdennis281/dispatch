@@ -85,7 +85,18 @@ export const MAX_SEARCH_RESULTS = 500;
 /** Directory entries a search will visit before giving up. */
 export const MAX_SEARCH_VISITS = 200_000;
 /** Wall-clock budget for one search, so a network mount can't hang a request. */
-export const SEARCH_BUDGET_MS = 5_000;
+export const SEARCH_BUDGET_MS = 3_000;
+/**
+ * How deep a search for a FOLDER goes once it has a match. The folder somebody
+ * wants to open is near the top, and past here a home directory is mostly the
+ * insides of projects: two thirds of the walk for hits nobody picks. With no
+ * match yet it keeps going, so a folder that is only down there is still found.
+ */
+const FOLDER_SEARCH_DEPTH = 5;
+/** Directories a search reads at once. */
+const SEARCH_CONCURRENCY = 32;
+/** How long one drive gets to answer before the roots list goes on without it. */
+const DRIVE_BUDGET_MS = 1_000;
 /** Recursion depth for a search walk — deep enough for any real tree. */
 const MAX_SEARCH_DEPTH = 24;
 
@@ -116,6 +127,11 @@ export const SEARCH_SKIP_DIRS: ReadonlySet<string> = new Set([
   ".gradle",
   ".idea",
   "vendor",
+  // Windows' per-user app storage: most of the directories under a home folder
+  // and none of the projects, so a search from Home spent its whole budget here.
+  "AppData",
+  "$Recycle.Bin",
+  "$RECYCLE.BIN",
 ]);
 
 /**
@@ -415,8 +431,38 @@ export interface ListOptions {
   limit?: number;
 }
 
+/**
+ * How well an entry answers a search, or null when it does not.
+ *
+ * Judged on the entry's own NAME. Matching the whole path made every folder
+ * inside `claude-manager/` a hit for "claude-manager", which buried the answer
+ * under its own contents. A query with a slash in it (`projects/api`) is asking
+ * about the path, so there the path must contain it too.
+ */
+export function scoreEntry(rel: string, name: string, query: string): number | null {
+  const slash = query.lastIndexOf("/");
+  if (slash >= 0 && !rel.toLowerCase().includes(query.toLowerCase())) return null;
+  const leaf = query.slice(slash + 1);
+  return leaf && name.toLowerCase() === leaf.toLowerCase() ? 1200 : scorePath(name, leaf);
+}
+
+/** `work`, or `fallback` if it has not settled within `ms`. */
+async function within<T>(ms: number, work: Promise<T>, fallback: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<T>((done) => {
+    timer = setTimeout(() => done(fallback), Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** What {@link FsExplorerService.search} was asked for. */
 export interface SearchOptions {
+  /** Stops the walk: a search nobody is waiting for should not hold the disk. */
+  signal?: AbortSignal;
   limit?: number;
   filter?: Partial<FsFilter>;
   /** Descend into `node_modules`, `dist`, … See {@link SEARCH_SKIP_DIRS}. */
@@ -665,7 +711,10 @@ export class FsExplorerService {
           : await this.linuxMounts();
 
     return mapLimit(paths, 8, async (v) => {
-      const usage = await this.capacity(v.path);
+      const usage = await within(DRIVE_BUDGET_MS, this.capacity(v.path), {
+        totalBytes: null,
+        freeBytes: null,
+      });
       return {
         path: v.path,
         label: v.label,
@@ -687,12 +736,10 @@ export class FsExplorerService {
   private async windowsDrives(): Promise<Array<{ path: string; label: string }>> {
     const found = await mapLimit(windowsDriveCandidates(), 26, async (letter) => {
       const path = `${letter}/`;
-      try {
-        await access(resolve(path), FS.R_OK);
-        return { path, label: letter };
-      } catch {
-        return null;
-      }
+      // Bounded, because a mapped drive whose server is gone takes tens of
+      // seconds to say so, and the folder picker waits on this list.
+      const readable = access(resolve(path), FS.R_OK).then(() => true, () => false);
+      return (await within(DRIVE_BUDGET_MS, readable, false)) ? { path, label: letter } : null;
     });
     return found.filter((d): d is { path: string; label: string } => d !== null);
   }
@@ -859,7 +906,7 @@ export class FsExplorerService {
   async search(rootPath: string, query: string, opts: SearchOptions = {}): Promise<FsEntry[]> {
     const root = fsNormalize(rootPath, this.fsPlatform);
     const limit = Math.min(Math.max(1, opts.limit ?? 100), MAX_SEARCH_RESULTS);
-    const q = query.trim();
+    const q = this.platform === "win32" ? fwd(query.trim()) : query.trim();
     const filter = opts.filter ?? {};
     const showHidden = filter.showHidden ?? false;
     const deadline = Date.now() + SEARCH_BUDGET_MS;
@@ -890,23 +937,29 @@ export class FsExplorerService {
     let head = 0;
     let visits = 0;
 
+    // Reads run ahead of the walk, a batch at a time, but are CONSUMED in queue
+    // order: the walk stays breadth-first, which the early stop above relies on.
+    // One at a time, a home directory took 5 to 9 seconds per query.
+    let batch: Array<Promise<Dirent[]>> = [];
     while (head < queue.length) {
-      if (Date.now() > deadline) break;
-      const dir = queue[head++];
-      if (!dir) break;
-
-      let dirents: Dirent[];
-      try {
+      if (Date.now() > deadline || opts.signal?.aborted) break;
+      if (!batch.length) {
         // `withFileTypes` is the difference between a search that finishes and
         // one that doesn't. The directory enumeration ALREADY carries the entry
         // type (FindFirstFile on Windows, `d_type` on Linux), so asking for it
         // here costs nothing — where an `lstat` per entry is a syscall per
         // entry, serialized, over hundreds of thousands of files. Measured on a
         // 40-repo directory: 11s before, well under 1s after.
-        dirents = await readdir(dir.native, { withFileTypes: true });
-      } catch {
-        continue; // unreadable directory — skip it, don't fail the search
+        batch = queue
+          .slice(head, head + SEARCH_CONCURRENCY)
+          // Unreadable directory: skip it, don't fail the search.
+          .map((d) => readdir(d.native, { withFileTypes: true }).catch(() => []));
       }
+      const dir = queue[head++];
+      const reading = batch.shift();
+      if (!dir || !reading) break;
+      if (filter.select === "directory" && hits.length && dir.depth > FOLDER_SEARCH_DEPTH) break;
+      const dirents = await within(deadline - Date.now(), reading, []);
 
       for (const dirent of dirents) {
         // Checked per ENTRY, not per directory. One directory with 20k names
@@ -948,7 +1001,7 @@ export class FsExplorerService {
         // the absolute path would let `C:/Users/michael/…` make every file under
         // a home directory a hit for "michael".
         const rel = wire.startsWith(root) ? wire.slice(root.length).replace(/^\//, "") : wire;
-        const score = scorePath(rel, q);
+        const score = scoreEntry(rel, name, q);
         if (score === null) continue;
 
         // Only a HIT is worth a stat. This is the other half of the win above:
