@@ -12,6 +12,9 @@ function snapshot(rows: ProcRow[]): ProcessSnapshot {
     seq: 1,
     cpuByPid: new Map(),
     windowMs: 0,
+    measuredAt: 0,
+    ticks: { idle: 0, total: 0 },
+    unseenCpuPct: null,
     owners: new Map(),
   };
 }

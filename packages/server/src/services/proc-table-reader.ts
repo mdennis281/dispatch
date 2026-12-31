@@ -24,6 +24,7 @@
  */
 import { spawn as nodeSpawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
+import { MsysReconnector } from "./msys-parents.js";
 import {
   PROC_TABLE_QUERY,
   PROC_TABLE_TIMEOUT_MS,
@@ -77,7 +78,19 @@ export function createProcTableReader(opts: ReaderOptions = {}): ProcTableReader
   if (process.platform !== "win32" && !opts.spawn) {
     return { read: () => posixProcTable().catch(() => []), workerPid: () => undefined, dispose() {} };
   }
-  return new PowerShellTableReader(opts);
+  const reader = new PowerShellTableReader(opts);
+  // An injected worker is a test's fake table; leave this machine's MSYS out.
+  if (opts.spawn) return reader;
+  const msys = new MsysReconnector();
+  return {
+    read: async (onTable) => {
+      const rows = await reader.read();
+      onTable?.();
+      return msys.reconnect(rows);
+    },
+    workerPid: () => reader.workerPid(),
+    dispose: () => reader.dispose(),
+  };
 }
 
 export class PowerShellTableReader implements ProcTableReader {

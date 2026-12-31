@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ProcessTracker, sameProcess } from "./process-tracker.js";
 import type { ProcRow } from "./processes.js";
 
@@ -19,6 +19,8 @@ function harness(
   let table = rows;
   let reads = 0;
   let gate: Promise<void> | undefined;
+  let idle = 0;
+  let busy = 0;
   const tracker = new ProcessTracker({
     read: async () => {
       reads += 1;
@@ -31,6 +33,12 @@ function harness(
         (opts.shells ?? []).map((s) => ({ ...s, name: "main", terminalId: `${s.chatId}::main` })),
     },
     now: c.now,
+    cpus: () =>
+      Array.from({ length: 4 }, () => ({
+        model: "test",
+        speed: 1,
+        times: { user: busy, nice: 0, sys: 0, idle, irq: 0 },
+      })),
     // Tests sweep by hand; no timer.
     intervalMs: 0,
   });
@@ -38,6 +46,11 @@ function harness(
     tracker,
     advance: c.advance,
     setTable: (r: ProcRow[]) => (table = r),
+    /** Add ticks to each of the four fake cores. */
+    burn: (i: number, b: number) => {
+      idle += i;
+      busy += b;
+    },
     reads: () => reads,
     /** Hold every read until the returned release is called. */
     hold: () => {
@@ -159,6 +172,33 @@ describe("ProcessTracker CPU rates", () => {
     expect((await h.tracker.sweep()).cpuByPid.has(2)).toBe(false);
   });
 
+  it("charges a process that started inside the window for all of its CPU", async () => {
+    // Skipping these is what made a machine full of agent `tsc` runs report
+    // Dispatch at under half its real share.
+    const h = harness([{ pid: 1, ppid: 0, cpuMs: 0, startedAt: 500 }]);
+    await h.tracker.sweep();
+    h.advance(10_000);
+    h.setTable([
+      { pid: 1, ppid: 0, cpuMs: 0, startedAt: 500 },
+      { pid: 2, ppid: 1, cpuMs: 4_000, startedAt: 1_004_000 },
+      // Running long before the window, merely missed by the last read.
+      { pid: 3, ppid: 1, cpuMs: 99_000, startedAt: 500 },
+    ]);
+    const snap = await h.tracker.sweep();
+    expect(snap.cpuByPid.get(2)).toBeCloseTo(40);
+    expect(snap.cpuByPid.has(3)).toBe(false);
+  });
+
+  it("reports the machine's CPU that no process in the table explains", async () => {
+    const h = harness([{ pid: 1, ppid: 0, cpuMs: 0 }]);
+    await h.tracker.sweep();
+    h.advance(10_000);
+    // Four cores 75% busy = 300% of one core; the table explains 100 of it.
+    h.burn(2_500, 7_500);
+    h.setTable([{ pid: 1, ppid: 0, cpuMs: 10_000 }]);
+    expect((await h.tracker.sweep()).unseenCpuPct).toBeCloseTo(200);
+  });
+
   it("treats a recycled pid (different start time) as new", async () => {
     const h = harness([{ pid: 7, ppid: 1, cpuMs: 1_000, startedAt: 100 }]);
     await h.tracker.sweep();
@@ -188,6 +228,59 @@ describe("ProcessTracker sweeping", () => {
     await h.tracker.read();
     await h.tracker.read();
     expect(h.reads()).toBe(1);
+  });
+
+  it("sweeps at once for the first reader after an idle spell, not on the idle timer", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    const tracker = new ProcessTracker({
+      read: async () => {
+        reads += 1;
+        return [{ pid: 1, ppid: 0 }];
+      },
+      sessionPids: () => new Map(),
+      activeForMs: 0,
+    });
+    try {
+      tracker.start();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(reads).toBe(2); // the boot baseline
+      await vi.advanceTimersByTimeAsync(5_000);
+      await tracker.read();
+      expect(reads).toBe(2); // recent enough to serve as is
+      await vi.advanceTimersByTimeAsync(20_000);
+      await tracker.read();
+      await tracker.read();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toBe(3); // brought forward, once
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(reads).toBe(4); // and the timer chain is still single
+    } finally {
+      tracker.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps its backoff when reads are failing, however old the last good table is", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    const tracker = new ProcessTracker({
+      read: async () => (++reads <= 2 ? [{ pid: 1, ppid: 0 }] : []),
+      sessionPids: () => new Map(),
+      activeForMs: 0,
+    });
+    try {
+      tracker.start();
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(reads).toBe(3); // the idle timer's sweep, which failed
+      await vi.advanceTimersByTimeAsync(2_000);
+      await tracker.read();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toBe(3);
+    } finally {
+      tracker.stop();
+      vi.useRealTimers();
+    }
   });
 
   it("gives a caller who arrives mid-sweep the NEXT sweep, shared with others", async () => {

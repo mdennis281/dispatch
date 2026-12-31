@@ -51,8 +51,17 @@ export interface ProcessSnapshot {
   byPid: Map<number, ProcRow>;
   /** pid → child pids. Self-parented rows (Windows pid 0) are dropped. */
   children: Map<number, number[]>;
-  /** When the table was read. */
+  /** When the read of the table STARTED. */
   at: number;
+  /**
+   * The middle of that read — the best single answer to "when were these
+   * counters true". Windows are measured between these, not between starts: a
+   * read takes 2–4 s on a loaded box and varies by as much, which is a 15%
+   * error on a 15 s window.
+   */
+  measuredAt: number;
+  /** Whole-machine CPU ticks at {@link measuredAt}, to check the rates against. */
+  ticks: CpuTicks;
   /**
    * Which successful READ this is. A sweep whose read failed hands back the
    * previous snapshot — same `seq` — so a caller that needs evidence newer
@@ -60,13 +69,42 @@ export interface ProcessSnapshot {
    * land in the same millisecond).
    */
   seq: number;
-  /** pid → CPU %, over {@link windowMs}. Absent = not measured (new, or no baseline). */
+  /** pid → CPU %, over {@link windowMs}. Absent = not measured (no baseline). */
   cpuByPid: Map<number, number>;
+  /**
+   * CPU the machine burned over {@link windowMs} that no process in the table
+   * accounts for, as a percent of ONE core; `null` when nothing was measured.
+   *
+   * Mostly processes that started AND exited between two sweeps, which a table
+   * read cannot see at all — `git`, `gh`, a quick `tsc`. Measured at 16 points
+   * of a 95%-busy machine even when sweeping every 5 s. It has to be reported
+   * because the alternative is not zero: the UI computes "everything else" as
+   * machine − Dispatch, so an unseen process was being called not-ours.
+   */
+  unseenCpuPct: number | null;
   /** The window the rates cover; 0 when there are none. */
   windowMs: number;
   /** chatId → what it holds. A chat holding nothing is absent. */
   owners: Map<string, ChatOwnership>;
 }
+
+/** Cumulative tick counts summed over every core. */
+export interface CpuTicks {
+  idle: number;
+  total: number;
+}
+
+/** What one pair of sweeps says about CPU. */
+interface Rates {
+  cpuByPid: Map<number, number>;
+  windowMs: number;
+  unseenCpuPct: number | null;
+}
+
+/** When one table read happened, and the machine's ticks at that moment. */
+type ReadTime = Pick<ProcessSnapshot, "at" | "measuredAt" | "ticks">;
+
+const NO_RATES: Rates = { cpuByPid: new Map(), windowMs: 0, unseenCpuPct: null };
 
 export interface TrackerDeps {
   /** One table read. Never expected to reject; `[]` means the read failed. */
@@ -85,6 +123,8 @@ export interface TrackerDeps {
    * every marker (tests, single-instance callers).
    */
   ownsChat?: (chatId: string) => boolean;
+  /** Injectable `os.cpus()` (tests). */
+  cpus?: () => os.CpuInfo[];
   /** Injectable clock (tests). */
   now?: () => number;
   /** Injectable wait, for the baseline prime (tests). */
@@ -134,6 +174,7 @@ export class ProcessTracker {
   private readonly sessionPids: () => Map<string, number>;
   private readonly terminals?: TerminalRoots;
   private readonly ownsChat: (chatId: string) => boolean;
+  private readonly cpus: () => os.CpuInfo[];
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly intervalMs: number;
@@ -148,11 +189,13 @@ export class ProcessTracker {
   /** A sweep promised to callers who arrived while {@link running} was underway. */
   private queued?: Promise<ProcessSnapshot>;
   /** Rates of the last sweep that could measure any, for a too-short window. */
-  private lastRates?: { cpuByPid: Map<number, number>; windowMs: number; at: number };
+  private lastRates?: Rates & { at: number };
   /** pid → when it was forgotten; a sweep whose read STARTED earlier must not resurrect it. */
   private forgotten = new Map<number, number>();
   private lastReadAt = 0;
   private lastSweepMs = 0;
+  /** When the last sweep's read ended, whether or not it produced a table. */
+  private lastSweptAt = 0;
   private seq = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private started = false;
@@ -162,6 +205,7 @@ export class ProcessTracker {
     this.sessionPids = deps.sessionPids;
     this.terminals = deps.terminals;
     this.ownsChat = deps.ownsChat ?? (() => true);
+    this.cpus = deps.cpus ?? (() => os.cpus());
     this.now = deps.now ?? (() => Date.now());
     this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.intervalMs = deps.intervalMs ?? DEFAULT_INTERVAL_MS;
@@ -202,12 +246,16 @@ export class ProcessTracker {
    * The latest snapshot, or a sweep's when there is none yet (or `fresh`).
    *
    * Every read marks the tracker as being looked at, which keeps the
-   * background cadence at {@link TrackerDeps.intervalMs}.
+   * background cadence at {@link TrackerDeps.intervalMs}. The FIRST read after
+   * an idle spell also starts a sweep: the timer it finds was armed for a
+   * minute, and leaving it there served a minute-old picture to whoever had
+   * just opened the meter to see what was happening now.
    */
   async read(fresh = false): Promise<ProcessSnapshot> {
     this.lastReadAt = this.now();
-    if (!fresh && this.current) return this.current;
-    return this.sweep();
+    if (fresh || !this.current) return this.sweep();
+    this.sweepIfOverdue();
+    return this.current;
   }
 
   /**
@@ -249,9 +297,8 @@ export class ProcessTracker {
     if (!this.current || gone.size === 0) return;
     this.current = this.derive(
       this.current.rows.filter((r) => !gone.has(r.pid)),
-      this.current.at,
-      this.current.cpuByPid,
-      this.current.windowMs,
+      this.current,
+      this.current,
       this.current.seq,
     );
   }
@@ -279,11 +326,25 @@ export class ProcessTracker {
 
   private async doSweep(): Promise<ProcessSnapshot> {
     const startedAt = this.now();
-    const rows = await this.readTable().catch(() => [] as ProcRow[]);
-    this.lastSweepMs = Math.max(0, this.now() - startedAt);
+    const before = sumCpuTicks(this.cpus());
+    let table: { at: number; ticks: CpuTicks } | undefined;
+    const onTable = (): void => {
+      table = { at: this.now(), ticks: sumCpuTicks(this.cpus()) };
+    };
+    const rows = await this.readTable(onTable).catch(() => [] as ProcRow[]);
+    if (!table) onTable();
+    const { at: tableAt, ticks: after } = table!;
+    this.lastSweptAt = this.now();
+    this.lastSweepMs = Math.max(0, this.lastSweptAt - startedAt);
+    // Averaged so the ticks describe the same instant as `measuredAt`.
+    const read: ReadTime = {
+      at: startedAt,
+      measuredAt: (startedAt + tableAt) / 2,
+      ticks: { idle: (before.idle + after.idle) / 2, total: (before.total + after.total) / 2 },
+    };
     // An empty table is a FAILED read, not a machine with no processes —
     // serving it would tell every consumer every chat holds nothing.
-    if (rows.length === 0) return this.current ?? this.derive([], startedAt, new Map(), 0, 0);
+    if (rows.length === 0) return this.current ?? this.derive([], read, NO_RATES, 0);
 
     // Pids forgotten while this read was in flight are dead as far as anyone
     // is concerned; the read just predates the kill. Older entries are
@@ -294,14 +355,14 @@ export class ProcessTracker {
       else this.forgotten.delete(pid);
     }
     const live = skip.size ? rows.filter((r) => !skip.has(r.pid)) : rows;
-    const { cpuByPid, windowMs } = this.rates(live, startedAt);
+    const rates = this.rates(live, read);
     let snap: ProcessSnapshot;
     try {
-      snap = this.derive(live, startedAt, cpuByPid, windowMs, this.seq + 1);
+      snap = this.derive(live, read, rates, this.seq + 1);
     } catch {
       // A root source that throws (a broker mid-teardown) makes this sweep a
       // failed one, exactly like an empty read — never a crash.
-      return this.current ?? this.derive([], startedAt, new Map(), 0, 0);
+      return this.current ?? this.derive([], read, NO_RATES, 0);
     }
     this.seq += 1;
     this.current = snap;
@@ -320,19 +381,40 @@ export class ProcessTracker {
   private schedule(): void {
     if (!this.started) return;
     const active = this.now() - this.lastReadAt < this.activeForMs;
-    const base = active ? this.intervalMs : this.idleIntervalMs;
-    // Self-pacing: a sweep that took 3 s on a loaded box waits at least 12 s
-    // before the next, so the tracker never occupies more than a fifth of the
-    // time it is meant to be measuring.
-    const delay = Math.max(base, this.lastSweepMs * 4);
-    this.timer = setTimeout(() => {
-      // `.catch` before `.finally`: a rejection carried through `finally` is
-      // still unhandled, and an unhandled rejection takes the server down.
-      void this.sweep()
-        .catch(() => undefined)
-        .finally(() => this.schedule());
-    }, delay);
+    this.timer = setTimeout(
+      () => this.sweepThenSchedule(),
+      this.paced(active ? this.intervalMs : this.idleIntervalMs),
+    );
     this.timer.unref?.();
+  }
+
+  /**
+   * Self-pacing: a sweep that took 3 s on a loaded box waits at least 12 s
+   * before the next, so the tracker never occupies more than a fifth of the
+   * time it is meant to be measuring.
+   */
+  private paced(base: number): number {
+    return Math.max(base, this.lastSweepMs * 4);
+  }
+
+  private sweepThenSchedule(): void {
+    // Cleared so `sweepIfOverdue` can tell "waiting" from "already sweeping".
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    // `.catch` before `.finally`: a rejection carried through `finally` is
+    // still unhandled, and an unhandled rejection takes the server down.
+    void this.sweep()
+      .catch(() => undefined)
+      .finally(() => this.schedule());
+  }
+
+  /** Bring an idle-cadence sweep forward now that somebody is looking. */
+  private sweepIfOverdue(): void {
+    if (!this.timer || this.running || !this.current) return;
+    // Since the last ATTEMPT, not the last good table: on a box where reads are
+    // timing out, the table's age is always overdue and every poll would sweep.
+    const age = this.now() - this.lastSweptAt;
+    if (age >= this.paced(this.intervalMs)) this.sweepThenSchedule();
   }
 
   /**
@@ -340,50 +422,66 @@ export class ProcessTracker {
    *
    * Cumulative CPU counters only become a rate across two readings. A pid
    * absent from the previous reading — or present with a different start time,
-   * i.e. a recycled pid — is new: its lifetime CPU is not this window's.
+   * i.e. a recycled pid — is new, and is charged only if it STARTED inside the
+   * window: then its whole counter was burned here. One with an older or
+   * unknown start is skipped, because its lifetime CPU is not this window's.
+   *
+   * Skipping every new process is what this used to do, and agent work is
+   * mostly new processes: on a 95%-busy box the tree read 12.5% of the machine
+   * over a minute in which finer sampling of the same tree found 27.1%.
    */
-  private rates(
-    rows: ProcRow[],
-    at: number,
-  ): { cpuByPid: Map<number, number>; windowMs: number } {
+  private rates(rows: ProcRow[], read: ReadTime): Rates {
+    const at = read.measuredAt;
     const prev = this.current;
-    const windowMs = prev ? at - prev.at : 0;
+    const windowMs = prev ? at - prev.measuredAt : 0;
     if (!prev || windowMs < MIN_WINDOW_MS || windowMs > MAX_WINDOW_MS) {
       // Too short to divide by but measured recently: serve the last real
       // answer rather than blanking every figure over a scheduling accident.
       const last = this.lastRates;
       if (prev && windowMs < MIN_WINDOW_MS && last && at - last.at <= MAX_WINDOW_MS) {
-        return { cpuByPid: last.cpuByPid, windowMs: last.windowMs };
+        return { cpuByPid: last.cpuByPid, windowMs: last.windowMs, unseenCpuPct: last.unseenCpuPct };
       }
-      return { cpuByPid: new Map(), windowMs: 0 };
+      return NO_RATES;
     }
     const cores = Math.max(1, this.logicalCores());
     const cpuByPid = new Map<number, number>();
     for (const row of rows) {
+      if (row.cpuMs === undefined) continue;
       const was = prev.byPid.get(row.pid);
-      if (row.cpuMs === undefined || was?.cpuMs === undefined) continue;
-      if (!sameStart(was, row)) continue;
-      const delta = row.cpuMs - was.cpuMs;
+      const known = was !== undefined && sameStart(was, row);
+      // The tolerance is for POSIX, whose start times are whole seconds.
+      const born =
+        !known && row.startedAt !== undefined && row.startedAt >= prev.at - START_TOLERANCE_MS;
+      const base = known ? was.cpuMs : born ? 0 : undefined;
+      if (base === undefined) continue;
+      const delta = row.cpuMs - base;
       // Backwards means a recycled pid the start time could not catch.
       if (delta < 0) continue;
       cpuByPid.set(row.pid, clampPct((100 * delta) / windowMs, 100 * cores));
     }
-    if (cpuByPid.size > 0) this.lastRates = { cpuByPid, windowMs, at };
-    return { cpuByPid, windowMs: cpuByPid.size > 0 ? windowMs : 0 };
+    if (cpuByPid.size === 0) return NO_RATES;
+    let seen = 0;
+    for (const pct of cpuByPid.values()) seen += pct;
+    const total = read.ticks.total - prev.ticks.total;
+    const idle = read.ticks.idle - prev.ticks.idle;
+    const unseenCpuPct =
+      total > 0 && idle >= 0
+        ? clampPct(100 * cores * (1 - idle / total) - seen, 100 * cores)
+        : null;
+    this.lastRates = { cpuByPid, windowMs, unseenCpuPct, at };
+    return { cpuByPid, windowMs, unseenCpuPct };
   }
 
+  private cores = 0;
   private logicalCores(): number {
-    // Lazy: `os` is only needed for the clamp, and tests never reach a value
-    // where the bound matters.
-    return osCores();
+    return (this.cores ||= this.cpus().length || 1);
   }
 
   /** Build the derived views (index, tree, ownership) over a set of rows. */
   private derive(
     rows: ProcRow[],
-    at: number,
-    cpuByPid: Map<number, number>,
-    windowMs: number,
+    { at, measuredAt, ticks }: ReadTime,
+    { cpuByPid, windowMs, unseenCpuPct }: Rates,
     seq: number,
   ): ProcessSnapshot {
     const byPid = new Map(rows.map((r) => [r.pid, r]));
@@ -427,7 +525,19 @@ export class ProcessTracker {
       // which is what a failed read also produces.
       if (session.size || shells.size) owners.set(chatId, { session, shells });
     }
-    return { rows, byPid, children, at, seq, cpuByPid, windowMs, owners };
+    return {
+      rows,
+      byPid,
+      children,
+      at,
+      measuredAt,
+      ticks,
+      seq,
+      cpuByPid,
+      windowMs,
+      unseenCpuPct,
+      owners,
+    };
   }
 }
 
@@ -442,10 +552,17 @@ function safely<T>(read: () => T, fallback: T): T {
   }
 }
 
-let cachedCores = 0;
-function osCores(): number {
-  if (!cachedCores) cachedCores = os.cpus().length || 1;
-  return cachedCores;
+/** Summed idle and total tick counts across every core. */
+export function sumCpuTicks(cores: os.CpuInfo[]): CpuTicks {
+  let idle = 0;
+  let total = 0;
+  for (const core of cores) {
+    for (const [key, value] of Object.entries(core.times)) {
+      total += value;
+      if (key === "idle") idle += value;
+    }
+  }
+  return { idle, total };
 }
 
 /**

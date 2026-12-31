@@ -271,7 +271,12 @@ export interface ResourceSplit {
   usedPct: number;
   /** Dispatch's amount, or `null` when the process table has not been read. */
   dispatch: number | null;
-  /** In use but not Dispatch's. */
+  /**
+   * In use, but by processes too short-lived for the process table to catch,
+   * so nobody can say whose. CPU only; `null` when unmeasured or not a thing.
+   */
+  unseen: number | null;
+  /** In use and known not to be Dispatch's (or unknown, before the first scan). */
   other: number;
   /** Not in use. */
   free: number;
@@ -295,6 +300,7 @@ export function memorySplit(
     dispatchPct: share(ours ?? 0, system.totalBytes),
     usedPct: share(used, system.totalBytes),
     dispatch: ours,
+    unseen: null,
     other: Math.max(0, used - (ours ?? 0)),
     free: system.freeBytes,
     measured: true,
@@ -321,11 +327,18 @@ export function cpuSplit(
   // through, it would draw a bright segment inside a zero-width fill —
   // overhanging the entire bar on the one poll the page has nothing to say.
   const capped = ours === null || used === null ? null : Math.min(ours, used);
+  // Clamped into what is left, for the same two-samplers reason.
+  const unseenRaw = machinePct(dispatch?.unseenCpuPct ?? null, system.logicalCores);
+  const unseen =
+    capped === null || used === null || unseenRaw === null
+      ? null
+      : Math.min(unseenRaw, used - capped);
   return {
     dispatchPct: clampPct(capped ?? 0),
     usedPct: clampPct(used ?? 0),
     dispatch: capped,
-    other: Math.max(0, (used ?? 0) - (capped ?? 0)),
+    unseen,
+    other: Math.max(0, (used ?? 0) - (capped ?? 0) - (unseen ?? 0)),
     free: Math.max(0, 100 - clampPct(used ?? 0)),
     measured: used !== null,
   };

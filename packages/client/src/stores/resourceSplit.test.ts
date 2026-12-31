@@ -40,6 +40,7 @@ function dispatch(over: Partial<DispatchResources> = {}): DispatchResources {
     serverRssBytes: 340 * 1024 ** 2,
     serverCpuPct: 2,
     unattributed: { procs: 3, rssBytes: 0, cpuPct: 0 },
+    unseenCpuPct: null,
     ...over,
   };
 }
@@ -94,6 +95,21 @@ describe("cpuSplit", () => {
     expect(s.dispatch).toBe(5);
     expect(s.other).toBe(0);
     expect(s.free).toBe(95);
+  });
+
+  it("keeps CPU nobody could attribute out of 'everything else'", () => {
+    // 320% of one core on 16 is 20% of the machine that no sweep saw. Calling
+    // it "other" is the claim that made a pegged box look like not-us.
+    const s = cpuSplit(system({ cpuPct: 90 }), dispatch({ cpuPct: 480, unseenCpuPct: 320 }));
+    expect(s.dispatch).toBeCloseTo(30, 5);
+    expect(s.unseen).toBeCloseTo(20, 5);
+    expect(s.other).toBeCloseTo(40, 5);
+  });
+
+  it("never lets the unseen part overflow what is in use", () => {
+    const s = cpuSplit(system({ cpuPct: 35 }), dispatch({ cpuPct: 480, unseenCpuPct: 320 }));
+    expect(s.unseen).toBeCloseTo(5, 5);
+    expect(s.other).toBe(0);
   });
 
   it("is unmeasured, not idle, on the first poll", () => {
