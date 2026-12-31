@@ -10,7 +10,7 @@ import * as z from "zod";
 import {
   AgentContextSettingsSchema, AppReviewAgentDefaultsSchema, AttentionFilterSchema, HarnessSettingsSchema,
   McpEnabledMapSchema, PluginCatalogSettingsSchema, PluginSettingsEntrySchema, ProjectConfigLocationSchema,
-  RetentionSettingsSchema, SendModeSchema, ShellTranscriptFilterSchema, SubscriptionListSchema,
+  RetentionSettingsSchema, SendModeSchema, ShellTranscriptFilterSchema, SidebarLayoutSchema, SubscriptionListSchema,
   TerminalLocationsSchema, UpdateChannelSchema,
 } from "@dispatch/shared";
 
@@ -147,6 +147,8 @@ export const AppSettingsSchema = z.object({
   showInjectedContext: z.boolean().optional(),
   /** App-wide transcript-shell defaults. Unset resolves to every category on. */
   shellFilter: ShellTranscriptFilterSchema.optional(),
+  /** How the sidebar is arranged, for every project without a `sidebar:` of its own. Unset is the built-in layout. */
+  sidebar: SidebarLayoutSchema.optional(),
   /**
    * Terminal locations the agent may pick PER TERMINAL (`local` and/or plugin
    * backend ids) — the bottom layer under project.yaml `defaults.terminalLocations`.

@@ -27,6 +27,7 @@ const FULL = {
   autoCompact: { enabled: false, window: 1000, perModel: { m: 5 }, instructions: "keep it" },
   showInjectedContext: true,
   shellFilter: ["git"],
+  sidebar: { groups: [], hidden: ["metrics"] },
   terminalLocations: ["local"],
   projectConfigLocation: "repo",
   spawnChat: { autoApprove: true },
@@ -62,6 +63,7 @@ describe("normalizeAppSettings — key contract", () => {
     // "never chose" into a choice the first time anyone saved a theme.
     const bare = normalizeAppSettings({ theme: "dark" });
     expect(bare.agentContext).toBeUndefined();
+    expect(bare.sidebar).toBeUndefined();
     expect(bare.projectConfigLocation).toBeUndefined();
   });
 });

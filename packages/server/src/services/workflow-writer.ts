@@ -35,6 +35,7 @@ import {
   type IssueConfig,
   type ProjectAgentContext,
   type ProjectRetention,
+  type SidebarLayout,
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { ProjectConfigService } from "./project-config.js";
@@ -455,6 +456,28 @@ export async function saveProjectRetention(
   return editManifestOnly(deps, projectId, "the retention overrides", (doc) =>
     replaceBlock(doc, "retention", block),
   );
+}
+
+/**
+ * Write the manifest's `sidebar:` block, or remove it to use the app's layout.
+ *
+ * Removing also works with no manifest to edit: the layout is copied onto the
+ * stored row, and a config dir that has since gone would leave that copy in force
+ * with no way to be rid of it.
+ */
+export async function saveProjectSidebar(
+  deps: WriterDeps,
+  projectId: string,
+  layout: SidebarLayout | null,
+): Promise<ProjectSettingSaveResult | null> {
+  if (!layout) {
+    const project = await deps.store.projectOrNull(projectId);
+    if (project && !isManifestBacked(project, deps.store.projectConfigDir(projectId))) {
+      const { sidebar: _, ...rest } = project;
+      return { target: "store", project: await deps.store.saveProject(rest) };
+    }
+  }
+  return editManifestOnly(deps, projectId, "the sidebar layout", (doc) => replaceBlock(doc, "sidebar", layout));
 }
 
 /** Drop `undefined`, empty strings and empty arrays/objects, recursively. */

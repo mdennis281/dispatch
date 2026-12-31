@@ -28,6 +28,7 @@ import { useRestartResume } from "./restartResume.js";
 import { useScheduler } from "./scheduler.js";
 import { useModels } from "./models.js";
 import { useSettings } from "./settings.js";
+import { useSidebarGroups } from "./sidebarGroups.js";
 import { useHarnesses } from "./harnesses.js";
 import { loadExemptions, restorePendingPermissions } from "./liveSession.js";
 import { ensureProjectPanels, forgetLoadedPanels } from "./projectLoads.js";
@@ -120,15 +121,16 @@ async function hydratePrsUntilLanded(attempt: number, generation: number): Promi
  * core lists are unreachable (backend down) — the caller then keeps the mock.
  */
 export async function hydrateFromServer(): Promise<boolean> {
-  let projects, agents, modes, chats, attention, runners, terminals, prs;
+  let projects, agents, modes, chats, attention, runners, terminals, prs, settings;
   // A boot milestone for the splash: the socket's work is under way, which is a
   // round trip before `noteHydrated` below can say it finished.
   useConnection.getState().noteHydrating(true);
   // Before the request goes out, so nothing the socket delivers while the batch
   // is in flight can be overwritten by the snapshot — see `journal` there.
   const attentionSync = useAttention.getState().beginSync();
+  const settingsBefore = [useSettings.getState().app, useAttention.getState().filter];
   try {
-    [projects, agents, modes, chats, attention, runners, terminals, prs] = await Promise.all([
+    [projects, agents, modes, chats, attention, runners, terminals, prs, settings] = await Promise.all([
       api.projects.list(),
       api.agents.list(),
       api.modes.list(),
@@ -142,6 +144,10 @@ export async function hydrateFromServer(): Promise<boolean> {
       //
       // `null`, not `[]`: see `hydratePrsUntilLanded`.
       api.prs.listed().catch(() => null),
+      // Waited for because the sidebar's layout is in it: applied after the splash
+      // lifts, the built-in groups would be drawn first and then jump. Failing costs
+      // the settings and not the boot; every reader has a default.
+      api.settings.get().catch(() => null),
     ]);
   } catch (err) {
     useAttention.getState().abortSync(attentionSync);
@@ -152,6 +158,7 @@ export async function hydrateFromServer(): Promise<boolean> {
 
   const prevProject = useProjects.getState().activeProjectId;
   const prevChat = useChats.getState().activeChatId;
+  const prevGroup = useSidebarGroups.getState().opened;
   // Has this tab EVER had the app's data? Read here because `noteHydrated` at
   // the bottom of this function is what flips it, and it is one-way — never
   // cleared on a disconnect, which is exactly the distinction the phone's
@@ -164,6 +171,17 @@ export async function hydrateFromServer(): Promise<boolean> {
   // rows are what `setForChat` splices the fresh snapshot into.
   forgetLoadedTranscripts();
   forgetLoadedPanels();
+  if (settings) {
+    // A save here, or a queue filter another window saved, can land while the batch is
+    // out, and this answer is from before it. Then it is asked again: nothing would
+    // send the newer one a second time.
+    const { app } = useSettings.getState();
+    if (app === settingsBefore[0] && useAttention.getState().filter === settingsBefore[1]) {
+      useSettings.getState().apply(settings);
+    } else {
+      void api.settings.get().then((s) => useSettings.getState().apply(s)).catch(() => {});
+    }
+  }
   useProjects.getState().hydrate({ projects, agents, modes });
   // Best-effort: refresh the composer's model picker from the server, which
   // reads the live list off the Claude Code runtime. Kept out of the gating
@@ -184,26 +202,15 @@ export async function hydrateFromServer(): Promise<boolean> {
   // gauge. Best-effort for the same reason: without it both simply stay on the
   // provider's default account.
   void useSubscriptions.getState().load();
-  // Same treatment for the app settings the transcript consults (the
-  // injected-context default): best-effort, never gating, and it falls back to
-  // "off" — which is also what the setting defaults to server-side.
-  void api.settings
-    .get()
-    .then((s) => {
-      useSettings.getState().apply(s);
-      // `apply` hands the queue filter to the attention store, which may have
-      // hydrated before this request landed — so the badge is re-stamped off the
-      // newly filtered list rather than the unfiltered one it was set from.
-      void setAttentionBadge(useAttention.getState().visible.length);
-      // The app default's catalogue, when there is a default — no provider
-      // named means no catalogue, not Claude's (#426).
-      const harness = s.harness?.defaultHarness;
-      if (!harness) return;
-      return api.models
-        .list(harness)
-        .then((models) => useModels.getState().setModels(models, harness));
-    })
-    .catch(() => {});
+  // The app default's catalogue, when there is a default — no provider
+  // named means no catalogue, not Claude's (#426).
+  const harness = settings?.harness?.defaultHarness;
+  if (harness) {
+    void api.models
+      .list(harness)
+      .then((models) => useModels.getState().setModels(models, harness))
+      .catch(() => {});
+  }
   // Whether a newer release exists. Best-effort and never gating: an older
   // server has no /api/update at all, and the surfaces all render nothing
   // until a status arrives. Live `update-available` events keep it fresh.
@@ -249,6 +256,9 @@ export async function hydrateFromServer(): Promise<boolean> {
   // Keep the user where they were after a reconnect.
   if (prevProject && projects.some((p) => p.id === prevProject)) {
     useProjects.getState().setActiveProject(prevProject);
+    // The hydrate can pass through another project on the way back to this one, when
+    // another tab was the last to pick. That is no switch, so the open group stays.
+    useSidebarGroups.setState({ opened: prevGroup });
   }
   if (prevChat && chats.some((c) => c.id === prevChat)) {
     useChats.getState().setActiveChat(prevChat);

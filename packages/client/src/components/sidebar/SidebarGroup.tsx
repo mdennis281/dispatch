@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "../../lib/cn.js";
-import { useSidebarGroups, type SidebarGroupId } from "../../stores/sidebarGroups.js";
+import { useSidebarGroups } from "../../stores/sidebarGroups.js";
 import { Badge } from "../ui/Chip.js";
 import { RowButton } from "../ui/RowButton.js";
 import { ScrollArea } from "../ui/ScrollArea.js";
@@ -27,7 +27,7 @@ export function SidebarGroup({
   keepMounted,
   children,
 }: {
-  id: SidebarGroupId;
+  id: string;
   label: string;
   open: boolean;
   /** Beside the label, open or closed. Nothing for a group with no tally. */
@@ -62,7 +62,7 @@ export function SidebarGroup({
             <ChevronRight
               className={cn("size-3 shrink-0 transition-transform motion-reduce:transition-none", open && "rotate-90")}
             />
-            {label}
+            <span className="truncate">{label}</span>
             {count !== undefined && <span className="cm-mono !text-2xs font-normal text-faint">{count}</span>}
             {!open && needsInput > 0 && (
               <span className="ml-auto" title={`${needsInput} waiting for your answer`}>

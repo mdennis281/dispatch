@@ -5,6 +5,7 @@
  *   PUT  /api/projects/:id/config/workflow  → save the workflow block (manifest or .data)
  *   PUT  /api/projects/:id/config/defaults  → patch `defaults.*` / `spawnChat.autoApprove` (manifest only)
  *   PUT  /api/projects/:id/config/retention → replace the `retention:` block (manifest only; null removes)
+ *   PUT  /api/projects/:id/config/sidebar   → replace the `sidebar:` layout (manifest only; null removes)
  *   DELETE /api/projects/:id/config/item    → delete one config file (path-guarded)
  *   POST /api/projects/:id/config/reload    → re-read from disk (sync + emit)
  *   POST /api/projects/:id/config/scaffold  → derive a config dir from .data
@@ -32,6 +33,7 @@ import {
   ProjectAgentContextSchema,
   ProjectConfigLocationSchema,
   ProjectRetentionSchema,
+  readSidebarLayout,
   ShellTranscriptFilterSchema,
   WorkflowConfigSchema,
 } from "@dispatch/shared";
@@ -41,6 +43,7 @@ import {
   saveProjectDefaults,
   saveProjectRetention,
   saveProjectShellFilter,
+  saveProjectSidebar,
   saveProjectWorkflow,
   type ProjectSettingSaveResult,
 } from "../services/workflow-writer.js";
@@ -53,6 +56,10 @@ import { requestRole } from "./role-gate.js";
 import { redactConfigSecrets } from "../viewer-policy.js";
 
 const ShellFilterBody = z.object({ shellFilter: ShellTranscriptFilterSchema.nullable() });
+/** Stricter than the file is read: a request that is no layout is a mistake to hear about, not to repair. */
+const SidebarBody = z
+  .looseObject({ groups: z.array(z.looseObject({ id: requiredText })) })
+  .transform((layout) => readSidebarLayout(layout)!);
 const ItemQuery = z.object({ rel: requiredText });
 const ScaffoldBody = z.object({ force: z.boolean().optional() });
 const LocationBody = z.object({ location: ProjectConfigLocationSchema });
@@ -166,6 +173,12 @@ export function registerProjectConfigRoutes(app: FastifyInstance): void {
   app.put<ProjectParams>("/api/projects/:id/config/retention", async (req) => {
     const block = blockOrNull(req, ProjectRetentionSchema);
     return saveSetting(app, () => saveProjectRetention({ store, projectConfig }, req.params.id, block));
+  });
+
+  // This project's sidebar layout, whole. A `null` body removes it, and the app's applies again.
+  app.put<ProjectParams>("/api/projects/:id/config/sidebar", async (req) => {
+    const layout = blockOrNull(req, SidebarBody);
+    return saveSetting(app, () => saveProjectSidebar({ store, projectConfig }, req.params.id, layout));
   });
 
   // Delete one file (or skill directory) from the project's config dir. `rel` is

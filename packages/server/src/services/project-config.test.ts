@@ -506,9 +506,25 @@ describe("ProjectConfigService — reload syncs the store (authored overrides .d
     expect(svc.getConfig("p1")?.retention).toEqual({ maxChatsPerProject: 50 });
   });
 
+  it("repairs a hand-edited `sidebar`, and reports one it can make nothing of without losing the rest", async () => {
+    await seedProject();
+    const svc = new ProjectConfigService({ store, bus });
+    await writeConfig("project.yaml", "name: Mine\nsidebar:\n  groups:\n    - chats\n    - {id: g1, controls: [git, git]}\n    - {id: g1, controls: [memory]}\n");
+    expect((await svc.reload("p1")).errors).toEqual([]);
+    expect((await store.getProject("p1"))?.sidebar?.groups.map((g) => [g.id, ...g.controls])).toEqual([
+      ["controls"], ["chats"], ["g1", "git", "memory"], ["apps"],
+    ]);
+
+    await writeConfig("project.yaml", "name: Mine\nship: make ship\nsidebar: wide\n");
+    const { config, errors } = await svc.reload("p1");
+    expect(config?.shipCmd).toBe("make ship");
+    expect(errors.map((e) => e.message)).toEqual([expect.stringContaining("`sidebar` is not a layout")]);
+    expect((await store.getProject("p1"))?.sidebar).toBeUndefined();
+  });
+
   it("a second identical reload does NOT re-persist / re-emit project-update", async () => {
     await seedProject({ name: "Seed" });
-    await writeConfig("project.yaml", "name: Authored");
+    await writeConfig("project.yaml", "name: Authored\nsidebar: {groups: [chats], hidden: [metrics]}");
     const svc = new ProjectConfigService({ store, bus });
     await svc.reload("p1");
     const countAfterFirst = events.filter((e) => e.type === "project-update").length;

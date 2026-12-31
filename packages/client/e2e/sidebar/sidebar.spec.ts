@@ -485,6 +485,69 @@ scenario("groups", "Controls, Apps and Chats: one open at a time", { height: 700
   rig.note("remembered on this device", await page.evaluate(() => localStorage.getItem("dispatch:sidebar-group")));
 });
 
+/* ------------------------------------------------------------- layouts */
+
+/** As the settings page would save it: Controls renamed, a group of its own, and one control hidden. */
+const APP_LAYOUT = {
+  groups: [
+    { id: "chats", label: "Chats", controls: [] },
+    { id: "g-repo", label: "Repo", controls: ["git", "acme:board", "files"] },
+    { id: "controls", label: "Everything else", controls: ["workspace"] },
+    { id: "apps", label: "Apps", controls: [] },
+  ],
+  hidden: ["metrics"],
+};
+const PROJECT_LAYOUT = {
+  groups: [
+    { id: "g-ship", label: "Ship", controls: ["ci", "git"] },
+    { id: "controls", label: "Controls", controls: [] },
+    { id: "chats", label: "Chats", controls: [] },
+    { id: "apps", label: "Apps", controls: [] },
+  ],
+  hidden: [],
+  defaultOpen: "g-ship",
+};
+
+scenario("layout", "the app's layout: groups of its own, and Chats at the top", { layouts: { app: APP_LAYOUT } }, async (rig) => {
+  await rig.step("opened: Chats is the last one opened, as before");
+  await rig.step("open a group of its own: no row for a control that is not there", () => rig.header("Repo").click());
+  await rig.step("a page from it", () => rig.nav(/^Source Control/).click());
+  await rig.step("Controls by its new name: what is in no group is in here, and Repo keeps the mark", () => rig.header("Everything else").click());
+  await rig.step("another project has the same groups", () => rig.pickProject("Other repo"));
+  rig.note("headers shown", await rig.headersShown());
+});
+
+scenario("project-layout", "a project's layout, in place of the app's", { layouts: { app: { ...APP_LAYOUT, defaultOpen: "apps" }, project: PROJECT_LAYOUT } }, async (rig) => {
+  await rig.step("opened on the group it names");
+  await rig.step("unfold a branch in Chats", async () => {
+    await rig.header("Chats").click();
+    await rig.useTray(ALPHA, /^Show/);
+  });
+  await rig.step("the layout changes: Chats moves, stays open, and the branch is still unfolded", () => {
+    const groups = [PROJECT_LAYOUT.groups[2], PROJECT_LAYOUT.groups[3], PROJECT_LAYOUT.groups[0], PROJECT_LAYOUT.groups[1]];
+    const project = { ...rig.projects.find((p) => p.id === fx.PROJECT_ID)!, sidebar: { ...PROJECT_LAYOUT, groups } };
+    rig.emit({ type: "project-update", project });
+  });
+  await rig.step("a project without one: the app's, on the group that names", () => rig.pickProject("Other repo"));
+  await rig.step("the global project uses the app's too, and has no Apps to start on", async () => {
+    await rig.rail.locator('button[aria-haspopup="menu"]').first().click();
+    await rig.menu.getByRole("button", { name: "Global chat" }).click();
+  });
+  await rig.step("back: on the group it names again", () => rig.pickProject("Sidebar fixture"));
+  rig.note("headers shown", await rig.headersShown());
+  rig.note("remembered on this device", await rig.page.evaluate(() => localStorage.getItem("dispatch:sidebar-group")));
+});
+
+scenario("layout-phone", "a layout on a phone", { ...PHONE, layouts: { app: { ...APP_LAYOUT, defaultOpen: "g-repo" } } }, async (rig) => {
+  const { page } = rig;
+  await rig.step("opened on the group it names");
+  await page.getByRole("navigation").getByRole("button", { name: "More" }).tap();
+  const sheet = page.getByRole("dialog", { name: "More" });
+  await expect(sheet).not.toHaveAttribute("inert");
+  rig.note("the More sheet", await sheet.ariaSnapshot());
+  await rig.step("a page from the sheet", () => sheet.getByRole("button", { name: "Files" }).tap());
+});
+
 /* ----------------------------------------------------------- on a phone */
 
 scenario("phone", "on a phone", PHONE, async (rig) => {

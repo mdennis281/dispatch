@@ -43,6 +43,8 @@ export type AppLayer = Pick<
   // nothing — a "Cap: App default" that cannot say WHICH number is no better
   // than a blank.
   | "reviewAgent"
+  // The sidebar in every project without a layout of its own.
+  | "sidebar"
   // What a project's "Agent may run terminals on" field inherits.
   | "terminalLocations"
   // The browser artifact cache's budgets (`lib/artifactCache.ts`), resolved
@@ -95,6 +97,7 @@ export const useSettings = create<SettingsStore>((set) => ({
       app: {
         showInjectedContext: settings.showInjectedContext,
         shellFilter: settings.shellFilter,
+        sidebar: settings.sidebar,
         defaultModeId: settings.defaultModeId,
         globalChatModeId: settings.globalChatModeId,
         harness: settings.harness,

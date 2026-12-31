@@ -31,6 +31,7 @@ import { TerminalBackendRefSchema, TerminalLocationsSchema } from "./terminal-ba
 import { IssueConfigSchema } from "./issues.js";
 import { ProjectAgentContextSchema } from "./agent-context.js";
 import { ProjectRetentionSchema } from "./retention.js";
+import { SidebarLayoutSchema } from "./sidebar-layout.js";
 import { ScheduleSchema } from "./schedules.js";
 
 /* ------------------------------------------------------------ dir defaults */
@@ -444,6 +445,11 @@ export const ProjectManifestSchema = z.object({
    * transcript.
    */
   retention: ProjectRetentionSchema.optional(),
+  /**
+   * How the sidebar is arranged in this project, INSTEAD of the app's own layout
+   * (see sidebar-layout.ts). Absent uses the app's.
+   */
+  sidebar: SidebarLayoutSchema.optional(),
   /** Issue-triggered chats (see {@link IssueConfigSchema}). Off unless authored. */
   issues: IssueConfigSchema.optional(),
   defaults: ManifestDefaultsSchema.optional(),
@@ -583,6 +589,8 @@ export const ProjectConfigSchema = z.object({
   agentContext: ProjectAgentContextSchema.optional(),
   /** From manifest `retention` — this project's chat load cap. */
   retention: ProjectRetentionSchema.optional(),
+  /** From manifest `sidebar` — replaces the app's layout (maps to Project.sidebar). */
+  sidebar: SidebarLayoutSchema.optional(),
   /** From manifest `issues` — issue-triggered chats for this project. */
   issues: IssueConfigSchema.optional(),
   defaults: ProjectConfigDefaultsSchema.optional(),

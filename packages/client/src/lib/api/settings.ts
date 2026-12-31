@@ -10,6 +10,7 @@ import type {
   ProjectConfigLocation,
   HarnessKind,
   ShellTranscriptFilter,
+  SidebarLayout,
   SendMode,
   RetentionSettings,
   HarnessDefaults,
@@ -53,6 +54,8 @@ export interface AppSettings {
   showInjectedContext?: boolean;
   /** App-wide defaults for which tool families appear in transcript shells. */
   shellFilter?: ShellTranscriptFilter;
+  /** The sidebar in every project without a layout of its own. Unset = the built-in one. */
+  sidebar?: SidebarLayout;
   /**
    * Terminal locations the agent may pick per terminal (`local` and/or backend
    * ids). Unset or `[]` = no choice. A project's `defaults.terminalLocations`

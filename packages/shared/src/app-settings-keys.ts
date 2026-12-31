@@ -36,6 +36,7 @@ export const APP_SETTINGS_DRAFT_KEYS = [
   "autoCompact",
   "showInjectedContext",
   "shellFilter",
+  "sidebar",
   "terminalLocations",
   "projectConfigLocation",
   "spawnChat",

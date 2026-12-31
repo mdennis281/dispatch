@@ -8,6 +8,7 @@ import {
   ProjectConfigLocationSchema,
 } from "../common.js";
 import { WorkflowConfigSchema } from "../workflow.js";
+import { SidebarLayoutSchema } from "../sidebar-layout.js";
 
 /** A runnable app inside a project repo (game, metrics-server, studio-director…). */
 export const SubAppSchema = z.object({
@@ -56,6 +57,12 @@ export const ProjectSchema = z.object({
   workflow: WorkflowConfigSchema.optional(),
   /** Transcript-shell categories shown for this project; unset inherits the app. */
   shellFilter: ShellTranscriptFilterSchema.optional(),
+  /**
+   * This project's sidebar layout; unset uses the app's. A copy of the manifest's
+   * `sidebar`, on the row because the row is there at first paint and the loaded
+   * config is not: read from there, the app's layout would flash first.
+   */
+  sidebar: SidebarLayoutSchema.optional(),
   /** MCP servers passed through to every session in this project. */
   mcpServers: z.record(z.string(), McpServerConfigSchema).optional(),
   // `harness` used to live here. It moved to the manifest as `defaults.harness`

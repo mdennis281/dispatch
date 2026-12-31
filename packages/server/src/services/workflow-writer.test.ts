@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../store/index.js";
 import { EventBus } from "../bus.js";
-import { resolveWorkflow, type Project } from "@dispatch/shared";
+import { readSidebarLayout, resolveWorkflow, type Project } from "@dispatch/shared";
 import { ProjectConfigService } from "./project-config.js";
 import {
   isManifestBacked,
   saveProjectDefaults,
   saveProjectRetention,
   saveProjectShellFilter,
+  saveProjectSidebar,
   saveProjectWorkflow,
 } from "./workflow-writer.js";
 import { removeTemp } from "../temp.testkit.js";
@@ -426,6 +427,38 @@ describe("saveProjectDefaults", () => {
     await expect(
       saveProjectDefaults(deps(), "p1", { defaults: { harness: "codex" } }),
     ).rejects.toThrow(/no config dir/);
+  });
+});
+
+describe("saveProjectSidebar", () => {
+  const LAYOUT = readSidebarLayout({
+    groups: [{ id: "chats" }, { id: "g1", label: "Repo", controls: ["git", "acme:board"] }],
+    hidden: ["metrics"],
+    defaultOpen: "g1",
+  })!;
+  const yaml = () => readFile(join(repoDir, ".dispatch", "project.yaml"), "utf8");
+
+  it("writes the layout, puts it on the project's row, and takes both away again", async () => {
+    await writeManifest("name: Seed\n# keep me\n");
+    await seedProject();
+
+    const out = await saveProjectSidebar(deps(), "p1", LAYOUT);
+    expect(await yaml()).toContain("# keep me");
+    expect(projectConfig.getConfig("p1")?.sidebar).toEqual(LAYOUT);
+    expect(out?.project.sidebar).toEqual(LAYOUT);
+    expect((await store.getProject("p1"))?.sidebar).toEqual(LAYOUT);
+
+    const back = await saveProjectSidebar(deps(), "p1", null);
+    expect(await yaml()).toMatch(/^name: Seed\s+# keep me\s*$/);
+    expect(back?.project.sidebar).toBeUndefined();
+    expect((await store.getProject("p1"))?.sidebar).toBeUndefined();
+  });
+
+  it("needs a manifest to write to, but not to be rid of a layout whose manifest is gone", async () => {
+    await seedProject({ sidebar: LAYOUT });
+    await expect(saveProjectSidebar(deps(), "p1", LAYOUT)).rejects.toThrow(/no config dir/);
+    expect((await saveProjectSidebar(deps(), "p1", null))?.target).toBe("store");
+    expect((await store.getProject("p1"))?.sidebar).toBeUndefined();
   });
 });
 

@@ -14,6 +14,7 @@
   -> runners.list()
   -> terminals.list()
   -> prs.listed()
+  -> settings.get()
   eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
   <- projects.list()
   <- agents.list()
@@ -23,13 +24,15 @@
   <- runners.list()
   <- terminals.list()
   <- prs.listed()
+  <- settings.get()
+  settings.apply(<settings>)
   projects.hydrate({projects: [<project p1>, <project p2>], agents: [<agent>], modes: [<mode>]})
   -> worktrees.list("p1")
   -> chats.totals()
   -> harnesses.list()
   subscriptions.load()
   -> subscriptions.list()
-  -> settings.get()
+  -> models.list("claude")
   update.load()
   -> update.get()
   restartResume.load()
@@ -66,10 +69,8 @@
   <- harnesses.list()
   harnesses.setHarnesses([<harness>])
   <- subscriptions.list()
-  <- settings.get()
-  settings.apply(<settings>)
-  browserNotify.setAttentionBadge(1)
-  -> models.list("claude")
+  <- models.list("claude")
+  models.setModels([<model>], "claude")
   <- update.get()
   update.set(<update status>)
   <- restartResume.get()
@@ -88,8 +89,6 @@
   browserPreview.syncControlRequests([<card ask-1>], 1000000)
   <- github.prs("p1", {state: "all", limit: 40})
   -> github.runs("p1", {limit: 20})
-  <- models.list("claude")
-  models.setModels([<model>], "claude")
   <- attention.pendingPermissions()
   messages.upsertPermissionRequest("c1", <card ask-1>)
   <- chats.checkpoints("c1")
@@ -114,6 +113,7 @@
 + <- runners.list()
 + <- terminals.list()
 + <- prs.listed()
++ <- settings.get()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -125,6 +125,7 @@
 + -> runners.list()
 + -> terminals.list()
 + -> prs.listed()
++ -> settings.get()
   @ messages.upsertPermissionRequest("c1", <card ask-1>)
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)
 + browserPreview.syncControlRequests([<card ask-1>], 1001000)
@@ -133,7 +134,7 @@
 
   @ eventTap.publishServerEvent({type: "hello", serverTime: 1000000, version: "1.0.0"})
 - <- projects.list()
-  @ <- prs.listed()
+  @ <- settings.get()
 + <- projects.list()
 
 ### when it fails: agents.list()
@@ -149,6 +150,7 @@
 + <- runners.list()
 + <- terminals.list()
 + <- prs.listed()
++ <- settings.get()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -160,6 +162,7 @@
 + -> runners.list()
 + -> terminals.list()
 + -> prs.listed()
++ -> settings.get()
 + <- projects.list()
   @ messages.upsertPermissionRequest("c1", <card ask-1>)
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)
@@ -169,7 +172,7 @@
 
   @ <- projects.list()
 - <- agents.list()
-  @ <- prs.listed()
+  @ <- settings.get()
 + <- agents.list()
 
 ### when it fails: modes.list()
@@ -184,6 +187,7 @@
 + <- runners.list()
 + <- terminals.list()
 + <- prs.listed()
++ <- settings.get()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -195,6 +199,7 @@
 + -> runners.list()
 + -> terminals.list()
 + -> prs.listed()
++ -> settings.get()
 + <- projects.list()
 + <- agents.list()
   @ messages.upsertPermissionRequest("c1", <card ask-1>)
@@ -205,7 +210,7 @@
 
   @ <- agents.list()
 - <- modes.list()
-  @ <- prs.listed()
+  @ <- settings.get()
 + <- modes.list()
 
 ### when it fails: chats.list()
@@ -219,6 +224,7 @@
 + <- runners.list()
 + <- terminals.list()
 + <- prs.listed()
++ <- settings.get()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -230,6 +236,7 @@
 + -> runners.list()
 + -> terminals.list()
 + -> prs.listed()
++ -> settings.get()
 + <- projects.list()
 + <- agents.list()
 + <- modes.list()
@@ -241,7 +248,7 @@
 
   @ <- modes.list()
 - <- chats.list()
-  @ <- prs.listed()
+  @ <- settings.get()
 + <- chats.list()
 
 ### when it fails: attention.list()
@@ -254,6 +261,7 @@
 + <- runners.list()
 + <- terminals.list()
 + <- prs.listed()
++ <- settings.get()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -265,6 +273,7 @@
 + -> runners.list()
 + -> terminals.list()
 + -> prs.listed()
++ -> settings.get()
 + <- projects.list()
 + <- agents.list()
 + <- modes.list()
@@ -277,7 +286,7 @@
 
   @ <- chats.list()
 - <- attention.list()
-  @ <- prs.listed()
+  @ <- settings.get()
 + <- attention.list()
 
 ### when it fails: runners.list()
@@ -289,6 +298,7 @@
 + connection.noteHydrating(false)
 + <- terminals.list()
 + <- prs.listed()
++ <- settings.get()
 + .. 1000 ms
 + connection.noteHydrating(true)
 + attention.beginSync()
@@ -300,6 +310,7 @@
 + -> runners.list()
 + -> terminals.list()
 + -> prs.listed()
++ -> settings.get()
 + <- projects.list()
 + <- agents.list()
 + <- modes.list()
@@ -313,7 +324,7 @@
 
   @ <- attention.list()
 - <- runners.list()
-  @ <- prs.listed()
+  @ <- settings.get()
 + <- runners.list()
 
 ### when it fails: terminals.list()
@@ -329,7 +340,7 @@
 
   @ <- runners.list()
 - <- terminals.list()
-  @ <- prs.listed()
+  @ <- settings.get()
 + <- terminals.list()
 
 ### when it fails: prs.listed()
@@ -344,6 +355,25 @@
 + -> prs.listed()
 + <- prs.listed()
 + prs.hydrate([<PR record 7>])
+
+### when it answers last: prs.listed()
+
+  @ <- terminals.list()
+- <- prs.listed()
+  @ <- settings.get()
++ <- prs.listed()
+
+### when it fails: settings.get()
+
+  @ <- prs.listed()
+- <- settings.get()
+- settings.apply(<settings>)
++ <- settings.get() FAILS 503
+  @ -> subscriptions.list()
+- -> models.list("claude")
+  @ <- subscriptions.list()
+- <- models.list("claude")
+- models.setModels([<model>], "claude")
 
 ### when it fails: worktrees.list("p1")
 
@@ -413,46 +443,32 @@
   @ memory.setForProject("p1", [<memory m1>])
 + <- subscriptions.list()
 
-### when it fails: settings.get()
+### when it fails: models.list("claude")
 
   @ <- subscriptions.list()
-- <- settings.get()
-- settings.apply(<settings>)
-- browserNotify.setAttentionBadge(1)
-- -> models.list("claude")
-+ <- settings.get() FAILS 503
-  @ -> github.runs("p1", {limit: 20})
 - <- models.list("claude")
 - models.setModels([<model>], "claude")
++ <- models.list("claude") FAILS 503
 
-### when it answers last: settings.get()
+### when it answers last: models.list("claude")
 
   @ <- subscriptions.list()
-- <- settings.get()
-- settings.apply(<settings>)
-- browserNotify.setAttentionBadge(1)
-- -> models.list("claude")
-  @ -> github.runs("p1", {limit: 20})
 - <- models.list("claude")
 - models.setModels([<model>], "claude")
   @ memory.setForProject("p1", [<memory m1>])
-+ <- settings.get()
-+ settings.apply(<settings>)
-+ browserNotify.setAttentionBadge(1)
-+ -> models.list("claude")
 + <- models.list("claude")
 + models.setModels([<model>], "claude")
 
 ### when it fails: update.get()
 
-  @ -> models.list("claude")
+  @ models.setModels([<model>], "claude")
 - <- update.get()
 - update.set(<update status>)
 + <- update.get() FAILS 503
 
 ### when it answers last: update.get()
 
-  @ -> models.list("claude")
+  @ models.setModels([<model>], "claude")
 - <- update.get()
 - update.set(<update status>)
   @ memory.setForProject("p1", [<memory m1>])
@@ -494,7 +510,7 @@
 - -> attention.pendingPermissions()
 - -> chats.checkpoints("c1")
 + <- chats.messages("c1", {limit: 150}) FAILS 503
-  @ models.setModels([<model>], "claude")
+  @ -> github.runs("p1", {limit: 20})
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
 - <- chats.checkpoints("c1")
@@ -520,7 +536,7 @@
 - messages.setForChat("c1", [<first of c1>, <second of c1>], {hasMore: false, load: "ready"})
 - -> attention.pendingPermissions()
 - -> chats.checkpoints("c1")
-  @ models.setModels([<model>], "claude")
+  @ -> github.runs("p1", {limit: 20})
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
 - <- chats.checkpoints("c1")
@@ -605,32 +621,16 @@
 + <- github.prs("p1", {state: "all", limit: 40})
 + -> github.runs("p1", {limit: 20})
 
-### when it fails: models.list("claude")
-
-  @ -> github.runs("p1", {limit: 20})
-- <- models.list("claude")
-- models.setModels([<model>], "claude")
-+ <- models.list("claude") FAILS 503
-
-### when it answers last: models.list("claude")
-
-  @ -> github.runs("p1", {limit: 20})
-- <- models.list("claude")
-- models.setModels([<model>], "claude")
-  @ memory.setForProject("p1", [<memory m1>])
-+ <- models.list("claude")
-+ models.setModels([<model>], "claude")
-
 ### when it fails: attention.pendingPermissions() (request 2)
 
-  @ models.setModels([<model>], "claude")
+  @ -> github.runs("p1", {limit: 20})
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
 + <- attention.pendingPermissions() FAILS 503
 
 ### when it answers last: attention.pendingPermissions() (request 2)
 
-  @ models.setModels([<model>], "claude")
+  @ -> github.runs("p1", {limit: 20})
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
   @ memory.setForProject("p1", [<memory m1>])

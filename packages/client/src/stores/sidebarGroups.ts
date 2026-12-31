@@ -1,52 +1,70 @@
 /**
  * Which of the sidebar's groups is open.
  *
- * Exactly one is, so this is one id and not a set. It is remembered per device:
- * where you left the sidebar is a fact about this screen, not the account.
+ * Exactly one is, so this is one id and not a set. The last one opened is remembered
+ * per device: where you left the sidebar is a fact about this screen, not the account.
+ *
+ * A layout can name the group to start on instead (lib/sidebarLayout.ts). That applies
+ * on load and on switching project, until somebody opens a group, so what was opened
+ * since is kept apart from what was opened last.
  */
 import { create } from "zustand";
+import { CHATS_GROUP } from "@dispatch/shared";
 import { localStore } from "../lib/localStore.js";
-
-export const SIDEBAR_GROUPS = ["controls", "apps", "chats"] as const;
-export type SidebarGroupId = (typeof SIDEBAR_GROUPS)[number];
+import { useProjects } from "./projects.js";
 
 const KEY = "dispatch:sidebar-group";
-const FALLBACK: SidebarGroupId = "chats";
 
-function load(): SidebarGroupId {
+function load(): string {
   try {
-    const raw = localStore()?.getItem(KEY);
-    return SIDEBAR_GROUPS.find((g) => g === raw) ?? FALLBACK;
+    return localStore()?.getItem(KEY) || CHATS_GROUP;
   } catch {
-    return FALLBACK;
+    return CHATS_GROUP;
   }
 }
 
-interface SidebarGroupsStore {
-  /** The last one opened. What is drawn open is {@link shownGroup}. */
-  open: SidebarGroupId;
-  openGroup: (group: SidebarGroupId) => void;
+interface OpenGroup {
+  /** The last one opened, on this device. */
+  open: string;
+  /** The one opened since this project was switched to. */
+  opened: string | null;
+}
+
+interface SidebarGroupsStore extends OpenGroup {
+  openGroup: (group: string) => void;
 }
 
 export const useSidebarGroups = create<SidebarGroupsStore>((set) => ({
   open: load(),
-  openGroup: (open) => {
-    set({ open });
+  opened: null,
+  openGroup: (group) => {
+    set({ open: group, opened: group });
     try {
-      localStore()?.setItem(KEY, open);
+      localStore()?.setItem(KEY, group);
     } catch {
       /* quota / private mode */
     }
   },
 }));
 
+// Here and not in an effect: the store changes before anything is drawn for the new
+// project, so its first frame already has the right group open.
+useProjects.subscribe((now, before) => {
+  if (now.activeProjectId !== before.activeProjectId) useSidebarGroups.setState({ opened: null });
+});
+
 /**
- * The group to draw open, given the ones this project has.
+ * The group to draw open, given the ones that are drawn and the layout's choice.
  *
- * The global project has no Apps. Somebody who left Apps open sees Chats there,
- * and Apps again back in a project that has them, so what was remembered is not
- * overwritten.
+ * The global project has no Apps, and a group can belong to one project's layout.
+ * Somebody who left such a group open sees Chats where it is missing, and that group
+ * again where it is not, so what was remembered is not overwritten.
  */
-export function shownGroup(open: SidebarGroupId, available: readonly SidebarGroupId[]): SidebarGroupId {
-  return available.includes(open) ? open : FALLBACK;
+export function shownGroup(
+  { open, opened }: OpenGroup,
+  available: readonly { id: string }[],
+  defaultOpen?: string,
+): string {
+  const wanted = opened ?? defaultOpen ?? open;
+  return available.some((g) => g.id === wanted) ? wanted : CHATS_GROUP;
 }

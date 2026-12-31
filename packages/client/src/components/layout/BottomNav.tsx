@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   MessageSquare,
   Ship,
@@ -11,6 +11,7 @@ import type { Chat } from "@dispatch/shared";
 import { Drawer } from "./Drawer.js";
 import { Button } from "../ui/Button.js";
 import { Badge } from "../ui/Chip.js";
+import { SectionLabel } from "../ui/Panel.js";
 import { usePanelCounts } from "../panels/usePanelCounts.js";
 import {
   useLayout,
@@ -22,7 +23,8 @@ import { useAttention } from "../../stores/attention.js";
 import { useViewport } from "../../stores/viewport.js";
 import { currentSlot, chatsAction } from "./navState.js";
 import { leaveHome, openChatList } from "../../stores/navigation.js";
-import { pressControl, useControlCount, useControls, type ControlDef } from "../../lib/controls.js";
+import { pressControl, useControlCount, type ControlDef } from "../../lib/controls.js";
+import { useDrawnGroups } from "../../lib/sidebarLayout.js";
 import { LAYER } from "../../lib/layers.js";
 import { watchTextEntry } from "../../lib/textEntryFocus.js";
 import { cn } from "../../lib/cn.js";
@@ -225,7 +227,8 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
   const moreOpen = useLayout((s) => s.moreOpen);
   const setMoreOpen = useLayout((s) => s.setMoreOpen);
 
-  const controls = useControls();
+  // Chats and Apps have none: the picker is where those are.
+  const groups = useDrawnGroups().filter((g) => g.controls.length > 0);
   // The same "needs you" tally the sidebar rows carry, rolled up onto Chats —
   // the whole point of the badge is to be readable while the sidebar is
   // off-canvas.
@@ -427,10 +430,16 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
             so without this the list refuses to shrink under the sheet's
             `max-h` and scrolls the page instead of itself. */}
         <div className="cm-scroll min-h-0 overflow-y-auto p-1.5 pb-[calc(var(--dp-bottom-nav-space)+0.375rem)]">
-          {controls.map((control) => (
-            <ControlSheetRow key={control.id} control={control} />
+          {groups.map((group) => (
+            <Fragment key={group.id}>
+              {/* One group is the whole sheet, and naming it would say nothing. */}
+              {groups.length > 1 && <SectionLabel className="truncate !px-3 pb-1 pt-2">{group.label}</SectionLabel>}
+              {group.controls.map((control) => (
+                <ControlSheetRow key={control.id} control={control} />
+              ))}
+            </Fragment>
           ))}
-          <div className="my-1 h-px bg-line-soft" />
+          {groups.length > 0 && <div className="my-1 h-px bg-line-soft" />}
           <SheetRow
             icon={<Settings />}
             label="Settings"

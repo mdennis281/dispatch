@@ -119,6 +119,7 @@ describe("project config", () => {
     ["agent-context", {}],
     ["retention", {}],
     ["issues", null],
+    ["sidebar", { groups: [] }],
   ];
 
   it("answers a block it cannot read", async () => {
@@ -137,6 +138,10 @@ describe("project config", () => {
       ["PUT /api/projects/good/config/retention", { artifactCacheMb: "big" }],
       ["PUT /api/projects/good/config/issues", { mode: 5, enabled: "yes" }],
       "PUT /api/projects/good/config/issues",
+      ["PUT /api/projects/good/config/sidebar", {}],
+      ["PUT /api/projects/good/config/sidebar", { groups: "chats" }],
+      ["PUT /api/projects/good/config/sidebar", { groups: [{ label: "Repo" }] }],
+      "PUT /api/projects/good/config/sidebar",
     ])).toMatchInlineSnapshot(`
       "400 PUT /api/projects/good/config/workflow {"profile":5} | profile must be none, commit or review
       400 PUT /api/projects/good/config/workflow {"profile":"no-such-profile"} | profile must be none, commit or review
@@ -151,7 +156,11 @@ describe("project config", () => {
       200 PUT /api/projects/good/config/agent-context {"houseRules":5,"fullLimit":"x"} | ok
       400 PUT /api/projects/good/config/retention {"artifactCacheMb":"big"} | artifactCacheMb must be a number
       400 PUT /api/projects/good/config/issues {"mode":5,"enabled":"yes"} | enabled must be true or false; mode must be triage or implement
-      200 PUT /api/projects/good/config/issues | ok"
+      200 PUT /api/projects/good/config/issues | ok
+      400 PUT /api/projects/good/config/sidebar {} | groups required
+      400 PUT /api/projects/good/config/sidebar {"groups":"chats"} | groups must be a list
+      400 PUT /api/projects/good/config/sidebar {"groups":[{"label":"Repo"}]} | groups[0].id required
+      200 PUT /api/projects/good/config/sidebar | ok"
     `);
   });
 
@@ -165,18 +174,21 @@ describe("project config", () => {
         404 PUT /api/projects/nope/config/agent-context {} | project not found
         404 PUT /api/projects/nope/config/retention {} | project not found
         404 PUT /api/projects/nope/config/issues null | project not found
+        404 PUT /api/projects/nope/config/sidebar {"groups":[]} | project not found
         200 PUT /api/projects/plain/config/workflow {"profile":"review"} | ok
         200 PUT /api/projects/plain/config/shell-filter {"shellFilter":null} | ok
         400 PUT /api/projects/plain/config/defaults {"defaults":{"model":"opus"}} | This project has no config dir yet. Create one (Project settings → Create config) and these defaults will be written to its project.yaml.
         400 PUT /api/projects/plain/config/agent-context {} | This project has no config dir yet. Create one (Project settings → Create config) and the agent-context settings will be written to its project.yaml.
         400 PUT /api/projects/plain/config/retention {} | This project has no config dir yet. Create one (Project settings → Create config) and the retention overrides will be written to its project.yaml.
         400 PUT /api/projects/plain/config/issues null | This project has no config dir yet. Create one (Project settings → Create config) and the issue settings will be written to its project.yaml.
+        400 PUT /api/projects/plain/config/sidebar {"groups":[]} | This project has no config dir yet. Create one (Project settings → Create config) and the sidebar layout will be written to its project.yaml.
         400 PUT /api/projects/broken/config/workflow {"profile":"review"} | <dir>/broken/.dispatch/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: nam…
         400 PUT /api/projects/broken/config/shell-filter {"shellFilter":null} | <dir>/broken/.dispatch/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: nam…
         400 PUT /api/projects/broken/config/defaults {"defaults":{"model":"opus"}} | <dir>/broken/.dispatch/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: nam…
         400 PUT /api/projects/broken/config/agent-context {} | <dir>/broken/.dispatch/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: nam…
         400 PUT /api/projects/broken/config/retention {} | <dir>/broken/.dispatch/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: nam…
         400 PUT /api/projects/broken/config/issues null | <dir>/broken/.dispatch/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: nam…
+        400 PUT /api/projects/broken/config/sidebar {"groups":[]} | <dir>/broken/.dispatch/project.yaml is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1: nam…
         400 PUT /api/projects/wrong/config/workflow {"profile":"review"} | <dir>/wrong/.dispatch/project.yaml is not a valid project manifest: subApps: Invalid input: expected array, received number
         400 PUT /api/projects/wrong/config/shell-filter {"shellFilter":null} | <dir>/wrong/.dispatch/project.yaml is not a valid project manifest: subApps: Invalid input: expected array, received number
         400 PUT /api/projects/wrong/config/defaults {"defaults":{"model":"opus"}} | <dir>/wrong/.dispatch/project.yaml is not a valid project manifest: subApps: Invalid input: expected array, received number
