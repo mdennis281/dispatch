@@ -120,10 +120,12 @@ export function createScheduleTools(ctx: ManagerMcpContext) {
       try {
         const before = await ctx.schedules.list();
         const old = before.schedules.find((v) => v.schedule.id === args.id)?.schedule;
-        // A file that doesn't load isn't in the list, and would be replaced unseen.
-        const broken = before.errors.find((e) => e.file === `${args.id}.md`);
-        if (broken && (!args.cron || !args.prompt)) {
-          return textResult(`${args.id}.md exists but does not load (${broken.message}). Pass cron and prompt to replace it.`, true);
+        // A file that doesn't load isn't in the list, so writing would replace somebody's
+        // prompt with nobody told, and it may not be committed anywhere.
+        const unreadable = (r: SchedulesResponse) => r.errors.find((e) => e.file === `${args.id}.md`);
+        const broken = unreadable(before);
+        if (broken) {
+          return textResult(`schedules/${args.id}.md already exists but does not load (${broken.message}), so it was left alone. Fix that file, or use another id.`, true);
         }
         const kept = <T>(next: T | null | undefined, was: T | undefined): T | undefined => (next === undefined ? was : (next ?? undefined));
         const text = (next: string | null | undefined, was: string | undefined) => kept(next, was)?.trim() || undefined;
@@ -157,8 +159,9 @@ export function createScheduleTools(ctx: ManagerMcpContext) {
         }
         // The card can stay up for hours, and the human can edit this very schedule
         // meanwhile. Writing the merge from before it would undo that.
-        const now = (await ctx.schedules.list()).schedules.find((v) => v.schedule.id === args.id)?.schedule;
-        if (JSON.stringify(now) !== JSON.stringify(old)) {
+        const latest = await ctx.schedules.list();
+        const now = latest.schedules.find((v) => v.schedule.id === args.id)?.schedule;
+        if (unreadable(latest) || JSON.stringify(now) !== JSON.stringify(old)) {
           return textResult("Not saved: the schedule was changed while the approval was open. Read it with schedule_list, then ask again if your change still makes sense.", true);
         }
         const after = await ctx.schedules.write(schedule);

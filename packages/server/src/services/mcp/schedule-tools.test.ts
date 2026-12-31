@@ -73,7 +73,8 @@ describe("schedule_write", () => {
     const t = setup({ errors: [{ file: "broken.md", message: "missing `cron`" }] });
     expect((await t.write({ id: "a", cron: "* * * * *", prompt: "x" })).isError).toBe(true);
     expect((await t.write({ id: "a", cron: "0 9 * * *" })).isError).toBe(true);
-    expect((await t.write({ id: "broken", enabled: false })).text).toContain("does not load");
+    expect((await t.write({ id: "broken", cron: "0 9 * * *", prompt: "x" })).text).toContain("does not load");
+    expect(t.written).toEqual([]);
     expect(t.asked).toEqual([]);
   });
 });
