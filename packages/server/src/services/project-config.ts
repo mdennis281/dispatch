@@ -1182,6 +1182,7 @@ export class ProjectConfigService {
             modeId: str(data.mode),
             enabled: data.enabled !== false,
             catchUp: data.catchUp !== false,
+            ...(data.reuseChat === true ? { reuseChat: true } : {}),
             file,
           }),
         );

@@ -1,5 +1,6 @@
 /**
- * Scheduled chats — a prompt the app launches as a fresh chat on a cron.
+ * Scheduled chats — a prompt the app launches on a cron, as a fresh chat or
+ * (`reuseChat`) as the next turn of the same one.
  *
  * AUTHORED as one markdown file per schedule under `.dispatch/schedules/`:
  *
@@ -12,6 +13,7 @@
  *   effort: high                 # optional
  *   enabled: true                # optional, default true
  *   catchUp: true                # optional, default true — see below
+ *   reuseChat: true              # optional, default false — every run continues ONE chat
  *   ---
  *   The prompt. Everything after the frontmatter is sent as the run's ask.
  *
@@ -75,6 +77,12 @@ export const ScheduleSchema = z.object({
    * week on an hourly schedule would otherwise wake up to 168 chats.
    */
   catchUp: z.boolean().default(true),
+  /**
+   * Continue the last run's chat instead of starting a fresh one, so a run has
+   * the earlier ones in its own context. A chat that was archived or deleted is
+   * not continued: the next run starts a new one and later runs follow that.
+   */
+  reuseChat: z.boolean().optional(),
   /** The file it was loaded from, relative to the schedules dir. */
   file: z.string(),
 });
@@ -115,6 +123,8 @@ export const ScheduleStateSchema = z.object({
   lastError: z.string().optional(),
   /** Why the most recent due slot was passed over (overlap, disabled…). */
   lastSkip: z.string().optional(),
+  /** Runs started so far. With `reuseChat` there is one chat however many runs, so chats can't be counted. */
+  runCount: z.number().int().optional(),
 });
 export type ScheduleState = z.infer<typeof ScheduleStateSchema>;
 

@@ -82,6 +82,30 @@ describe("consent to start a chat", () => {
   });
 });
 
+describe("consent to schedule a chat", () => {
+  const request = (over: Record<string, unknown> = {}) =>
+    ({ isNew: true, schedule: { id: "audit", name: "Audit", cron: "0 9 * * *", prompt: "look", ...over } }) as never;
+
+  it("follows the setting for spawned chats, and a project that allows none refuses it", async () => {
+    const policy = { auto: true, max: 1 };
+    t = await scriptedBroker({ projectConfig: config({ getSpawnAutoApprove: () => policy.auto, getSpawnMaxDepth: () => policy.max }) });
+    expect(await t.broker.consentToSchedule("c1", request(), target)).toEqual({ approved: true, auto: true });
+    policy.max = 0;
+    expect(await t.broker.consentToSchedule("c1", request(), target)).toMatchObject({ approved: false });
+  });
+
+  it("shows when it runs, in which chat and under which mode", async () => {
+    t = await scriptedBroker();
+    await t.start();
+    const asked = t.broker.consentToSchedule("c1", request({ reuseChat: true, modeId: "yolo" }), target);
+    const card = await t.card();
+    expect(card).toMatchObject({ toolName: "schedule_write", title: "Schedule a chat in Dispatch?" });
+    expect(card.description).toContain("Every run continues the same chat.\nMode: yolo\nPrompt: look");
+    t.broker.resolvePermission(card.id, { decision: "deny", message: "no" });
+    expect(await asked).toEqual({ approved: false, auto: false, message: "no" });
+  });
+});
+
 describe("how deep chats may nest", () => {
   it("counts the caller's depth against the project's limit, and reads an unknown depth as none", async () => {
     let depth: () => Promise<number> = async () => 1;

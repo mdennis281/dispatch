@@ -13,6 +13,8 @@ export const SELF_GATED_TOOLS: ReadonlySet<string> = new Set(
     [
       "ask_user",
       "spawn_chat",
+      // Same consent, same setting: a schedule is a chat spawned again and again.
+      "schedule_write",
       // Its gate is UNCONDITIONAL — every call puts the exemption card in front of
       // the human and waits — so a generic canUseTool prompt would just be a second
       // dialog asking a weaker version of the same question, and the reflex it

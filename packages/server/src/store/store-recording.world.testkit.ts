@@ -79,6 +79,9 @@ export const watch = (projectId: string, more = {}) => ({ projectId, baselineAt:
 export const schedule = (projectId: string, scheduleId: string, more = {}) => ({
   projectId, scheduleId, firstSeenAt: T0, ...more,
 });
+export const wake = (id: string, chatId: string, more = {}) => ({
+  id, chatId, fromChatId: "c1", message: "Look again", at: T0 + 900, createdAt: T0, ...more,
+});
 export const audit = (requestId: string, more = {}) => ({
   requestId, pluginId: "remote", chatId: "c1", title: "Restart it", decision: "approved" as const,
   requestedAt: T0, decidedAt: T0 + 5, ...more,
@@ -161,6 +164,10 @@ const ROWS: Record<string, Row[]> = {
     { ...body("schedule_id", "weekly", schedule("p1", "weekly", { lastRunAt: T0 })), project_id: "p1" },
     { ...body("schedule_id", "nightly", schedule("p2", "nightly")), project_id: "p2" },
   ],
+  chat_wake: [
+    { ...body("id", "k1", wake("k1", "c1")), chat_id: "c1", due_at: T0 + 900 },
+    { ...body("id", "k2", wake("k2", "c2", { at: T0 + 100 })), chat_id: "c2", due_at: T0 + 100 },
+  ],
   webhook_subscription: [body("id", "w1", subscription("w1")), body("id", "w2", subscription("w2", { active: false }))],
   webhook_delivery: [
     { id: "d1", status: "delivered", last_status: 200, chat_id: "c1", project_id: "p1", next_at: null },
@@ -208,6 +215,7 @@ function damage(text: string): { files: Record<string, string>; rows: typeof ROW
       issue: [{ key: "bad", project_id: "p1", body: text }],
       issue_watch: [{ project_id: "bad", body: text }],
       schedule_state: [{ project_id: "p1", schedule_id: "bad", body: text }],
+      chat_wake: [{ id: "bad", chat_id: "c1", due_at: T0, body: text }],
       webhook_subscription: [{ id: "bad", body: text }],
       webhook_delivery: [{ ...ROWS.webhook_delivery![0]!, id: "bad", subscription_id: "bad", status: "weird" }],
       checkpoint: [{ chat_id: "c1", message_id: "bad", body: text }],

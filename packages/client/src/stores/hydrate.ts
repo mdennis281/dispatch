@@ -31,6 +31,7 @@ import { useSettings } from "./settings.js";
 import { useSidebarGroups } from "./sidebarGroups.js";
 import { useHarnesses } from "./harnesses.js";
 import { loadExemptions, restorePendingPermissions } from "./liveSession.js";
+import { loadWakes } from "./wakes.js";
 import { ensureProjectPanels, forgetLoadedPanels } from "./projectLoads.js";
 import { ensureChatMessages, forgetLoadedTranscripts } from "./transcriptLoads.js";
 
@@ -298,6 +299,8 @@ export async function hydrateFromServer(): Promise<boolean> {
   // dropped every exemption on hydrate (see `useChats.hydrate`), so without this
   // a reconnect leaves an unguarded chat looking guarded until the next grant.
   if (activeChat) void loadExemptions(activeChat);
+  // …and what is queued to wake it, which may have been sent or cancelled meanwhile.
+  if (activeChat) void loadWakes(activeChat);
 
   // Re-materialize open permission/question cards dropped by the transcript wipe
   // above (see {@link restorePendingPermissions}).

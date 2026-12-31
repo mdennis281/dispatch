@@ -228,6 +228,7 @@ const ANSWERS: Record<string, Dict> = {
     settingsOrNull: async () => SETTINGS,
     listChats: async () => Object.values(CHATS),
     listProjects: async () => Object.values(PROJECTS),
+    listChatWakes: async () => [],
     patchChat: async (id: string, patch: Dict) => (CHATS[id] ? { ...CHATS[id], ...patch } : null),
     getPrRecord: async (key: string) => (key === "o/r#7" ? PR_ROW : null),
     projectConfigDir: (id: string) => `/config/${id}`,

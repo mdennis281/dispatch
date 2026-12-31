@@ -89,6 +89,7 @@ import {
   type ManagerSecretDeleteResult,
   type ManagerSecretRequestResult,
 } from "./mcp/manager-mcp.js";
+import type { ScheduleConsentRequest } from "./mcp/schedule-tools.js";
 import { expandSecretsInMcpServers, type SecretsService } from "./secrets.js";
 import { type SshKeysService } from "./ssh-keys/service.js";
 import type { IssueService } from "./issues/service.js";
@@ -270,6 +271,8 @@ export class SessionBroker {
   readonly onReviewRequested?: SessionBrokerAttachments["onReviewRequested"];
   readonly spawnChat?: SessionBrokerAttachments["spawnChat"];
   readonly messenger?: SessionBrokerAttachments["messenger"];
+  readonly wakes?: SessionBrokerAttachments["wakes"];
+  readonly schedules?: SessionBrokerAttachments["schedules"];
   readonly plugins?: SessionBrokerAttachments["plugins"];
   readonly browserPreviewStatus?: SessionBrokerAttachments["browserPreviewStatus"];
   private readonly genId: () => string;
@@ -2536,6 +2539,11 @@ export class SessionBroker {
   /** Whether a `spawn_chat` needs the human, and their answer if it does. */
   consentToSpawn(chatId: string, request: SpawnChatRequest, target: SpawnChatTarget): Promise<SpawnChatConsent> {
     return this.requests.consentToSpawn(chatId, request, target);
+  }
+
+  /** Whether a `schedule_write` needs the human, and their answer if it does. */
+  consentToSchedule(chatId: string, request: ScheduleConsentRequest, target: SpawnChatTarget): Promise<SpawnChatConsent> {
+    return this.requests.consentToSchedule(chatId, request, target);
   }
 
   /** Whether a `spawn_chat` may file another row under the calling chat. */

@@ -55,6 +55,7 @@ function harness(opts: { schedules?: Schedule[]; now: number; active?: boolean; 
     spawn: async (input) => {
       if (opts.spawnFails) throw new Error(opts.spawnFails);
       spawned.push(input);
+      if (input.continueChatId) return { chatId: input.continueChatId };
       const id = `chat-${spawned.length}`;
       chats.set(id, {
         id,
@@ -74,6 +75,7 @@ function harness(opts: { schedules?: Schedule[]; now: number; active?: boolean; 
     store,
     states,
     spawned,
+    chats,
     setNow: (t: number) => (now = t),
     setStatus: (id: string, status: ChatStatus) => {
       chats.get(id)!.status = status;
@@ -300,5 +302,34 @@ describe("scheduleRunParts", () => {
     expect(brief).toContain("`c1`");
     expect(brief).toContain('chat_find({ project: "p1", schedule: "audit" })');
     expect(brief).toContain("chat_read");
+  });
+});
+
+describe("a schedule that keeps using its chat", () => {
+  it("continues the last run's chat, counts runs, and starts over once it is archived", async () => {
+    const h = harness({ now: at("2026-11-01T08:00:00Z"), schedules: [schedule({ reuseChat: true })] });
+    await h.runner.sweep(); // seen
+    h.setNow(at("2026-11-01T09:00:05Z"));
+    await h.runner.sweep();
+    expect(h.spawned[0]!.continueChatId).toBeUndefined();
+    h.setStatus("chat-1", "idle");
+
+    h.setNow(at("2026-11-02T09:00:05Z"));
+    await h.runner.sweep();
+    h.setNow(at("2026-11-03T09:00:05Z"));
+    await h.runner.sweep();
+    expect(h.spawned.slice(1)).toMatchObject([
+      { continueChatId: "chat-1", runNumber: 2 },
+      { continueChatId: "chat-1", runNumber: 3 },
+    ]);
+    const text = scheduleRunParts(h.spawned[2]!).map((p) => p.text).join("\n");
+    expect(text).toContain("the earlier runs are above");
+    expect(text).not.toContain("chat_read");
+
+    h.chats.get("chat-1")!.archived = true;
+    h.setNow(at("2026-11-04T09:00:05Z"));
+    await h.runner.sweep();
+    expect(h.spawned[3]!.continueChatId).toBeUndefined();
+    expect(h.states.get("audit")).toMatchObject({ lastChatId: "chat-4", runCount: 4 });
   });
 });

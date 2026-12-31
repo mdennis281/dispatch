@@ -123,6 +123,7 @@ function isHumanWait(n: string, tool: string | undefined): boolean {
     tool === "request_human_review" ||
     tool === "request_browser_takeover" ||
     tool === "spawn_chat" ||
+    tool === "schedule_write" ||
     // Raises a card and waits for the human to paste a key — see
     // secret-refresh.ts, which answers the call that is parked on it.
     tool === "secret_request" ||

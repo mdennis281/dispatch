@@ -7,16 +7,20 @@ import { logger } from "../../log.js";
 import type { ChatCompletionNotices } from "../chat-completion-notice.js";
 import type { CreateChatInput } from "../chat-creation.js";
 import { spawnChat } from "../chat-spawn.js";
+import type { ChatWakes } from "../chat-wakes.js";
 import type { Services } from "../container.js";
 import { armPrWatch, nudgeRequestedReview } from "../pr-review-hooks.js";
+import { createScheduleEditor } from "../schedule-editor.js";
 
 const log = logger("services");
 
 export type BrokerAttachDeps = Pick<
   Services,
   "store" | "broker" | "resume" | "prRegistry" | "prReviewWatcher" | "chatMessenger" | "plugins" | "browserPreview"
+  | "projectConfig" | "scheduleRunner"
 > & {
   chatCompletionNotices: ChatCompletionNotices;
+  chatWakes: ChatWakes;
   createChat: (input: CreateChatInput) => Promise<Chat>;
   ensureSession: (chatId: string) => Promise<unknown>;
 };
@@ -24,7 +28,7 @@ export type BrokerAttachDeps = Pick<
 export function attachToBroker(
   {
     store, broker, resume, prRegistry, prReviewWatcher, chatMessenger, plugins, browserPreview,
-    chatCompletionNotices, createChat, ensureSession,
+    projectConfig, scheduleRunner, chatCompletionNotices, chatWakes, createChat, ensureSession,
   }: BrokerAttachDeps,
 ): void {
   broker.attach({
@@ -35,6 +39,8 @@ export function attachToBroker(
     onReviewRequested: (chatId, repo, number) =>
       nudgeRequestedReview({ store, prReviewWatcher }, chatId, repo, number),
     messenger: chatMessenger,
+    wakes: chatWakes,
+    schedules: createScheduleEditor({ store, projectConfig, scheduleRunner }),
     // Read live, so a toggle in Settings takes effect on the next session
     // without a restart.
     plugins,

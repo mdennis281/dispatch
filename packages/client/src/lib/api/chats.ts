@@ -14,6 +14,7 @@ import type {
   ContextUsage,
   WorkflowExemption,
   ChatSearchFrame,
+  ChatWake,
   BrowserPreviewStatus,
 } from "@dispatch/shared";
 import {
@@ -21,6 +22,7 @@ import {
   BrowserPreviewStatusSchema,
   ChatMessageSchema,
   ChatSchema,
+  ChatWakeSchema,
   CheckpointSchema,
   ImageRefSchema,
   SlashCommandCatalogSchema,
@@ -255,6 +257,10 @@ export const chats = {
   /** Revoke one (the header chip's action). 404 when it's already gone. */
   revokeExemption: (id: string, exemptionId: string) =>
     del<void>(`/api/chats/${id}/exemptions/${exemptionId}`),
+  /** Messages queued to wake this chat at a set time, soonest first. */
+  wakes: (id: string) => get<ChatWake[]>(route`/api/chats/${id}/wakes`, ChatWakeSchema.array()),
+  /** Take one back. 404 when it has already been delivered or cancelled. */
+  cancelWake: (id: string, wakeId: string) => del<void>(route`/api/chats/${id}/wakes/${wakeId}`),
   /** Cancel the auto-resume scheduled after a usage limit (409 if none). */
   cancelResume: (id: string) => post<Chat>(route`/api/chats/${id}/resume/cancel`, undefined, ChatSchema),
   /** Newest session start that recorded its sent context (lean), or null. */

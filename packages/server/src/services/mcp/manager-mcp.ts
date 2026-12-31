@@ -126,6 +126,9 @@ import {
 import { createMemoryTools, type ManagerMcpMemory } from "./memory-tools.js";
 import { createAuthoringTools, type ManagerMcpAuthoring } from "./authoring-tools.js";
 import { createModeTools } from "./mode-tools.js";
+import { createScheduleTools, type ManagerMcpSchedules } from "./schedule-tools.js";
+import { createWakeTools, type ManagerMcpWakes } from "./wake-tools.js";
+import { laterToolsBound, LATER_TOOL_GATES, LATER_TOOL_WIRE_NAMES } from "./later-tool-names.js";
 import {
   createMcpConfigTools,
   type ManagerMcpConfig,
@@ -399,6 +402,10 @@ export interface ManagerMcpContext {
   inspect?: ManagerMcpInspect;
   /** Cross-chat WRITE surface (omitted → no `chat_send`/`chat_ask`/`chat_reply`/`chat_state`). */
   messaging?: ManagerMcpMessaging;
+  /** Messages queued for later (omitted → no `chat_wake*`). */
+  wakes?: ManagerMcpWakes;
+  /** This project's scheduled chats (omitted → no `schedule_*`). */
+  schedules?: ManagerMcpSchedules;
   /** Registering a new project (omitted → no `project_create` tool). */
   projects?: ManagerMcpProjects;
   /**
@@ -474,6 +481,8 @@ export function createManagerTools(ctx: ManagerMcpContext) {
     ...createSshKeyTools(ctx),
     chatSetMode,
     chatSetPersona,
+    ...createWakeTools(ctx),
+    ...createScheduleTools(ctx),
     projectInfo,
     projectList,
     ...createProjectCreateTools(ctx),
@@ -572,6 +581,7 @@ const TOOL_WIRE_NAME: Record<ManagerToolKey, ManagerToolName> = {
   attentionAnswer: "attention_answer",
   chatSetMode: "chat_set_mode",
   chatSetPersona: "chat_set_persona",
+  ...LATER_TOOL_WIRE_NAMES,
   projectInfo: "project_info",
   projectList: "project_list",
   projectCreate: "project_create",
@@ -672,6 +682,7 @@ const MANAGER_TOOL_GATE: Record<ManagerToolName, ManagerToolBinding | null> = {
   attention_answer: "attention",
   chat_set_mode: "messaging",
   chat_set_persona: "messaging",
+  ...LATER_TOOL_GATES,
   project_info: "inspect",
   project_list: "inspect",
   project_create: "projects",
@@ -706,6 +717,8 @@ export type ManagerToolBinding =
   | "authoring"
   | "inspect"
   | "messaging"
+  | "wakes"
+  | "schedules"
   | "summary"
   | "control"
   | "personas"
@@ -842,6 +855,7 @@ function boundTools(ctx: ManagerMcpContext): Record<ManagerToolName, boolean> {
     // persona is the same kind of reach into another chat as sending to it.
     chat_set_mode: Boolean(ctx.messaging),
     chat_set_persona: Boolean(ctx.messaging),
+    ...laterToolsBound(ctx),
   };
 }
 

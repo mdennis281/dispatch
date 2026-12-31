@@ -12,6 +12,7 @@ import { modeLabel } from "./ModeControl.js";
 import { AttachmentStrip } from "./composer/AttachmentStrip.js";
 import { ComposerErrors } from "./composer/ComposerErrors.js";
 import { ProviderUnavailableNotice, QueuedNotices } from "./composer/ComposerNotices.js";
+import { WakeNotices } from "./composer/WakeNotices.js";
 import { DropOverlay } from "./composer/DropOverlay.js";
 import { StandDownRow } from "./composer/StandDownRow.js";
 import type { OptionsMenuProps } from "./composer/options/OptionsMenu.js";
@@ -165,6 +166,7 @@ export function Composer({ chat, agents, modes }: ComposerProps) {
           CONTENTS and leaves its border and fill where they are - see SHELL
           ENTRANCE in index.css. */}
       <div data-shell-piece="composer" className="mx-auto w-full max-w-[860px]">
+      <WakeNotices chatId={chat.id} />
       <QueuedNotices queued={queued} pending={pending} />
       {unavailable && (
         <ProviderUnavailableNotice

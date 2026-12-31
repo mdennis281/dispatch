@@ -39,6 +39,8 @@ import type {
 } from "../inspect.js";
 import type { GitHubService, PrPollSnapshot } from "../github.js";
 import type { ChatMessenger } from "../chat-messenger.js";
+import type { ChatWakes } from "../chat-wakes.js";
+import type { ScheduleEditor } from "../schedule-editor.js";
 import type { SpawnChatRequest, SpawnChatTarget, SpawnedChat } from "../mcp/spawn-chat-tool.js";
 import type { SessionPrRegistry } from "./pr-bindings.js";
 import type { RunnerService } from "../runner.js";
@@ -338,6 +340,10 @@ export interface SessionBrokerAttachments {
    * offered at all, rather than offered and broken.
    */
   messenger: ChatMessenger;
+  /** Messages queued for later. Late like `messenger`: delivering one can start a session. */
+  wakes: Pick<ChatWakes, "queue" | "visibleTo" | "cancel">;
+  /** The schedules of any project. Late because the runner it reports from starts chats. */
+  schedules: ScheduleEditor;
   /**
    * The plugin host's contributions — modes and MCP servers. The host adapts
    * over the services the container builds AROUND this broker, so it cannot

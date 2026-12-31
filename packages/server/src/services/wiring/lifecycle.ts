@@ -32,7 +32,7 @@ export type LifecycleDeps = Pick<
   | "home" | "release" | "resume" | "restartResume" | "pause" | "chatMessenger"
   | "chatCompletionNotices" | "browserPreview" | "plugins" | "pluginUpdates" | "pluginCatalogs"
   | "metrics" | "metricsBackfill" | "metricsReader" | "limitSampler" | "prReviewWatcher"
-  | "issueWatcher" | "scheduleRunner" | "prRegistry" | "prFlowCollector" | "workflowRunWatcher"
+  | "issueWatcher" | "scheduleRunner" | "chatWakes" | "prRegistry" | "prFlowCollector" | "workflowRunWatcher"
 > & {
   mcpPlacement: McpPlacementService;
   /** Re-read which chats this instance has; the process tracker asks. */
@@ -72,7 +72,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
     retention, runner, processTracker, notifier, webhooks, eventFeed, chatStream, push, attention,
     home, release, resume, restartResume, pause, chatMessenger, chatCompletionNotices,
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
-    limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, prRegistry, mcpPlacement,
+    limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, chatWakes, prRegistry, mcpPlacement,
     refreshKnownChats, procTableReader, tokenBackfill, pluginCleanups, pluginShared,
     terminalExitNotices, prFlowCollector, workflowRunWatcher,
   } = d;
@@ -169,6 +169,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       safeStart("browserPreview", () => browserPreview.start());
       safeStart("issueWatcher", () => issueWatcher.start());
       safeStart("scheduleRunner", () => scheduleRunner.start());
+      safeStart("chatWakes", () => chatWakes.start());
     },
   });
 
@@ -534,6 +535,8 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       await finish("issueWatcher.drain", () => issueWatcher.drain());
       step("scheduleRunner.dispose", () => scheduleRunner.dispose());
       await finish("scheduleRunner.drain", () => scheduleRunner.drain());
+      step("chatWakes.dispose", () => chatWakes.dispose());
+      await finish("chatWakes.drain", () => chatWakes.drain());
       step("prFlow.stop", () => prFlowCollector.stop());
       step("limitSampler.stop", () => limitSampler.stop());
       step("release.stop", () => release.stop());

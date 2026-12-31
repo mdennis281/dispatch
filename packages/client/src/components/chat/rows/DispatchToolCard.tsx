@@ -144,6 +144,7 @@ const PEER_PROSE: Record<string, { key: string; label: string }> = {
   chat_ask: { key: "question", label: "Question" },
   chat_reply: { key: "answer", label: "Answer" },
   spawn_chat: { key: "prompt", label: "Brief" },
+  chat_wake: { key: "message", label: "Message" },
 };
 
 function commandPreview(
@@ -160,6 +161,12 @@ function commandPreview(
   if (tool === "chat_send") return `send ${who ?? "chat"} · ${firstLine(stringArg(use, "message")) ?? ""}`;
   if (tool === "chat_ask") return `ask ${who ?? "chat"} · ${firstLine(stringArg(use, "question")) ?? ""}`;
   if (tool === "chat_reply") return `reply${who ? ` ${who}` : ""} · ${firstLine(stringArg(use, "answer")) ?? ""}`;
+  if (tool === "chat_wake") return `wake ${stringArg(use, "chatId") ? (who ?? "chat") : "this chat"} · ${firstLine(stringArg(use, "message")) ?? ""}`;
+  if (tool === "chat_wake_list") return "list";
+  if (tool === "chat_wake_cancel") return `cancel ${stringArg(use, "wakeId") ?? "wake"}`;
+  if (tool === "schedule_write") return `save ${stringArg(use, "name") ?? stringArg(use, "id") ?? "schedule"}`;
+  if (tool === "schedule_delete") return `delete ${stringArg(use, "id") ?? "schedule"}`;
+  if (tool === "schedule_list") return "list";
   if (tool === "chat_state") return `state ${who ?? "chat"}`;
   if (tool === "chat_read") {
     const query = stringArg(use, "query");

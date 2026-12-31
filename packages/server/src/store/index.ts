@@ -67,7 +67,7 @@ import type { Readable } from "node:stream";
 import type {
   Project, Chat, AgentConfig, ModeConfig, ChatMessage, RunnerInstance, RunnerLogLine, Checkpoint,
   WorktreeRecord, TerminalRecord, TerminalLineRecord, PrRecord, IssueClaim, IssueWatch, ScheduleState,
-  McpPortLease, WebhookSubscription, WebhookDelivery,
+  McpPortLease, WebhookSubscription, WebhookDelivery, ChatWake,
 } from "@dispatch/shared";
 import type { ReviewerCredential } from "@dispatch/shared";
 import { KeyedMutex } from "./fsq.js";
@@ -78,6 +78,7 @@ import { ApprovalAuditTable, type ApprovalAuditRow } from "./approvals.js";
 import { StoreBoot } from "./boot.js";
 import { ChatAssets } from "./chat-assets.js";
 import { ChatRecords } from "./chat-records.js";
+import { ChatWakeTable } from "./chat-wakes.js";
 import { CheckpointTable } from "./checkpoints.js";
 import { ConfigEntities } from "./config-entities.js";
 import { EntityFiles } from "./entity-files.js";
@@ -123,6 +124,7 @@ export class Store {
   private readonly prs: PrTable;
   private readonly issues: IssueTable;
   private readonly schedules: ScheduleTable;
+  private readonly wakes: ChatWakeTable;
   private readonly approvals: ApprovalAuditTable;
   private readonly checkpoints: CheckpointTable;
 
@@ -161,6 +163,7 @@ export class Store {
     this.prs = new PrTable(this.db);
     this.issues = new IssueTable(this.db);
     this.schedules = new ScheduleTable(this.db);
+    this.wakes = new ChatWakeTable(this.db);
     this.approvals = new ApprovalAuditTable(this.db);
     this.checkpoints = new CheckpointTable(this.db);
   }
@@ -638,6 +641,26 @@ export class Store {
 
   deleteScheduleState(projectId: string, scheduleId: string): Promise<void> {
     return this.schedules.deleteScheduleState(projectId, scheduleId);
+  }
+
+  /* -------------------------------------------------------- chat wakes */
+
+  /** Messages waiting to wake a chat, soonest first: one chat's, or every chat's. */
+  listChatWakes(chatId?: string): Promise<ChatWake[]> {
+    return this.wakes.listChatWakes(chatId);
+  }
+
+  saveChatWake(wake: ChatWake): Promise<ChatWake> {
+    return this.wakes.saveChatWake(wake);
+  }
+
+  /** False when there was no such row. */
+  deleteChatWake(id: string): Promise<boolean> {
+    return this.wakes.deleteChatWake(id);
+  }
+
+  deleteChatWakes(chatId: string): Promise<void> {
+    return this.wakes.deleteChatWakes(chatId);
   }
 
   /* ---------------------------------------------------- approval audit */

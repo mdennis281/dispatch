@@ -170,6 +170,10 @@ export const MANAGER_TOOL_CATEGORY = {
      does next — and want the same attribution and rate-limit story. */
   chat_set_mode: "chat",
   chat_set_persona: "chat",
+  /* …and a message for later: this chat's own, or another's. */
+  chat_wake: "chat",
+  chat_wake_list: "chat",
+  chat_wake_cancel: "chat",
 
   /* memory — the durable write surface plus the curation reads. */
   remember: "memory",
@@ -196,6 +200,10 @@ export const MANAGER_TOOL_CATEGORY = {
   mode_read: "config",
   mode_write: "config",
   mode_delete: "config",
+  /* …and `.dispatch/schedules/`: prompts that run on a cron. */
+  schedule_list: "config",
+  schedule_write: "config",
+  schedule_delete: "config",
 
   /* workspace — where the work physically happens: trees, shells, running apps. */
   worktree: "workspace",
@@ -324,6 +332,10 @@ export const MANAGER_TOOL_EXTERNAL: Record<ManagerToolName, boolean> = {
   /* …but re-posturing a chat is a write into its configuration, not a message. */
   chat_set_mode: false,
   chat_set_persona: false,
+  /* …and a wake is queued by a chat, which is who it is attributed to. */
+  chat_wake: false,
+  chat_wake_list: false,
+  chat_wake_cancel: false,
 
   /* memory — the durable store, bound to a project rather than a chat. */
   remember: true,
@@ -343,6 +355,9 @@ export const MANAGER_TOOL_EXTERNAL: Record<ManagerToolName, boolean> = {
   mode_read: false,
   mode_write: false,
   mode_delete: false,
+  schedule_list: false,
+  schedule_write: false,
+  schedule_delete: false,
 
   /* workspace — the calling chat's own shells, trees and apps. */
   worktree: false,

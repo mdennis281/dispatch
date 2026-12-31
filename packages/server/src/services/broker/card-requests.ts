@@ -5,6 +5,7 @@
  */
 import {
   composeMessageText,
+  describeCron,
   DEFAULT_SPAWN_MAX_DEPTH,
   ISSUE_HANDLE_KIND,
   parseBrowserTakeoverAnswer,
@@ -32,6 +33,7 @@ import {
   type SpawnChatRequest,
   type SpawnChatTarget,
 } from "../mcp/manager-mcp.js";
+import type { ScheduleConsentRequest } from "../mcp/schedule-tools.js";
 import { questionTimeoutMessage, truncate, type ManagerCardCall, type ManagerCardTool } from "./cards.js";
 import type { LiveSession, SendOptions } from "./live-session.js";
 import type { OpenCards } from "./open-cards.js";
@@ -364,10 +366,7 @@ export class CardRequests {
     request: SpawnChatRequest,
     target: SpawnChatTarget,
   ): Promise<SpawnChatConsent> {
-    const projectPolicy = this.projectConfig?.getSpawnAutoApprove?.(target.id) ?? undefined;
-    const appPolicy = (await this.store.settingsOrNull())?.spawnChat?.autoApprove;
-    const auto = resolveLayered({ project: projectPolicy, app: appPolicy }, false).effective;
-    if (auto) return { approved: true, auto: true };
+    if (await this.spawnsAutoApproved(target.id)) return { approved: true, auto: true };
     // A chat the issue watcher started has nobody watching it: a consent card
     // there waits for a human who is not coming and then times out, so the
     // delegation the briefing recommends could never happen. Enrolling the
@@ -392,6 +391,44 @@ export class CardRequests {
       // the prompt the new chat would receive verbatim, which is the one thing
       // worth reading before saying yes.
       input: { ...request },
+    });
+    return { approved, auto: false, message };
+  }
+
+  /** The human's standing yes to agents starting chats in a project: its own setting, else the app's. */
+  private async spawnsAutoApproved(projectId: string): Promise<boolean> {
+    const projectPolicy = this.projectConfig?.getSpawnAutoApprove?.(projectId) ?? undefined;
+    const appPolicy = (await this.store.settingsOrNull())?.spawnChat?.autoApprove;
+    return resolveLayered({ project: projectPolicy, app: appPolicy }, false).effective;
+  }
+
+  /**
+   * The same decision for a `schedule_write`, which starts chats for as long as
+   * the schedule exists. `maxDepth: 0` refuses it outright: that project wants no
+   * chat an agent started, and a cron in between doesn't change who started it.
+   */
+  async consentToSchedule(
+    chatId: string,
+    { schedule, isNew, reason }: ScheduleConsentRequest,
+    target: SpawnChatTarget,
+  ): Promise<SpawnChatConsent> {
+    if ((this.projectConfig?.getSpawnMaxDepth?.(target.id) ?? DEFAULT_SPAWN_MAX_DEPTH) <= 0) {
+      return { approved: false, auto: true, message: `${target.name} does not allow agents to start chats (spawnChat.maxDepth is 0).` };
+    }
+    if (await this.spawnsAutoApproved(target.id)) return { approved: true, auto: true };
+    const { approved, message } = await this.requestApproval(chatId, {
+      toolName: "schedule_write",
+      title: `${isNew ? "Schedule a chat" : `Change the schedule "${schedule.name}"`} in ${target.name}?`,
+      description: [
+        reason ? `Why: ${reason}` : null,
+        `Runs: ${describeCron(schedule.cron)}${schedule.timezone ? ` (${schedule.timezone})` : ""}${schedule.enabled === false ? ", paused" : ""}`,
+        schedule.reuseChat ? "Every run continues the same chat." : "Every run starts a new chat.",
+        schedule.modeId ? `Mode: ${schedule.modeId}` : null,
+        `Prompt: ${truncate(schedule.prompt, 600)}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      input: { ...schedule },
     });
     return { approved, auto: false, message };
   }

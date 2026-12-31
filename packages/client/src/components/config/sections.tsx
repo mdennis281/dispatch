@@ -128,7 +128,7 @@ export const SECTIONS: SectionDef[] = [
     label: "Scheduled chats",
     blurb: "Start a chat on a schedule",
     explainer:
-      "Prompts that start a fresh chat on a cron. Use for recurring audits and sweeps.",
+      "Prompts that run on a cron, in a fresh chat or the same one each time. Use for recurring audits and sweeps.",
     noun: "schedule",
     group: "Behaviour",
   },
