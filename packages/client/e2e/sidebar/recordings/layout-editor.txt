@@ -1,0 +1,156 @@
+## the editor
+  - list "Groups, in order":
+  - listitem:
+    - text: Chats Your chats. Always shown.
+    - button "Move Chats up" [disabled]:
+      - img
+    - button "Move Chats down":
+      - img
+  - listitem:
+    - textbox "Name of the group Everything else": Everything else
+    - text: Also gets anything that is in no group, such as a page a plugin adds.
+    - button "Move Everything else up":
+      - img
+    - button "Move Everything else down":
+      - img
+    - list "Everything else":
+      - listitem:
+        - img
+        - text: Workspace
+        - button "Move Workspace up" [disabled]:
+          - img
+        - button "Move Workspace down":
+          - img
+        - button "Move Workspace to another group":
+          - img
+        - button "Hide Workspace":
+          - img
+      - listitem:
+        - img
+        - text: Project settings
+        - button "Move Project settings up":
+          - img
+        - button "Move Project settings down":
+          - img
+        - button "Move Project settings to another group":
+          - img
+        - button "Hide Project settings":
+          - img
+      - listitem:
+        - img
+        - text: MCP tools
+        - button "Move MCP tools up":
+          - img
+        - button "Move MCP tools down":
+          - img
+        - button "Move MCP tools to another group":
+          - img
+        - button "Hide MCP tools":
+          - img
+      - listitem:
+        - img
+        - text: CI/CD
+        - button "Move CI/CD up":
+          - img
+        - button "Move CI/CD down":
+          - img
+        - button "Move CI/CD to another group":
+          - img
+        - button "Hide CI/CD":
+          - img
+      - listitem:
+        - img
+        - text: Source Control
+        - button "Move Source Control up":
+          - img
+        - button "Move Source Control down":
+          - img
+        - button "Move Source Control to another group":
+          - img
+        - button "Hide Source Control":
+          - img
+      - listitem:
+        - img
+        - text: Files
+        - button "Move Files up":
+          - img
+        - button "Move Files down":
+          - img
+        - button "Move Files to another group":
+          - img
+        - button "Hide Files":
+          - img
+      - listitem:
+        - img
+        - text: acme:board (not available)
+        - button "Move acme:board up":
+          - img
+        - button "Move acme:board down" [disabled]:
+          - img
+        - button "Move acme:board to another group":
+          - img
+        - button "Hide acme:board":
+          - img
+  - listitem:
+    - textbox "Name of the group Later": Later
+    - button "Move Later up":
+      - img
+    - button "Move Later down":
+      - img
+    - button "Delete Later":
+      - img
+    - list "Later":
+      - listitem: Empty, so the sidebar leaves it out. Move a control here.
+  - listitem:
+    - text: Apps The project's apps.
+    - button "Move Apps up":
+      - img
+    - button "Move Apps down" [disabled]:
+      - img
+    - button "Hide Apps":
+      - img
+
+## save: the sidebar follows
+  PUT /api/projects/proj/config/sidebar {"groups":[{"id":"chats","label":"Chats","controls":[]},{"id":"controls","label":"Everything else","controls":["workspace","project-settings","mcp","ci","git","files","acme:board"]},{"id":"g-4fzzzx","label":"Later","controls":[]},{"id":"apps","label":"Apps","controls":[]}],"hidden":["metrics","memory"],"defaultOpen":"controls"} -> 200
+  in the main area:
+    (no chat open)
+  drawer:
+    (none)
+  selected:
+    Project settings
+  focus:
+    nothing
+  tooltip:
+    (none)
+  toasts:
+    Saved to project.yaml
+  apps:
+    (none)
+  rows:
+    (none)
+  screen:
+    - complementary:
+      - button "Sidebar fixture C:/work/sidebar-fixture"
+      - heading "Chats 23 2 waiting for your answer" [level=2]:
+        - button "Chats 23 2 waiting for your answer"
+      - heading "Everything else" [level=2]:
+        - button "Everything else" [disabled] [expanded]
+      - button "Workspace"
+      - button "Project settings"
+      - button "MCP tools"
+      - button "CI/CD"
+      - button "Source Control 3"
+      - button "Files"
+      - heading "Apps 4" [level=2]:
+        - button "Apps 4"
+      - button "New chat"
+      - paragraph: v2026.01.05.00000
+
+## the app's layout again
+  PUT /api/projects/proj/config/sidebar -> 200
+  screen:
+    +   - heading "Repo" [level=2]:
+    +     - button "Repo"
+    +   - button "Memory 2"
+    -   - button "Source Control 3"
+    -   - button "Files"

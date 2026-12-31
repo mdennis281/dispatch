@@ -28,6 +28,7 @@ import {
   GitPullRequest,
   KeyRound,
   MessagesSquare,
+  PanelLeft,
   ScanEye,
   ScrollText,
   ShieldCheck,
@@ -129,6 +130,17 @@ export const SECTIONS: SectionDef[] = [
     explainer:
       "Prompts that start a fresh chat on a cron. Use for recurring audits and sweeps.",
     noun: "schedule",
+    group: "Behaviour",
+  },
+  {
+    id: "sidebar",
+    icon: PanelLeft,
+    label: "Sidebar",
+    blurb: "This project's own groups, or the app's",
+    explainer:
+      "How the sidebar is arranged in this project. Uses your app settings unless it has a layout of its own.",
+    noun: "layout",
+    countable: false,
     group: "Behaviour",
   },
   {

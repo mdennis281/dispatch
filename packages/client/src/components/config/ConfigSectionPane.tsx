@@ -91,9 +91,9 @@ export function ConfigSectionPane({
       </div>
     );
   }
-  // These two edit the page's store-held draft behind its one Save, so the page
+  // These edit the page's store-held draft behind its one Save, so the page
   // renders them (as `children`) where it can hand them that draft.
-  if (section.id === "retention" || section.id === "agentContext") {
+  if (section.id === "retention" || section.id === "agentContext" || section.id === "sidebar") {
     return (
       <div className="space-y-4">
         <SectionHeader section={section} />

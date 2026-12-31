@@ -548,6 +548,69 @@ scenario("layout-phone", "a layout on a phone", { ...PHONE, layouts: { app: { ..
   await rig.step("a page from the sheet", () => sheet.getByRole("button", { name: "Files" }).tap());
 });
 
+scenario("layout-editor", "a project gets a layout of its own, by keyboard", { layouts: { app: APP_LAYOUT } }, async (rig) => {
+  const { page } = rig;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const groups = page.getByRole("list", { name: "Groups, in order" });
+  const press = async (name: string) => {
+    await button(name).focus();
+    await page.keyboard.press("Enter");
+  };
+  /** Where the focus went, which a mouse would never notice. */
+  const focused = (name: string) => expect(button(name)).toBeFocused();
+
+  await rig.header("Everything else").click();
+  await rig.nav(/^Project settings/).click();
+  await page.getByRole("button", { name: /^Sidebar(?! fixture)/ }).click();
+  await press("Customize for this project");
+  await expect(button("Save")).toBeVisible();
+
+  await press("Move Files up");
+  await focused("Move Files up");
+  await press("Move Files up");
+  await focused("Move Files down"); // The top: "up" has nowhere left to go.
+  await press("Move Source Control to another group");
+  await expect(page.getByRole("group", { name: "Move Source Control to" }).getByRole("button", { name: "Everything else" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await focused("Move Source Control to another group");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await focused("Move Source Control to another group");
+  await press("Hide Memory");
+  await focused("Show Memory");
+  await page.evaluate(() => void (Math.random = () => 0.123456789)); // A new group's id is random, and is in the request.
+  await press("Add group");
+  await page.keyboard.type("Later");
+  await press("Move Later up");
+  await focused("Move Later up");
+  await press("Delete Repo");
+  await focused("Add group");
+  await page.getByLabel(/^Open at the start/).selectOption({ label: "Everything else" });
+  rig.note("the editor", await groups.ariaSnapshot());
+  await rig.step("save: the sidebar follows", () => button("Save").click());
+  await rig.step("the app's layout again", async () => {
+    await press("Use the app layout");
+    await button("Save").click();
+  });
+});
+
+scenario("layout-viewer", "somebody who may only look at a layout", { auth: fx.VIEWER, layouts: { project: PROJECT_LAYOUT } }, async (rig) => {
+  const { page } = rig;
+  const editor = page.getByRole("list", { name: "Groups, in order" });
+  const live = editor.locator(":is(button, input, select):enabled");
+  await rig.control(/^Project settings/);
+  await page.getByRole("button", { name: /^Sidebar(?! fixture)/ }).click();
+  await expect(page.getByRole("note").filter({ hasText: "Read-only access" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Hide CI/CD" })).toBeVisible();
+  await expect(live).toHaveCount(0);
+  for (const name of ["Use the app layout", "Add group", "Reset to the built-in layout"]) await expect(page.getByRole("button", { name })).toBeDisabled();
+  await page.evaluate('import("/src/stores/view.ts").then((m) => m.openAppSettings("sidebar"))');
+  await expect(page.getByText("One project has its own layout")).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Hide Metrics" })).toBeVisible();
+  await expect(live).toHaveCount(0);
+  await expect(page.getByLabel(/^Open at the start/)).toBeDisabled();
+});
+
 /* ----------------------------------------------------------- on a phone */
 
 scenario("phone", "on a phone", PHONE, async (rig) => {

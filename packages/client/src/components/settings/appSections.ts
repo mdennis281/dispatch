@@ -20,6 +20,7 @@ import {
   Keyboard,
   MessageSquare,
   Palette,
+  PanelLeft,
   Plug,
   Power,
   Puzzle,
@@ -61,6 +62,15 @@ export const APP_SECTIONS: AppSectionDef[] = [
     explainer:
       "Saved in this browser only, and applies immediately.",
     keywords: "theme light dark mode colour color os system font",
+  },
+  {
+    id: "sidebar",
+    icon: PanelLeft,
+    label: "Sidebar",
+    blurb: "Groups, what is in them, and what is hidden",
+    explainer:
+      "How the sidebar is arranged, on every device. A project can have a layout of its own instead.",
+    keywords: "layout groups controls apps chats order reorder hide show default open more sheet",
   },
   {
     id: "keybinds",

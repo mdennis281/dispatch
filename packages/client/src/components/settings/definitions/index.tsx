@@ -33,6 +33,7 @@ import { notificationSettings } from "./notifications.js";
 import { retentionSettings } from "./retention.js";
 import { reviewSettings } from "./review.js";
 import { sessionsSettings } from "./sessions.js";
+import { sidebarSettings } from "./sidebar.js";
 import { storageSettings } from "./storage.js";
 
 /**
@@ -72,6 +73,7 @@ export function buildRegistry(
 ): Map<string, SectionSettings> {
   const list: SectionSettings[] = [
     appearanceSettings(),
+    sidebarSettings(),
     keyboardSettings(),
     chatSettings(providers),
     reviewSettings(providers),
