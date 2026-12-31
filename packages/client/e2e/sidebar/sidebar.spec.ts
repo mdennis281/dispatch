@@ -685,7 +685,8 @@ scenario("phone", "on a phone", PHONE, async (rig) => {
 
 /* -------------------------------------------------------- how it looks */
 
-scenario("slide", "which rows slide when the order changes", {}, async (rig) => {
+/** Lets rows slide, and tells which were told to since the last time it was asked. */
+async function watchSlides(rig: SidebarRig): Promise<() => Promise<string[]>> {
   await rig.page.emulateMedia({ reducedMotion: "no-preference" });
   await rig.page.evaluate(() => {
     const moved: string[] = [];
@@ -699,10 +700,14 @@ scenario("slide", "which rows slide when the order changes", {}, async (rig) => 
       }
     }).observe(document.querySelector('[data-shell-piece="rail"]')!, { attributes: true, attributeFilter: ["style"], subtree: true });
   });
-  const moved = async () => {
+  return async () => {
     const all = await rig.page.evaluate(() => (window as unknown as { __moved: string[] }).__moved.splice(0));
     return [...new Set(all)].sort();
   };
+}
+
+scenario("slide", "which rows slide when the order changes", {}, async (rig) => {
+  const moved = await watchSlides(rig);
   await rig.step("an idle chat near the end starts", () => rig.status(KILO, "running"));
   // Down, not up, for the ones it passes: a row is first put back where it was.
   rig.note("told to slide, from", await moved());
@@ -715,6 +720,30 @@ scenario("slide", "which rows slide when the order changes", {}, async (rig) => 
     await rig.header("Chats").click();
   });
   // Nobody saw the row leave its old place, so nothing may move now.
+  rig.note("told to slide, from", await moved());
+});
+
+scenario("slide-boot", "no row slides because the boot animation ended", {}, async (rig) => {
+  const { page } = rig;
+  const root = page.locator("html");
+  const moved = await watchSlides(rig);
+  /** The sidebar draws again with every row where it was. */
+  const redraw = async (when: string) => {
+    const row = rig.row(KILO);
+    rig.update(KILO, { title: `${rig.chats.find((c) => c.id === KILO)!.title}, ${when}` });
+    await expect(row).toContainText(when);
+  };
+  // Its own boot is over first, or that would take the attribute away from this one.
+  await expect(root).not.toHaveAttribute("data-shell-entrance");
+  await page.addStyleTag({ content: '[data-shell-piece="rail"] > * { animation-duration: 600s !important; }' });
+  await root.evaluate((el) => void (el.dataset.shellEntrance = "direct"));
+  await redraw("during it");
+  await expect.poll(() => rig.rail.locator(":scope > *").last().evaluate((el) => getComputedStyle(el).transform)).not.toBe("none");
+  rig.note("told to slide during it", await moved());
+  await root.evaluate((el) => void delete el.dataset.shellEntrance);
+  await redraw("after it");
+  rig.note("told to slide after it", await moved());
+  await rig.step("a real change of order still slides", () => rig.status(KILO, "running"));
   rig.note("told to slide, from", await moved());
 });
 

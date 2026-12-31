@@ -8,7 +8,8 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
  * appeared or were removed don't animate. Deliberately "minor": a ~220ms ease,
  * `transform`-only (no layout cost, respects `prefers-reduced-motion` below).
  *
- * Pass the container ref; tag each animating child with `data-flip-id={id}`.
+ * Pass the container ref; tag each animating child with `data-flip-id={id}`. The
+ * container must not be positioned, or `offsetTop` would mean two different things.
  *
  * `active` exists for the mobile sidebar drawer and for the sidebar's closed
  * groups. While the drawer is parked off-canvas the list still reorders as chats gain activity, and every one of
@@ -37,7 +38,11 @@ export function useFlipReorder(
 
     const rows = el.querySelectorAll<HTMLElement>("[data-flip-id]");
     const next = new Map<string, number>();
-    rows.forEach((row) => next.set(row.dataset.flipId!, row.offsetTop));
+    // From the list, not from the offset parent, which is not always the same element: the
+    // boot animation's transform makes the column's inner box one for as long as it runs.
+    // Every row then read 48px off at each end of it, and the whole list slid.
+    const top = el.offsetTop;
+    rows.forEach((row) => next.set(row.dataset.flipId!, row.offsetTop - top));
 
     if (!reduce) {
       rows.forEach((row) => {
