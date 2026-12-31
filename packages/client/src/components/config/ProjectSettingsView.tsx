@@ -766,7 +766,9 @@ export function ProjectSettingsView() {
                 hasConfigDir={hasDir}
                 value={sidebarDraft === null ? savedSidebar : sidebarDraft}
                 saved={savedSidebar}
-                onChange={setSidebarDraft}
+                // Back to what is saved is no draft. Kept as one, it would turn into an
+                // edit when a git pull changes the layout, and Save would undo the pull.
+                onChange={(next) => setSidebarDraft(JSON.stringify(next) === JSON.stringify(savedSidebar) ? null : next)}
                 disabled={saving}
               />
             )}

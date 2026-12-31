@@ -604,6 +604,15 @@ scenario("layout-editor", "a project gets a layout of its own, by keyboard", { l
     await press("Use the app layout");
     await button("Save").click();
   });
+  // Changed and changed back is no edit, so what a git pull then brings is shown, not overwritten.
+  const pulled = (sidebar?: typeof PROJECT_LAYOUT) =>
+    rig.emit({ type: "project-update", project: { ...rig.projects.find((p) => p.id === fx.PROJECT_ID)!, sidebar } });
+  await press("Customize for this project");
+  await press("Use the app layout");
+  pulled(PROJECT_LAYOUT);
+  await expect(page.getByText("This project has its own layout")).toBeVisible();
+  await expect(button("Save")).toHaveCount(0);
+  pulled();
   // Shown into an empty group it is the only row, so neither arrow can take the focus.
   const hideAll = async () => {
     const hide = page.getByRole("list", { name: "Everything else", exact: true }).getByRole("button", { name: /^Hide / });

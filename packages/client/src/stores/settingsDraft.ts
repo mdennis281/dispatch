@@ -278,7 +278,7 @@ interface ProjectDraftStore {
   bind: (projectId: string | null) => void;
   setWorkflow: (workflow: WorkflowConfig) => void;
   setShellFilter: (filter: ShellTranscriptFilter | undefined) => void;
-  setSidebar: (layout: SidebarLayout | undefined) => void;
+  setSidebar: (layout: SidebarLayout | undefined | null) => void;
   setChatDefaults: (draft: ChatDefaultsDraft) => void;
   setAgentContext: (draft: ProjectAgentContext) => void;
   setRetention: (draft: ProjectRetention) => void;
