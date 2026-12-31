@@ -49,17 +49,6 @@
           - img
       - listitem:
         - img
-        - text: CI/CD
-        - button "Move CI/CD up":
-          - img
-        - button "Move CI/CD down":
-          - img
-        - button "Move CI/CD to another group":
-          - img
-        - button "Hide CI/CD":
-          - img
-      - listitem:
-        - img
         - text: Source Control
         - button "Move Source Control up":
           - img
@@ -68,6 +57,17 @@
         - button "Move Source Control to another group":
           - img
         - button "Hide Source Control":
+          - img
+      - listitem:
+        - img
+        - text: CI/CD
+        - button "Move CI/CD up":
+          - img
+        - button "Move CI/CD down":
+          - img
+        - button "Move CI/CD to another group":
+          - img
+        - button "Hide CI/CD":
           - img
       - listitem:
         - img
@@ -111,7 +111,7 @@
       - img
 
 ## save: the sidebar follows
-  PUT /api/projects/proj/config/sidebar {"groups":[{"id":"chats","label":"Chats","controls":[]},{"id":"controls","label":"Everything else","controls":["workspace","project-settings","mcp","ci","git","files","acme:board"]},{"id":"g-4fzzzx","label":"Later","controls":[]},{"id":"apps","label":"Apps","controls":[]}],"hidden":["metrics","memory"],"defaultOpen":"controls"} -> 200
+  PUT /api/projects/proj/config/sidebar {"groups":[{"id":"chats","label":"Chats","controls":[]},{"id":"controls","label":"Everything else","controls":["workspace","project-settings","mcp","git","ci","files","acme:board"]},{"id":"g-4fzzzx","label":"Later","controls":[]},{"id":"apps","label":"Apps","controls":[]}],"hidden":["metrics","memory"],"defaultOpen":"controls"} -> 200
   in the main area:
     (no chat open)
   drawer:
@@ -138,8 +138,8 @@
       - button "Workspace"
       - button "Project settings"
       - button "MCP tools"
-      - button "CI/CD"
       - button "Source Control 3"
+      - button "CI/CD"
       - button "Files"
       - heading "Apps 4" [level=2]:
         - button "Apps 4"
@@ -151,6 +151,6 @@
   screen:
     +   - heading "Repo" [level=2]:
     +     - button "Repo"
-    +   - button "Memory 2"
     -   - button "Source Control 3"
+    +   - button "Memory 2"
     -   - button "Files"

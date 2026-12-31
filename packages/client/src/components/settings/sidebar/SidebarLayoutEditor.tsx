@@ -107,6 +107,9 @@ export function SidebarLayoutEditor({
 
   const holders = layout.groups.filter((g) => holdsControls(g.id));
   const startable = layout.groups.filter((g) => !g.hidden);
+  // Not cleared when the last control leaves: that is halfway through rearranging, too.
+  const isEmpty = (g: SidebarGroup) => holdsControls(g.id) && g.controls.length === 0;
+  const emptyStart = startable.find((g) => g.id === layout.defaultOpen && isEmpty(g));
 
   return (
     <ReadOnlyDisabled>
@@ -118,6 +121,7 @@ export function SidebarLayoutEditor({
             <span className="min-w-0">
               <span className="block text-sm font-medium text-primary">Open at the start</span>
               <span className="block text-xs text-muted">On load, and on switching project.</span>
+              {emptyStart && <span className="block text-xs text-warn">{emptyStart.label} is empty, so Chats opens instead.</span>}
             </span>
             <select
               value={layout.defaultOpen ?? ""}
@@ -126,7 +130,9 @@ export function SidebarLayoutEditor({
             >
               <option value="">The last one opened, on each device</option>
               {startable.map((g) => (
-                <option key={g.id} value={g.id}>{g.label}</option>
+                <option key={g.id} value={g.id} disabled={isEmpty(g) && g !== emptyStart}>
+                  {g.label}{isEmpty(g) ? " (empty)" : ""}
+                </option>
               ))}
             </select>
           </label>

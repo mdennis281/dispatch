@@ -581,11 +581,19 @@ scenario("layout-editor", "a project gets a layout of its own, by keyboard", { l
   await page.evaluate(() => void (Math.random = () => 0.123456789)); // A new group's id is random, and is in the request.
   await press("Add group");
   await page.keyboard.type("Later");
+  const start = page.getByLabel(/^Open at the start/);
+  await expect(start.getByRole("option", { name: "Later (empty)" })).toHaveAttribute("disabled");
+  await press("Move CI/CD to another group");
+  await page.getByRole("group", { name: "Move CI/CD to" }).getByRole("button", { name: "Later" }).press("Enter");
+  await start.selectOption({ label: "Later" });
+  await press("Move CI/CD to another group");
+  await page.getByRole("group", { name: "Move CI/CD to" }).getByRole("button", { name: "Everything else" }).press("Enter");
+  await expect(page.getByText("Later is empty, so Chats opens instead.")).toBeVisible();
   await press("Move Later up");
   await focused("Move Later up");
   await press("Delete Repo");
   await focused("Add group");
-  await page.getByLabel(/^Open at the start/).selectOption({ label: "Everything else" });
+  await start.selectOption({ label: "Everything else" });
   rig.note("the editor", await groups.ariaSnapshot());
   await rig.step("save: the sidebar follows", () => button("Save").click());
   await rig.step("the app's layout again", async () => {
