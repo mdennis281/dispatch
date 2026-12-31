@@ -38,7 +38,8 @@ const HYDRATE_FAILURES_BEFORE_EXPLAINING = 3;
 import { useChats } from "./stores/chats.js";
 import { useProjects, useActiveProject } from "./stores/projects.js";
 import { visibleChat } from "./stores/navigation.js";
-import { useView } from "./stores/view.js";
+import { isPluginView, useView } from "./stores/view.js";
+import { PluginPage } from "./plugins/PluginPage.js";
 import { useLayout } from "./stores/layout.js";
 import { useEdgeSwipe } from "./lib/useEdgeSwipe.js";
 import { beginPanelDrag } from "./lib/swipeDrag.js";
@@ -413,6 +414,8 @@ export default function App() {
             <ProjectSettingsView />
           ) : view === "app-settings" ? (
             <AppSettingsView />
+          ) : isPluginView(view) ? (
+            <PluginPage view={view} />
           ) : chat ? (
             <>
               {/* The transcript and the artifact pane share this box, which is

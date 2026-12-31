@@ -33,6 +33,17 @@ export interface PluginChatRef {
   ext?: Record<string, unknown>;
 }
 
+/**
+ * The active project as the client host hands it to a plugin: a projection,
+ * not the row. The global chat is a project too; it has no `repoPath`.
+ */
+export interface PluginProjectRef {
+  id: string;
+  name: string;
+  /** Absolute, on the machine Dispatch runs on. Absent when there is no repo. */
+  repoPath?: string;
+}
+
 /* ---------------------------------------------------------------- engines */
 
 export interface DictationHandlers {
@@ -152,6 +163,37 @@ export interface PanelTabDef {
 export interface ChatBadgeDef {
   /** Return null to show nothing for this chat. */
   render(chat: PluginChatRef): ReactNode;
+}
+
+/**
+ * A page of the active project. It is listed as a control, under
+ * `<pluginId>:<id>`: in the sidebar, the phone's More sheet, the command
+ * palette and the sidebar layout editor. It fills the main area, under a title
+ * bar the host draws from `icon` and `label`.
+ */
+export interface PageDef {
+  /** Saved in people's sidebar layouts, so never rename one. */
+  id: string;
+  label: string;
+  /** A component, not an element: `icon: ListTodo`. The host sizes and colours it. */
+  icon: ComponentType<{ className?: string }>;
+  /** One line under the label in the command palette. */
+  description?: string;
+  /** Words the command palette also finds it by, separated by spaces. */
+  keywords?: string;
+  /** Means nothing without a repo, so the global chat does not list it. */
+  needsRepo?: boolean;
+  /**
+   * A hook: the live count beside the label. It runs as a component of its own
+   * while the control is on screen, and only then. A whole number above zero
+   * is shown; anything else, and a hook that throws, shows no count.
+   */
+  useCount?(project: PluginProjectRef): number | undefined;
+  /**
+   * Mounted anew for each project, so state in here never outlives a switch.
+   * State you keep outside it is yours to key by `project.id`.
+   */
+  render(project: PluginProjectRef): ReactNode;
 }
 
 /* -------------------------------------------------------------------- kit */
@@ -327,6 +369,12 @@ export interface ClientHost {
     settingsSection(def: SettingsSectionDef): () => void;
     panelTab(def: PanelTabDef): () => void;
     chatBadge(def: ChatBadgeDef): () => void;
+    /**
+     * Optional because hosts before it lack it, within the same API major.
+     * Call it as `host.slots.page?.({ … })`, or `activate` throws there and
+     * the plugin fails to load.
+     */
+    page?(def: PageDef): () => void;
   };
   toast(message: string, opts?: { kind?: ToastKind; detail?: string }): void;
   engines: {

@@ -272,13 +272,13 @@ describe("the four example plugins", () => {
       client: { path: "client/index.js", present: false },
     });
     expect(r.warnings[0]).toMatch(/client entry client\/index\.js is not in the repository .* build output/);
-    expect(labels(r, "slot")).toEqual(["chatBadge", 'composerControl "hello"', 'settingsSection "hello"', "toast"]);
-    expect(labels(r, "route")).toEqual(["GET /hello", "POST /ping"]);
+    expect(labels(r, "slot")).toEqual(["chatBadge", 'composerControl "hello"', 'page "todos"', 'settingsSection "hello"', "toast"]);
+    expect(labels(r, "route")).toEqual(["GET /hello", "GET /todos", "POST /ping", "POST /todos"]);
     expect(labels(r, "event")).toEqual(expect.arrayContaining(['events.on("chat-update")', 'events.on("chat-status")', "events.onPlugin — its own plugin-events"]));
     expect(labels(r, "chat")).toEqual(expect.arrayContaining(["chat.ext — writes per-chat state", "chat.ext — reads per-chat state"]));
     expect(labels(r, "api")).toEqual(expect.arrayContaining(['api.fetch("ping") — its own routes']));
     expect(r.mismatches).toEqual({ undeclared: [], unused: [] });
-    expect(r.scan.files).toEqual(["server/index.js", "src/index.tsx"]);
+    expect(r.scan.files).toEqual(["server/index.js", "src/index.tsx", "src/todos.tsx"]);
   });
 
   it("event-forwarder: scans src/ when the built server is not committed, and finds the outbound fetch", async () => {
@@ -504,6 +504,19 @@ describe("scan helpers", () => {
   });
   it("follows a bundler-renamed activate parameter", () => {
     expect(scanText("var p={async activate(e){e.bus.on('chat-status',()=>{})}};").map((h) => h.label)).toEqual(['bus.on("chat-status")']);
+  });
+
+  it("finds a slot called with `?.`, in source and in what a build makes of it", () => {
+    for (const call of [
+      'host.slots.page?.({ id: "todos" })',
+      'host.slots.page!({ id: "todos" })',
+      '(_b = (_a = host.slots).page) == null ? void 0 : _b.call(_a, { id: "todos" })',
+      '(n=(t=host.slots).page)==null||n.call(t,{id:"todos"})',
+    ]) {
+      expect(scanText(call).map((h) => h.label), call).toEqual(['page "todos"']);
+    }
+    // Asking whether it is there is not using it.
+    expect(scanText("if (host.slots.page) note();")).toEqual([]);
   });
   it("finds bare runtime imports, ignoring node builtins and relative paths", () => {
     expect(runtimeNpmImports('import a from "lodash";\nimport { x } from "./x.js";\nimport fs from "node:fs";\nimport "path";\nconst y = require("left-pad");')).toEqual(["lodash", "left-pad"]);

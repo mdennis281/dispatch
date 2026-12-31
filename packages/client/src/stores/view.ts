@@ -23,7 +23,7 @@ import type { ConfigSection } from "@dispatch/shared";
  *  grid, which IS the picker, so a sidebar beside it would also be two project
  *  pickers on one screen disagreeing about which project is "active".
  *  Everything else keeps its chrome, project settings included. */
-export type AppView =
+export type BuiltinView =
   | "home"
   | "chat"
   | "memory"
@@ -36,6 +36,19 @@ export type AppView =
   | "new-project"
   | "project-settings"
   | "app-settings";
+
+/**
+ * A page a plugin registered, by its control's id. The prefix is what keeps the
+ * union checked: a misspelt built-in is still an error, and what is left after
+ * {@link isPluginView} is exactly the built-ins.
+ */
+export type PluginView = `plugin:${string}`;
+
+export type AppView = BuiltinView | PluginView;
+
+export const pluginView = (controlId: string): PluginView => `plugin:${controlId}`;
+
+export const isPluginView = (view: AppView): view is PluginView => view.startsWith("plugin:");
 
 /**
  * The app-settings subpages.
@@ -240,6 +253,16 @@ export function togglePage(view: AppView): void {
   const { mode, leftOpen } = useLayout.getState();
   const covered = mode === "sm" && leftOpen;
   openPage(useView.getState().view === view && !covered ? "chat" : view);
+}
+
+/**
+ * A page that is about to stop existing: go back to the chat if it is on screen,
+ * and do not let closing the app settings return to it.
+ */
+export function forgetPage(page: PluginView): void {
+  const { view, settingsReturn } = useView.getState();
+  if (settingsReturn === page) useView.setState({ settingsReturn: "chat" });
+  if (view === page) setView("chat");
 }
 
 /**

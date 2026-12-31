@@ -19,7 +19,7 @@ import {
   type SidebarGroup,
   type SidebarLayout,
 } from "@dispatch/shared";
-import { allControls, type ControlDef } from "../../../lib/controls.js";
+import { useAllControls, type ControlDef } from "../../../lib/controls.js";
 import { cn } from "../../../lib/cn.js";
 import { TextInput } from "../../sidebar/Modal.js";
 import { Button } from "../../ui/Button.js";
@@ -53,7 +53,7 @@ export function SidebarLayoutEditor({
   onReset: () => void;
   disabled?: boolean;
 }) {
-  const controls = allControls();
+  const controls = useAllControls();
   const byId = new Map(controls.map((c) => [c.id, c]));
   const layout = edit.placeAll(value, controls);
   const isBuiltin = JSON.stringify(layout) === JSON.stringify(edit.placeAll(undefined, controls));

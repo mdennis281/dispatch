@@ -122,7 +122,7 @@ export const PluginHookSchema = z.object({
   /**
    * event   — a bus / client event subscription
    * route   — an HTTP route the server half registers
-   * slot    — a client slot (composerControl, settingsSection, panelTab, chatBadge, toast)
+   * slot    — a client slot (composerControl, settingsSection, panelTab, chatBadge, page, toast)
    * engine  — a dictation / TTS engine
    * chat    — per-chat state or actions from the browser (`chat.ext`, `chat.send`, `chat.setMode`)
    * api     — a host API call (`ctx.chats.send`, `ctx.kv.set`, …)

@@ -128,7 +128,7 @@ const SERVER_MEMBERS: Record<string, { capability?: PluginCapability; methods?: 
   projects: {},
 };
 
-const CLIENT_SLOTS = ["composerControl", "settingsSection", "panelTab", "chatBadge"];
+const CLIENT_SLOTS = ["composerControl", "settingsSection", "panelTab", "chatBadge", "page"];
 
 /** Node built-ins worth a line on the card, and what using one means. */
 const IO_MODULES: Record<string, string> = {
@@ -247,7 +247,13 @@ export function scanText(src: string): Array<Omit<Hit, "index"> & { line: number
   }
 
   /* -- client host ---------------------------------------------------- */
-  for (const m of text.matchAll(new RegExp(`${A}${DOT}slots${DOT}(${CLIENT_SLOTS.join("|")})\\s*\\(`, "g"))) {
+  // `page` is typed optional, so `host.slots.page?.({…})` is how it is called. Vite's
+  // default target rewrites that in a built entry, whole or minified:
+  //   (b = (a = host.slots).page) == null ? void 0 : b.call(a, {…})
+  //   (b=(a=host.slots).page)==null||b.call(a,{…})
+  const called = String.raw`(?:!|\?\.)?\s*\(`;
+  const lowered = String.raw`\)\s*==\s*null\s*(?:\?\s*void 0\s*:|\|\|)\s*[\w$]+\.call\(\s*[\w$]+\s*,`;
+  for (const m of text.matchAll(new RegExp(`${A}${DOT}slots\\s*\\)?${DOT}(${CLIENT_SLOTS.join("|")})\\s*(?:${called}|${lowered})`, "g"))) {
     const id = literalId(callArgs(text, m.index! + m[0].length));
     add({ kind: "slot", label: id ? `${m[1]} "${id}"` : m[1]!, capability: "ui", index: m.index! });
   }

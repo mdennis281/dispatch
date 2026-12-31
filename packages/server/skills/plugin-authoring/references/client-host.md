@@ -55,6 +55,7 @@ host.slots.composerControl(def) → unsubscribe
 host.slots.settingsSection(def) → unsubscribe
 host.slots.panelTab(def) → unsubscribe
 host.slots.chatBadge(def) → unsubscribe
+host.slots.page?.(def) → unsubscribe         // `?.`: hosts before it lack it, see "Page"
 host.toast(message, { kind?: "info" | "warn" | "error", detail? })
 host.engines.dictation.register(def) → unsubscribe
 host.engines.tts.register(def) → unsubscribe
@@ -131,6 +132,42 @@ receives the current chat ref.
 host.slots.chatBadge({ render: (chat) => (count ? <Chip/> : null) });
 ```
 Rendered in the chat header for the chat on screen; return `null` to show nothing.
+
+### Page
+
+```tsx
+host.slots.page?.({
+  id: "todos",                 // the control is "<pluginId>:todos", and saved layouts hold that: never rename it
+  label: "To-do",
+  icon: ListTodo,              // a component, not an element; an element is refused
+  description: "a list for this project",   // command palette subtitle
+  keywords: "tasks checklist",              // more words the palette finds it by
+  needsRepo: false,            // true: not listed in the global chat
+  useCount: (project) => useOpenTodos(project.id),   // a hook; undefined or 0 shows nothing
+  render: (project) => <TodoPage project={project} />,   // project: { id, name, repoPath? }
+});
+```
+
+A page of the active project, listed as a control everywhere the built-in ones are: the
+sidebar, the phone's More sheet, the command palette and the sidebar layout editor. It
+starts at the end of Controls, and people can move it to a group of their own.
+
+- **Always call it with `?.`.** The slot is newer than API major 1, and no version range
+  tells an older host from a newer one. There `slots.page` is `undefined`; calling it
+  throws, and a throw in `activate` fails the whole plugin.
+- **Do not draw a title.** The host draws the bar with your icon and label. You get the
+  space under it: a scrolling column with no padding. `p-4` for a document; `flex-1` on
+  your root to fill it.
+- **One project at a time.** `render` and `useCount` are mounted anew when the project
+  changes, so component state never leaks across. Anything you keep outside a component
+  (a zustand store, a `Map`) must be keyed by `project.id`.
+- **`repoPath` can be absent**: the global chat is a project without a repo.
+- **`useCount` runs only while the control is on screen**, so a page must not rely on it
+  to load its data. One that throws shows no count, and the row stays.
+- Unregistering a page somebody has open takes them back to the chat.
+
+`examples/plugins/hello-slot/src/todos.tsx` is a complete one: a list per project kept by
+the server half, pushed to every tab with `ctx.emit`, with the open items as the count.
 
 ## Engines
 

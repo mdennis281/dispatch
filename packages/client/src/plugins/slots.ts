@@ -1,8 +1,8 @@
 /**
  * The UI slots a plugin can register into, other than the composer ladder
  * (which has its own registry in lib/composerPrefs because it is also the
- * fitting algorithm's input): settings sections, right-panel tabs and chat
- * header badges.
+ * fitting algorithm's input): settings sections, right-panel tabs, chat
+ * header badges and pages (registered through ./pages, which also draws them).
  *
  * Each is a list in one zustand store so the surface that renders it
  * re-renders on registration — a plugin activates after the app has painted,
@@ -11,7 +11,7 @@
  * so two plugins' "settings" sections cannot clobber each other or a
  * built-in.
  */
-import type { ChatBadgeDef, PanelTabDef, SettingsSectionDef } from "@dispatch/shared";
+import type { ChatBadgeDef, PageDef, PanelTabDef, SettingsSectionDef } from "@dispatch/shared";
 import { create } from "zustand";
 
 export interface Registered<T> {
@@ -25,12 +25,14 @@ interface SlotsStore {
   settingsSections: Registered<SettingsSectionDef>[];
   panelTabs: Registered<PanelTabDef>[];
   chatBadges: Registered<ChatBadgeDef>[];
+  pages: Registered<PageDef>[];
 }
 
 export const useSlots = create<SlotsStore>(() => ({
   settingsSections: [],
   panelTabs: [],
   chatBadges: [],
+  pages: [],
 }));
 
 /** The key a plugin's slot entry is filed under. */
@@ -38,7 +40,7 @@ export function slotKey(pluginId: string, id: string): string {
   return `${pluginId}:${id}`;
 }
 
-function add<K extends keyof SlotsStore>(
+export function add<K extends keyof SlotsStore>(
   list: K,
   entry: SlotsStore[K][number],
 ): () => void {
@@ -76,5 +78,5 @@ export function pluginPanelTabGroup(key: string): "run" | "ship" | undefined {
 
 /** Test seam. */
 export function resetSlots(): void {
-  useSlots.setState({ settingsSections: [], panelTabs: [], chatBadges: [] });
+  useSlots.setState({ settingsSections: [], panelTabs: [], chatBadges: [], pages: [] });
 }

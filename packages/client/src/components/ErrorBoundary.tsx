@@ -289,6 +289,14 @@ export function RowErrorBoundary({
 }
 
 /**
+ * How a failed slot shows: `inline`, one small line; `page`, for a slot that fills
+ * the main area, with the error spelled out; `none`, for an icon or a count in a row
+ * of the host's, which is a button already and has no room for a second one. All
+ * three are logged.
+ */
+export type SlotFallback = "inline" | "page" | "none";
+
+/**
  * Around one plugin slot — a composer control, a badge, a panel tab, a
  * settings section. The fallback is INLINE and small, because the slot is:
  * a badge that fails must not become a banner across the header. Scoped to
@@ -304,18 +312,36 @@ export function SlotErrorBoundary({
   pluginId,
   slot,
   resetKey,
+  fallback = "inline",
 }: {
   children: ReactNode;
   pluginId: string;
   slot: string;
   resetKey?: string;
+  fallback?: SlotFallback;
 }) {
   const scope = `plugin ${pluginId} · ${slot}`;
   return (
     <Boundary
       scope={scope}
       resetKey={resetKey ?? scope}
-      render={(caught, retry) => (
+      render={(caught, retry) => fallback === "none" ? null : fallback === "page" ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-6 text-center">
+          <AlertTriangle className="size-6 text-danger" />
+          <div className="max-w-full">
+            <p className="text-base font-medium text-secondary">The plugin {pluginId} failed to draw this page</p>
+            <p className="cm-mono mt-1 break-words text-xs text-muted">{caught.error.name}: {caught.error.message}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="primary" leftIcon={<RotateCw />} onClick={retry}>
+              Retry
+            </Button>
+            <Button size="sm" leftIcon={<Copy />} onClick={() => copyReport(scope, caught)}>
+              Copy details
+            </Button>
+          </div>
+        </div>
+      ) : (
         <span
           className="inline-flex items-center gap-1.5 text-2xs text-muted"
           title={`${caught.error.name}: ${caught.error.message}`}

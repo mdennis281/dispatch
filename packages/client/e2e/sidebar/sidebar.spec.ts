@@ -631,6 +631,78 @@ scenario("layout-editor", "a project gets a layout of its own, by keyboard", { l
   await focused("Hide Memory");
 });
 
+/**
+ * A page of the plugin `demo`, registered when the scenario says so. Its count and its
+ * content each fail on request, and an input in it holds state of its own.
+ */
+function registerDemoPage(): void {
+  type Hook = (project: { id: string; name: string; repoPath?: string }) => unknown;
+  const w = window as unknown as { demo: { React: typeof import("react"); slots: { page(def: Record<string, unknown>): () => void } }; demoOff: () => void; demoSet: Record<string, (v: unknown) => void> };
+  const { createElement: h, useEffect, useState } = w.demo.React;
+  w.demoSet = {};
+  /** What the scenario set last under this name. */
+  const useSet = (name: string, first: unknown) => {
+    const [value, set] = useState(first);
+    useEffect(() => void (w.demoSet[name] = set), [name]);
+    if (value === "throw") throw new Error(`the ${name} broke`);
+    return value;
+  };
+  const useCount: Hook = () => useSet("count", 3);
+  const render: Hook = (project) => {
+    useSet("page", null);
+    return h("div", null, h("p", null, `${project.name} at ${project.repoPath ?? "no repo"}`), h("input", { "aria-label": "Note" }));
+  };
+  w.demoOff = w.demo.slots.page({ id: "notes", label: "Notes", icon: () => h("svg", { "aria-hidden": true }), needsRepo: true, useCount, render });
+}
+
+const PLUGIN_LAYOUT = {
+  groups: [{ id: "g-demo", label: "Mine", controls: ["demo:notes"] }, ...APP_LAYOUT.groups],
+  hidden: [],
+  defaultOpen: "g-demo",
+};
+
+scenario("plugin-page", "a plugin's page, from arriving late to going away", { plugin: true, layouts: { app: PLUGIN_LAYOUT } }, async (rig) => {
+  const { page } = rig;
+  const main = page.locator("main");
+  const note = main.getByLabel("Note");
+  const set = (name: string, to: unknown) => page.evaluate(([name, to]) => (window as unknown as { demoSet: Record<string, (v: unknown) => void> }).demoSet[name as string]!(to), [name, to]);
+  await page.waitForFunction(() => "demo" in window);
+  await rig.step("before it registers: the group that starts open is not there, so Chats is");
+  await rig.step("it registers: its group appears, open", () => page.evaluate(registerDemoPage));
+  await rig.step("open it", () => rig.nav(/^Notes/).click());
+  await note.fill("about this project");
+  rig.note("the page", await main.ariaSnapshot());
+  await rig.step("another project", () => rig.pickProject("Other repo"));
+  await expect(note).toHaveValue("");
+  rig.note("the page", await main.ariaSnapshot());
+  await rig.step("the count throws: the row stays, without one", () => set("count", "throw"));
+  await rig.step("the page throws: it says so, and the sidebar is as it was", () => set("page", "throw"));
+  rig.note("the page", await main.ariaSnapshot());
+  await main.getByRole("button", { name: "Retry" }).click();
+  await expect(note).toBeVisible();
+  await rig.step("press it again: back to the chat", () => rig.nav(/^Notes/).click());
+  await rig.step("and once more", () => rig.nav(/^Notes/).click());
+  await rig.step("the global project, which has no repo for it", async () => {
+    await rig.rail.locator('button[aria-haspopup="menu"]').first().click();
+    await rig.menu.getByRole("button", { name: "Global chat" }).click();
+  });
+  await rig.pickProject("Sidebar fixture");
+  await rig.nav(/^Notes/).click();
+  await expect(note).toBeVisible();
+  await rig.step("it goes while it is on screen: back to the chat, and the group is gone", () => page.evaluate(() => (window as unknown as { demoOff: () => void }).demoOff()));
+
+  // An editor that is already open has to notice both.
+  await rig.header("Everything else").click();
+  await rig.nav(/^Project settings/).click();
+  await page.getByRole("button", { name: /^Sidebar(?! fixture)/ }).click();
+  await page.getByRole("button", { name: "Customize for this project", exact: true }).click();
+  const mine = page.getByRole("list", { name: "Mine", exact: true });
+  await expect(mine).toContainText("demo:notes (not available)");
+  await page.evaluate(registerDemoPage);
+  await expect(mine).toContainText("Notes");
+  await expect(mine).not.toContainText("not available");
+});
+
 scenario("layout-viewer", "somebody who may only look at a layout", { auth: fx.VIEWER, layouts: { project: PROJECT_LAYOUT } }, async (rig) => {
   const { page } = rig;
   const editor = page.getByRole("list", { name: "Groups, in order" });

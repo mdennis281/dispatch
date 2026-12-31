@@ -19,7 +19,7 @@
  * failed · Retry" in the slot's place. Every slot call site goes through this.
  */
 import type { ReactNode } from "react";
-import { SlotErrorBoundary } from "../components/ErrorBoundary.js";
+import { SlotErrorBoundary, type SlotFallback } from "../components/ErrorBoundary.js";
 
 interface SlotBodyProps<A extends unknown[]> {
   render: (...args: A) => ReactNode;
@@ -36,11 +36,13 @@ export interface PluginSlotProps<A extends unknown[]> extends SlotBodyProps<A> {
   slot: string;
   /** Re-arm the boundary when this changes (a different chat, say) — see `Boundary.resetKey`. */
   resetKey?: string;
+  /** What stands in for one that throws. Inline unless said otherwise. */
+  fallback?: SlotFallback;
 }
 
-export function PluginSlot<A extends unknown[]>({ pluginId, slot, resetKey, render, args }: PluginSlotProps<A>) {
+export function PluginSlot<A extends unknown[]>({ pluginId, slot, resetKey, fallback, render, args }: PluginSlotProps<A>) {
   return (
-    <SlotErrorBoundary pluginId={pluginId} slot={slot} resetKey={resetKey}>
+    <SlotErrorBoundary pluginId={pluginId} slot={slot} resetKey={resetKey} fallback={fallback}>
       <SlotBody render={render} args={args} />
     </SlotErrorBoundary>
   );
