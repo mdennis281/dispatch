@@ -27,10 +27,9 @@
  * putting Git's whole usr\bin on PATH instead would shadow `find`, `sort` and
  * friends for every PowerShell command.
  */
-import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
   SSH_KEY_ANSWERS,
   parseSshKeyAnswer,
@@ -40,6 +39,7 @@ import {
   type SshKeySummary,
 } from "@dispatch/shared";
 import type { KeyProtector } from "../data-key.js";
+import { findGitUsrBin } from "../git-usr-bin.js";
 import type {
   ManagerMcpSsh,
   ManagerSshKeyCreateResult,
@@ -552,24 +552,4 @@ export function sshKeyQuestion(p: SshKeyRequestPayload): SshKeyQuestion {
       },
     ],
   };
-}
-
-/**
- * `<Git>\usr\bin` — found from `git.exe` on PATH (`<Git>\cmd`, `<Git>\bin` or
- * `<Git>\mingw64\bin`), else the default install location.
- */
-function findGitUsrBin(): string | null {
-  const key = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
-  const roots = new Set<string>();
-  for (const dir of (process.env[key] ?? "").split(";").filter(Boolean)) {
-    if (!existsSync(join(dir, "git.exe")) && !existsSync(join(dir, "ssh.exe"))) continue;
-    roots.add(dirname(dir));
-    roots.add(dirname(dirname(dir)));
-  }
-  for (const base of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]) if (base) roots.add(join(base, "Git"));
-  for (const root of roots) {
-    const bin = join(root, "usr", "bin");
-    if (existsSync(join(bin, "ssh.exe")) && existsSync(join(bin, "msys-2.0.dll"))) return bin;
-  }
-  return null;
 }

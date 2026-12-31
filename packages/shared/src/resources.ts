@@ -149,6 +149,17 @@ export interface DispatchResources {
    * failure a page called "Resources" cannot have.
    */
   unattributed: { procs: number; rssBytes: number; cpuPct: number | null };
+  /**
+   * CPU the MACHINE burned that no process in the table accounts for, as a
+   * percent of ONE core; `null` when unmeasured. Mostly processes that started
+   * and exited between two reads.
+   *
+   * Not part of `cpuPct`, because whose it was is unknowable from here — but it
+   * sits beside it because agents are the likeliest source of short commands,
+   * and a reader shown only "Dispatch" and "everything else" would be told it
+   * was definitely not ours.
+   */
+  unseenCpuPct: number | null;
 }
 
 /** The whole machine. Free to collect; see the module note. */

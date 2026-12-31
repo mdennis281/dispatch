@@ -51,6 +51,7 @@ import type { ProcRow } from "./processes.js";
 import {
   clampPct,
   descendantsOf,
+  sumCpuTicks,
   type ProcessSnapshot,
   type ProcessTracker,
 } from "./process-tracker.js";
@@ -270,24 +271,12 @@ export class ResourceService {
       serverRssBytes: server?.rssBytes ?? 0,
       serverCpuPct: cpuOf(this.serverPid),
       unattributed,
+      unseenCpuPct: snap.unseenCpuPct,
     };
   }
 }
 
 /* ------------------------------------------------------------------ helpers */
-
-/** Summed idle and total tick counts across every core. */
-function sumCpuTicks(cores: os.CpuInfo[]): { idle: number; total: number } {
-  let idle = 0;
-  let total = 0;
-  for (const core of cores) {
-    for (const [key, value] of Object.entries(core.times)) {
-      total += value;
-      if (key === "idle") idle += value;
-    }
-  }
-  return { idle, total };
-}
 
 /** Sum memory and CPU over a set of pids. */
 function tally(

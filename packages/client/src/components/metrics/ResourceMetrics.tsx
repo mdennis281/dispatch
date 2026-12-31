@@ -181,7 +181,7 @@ function HeroCard({
   denom: string;
   split: ResourceSplit;
   barTone: string;
-  legend: { label: string; value: string; sub: string }[];
+  legend: { layer: "share" | "other" | "free"; label: string; value: string; sub: string }[];
 }) {
   return (
     <div className="min-w-0 flex-1 basis-64 rounded-md border border-line bg-panel-2/40 px-3 py-2.5">
@@ -201,15 +201,8 @@ function HeroCard({
         tone={barTone}
       />
       <div className="mt-2 space-y-1">
-        {(["share", "other", "free"] as const).map((layer, i) => (
-          <LegendRow
-            key={layer}
-            layer={layer}
-            barTone={barTone}
-            label={legend[i]!.label}
-            value={legend[i]!.value}
-            sub={legend[i]!.sub}
-          />
+        {legend.map((row) => (
+          <LegendRow key={row.label} barTone={barTone} {...row} />
         ))}
       </div>
     </div>
@@ -484,6 +477,7 @@ export function ResourceMetrics() {
           barTone={memTone.bar}
           legend={[
             {
+              layer: "share",
               label: "Dispatch",
               // Marked because the tree sum counts shared pages once per
               // process — see the module note and SHARED_PAGE_FACTOR.
@@ -493,11 +487,13 @@ export function ResourceMetrics() {
             {
               // A claim we cannot make before the first scan — see the same
               // note in the header dropdown's `Meter`.
+              layer: "other",
               label: mem.dispatch === null ? "In use" : "Everything else",
               value: bytes(mem.other),
               sub: `${(mem.usedPct - mem.dispatchPct).toFixed(1)}%`,
             },
             {
+              layer: "free",
               label: "Free",
               value: bytes(mem.free),
               sub: `${(100 - mem.usedPct).toFixed(1)}%`,
@@ -513,16 +509,31 @@ export function ResourceMetrics() {
           barTone={CPU_BAR}
           legend={[
             {
+              layer: "share",
               label: dispatch ? `Dispatch · ${dispatch.procs} procs` : "Dispatch",
               value: pct(cpu.dispatch),
               sub: cpu.dispatch === null ? "" : inCores(cpu.dispatch),
             },
+            // Its own row rather than folded into either neighbour: these exited
+            // before a read could say whose they were.
+            ...(cpu.unseen === null
+              ? []
+              : [
+                  {
+                    layer: "other" as const,
+                    label: "Short-lived processes",
+                    value: pct(cpu.unseen),
+                    sub: inCores(cpu.unseen),
+                  },
+                ]),
             {
+              layer: "other",
               label: cpu.dispatch === null ? "In use" : "Everything else",
               value: cpu.measured ? pct(cpu.other) : "—",
               sub: cpu.measured ? inCores(cpu.other) : "",
             },
             {
+              layer: "free",
               label: "Idle",
               value: cpu.measured ? pct(cpu.free) : "—",
               sub: cpu.measured ? inCores(cpu.free) : "",
@@ -606,6 +617,8 @@ export function ResourceMetrics() {
         ) : (
           <>CPU needs a second sample — figures appear on the next poll. </>
         )}
+        Short-lived processes started and exited between two scans, so their CPU is real but
+        nobody can say whose it was; agents running git, tsc and the like are a common source.{" "}
         Memory is resident set, which counts pages shared between processes once per process;
         absolutes are divided by {SHARED_PAGE_FACTOR}× to approximate real usage and are marked
         ≈. Ranking between chats is reliable; the totals are estimates.

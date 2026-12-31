@@ -111,8 +111,12 @@ export type ScanFn = () => Promise<PortListener[]>;
 export type DescribeFn = (pids: number[]) => Promise<Map<number, string>>;
 /** Tree-kills a process (all descendants) — Windows-safe. */
 export type KillTreeFn = (pid: number) => Promise<void>;
-/** Enumerates the whole process table as pid → parent pid. */
-export type ProcTableFn = () => Promise<ProcRow[]>;
+/**
+ * Enumerates the whole process table as pid → parent pid. A reader that does
+ * more work after the counters are read calls `onTable` when they are, so that
+ * work is not mistaken for part of the CPU window.
+ */
+export type ProcTableFn = (onTable?: () => void) => Promise<ProcRow[]>;
 
 /** The slice of TerminalService this needs: live shells and who owns them. */
 export interface TerminalRoots {
@@ -448,7 +452,11 @@ function parsePsTime(t: string): number {
  */
 export const PROC_TABLE_QUERY =
   "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize," +
-  "KernelModeTime,UserModeTime,Name,CommandLine," +
+  "KernelModeTime,UserModeTime,Name," +
+  // Flattened, because the parser reads one row per LINE. An agent's shell is
+  // `bash -c "<multi-line script>"`, and its row used to end at the script's
+  // first newline: no StartedAt, so no identity for a kill to check.
+  "@{n='CommandLine';e={$_.CommandLine -replace '[\\r\\n]+',' '}}," +
   // Epoch ms computed IN PowerShell: see the `startedAt` note in `parseProcCsv`.
   "@{n='StartedAt';e={if($_.CreationDate){[long]($_.CreationDate.ToUniversalTime()-[datetime]'1970-01-01').TotalMilliseconds}}} " +
   "| ConvertTo-Csv -NoTypeInformation";

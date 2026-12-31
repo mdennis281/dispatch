@@ -136,6 +136,9 @@ function Meter({
               label="Dispatch"
               value={measuring ? "…" : `${approx ? "≈" : ""}${fmt(split.dispatch!)}`}
             />
+            {split.unseen !== null && (
+              <Leg layer="other" barTone={barTone} label="short-lived" value={fmt(split.unseen)} />
+            )}
             {/* "other" is a CLAIM — that this part is not Dispatch's — and
                 before the first process-table scan there is nothing behind it.
                 Until then the same quantity is only "in use". */}
