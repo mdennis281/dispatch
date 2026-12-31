@@ -645,7 +645,7 @@ describe("POST /api/plugins/inspect + /install", () => {
     const deps: FetchDeps = {
       ...fakeDeps(exampleRepoTar),
       lsRemote: async () => {
-        throw new PluginInspectError("repository not found, or it is private — only public repositories can be inspected", 502);
+        throw new PluginInspectError("repository not found, or it is private", 502);
       },
     };
     const { instance } = await app(deps);

@@ -80,8 +80,8 @@ export function parsePluginUrl(input: string): ParsedPluginUrl {
   }
   if (url.protocol !== "https:") bad(`only https URLs are accepted (got ${url.protocol.replace(/:$/, "")})`);
   // A token in the URL would ride into the report and the git process list.
-  // A private repo is out of scope; say so plainly.
-  if (url.username || url.password) bad("remove the credentials from the URL — only public repositories can be inspected");
+  // A private GitHub repo is reached with the gh CLI's login instead.
+  if (url.username || url.password) bad("remove the credentials from the URL — a private GitHub repository is read with the gh CLI's login");
 
   const hostname = url.hostname.toLowerCase();
   if (hostname === "github.com" || hostname === "www.github.com") {

@@ -25,6 +25,11 @@
  * Every git call runs with prompts and credential helpers OFF: a private or
  * mistyped repository must fail fast with an error, not park the server
  * behind a credential-manager window on the host's desktop.
+ *
+ * A github.com repository the anonymous request cannot see is asked for once
+ * more with the `gh` CLI's token (see `withGhFallback`). `gh auth token` never
+ * prompts, so the fail-fast rule above still holds. Anonymous goes first so
+ * that a public plugin never depends on, or sends, the owner's login.
  */
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -34,6 +39,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { normaliseCollectionPath } from "@dispatch/shared";
+import { execBinary } from "../../services/exec-binary.js";
 import { extractTar, unsafeEntryName, type TarCaps, type TarExtractResult } from "./tar.js";
 import {
   PluginInspectError,
@@ -103,9 +109,17 @@ function quietGitEnv(): NodeJS.ProcessEnv {
 /** `-c` flags that switch credential helpers off for one invocation. */
 const QUIET_GIT = ["-c", "credential.helper=", "-c", "core.askPass="];
 
-function gitOutput(args: string[], signal: AbortSignal, maxBytes = 8 * 1024 * 1024): Promise<string> {
+/** The anonymous request was refused in a way a login might fix. */
+export class RepoNotVisible extends PluginInspectError {}
+
+function gitOutput(
+  args: string[],
+  signal: AbortSignal,
+  extraEnv: NodeJS.ProcessEnv = {},
+  maxBytes = 8 * 1024 * 1024,
+): Promise<string> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("git", [...QUIET_GIT, ...args], { env: quietGitEnv(), stdio: ["ignore", "pipe", "pipe"], signal });
+    const child = spawn("git", [...QUIET_GIT, ...args], { env: { ...quietGitEnv(), ...extraEnv }, stdio: ["ignore", "pipe", "pipe"], signal });
     const out: Buffer[] = [];
     let size = 0;
     let err = "";
@@ -124,35 +138,104 @@ function gitOutput(args: string[], signal: AbortSignal, maxBytes = 8 * 1024 * 10
     );
     child.on("close", (code) => {
       if (code === 0) resolvePromise(Buffer.concat(out).toString("utf8"));
-      else reject(new PluginInspectError(gitFailure(err), 502));
+      else reject(gitFailure(err));
     });
   });
 }
 
 /** The one line of git's stderr worth showing, with the not-found case named. */
-function gitFailure(stderr: string): string {
+function gitFailure(stderr: string): PluginInspectError {
   const text = stderr.trim();
   if (/could not read Username|Authentication failed|terminal prompts disabled|not found|does not exist/i.test(text)) {
-    return "repository not found, or it is private — only public repositories can be inspected";
+    return new RepoNotVisible("repository not found, or it is private", 502);
   }
-  return `git failed: ${text.split(/\r?\n/).filter(Boolean).pop() ?? "unknown error"}`;
+  return new PluginInspectError(`git failed: ${text.split(/\r?\n/).filter(Boolean).pop() ?? "unknown error"}`, 502);
+}
+
+/* --------------------------------------------------------------- gh login */
+
+/** The `gh` CLI's github.com token, or undefined when gh is missing or logged out. */
+async function ghToken(): Promise<string | undefined> {
+  try {
+    const { stdout } = await execBinary("gh", ["auth", "token", "--hostname", "github.com"], { timeout: 15_000 });
+    return String(stdout ?? "").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Run `attempt` anonymously, and once more with gh's token if the repository
+ * was not visible. GitHub answers "not found" for private and missing alike, so
+ * the final error names both, and says which half the owner can act on.
+ */
+export async function withGhFallback<T>(
+  repo: string,
+  attempt: (token?: string) => Promise<T>,
+  getToken: () => Promise<string | undefined> = ghToken,
+): Promise<T> {
+  try {
+    return await attempt();
+  } catch (err) {
+    if (!(err instanceof RepoNotVisible)) throw err;
+    const token = await getToken();
+    if (!token) {
+      throw new PluginInspectError(`${err.message} — for a private GitHub repository, run \`gh auth login\` on the Dispatch host`, err.status);
+    }
+    try {
+      return await attempt(token);
+    } catch (again) {
+      if (!(again instanceof RepoNotVisible)) throw again;
+      throw new PluginInspectError(`${again.message} — the gh CLI's account cannot see ${repo} either`, again.status);
+    }
+  }
+}
+
+/**
+ * The token as a git header, scoped to github.com. Through the environment
+ * rather than `-c`, because arguments are readable in the process list.
+ */
+function githubAuthEnv(token: string): NodeJS.ProcessEnv {
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader",
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
+  };
+}
+
+async function downloadTarball(owner: string, repo: string, sha: string, signal: AbortSignal, token?: string) {
+  // With a login the API hands out a short-lived codeload URL; fetch drops the
+  // Authorization header on that cross-origin redirect.
+  const url = token
+    ? `https://api.github.com/repos/${owner}/${repo}/tarball/${sha}`
+    : `https://codeload.github.com/${owner}/${repo}/tar.gz/${sha}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      signal,
+      redirect: "follow",
+      ...(token ? { headers: { Authorization: `Bearer ${token}`, "User-Agent": "dispatch" } } : {}),
+    });
+  } catch (err) {
+    if (signal.aborted) throw new PluginInspectError("timed out downloading from GitHub", 504);
+    throw new PluginInspectError(`could not reach GitHub: ${err instanceof Error ? err.message : String(err)}`, 502);
+  }
+  if (res.status === 404) throw new RepoNotVisible(`commit ${sha.slice(0, 7)} was not found in ${owner}/${repo}`, 404);
+  if (!res.ok || !res.body) throw new PluginInspectError(`GitHub answered ${res.status} for the tarball`, 502);
+  return Readable.fromWeb(res.body as import("node:stream/web").ReadableStream<Uint8Array>);
 }
 
 export const realFetchDeps: FetchDeps = {
-  lsRemote: (cloneUrl, signal) => gitOutput(["ls-remote", "--symref", "--", cloneUrl], signal),
-
-  async githubTarball(owner, repo, sha, signal) {
-    let res: Response;
-    try {
-      res = await fetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/${sha}`, { signal, redirect: "follow" });
-    } catch (err) {
-      if (signal.aborted) throw new PluginInspectError("timed out downloading from GitHub", 504);
-      throw new PluginInspectError(`could not reach GitHub: ${err instanceof Error ? err.message : String(err)}`, 502);
-    }
-    if (res.status === 404) throw new PluginInspectError(`commit ${sha.slice(0, 7)} was not found in ${owner}/${repo}`, 404);
-    if (!res.ok || !res.body) throw new PluginInspectError(`GitHub answered ${res.status} for the tarball`, 502);
-    return Readable.fromWeb(res.body as import("node:stream/web").ReadableStream<Uint8Array>);
+  lsRemote(cloneUrl, signal) {
+    const attempt = (token?: string) =>
+      gitOutput(["ls-remote", "--symref", "--", cloneUrl], signal, token ? githubAuthEnv(token) : {});
+    // `parsePluginUrl` builds this exact prefix for GitHub and for nothing else.
+    const repo = /^https:\/\/github\.com\/(.+)\.git$/.exec(cloneUrl)?.[1];
+    return repo ? withGhFallback(repo, attempt) : attempt();
   },
+
+  githubTarball: (owner, repo, sha, signal) =>
+    withGhFallback(`${owner}/${repo}`, (token) => downloadTarball(owner, repo, sha, signal, token)),
 
   async gitArchive(cloneUrl, sha, scratch, signal) {
     const repo = join(scratch, "repo.git");
