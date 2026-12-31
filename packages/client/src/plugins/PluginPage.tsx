@@ -41,7 +41,9 @@ export function PluginPage({ view }: { view: PluginView }) {
         </div>
       ) : (
         // A column, so that a page can fill it (`flex-1`) as well as be longer than it.
-        <ScrollArea className="flex min-h-0 flex-1 flex-col">
+        // Nothing in it shrinks: one that clips its overflow, as a rounded card does,
+        // would be squeezed to fit and its end cut off, rather than scrolled to.
+        <ScrollArea className="flex min-h-0 flex-1 flex-col [&>*]:shrink-0">
           {/* Without this, a page that loads a part of itself lazily would hold back
               the whole app's next render rather than its own. */}
           <Suspense fallback={null}>

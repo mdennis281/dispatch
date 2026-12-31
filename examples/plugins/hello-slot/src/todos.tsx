@@ -18,31 +18,35 @@ interface Todo {
 export function registerTodos(host: ClientHost): void {
   // By project. The page is mounted anew for each project, but this is not: anything
   // kept outside a component has to say whose it is.
-  const useLists = create<Record<string, Todo[]>>(() => ({}));
-  const loading = new Set<string>();
+  // `connection` counts the times this tab has connected: see "hello" below.
+  const useStore = create<{ connection: number; lists: Record<string, Todo[]> }>(() => ({ connection: 0, lists: {} }));
+  const asked = new Set<string>();
 
-  async function load(project: string): Promise<void> {
-    if (loading.has(project)) return; // The count and the page both ask.
-    loading.add(project);
+  async function load(project: string, connection: number): Promise<void> {
+    const request = `${connection} ${project}`;
+    if (asked.has(request)) return; // The count and the page both ask.
+    asked.add(request);
+    const current = () => useStore.getState().connection === connection;
     try {
       const res = await host.api.fetch(`todos?project=${encodeURIComponent(project)}`);
       if (!res.ok) throw new Error(`the server answered ${res.status}`);
       const { items } = (await res.json()) as { items: Todo[] };
       // An event that came in meanwhile is newer than this answer.
-      useLists.setState((s) => (project in s ? s : { [project]: items }));
+      if (current()) useStore.setState((s) => (project in s.lists ? s : { lists: { ...s.lists, [project]: items } }));
     } catch (err) {
-      host.toast("Could not load the to-do list", { kind: "error", detail: String(err) });
+      if (current()) host.toast("Could not load the to-do list", { kind: "error", detail: String(err) });
     } finally {
-      loading.delete(project);
+      asked.delete(request);
     }
   }
 
   function useTodos(project: string): Todo[] | undefined {
-    const items = useLists((s) => s[project]);
+    const items = useStore((s) => s.lists[project]);
+    const connection = useStore((s) => s.connection);
     const missing = items === undefined;
     useEffect(() => {
-      if (missing) void load(project);
-    }, [project, missing]);
+      if (missing) void load(project, connection);
+    }, [project, missing, connection]);
     return items;
   }
 
@@ -52,10 +56,12 @@ export function registerTodos(host: ClientHost): void {
 
   host.events.onPlugin((payload) => {
     const { todos } = payload as { todos?: { project: string; items: Todo[] } };
-    if (todos) useLists.setState({ [todos.project]: todos.items });
+    if (todos) useStore.setState((s) => ({ lists: { ...s.lists, [todos.project]: todos.items } }));
   });
-  // Connected again: events may have been missed, so read afresh.
-  host.events.on("hello", () => useLists.setState({}, true));
+  // Connected again: events may have been missed, so forget the lists and read them
+  // afresh. The count is what asks again for a list that failed to load the first time:
+  // that one was missing before, so forgetting it changes nothing.
+  host.events.on("hello", () => useStore.setState((s) => ({ connection: s.connection + 1, lists: {} })));
 
   // `?.`: a Dispatch from before pages has no `slots.page`. There the rest of the
   // plugin works as it always did.
