@@ -67,36 +67,65 @@ export function adoptOrphans(rows: ProcRow[], parents: Map<number, number>): Pro
 const identity = (r: ProcRow): string => `${r.pid}:${r.startedAt}`;
 
 /**
- * Reconnects each table read, REMEMBERING the links it has proven.
+ * Was this started from Git's `usr\bin`? MSYS gives what it execs a full path,
+ * so an orphan without one (`csrss.exe`, `explorer.exe`) is not ours to ask about.
+ */
+const isMsys = (r: ProcRow): boolean => /[\\/]usr[\\/]bin[\\/]/i.test(r.commandLine ?? "");
+
+/**
+ * Reconnects each table read, asking `ps` only about orphans it has not met.
  *
- * `ps` is slowest exactly when the box is busiest, and a read where it failed
- * would otherwise drop every Git Bash subtree for one sweep: a figure that
- * halves and comes back while nothing changed.
+ * A process's parent does not change, so an answer is good for as long as both
+ * are alive, and "MSYS knows no parent" is good for good. That matters because
+ * every Windows table has orphans, and `ps` is slowest exactly when the box is
+ * busiest: asking on every read put seconds on sweeps a person is waiting for,
+ * and a read where it failed dropped every Git Bash subtree for one sweep.
  */
 export class MsysReconnector {
   /** Child identity → parent identity, for children still in the table. */
   private links = new Map<string, string>();
+  /** Orphans MSYS had no usable parent for. */
+  private unlinked = new Set<string>();
 
   constructor(private readonly ps: () => Promise<string> = runMsysPs) {}
 
   async reconnect(rows: ProcRow[]): Promise<ProcRow[]> {
     const byPid = new Map(rows.map((r) => [r.pid, r]));
-    const orphans = rows.filter((r) => !byPid.has(r.ppid));
-    if (orphans.length === 0) return rows;
-    const parents = parseMsysParents(await this.ps().catch(() => ""));
+    const orphans = rows.filter((r) => !byPid.has(r.ppid) && isMsys(r));
+
+    const parents = new Map<number, number>();
+    const unmet: ProcRow[] = [];
     for (const row of orphans) {
       const known = this.links.get(identity(row));
-      if (known === undefined || parents.has(row.pid)) continue;
-      const pid = Number(known.split(":")[0]);
-      const parent = byPid.get(pid);
-      if (parent && identity(parent) === known) parents.set(row.pid, pid);
+      const parent = known === undefined ? undefined : byPid.get(Number(known.split(":")[0]));
+      if (parent && identity(parent) === known) parents.set(row.pid, parent.pid);
+      else if (!this.unlinked.has(identity(row))) unmet.push(row);
     }
+
+    let answered = false;
+    if (unmet.length > 0) {
+      const output = await this.ps().catch(() => "");
+      // Empty is a failure, not an answer: ask again next time.
+      answered = output.trim() !== "";
+      const found = parseMsysParents(output);
+      for (const row of unmet) {
+        const parent = found.get(row.pid);
+        if (parent !== undefined) parents.set(row.pid, parent);
+      }
+    }
+
     const out = adoptOrphans(rows, parents);
-    this.links = new Map();
-    out.forEach((row, i) => {
-      if (row === rows[i]) return;
-      this.links.set(identity(row), identity(byPid.get(row.ppid)!));
+    const asked = new Set(unmet);
+    const links = new Map<string, string>();
+    const unlinked = new Set<string>();
+    // Rebuilt from this table, so both forget processes that have exited.
+    rows.forEach((row, i) => {
+      const id = identity(row);
+      if (out[i] !== row) links.set(id, identity(byPid.get(out[i]!.ppid)!));
+      else if (this.unlinked.has(id) || (answered && asked.has(row))) unlinked.add(id);
     });
+    this.links = links;
+    this.unlinked = unlinked;
     return out;
   }
 }
