@@ -79,6 +79,7 @@ export function registerTodos(host: ClientHost): void {
 function TodoPage({ host, project, items }: { host: ClientHost; project: PluginProjectRef; items: Todo[] | undefined }) {
   const { Button, IconButton } = host.ui;
   const [text, setText] = useState("");
+  const [adding, setAdding] = useState(false);
 
   const change = async (op: { add: string } | { toggle: string } | { remove: string }) => {
     const res = await host.api
@@ -103,8 +104,14 @@ function TodoPage({ host, project, items }: { host: ClientHost; project: PluginP
         onSubmit={(e) => {
           e.preventDefault();
           const add = text.trim();
-          // Cleared once it is saved, so a failure loses nothing.
-          if (add) void change({ add }).then((ok) => ok && setText(""));
+          if (!add || adding) return; // Enter twice is one to-do.
+          setAdding(true);
+          void change({ add }).then((ok) => {
+            setAdding(false);
+            // Cleared once it is saved, so a failure loses nothing, and only if nothing
+            // else has been typed since.
+            if (ok) setText((now) => (now.trim() === add ? "" : now));
+          });
         }}
       >
         <input
@@ -114,7 +121,7 @@ function TodoPage({ host, project, items }: { host: ClientHost; project: PluginP
           onChange={(e) => setText(e.target.value)}
           className="w-full rounded-md border border-line bg-inset px-2.5 py-[7px] text-base text-primary outline-none placeholder:text-faint focus:border-accent-line"
         />
-        <Button type="submit" variant="primary" disabled={!text.trim()}>
+        <Button type="submit" variant="primary" disabled={adding || !text.trim()}>
           Add
         </Button>
       </form>
