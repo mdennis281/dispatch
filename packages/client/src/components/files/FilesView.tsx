@@ -94,9 +94,14 @@ export function FilesView() {
       // The viewer reads relative to a root, so hand it the containing folder.
       // Outside a checkout there's no diff to show, which the viewer handles by
       // falling back to plain file mode.
+      const root = browser.listing?.repoRoot ?? browser.cwd;
+      const rel = relativeTo(root, entry.path);
+      // A path typed into the search box can be anywhere on disk. Outside this
+      // root the viewer refuses it, so there its own folder is the root.
+      const outside = rel === entry.path;
       openCodeViewer({
-        worktreePath: browser.listing?.repoRoot ?? browser.cwd,
-        relPath: relativeTo(browser.listing?.repoRoot ?? browser.cwd, entry.path),
+        worktreePath: outside ? entry.path.slice(0, -entry.name.length) : root,
+        relPath: outside ? entry.name : rel,
         mode: "file",
         base: "main",
       });
@@ -517,7 +522,11 @@ function FileTable({
   if (!browser.entries.length) {
     return (
       <p className="py-16 text-center text-sm text-muted">
-        {browser.query ? `Nothing matches “${browser.query}”.` : "This folder is empty."}
+        {browser.searching
+          ? "Searching…"
+          : browser.query
+            ? `Nothing matches “${browser.query}”.`
+            : "This folder is empty."}
       </p>
     );
   }

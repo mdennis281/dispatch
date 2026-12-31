@@ -40,9 +40,9 @@ import {
   resolvePosixOwner,
   quotePs,
   MAX_ENTRIES,
-  SEARCH_SKIP_DIRS,
   type TrashFn,
 } from "./fs-explorer.js";
+import { SEARCH_SKIP_DIRS } from "./fs-search.js";
 import { FsPathError } from "./fs-errors.js";
 import type { ExecFn } from "./worktree.js";
 import { removeTemp } from "../temp.testkit.js";
@@ -928,6 +928,36 @@ describe("search", () => {
     expect(dirs.map((d) => d.name)).toEqual(["components"]);
     const files = await svc().search(wire, "components", { filter: { select: "file" } });
     expect(files.every((f) => f.kind === "file")).toBe(true);
+  });
+
+  it("ranks an exact name first and leaves out what is merely inside a match", async () => {
+    await mkdir(join(dir, "acme-old"), { recursive: true });
+    await mkdir(join(dir, "code", "acme", "docs"), { recursive: true });
+    const hits = await svc().search(wire, "acme", { filter: { select: "directory" } });
+    expect(hits.map((h) => h.name)).toEqual(["acme", "acme-old"]);
+  });
+
+  it("matches a query with a slash against the path", async () => {
+    const hits = await svc().search(wire, "src/comp", { filter: { select: "directory" } });
+    expect(hits.map((h) => h.name)).toEqual(["components"]);
+  });
+
+  it("finds a deeply buried folder when nothing nearer matches", async () => {
+    await mkdir(join(dir, ..."abcdefgh", "buried"), { recursive: true });
+    const only = { filter: { select: "directory" as const } };
+    expect((await svc().search(wire, "buried", only)).map((h) => h.name)).toEqual(["buried"]);
+    // Its letters in order, which is not a reason to stop looking.
+    await mkdir(join(dir, "b-u-r-i-e-d"));
+    expect((await svc().search(wire, "buried", only))[0]?.name).toBe("buried");
+    await mkdir(join(dir, "buried-near"));
+    expect((await svc().search(wire, "buried", only)).map((h) => h.name)).toEqual([
+      "buried-near",
+      "b-u-r-i-e-d",
+    ]);
+  });
+
+  it("stops when nobody is waiting for the answer", async () => {
+    expect(await svc().search(wire, "Button", { signal: AbortSignal.abort() })).toEqual([]);
   });
 
   it("filters by extension", async () => {

@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fsCrumbs,
+  fsIsAbsolute,
   fsIsSelectable,
   fsIsVisible,
   fsJoin,
@@ -29,7 +30,8 @@ import {
 } from "@dispatch/shared";
 import { api } from "../../lib/api.js";
 import { useFsRoots, usePathPlatform } from "../../stores/fsRoots.js";
-import { nextCursor, pruneSelection, rangeSelection } from "./fsSelection.js";
+import { cleanTypedPath } from "../../lib/typedPath.js";
+import { entryAt, matchByName, nextCursor, pruneSelection, rangeSelection } from "./fsSelection.js";
 
 export interface UseFsBrowserOptions {
   /** Where to start. Falls back to the server's home directory once known. */
@@ -75,6 +77,8 @@ export interface FsBrowser {
   activate: (entry: FsEntry) => void;
   /** Click a row. `mode` mirrors the modifier keys. */
   select: (entry: FsEntry, mode?: "replace" | "toggle" | "range") => void;
+  /** Enter in the search box: open the best match, or the path typed there. */
+  submitQuery: () => void;
   /** Move the cursor by `delta` rows, wrapping at both ends. */
   moveCursor: (delta: number) => void;
   setSort: (key: FsSort["key"]) => void;
@@ -97,6 +101,7 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
   // "the server is POSIX" from "we haven't asked yet". This can.
   const platformKnown = useFsRoots((s) => s.platform) !== null;
   const home = useFsRoots((s) => s.home);
+  const rootsError = useFsRoots((s) => s.error);
   const loadRoots = useFsRoots((s) => s.load);
 
   /**
@@ -119,7 +124,8 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
   const [sort, setSortState] = useState<FsSort>({ key: "name", desc: false });
   const [showHidden, setShowHidden] = useState(opts.filter.showHidden);
   const [query, setQueryState] = useState(opts.initialQuery ?? "");
-  const [results, setResults] = useState<FsEntry[] | null>(null);
+  /** The last search answer, with the query it answers. */
+  const [found, setFound] = useState<{ q: string; entries: FsEntry[] } | null>(null);
   const [searching, setSearching] = useState(false);
   /** Visited directories and where we are in them — the back/forward stack. */
   const [history, setHistory] = useState<string[]>([]);
@@ -143,6 +149,7 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
    * opened at a given directory started with an empty history, and Back could
    * never return to where it opened.
    */
+  const landing = useRef(true);
   useEffect(() => {
     if (cwd || !platformKnown) return;
     const start = fsNormalize(opts.initialPath || home || "", platform);
@@ -174,6 +181,7 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
       .list(cwd)
       .then((res) => {
         if (gen.current !== mine) return;
+        landing.current = false;
         setListing(res);
         setLoading(false);
         // A refresh after a delete (or an external change) can drop rows that
@@ -183,50 +191,93 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
       })
       .catch((err: unknown) => {
         if (gen.current !== mine) return;
+        // Opened at a folder that isn't there: start at the nearest one that is.
+        // The new-project form suggests a path that doesn't exist YET, so Browse
+        // used to open on an error for the most ordinary case it has. Only for
+        // the starting point; a folder you navigate to still reports its error.
+        if (landing.current) {
+          const up = fsParent(cwd, platform);
+          const nearest = up ?? home;
+          // Home is the last resort. Still landing after it, a server that
+          // fails every listing would be asked for root and home forever.
+          if (!up) landing.current = false;
+          if (nearest && nearest !== cwd) {
+            setCwd(nearest);
+            setHistory([nearest]);
+            return;
+          }
+        }
         setListing(null);
         setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cwd, nonce]);
+
+  const typed = cleanTypedPath(query, home).trim();
+  /** The search box holds a path, so it names a place instead of a search. */
+  const typedPath =
+    platformKnown && fsIsAbsolute(typed, platform)
+      ? platform === "win32"
+        ? typed.replace(/\\/g, "/")
+        : typed
+      : null;
 
   /* Search: debounced, and cancelled by the same generation trick. */
   const searchGen = useRef(0);
   useEffect(() => {
     const q = query.trim();
     if (!q || !cwd) {
-      setResults(null);
+      // Bumped here too, or an answer still in flight lands on a cleared box.
+      searchGen.current++;
+      setFound(null);
       setSearching(false);
       return;
     }
     const mine = ++searchGen.current;
+    const abort = new AbortController();
     setSearching(true);
     const timer = setTimeout(() => {
-      api.fs
-        .search(cwd, q, {
-          select: opts.filter.select,
-          ext: opts.filter.extensions,
-          showHidden,
-          limit: 200,
-        })
-        .then((res) => {
+      const answer = typedPath
+        ? // A path completes like a shell does: list its folder, keep what
+          // starts with the part after the last slash.
+          api.fs.list(typedPath.slice(0, typedPath.lastIndexOf("/") + 1) || typedPath).then((res) => {
+            const leaf = typedPath.slice(typedPath.lastIndexOf("/") + 1).toLowerCase();
+            return res.entries.filter(
+              (e) =>
+                e.name.toLowerCase().startsWith(leaf) &&
+                (e.kind === "directory" || fsIsSelectable(e, opts.filter)),
+            );
+          })
+        : api.fs
+            .search(cwd, q, {
+              select: opts.filter.select,
+              ext: opts.filter.extensions,
+              showHidden,
+              limit: 200,
+              signal: abort.signal,
+            })
+            .then((res) => res.results);
+      answer
+        .catch(() => [])
+        .then((entries) => {
           if (searchGen.current !== mine) return;
-          setResults(res.results);
-          setSearching(false);
-        })
-        .catch(() => {
-          if (searchGen.current !== mine) return;
-          setResults([]);
+          setFound({ q, entries });
           setSearching(false);
         });
     }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, cwd, showHidden, opts.filter.select, opts.filter.extensions?.join(",")]);
+  }, [query, typedPath, cwd, showHidden, opts.filter.select, opts.filter.extensions?.join(",")]);
 
   const navigate = useCallback(
     (path: string) => {
-      const next = fsNormalize(path, platform);
+      const next = fsNormalize(cleanTypedPath(path, home), platform);
       if (!next) return;
+      landing.current = false;
       setCwd((prev) => {
         if (prev === next) return prev;
         // Truncate the forward stack: navigating somewhere new from the middle
@@ -242,7 +293,7 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
       setCursor(null);
       setQueryState("");
     },
-    [platform, historyAt],
+    [platform, home, historyAt],
   );
 
   const goTo = useCallback(
@@ -258,17 +309,27 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     [history],
   );
 
+  const results = found && found.q === query.trim() ? found.entries : null;
   const entries = useMemo(() => {
     const source = results ?? listing?.entries ?? [];
     // Search results are already ranked by the server, and re-sorting them
     // alphabetically would throw that ranking away — the whole point of a
     // search is that the best match is first.
-    if (results) return source.filter((e) => fsIsVisible(e, { showHidden }));
-    return fsSortEntries(
+    // Typing the dot of `.env` asks for hidden names, as it does in a shell.
+    const dotted = !!typedPath && /\/\.[^/]*$/.test(typedPath);
+    if (results) return source.filter((e) => fsIsVisible(e, { showHidden: showHidden || dotted }));
+    const sorted = fsSortEntries(
       source.filter((e) => fsIsVisible(e, { showHidden })),
       sort,
     );
-  }, [results, listing, showHidden, sort]);
+    const q = query.trim();
+    if (!q) return sorted;
+    if (typedPath) return [];
+    // Narrowed as the server's answer will be. A greyed file here became the
+    // row Enter opens, and opening it in a folder picker does nothing.
+    const usable = sorted.filter((e) => e.kind === "directory" || fsIsSelectable(e, opts.filter));
+    return matchByName(usable, q);
+  }, [results, listing, showHidden, sort, query, typedPath, opts.filter]);
 
   const isSelectable = useCallback(
     (entry: FsEntry) => fsIsSelectable(entry, opts.filter),
@@ -324,6 +385,35 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     [navigate, isSelectable, opts],
   );
 
+  /** Enter was pressed before there was anything to open. */
+  const submitWaiting = useRef(false);
+  const submitQuery = () => {
+    const first = entries[0];
+    // A path may be a file or a folder, and only the answer says which. Guessing
+    // folder opened a pasted file as one and showed an error.
+    if (!results && (typedPath || !first)) {
+      submitWaiting.current = true;
+      return;
+    }
+    if (!typedPath) {
+      if (first) activate(first);
+      return;
+    }
+    // A finished path goes exactly there; a partial one goes to its completion.
+    const exact = entryAt(entries, fsNormalize(typedPath, platform));
+    if (exact) activate(exact);
+    else if (first && !typedPath.endsWith("/")) activate(first);
+    else navigate(typedPath);
+  };
+
+  useEffect(() => {
+    if (!results || !submitWaiting.current) return;
+    submitWaiting.current = false;
+    submitQuery();
+    // Only an answer arriving can release a waiting Enter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results]);
+
   const mutate = useCallback(async (m: FsMutation): Promise<string | null> => {
     try {
       const res = await api.fs.mutate(m);
@@ -348,8 +438,9 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     listing,
     entries,
     crumbs: useMemo(() => (cwd ? fsCrumbs(cwd, platform) : []), [cwd, platform]),
-    loading,
-    error,
+    // Before the first folder is known this is still loading, not empty.
+    loading: loading || (!cwd && !rootsError),
+    error: error ?? (cwd ? null : rootsError),
     selected,
     cursor,
     sort,
@@ -375,7 +466,14 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     setSort: (key) =>
       setSortState((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: false })),
     setShowHidden,
-    setQuery: setQueryState,
+    setQuery: (q) => {
+      submitWaiting.current = false;
+      setQueryState(q);
+      // The rows change under it, so a highlighted row may no longer be there.
+      setCursor(null);
+      setSelected([]);
+    },
+    submitQuery,
     isSelectable,
     commit,
     mutate,

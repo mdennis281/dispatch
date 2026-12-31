@@ -10,7 +10,7 @@ import type {
   FsMutationResult,
 } from "@dispatch/shared";
 import { FsDetailsSchema, FsListingSchema, FsMutationResultSchema } from "@dispatch/shared";
-import { get, post, qs } from "./http.js";
+import { get, post, qs, request } from "./http.js";
 
 /** One candidate from the file-path picker (mirrors the server IndexedFile). */
 export interface IndexedFile {
@@ -84,15 +84,17 @@ export const fs = {
    * computation — the browser's own platform is irrelevant to a disk it
    * cannot see, and a Windows browser pointed at a Linux Dispatch would
    * otherwise compute `C:`-shaped breadcrumbs for `/home/me`.
+   *
+   * `quick` leaves out the worktrees, which take seconds to list.
    */
-  roots: () =>
+  roots: (opts: { quick?: boolean } = {}) =>
     get<{
       home: string;
       projectsRoot: string;
       sep: string;
       platform: FsPlatform;
       roots: FsRoot[];
-    }>("/api/fs/roots"),
+    }>(`/api/fs/roots${qs({ quick: opts.quick ? "true" : undefined })}`),
   /** What's at a path right now: exists / directory / git repo / has code. */
   probe: (path: string) => get<PathProbe>(`/api/fs/probe${qs({ path })}`),
   /** One directory's contents, with the stats every row shows. */
@@ -115,9 +117,12 @@ export const fs = {
       ext?: string[];
       showHidden?: boolean;
       includeIgnored?: boolean;
+      /** Aborting also stops the walk on the server. */
+      signal?: AbortSignal;
     } = {},
   ) =>
-    get<{ root: string; results: FsEntry[] }>(
+    request<{ root: string; results: FsEntry[] }>(
+      "GET",
       `/api/fs/search${qs({
         root,
         q,
@@ -127,6 +132,8 @@ export const fs = {
         showHidden: opts.showHidden ? "true" : undefined,
         includeIgnored: opts.includeIgnored ? "true" : undefined,
       })}`,
+      undefined,
+      { signal: opts.signal },
     ),
   /**
    * Every write, behind one call. Resolves even when the mutation failed —

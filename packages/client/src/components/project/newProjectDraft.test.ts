@@ -11,6 +11,7 @@ import {
   emptySubApp,
   resolvedWorktreeRoot,
   withName,
+  withPath,
 } from "./newProjectDraft.js";
 
 describe("dirNameFromProjectName", () => {
@@ -46,6 +47,10 @@ describe("derivedRepoPath", () => {
     expect(derivedRepoPath("C:\\Users\\me\\projects\\", "Acme")).toBe("C:/Users/me/projects/acme");
   });
 
+  it("suggests nothing until the projects root is known", () => {
+    expect(derivedRepoPath("", "Acme")).toBe("");
+  });
+
   it("suggests nothing when the name yields no directory", () => {
     expect(derivedRepoPath("C:/p", "  ")).toBe("");
   });
@@ -62,6 +67,29 @@ describe("withName", () => {
     const edited = { ...withName(emptyDraft(), "Acme", "C:/p"), repoPath: "D:/elsewhere/thing" };
     edited.touched = { repoPath: true };
     expect(withName(edited, "Renamed", "C:/p").repoPath).toBe("D:/elsewhere/thing");
+  });
+});
+
+describe("withPath", () => {
+  it("names the project after a folder picked before a name was typed", () => {
+    const d = withPath(emptyDraft(), "C:/code/acme", null);
+    expect(d.name).toBe("acme");
+    expect(draftReady(d)).toBe(true);
+    expect(withPath(d, "C:\\code\\other\\", null).name).toBe("other");
+  });
+
+  it("leaves a typed name alone", () => {
+    const d = withName(emptyDraft(), "My Thing", "C:/p");
+    expect(withPath(d, "D:/x", null)).toMatchObject({ name: "My Thing", repoPath: "D:/x" });
+  });
+
+  it("lets the path follow the name again once it is cleared", () => {
+    const cleared = withPath(withPath(emptyDraft(), "D:/x", null), "", null);
+    expect(withName(cleared, "Acme", "C:/p").repoPath).toBe("C:/p/acme");
+  });
+
+  it("does not name a project after a drive", () => {
+    expect(withPath(emptyDraft(), "C:/", null).name).toBe("");
   });
 });
 
