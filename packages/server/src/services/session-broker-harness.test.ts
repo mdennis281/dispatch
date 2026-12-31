@@ -28,6 +28,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GLOBAL_MODE_ID, GLOBAL_PROJECT_ID, resolveWorkflow } from "@dispatch/shared";
 import type { ContextUsage, WsServerEvent } from "@dispatch/shared";
 import { EXEMPTION_ANSWERS } from "./mcp/manager-mcp.js";
+import { backgroundShellRefusal } from "./shell-guard.js";
 import { removeTemp } from "../temp.testkit.js";
 
 let transfers: unknown[][] = [];
@@ -1181,6 +1182,37 @@ describe("SessionBroker neutral harness path", () => {
     await broker.waitFor(chat.id, "idle");
     expect(session.sent).toHaveLength(1);
     expect((await store.readMessages(chat.id)).map((row) => row.kind)).toContain("notice");
+  });
+
+  it("records a background-shell refusal in the transcript without toasting it", async () => {
+    session = new FakeHarnessSession(true);
+    const chat = await store.saveChat({
+      id: "chat-guard-quiet",
+      projectId: "project-1",
+      title: "Guard quiet",
+      modeId: "auto",
+      effort: "low",
+      harness: "codex",
+      worktrees: [],
+      prs: [],
+      createdAt: 1,
+    });
+    const toasts: string[] = [];
+    bus.on("notice", (e) => void toasts.push(e.text));
+    broker.create(chat);
+    await broker.sendMessage(chat.id, "start the server");
+    const blocked = { type: "guard-blocked", toolName: "Bash", input: {}, continuation: "in-place" } as const;
+    session.emit(
+      { type: "init", sessionId: "thread-quiet-guard", model: "gpt-test" },
+      { ...blocked, reason: backgroundShellRefusal() },
+      { ...blocked, reason: "use create_pr" },
+      { type: "turn-end", ok: true, subtype: "success", result: "continued" },
+    );
+
+    await broker.waitFor(chat.id, "idle");
+    const rows = (await store.readMessages(chat.id)).flatMap((r) => (r.kind === "notice" ? [r.text] : []));
+    expect(rows).toEqual([`Blocked: ${backgroundShellRefusal()}`, "Blocked: use create_pr"]);
+    expect(toasts).toEqual(["Blocked: use create_pr"]);
   });
 
   it("forces a disposed provider out when its event iterator never closes", async () => {

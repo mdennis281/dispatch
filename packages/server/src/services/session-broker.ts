@@ -163,6 +163,7 @@ import { SentContexts } from "./broker/sent-context.js";
 import { cleanupSkills, exposeSkills } from "./broker/session-skills.js";
 import { SlotRules } from "./broker/slot-rules.js";
 import { ToolGuards } from "./broker/tool-guards.js";
+import { announceGuardBlock } from "./broker/guard-notice.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
@@ -2361,8 +2362,7 @@ export class SessionBroker {
         return;
       case "guard-blocked": {
         if (event.continuation === "restart-turn") session.guardRecoveries.push(event);
-        const text = `Blocked: ${event.reason}`;
-        this.bus.publish({ type: "notice", chatId: session.chatId, level: "warn", text });
+        const text = announceGuardBlock(this.bus, session.chatId, event);
         await this.emit(session, { ...base, kind: "notice", level: "warn", text });
         return;
       }
