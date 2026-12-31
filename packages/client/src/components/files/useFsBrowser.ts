@@ -315,7 +315,9 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     // Search results are already ranked by the server, and re-sorting them
     // alphabetically would throw that ranking away — the whole point of a
     // search is that the best match is first.
-    if (results) return source.filter((e) => fsIsVisible(e, { showHidden }));
+    // Typing the dot of `.env` asks for hidden names, as it does in a shell.
+    const dotted = !!typedPath && /\/\.[^/]*$/.test(typedPath);
+    if (results) return source.filter((e) => fsIsVisible(e, { showHidden: showHidden || dotted }));
     const sorted = fsSortEntries(
       source.filter((e) => fsIsVisible(e, { showHidden })),
       sort,
@@ -379,8 +381,16 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     [navigate, isSelectable, opts],
   );
 
+  /** Enter was pressed before there was anything to open. */
+  const submitWaiting = useRef(false);
   const submitQuery = () => {
     const first = entries[0];
+    // A path may be a file or a folder, and only the answer says which. Guessing
+    // folder opened a pasted file as one and showed an error.
+    if (!results && (typedPath || !first)) {
+      submitWaiting.current = true;
+      return;
+    }
     if (!typedPath) {
       if (first) activate(first);
       return;
@@ -392,6 +402,14 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     else if (first && !typedPath.endsWith("/")) activate(first);
     else navigate(typedPath);
   };
+
+  useEffect(() => {
+    if (!results || !submitWaiting.current) return;
+    submitWaiting.current = false;
+    submitQuery();
+    // Only an answer arriving can release a waiting Enter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results]);
 
   const mutate = useCallback(async (m: FsMutation): Promise<string | null> => {
     try {
@@ -446,6 +464,7 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
       setSortState((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: false })),
     setShowHidden,
     setQuery: (q) => {
+      submitWaiting.current = false;
       setQueryState(q);
       // The rows change under it, so a highlighted row may no longer be there.
       setCursor(null);

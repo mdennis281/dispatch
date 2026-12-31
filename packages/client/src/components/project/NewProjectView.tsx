@@ -297,7 +297,9 @@ export function NewProjectView({ setup = false, onBack, onDone }: NewProjectView
       };
       return next.name === d.name && next.worktreeRoot === d.worktreeRoot ? d : next;
     });
-  }, [adoptedName, adoptedWorktreeRoot]);
+    // `probe` too: a path edit renames the draft, and probing the same repo again
+    // finds the same manifest, so the two values alone would never re-apply it.
+  }, [probe, adoptedName, adoptedWorktreeRoot]);
 
   const patch = (p: Partial<NewProjectDraft>) => setDraft((d) => ({ ...d, ...p }));
   const patchRow = (key: string, p: Partial<SubAppDraft>) =>

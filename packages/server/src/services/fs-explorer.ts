@@ -936,6 +936,8 @@ export class FsExplorerService {
     // worth reclaiming.
     let head = 0;
     let visits = 0;
+    /** The query is in some hit's name whole, not just its letters in order. */
+    let named = false;
 
     // Reads run ahead of the walk, a batch at a time, but are CONSUMED in queue
     // order: the walk stays breadth-first, which the early stop above relies on.
@@ -958,7 +960,7 @@ export class FsExplorerService {
       const dir = queue[head++];
       const reading = batch.shift();
       if (!dir || !reading) break;
-      if (filter.select === "directory" && hits.length && dir.depth > FOLDER_SEARCH_DEPTH) break;
+      if (filter.select === "directory" && named && dir.depth > FOLDER_SEARCH_DEPTH) break;
       const dirents = await within(deadline - Date.now(), reading, []);
 
       for (const dirent of dirents) {
@@ -1003,6 +1005,9 @@ export class FsExplorerService {
         const rel = wire.startsWith(root) ? wire.slice(root.length).replace(/^\//, "") : wire;
         const score = scoreEntry(rel, name, q);
         if (score === null) continue;
+        // 800 is `scorePath`'s floor for that. A fuzzy hit must not end the walk:
+        // `archive-me` answers "acme" and would hide a real `acme` further down.
+        if (score >= 800) named = true;
 
         // Only a HIT is worth a stat. This is the other half of the win above:
         // the numbers are needed for the handful of rows that come back, not

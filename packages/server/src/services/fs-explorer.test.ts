@@ -946,8 +946,14 @@ describe("search", () => {
     await mkdir(join(dir, ..."abcdefgh", "buried"), { recursive: true });
     const only = { filter: { select: "directory" as const } };
     expect((await svc().search(wire, "buried", only)).map((h) => h.name)).toEqual(["buried"]);
+    // Its letters in order, which is not a reason to stop looking.
+    await mkdir(join(dir, "b-u-r-i-e-d"));
+    expect((await svc().search(wire, "buried", only))[0]?.name).toBe("buried");
     await mkdir(join(dir, "buried-near"));
-    expect((await svc().search(wire, "buried", only)).map((h) => h.name)).toEqual(["buried-near"]);
+    expect((await svc().search(wire, "buried", only)).map((h) => h.name)).toEqual([
+      "buried-near",
+      "b-u-r-i-e-d",
+    ]);
   });
 
   it("stops when nobody is waiting for the answer", async () => {

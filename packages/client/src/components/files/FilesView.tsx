@@ -517,7 +517,11 @@ function FileTable({
   if (!browser.entries.length) {
     return (
       <p className="py-16 text-center text-sm text-muted">
-        {browser.query ? `Nothing matches “${browser.query}”.` : "This folder is empty."}
+        {browser.searching
+          ? "Searching…"
+          : browser.query
+            ? `Nothing matches “${browser.query}”.`
+            : "This folder is empty."}
       </p>
     );
   }
