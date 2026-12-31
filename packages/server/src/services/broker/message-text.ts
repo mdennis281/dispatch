@@ -48,7 +48,7 @@ export function buildManagerToolsDirective(caps: {
       "schemas, and current availability before calling one.",
     "",
     "- `dispatch-session` — wait and manage this chat's context window.",
-    "- `dispatch-chat` — spawn, find, inspect, message, and wait on real Dispatch chats. " +
+    "- `dispatch-chat` — spawn, find, inspect, message, and wait on real Dispatch chats; wake this chat or another at a set time. " +
       "A Dispatch child chat means this server, not a native in-process subagent.",
     "- `dispatch-confirm` — structured user questions and explicit approval/exemption cards.",
   ];

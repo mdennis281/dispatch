@@ -65,6 +65,7 @@ import type { IssueService } from "./issues/service.js";
 import type { ArtifactService } from "./artifacts.js";
 import type { IssueWatcher } from "./issue-watcher.js";
 import type { ScheduleRunner } from "./schedule-runner.js";
+import type { ChatWakes } from "./chat-wakes.js";
 import type { Notifier } from "./notifier.js";
 import type { WebhookService } from "./webhooks.js";
 import type { EventFeedService } from "./event-feed.js";
@@ -339,8 +340,10 @@ export interface Services extends ServiceBase {
   workflowRunWatcher: WorkflowRunWatcher;
   /** Polls enrolled projects' trackers and starts a chat per batch of new issues. */
   issueWatcher: IssueWatcher;
-  /** Fires each project's `.dispatch/schedules/` as a fresh chat on its cron. */
+  /** Fires each project's `.dispatch/schedules/` on its cron. */
   scheduleRunner: ScheduleRunner;
+  /** Messages queued to wake a chat at a set time. */
+  chatWakes: ChatWakes;
   /** The tracked-PR catalog — the Workspace view's third registry. */
   prRegistry: PrRegistry;
   /** Times merged PRs for Metrics; the route asks it what GitHub would not answer. */
@@ -511,7 +514,7 @@ export function createServices(
     store, bus, github, prRegistry, broker, overrides, launchTask, prFlow,
     ensureSession: openSession,
   });
-  const { issueWatcher, scheduleRunner } = wireUnattended({
+  const { issueWatcher, scheduleRunner, chatWakes } = wireUnattended({
     store, bus, projectConfig, issues, release, broker, overrides, launchTask,
     createChat: startChat,
     ensureSession: openSession,
@@ -540,7 +543,7 @@ export function createServices(
   });
   attachToBroker({
     store, broker, resume, prRegistry, prReviewWatcher, chatMessenger, plugins, browserPreview,
-    chatCompletionNotices,
+    projectConfig, scheduleRunner, chatCompletionNotices, chatWakes,
     createChat: startChat,
     ensureSession: openSession,
   });
@@ -562,7 +565,7 @@ export function createServices(
     retention, runner, processTracker, notifier, webhooks, eventFeed, chatStream, push, attention,
     home, release, resume, restartResume, pause, chatMessenger, chatCompletionNotices,
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
-    limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, prRegistry, mcpPlacement,
+    limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, chatWakes, prRegistry, mcpPlacement,
     refreshKnownChats, procTableReader, tokenBackfill, pluginCleanups, pluginShared,
     terminalExitNotices, prFlowCollector, workflowRunWatcher,
   });
@@ -642,6 +645,7 @@ export function createServices(
     workflowRunWatcher,
     issueWatcher,
     scheduleRunner,
+    chatWakes,
     prRegistry,
     prFlowCollector,
     restartResume,

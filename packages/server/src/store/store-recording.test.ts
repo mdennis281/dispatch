@@ -33,7 +33,7 @@ import { Store, type AppSettings } from "./index.js";
 import { filesIdle, note, recordLocksAndSql, resetTape, rowsChanged, startTogether, tape, type Fault } from "./store-recording.testkit.js";
 import {
   agent, audit, chat, checkpoint, claim, delivery, lease, mode, pr, project, row, runner, schedule, subscription, T0,
-  terminal, watch, World, WORLDS, worktree, type WorldName,
+  terminal, wake, watch, World, WORLDS, worktree, type WorldName,
 } from "./store-recording.world.testkit.js";
 
 vi.mock("node:fs/promises", async (original) => {
@@ -224,6 +224,10 @@ const CALLS: Call[] = [
   call("getScheduleState", "p1", "nightly"), call("getScheduleState", "p1", "nope"), call("getScheduleState", "p1", "bad"),
   call("saveScheduleState", schedule("p1", "new")), call("saveScheduleState", schedule("p1", "nightly", { lastError: "x" })), wrong("saveScheduleState", { projectId: "p1" }),
   call("deleteScheduleState", "p1", "nightly"), call("deleteScheduleState", "p1", "nope"),
+  // Chat wakes.
+  call("listChatWakes"), call("listChatWakes", "c1"), call("listChatWakes", "nope"),
+  call("saveChatWake", wake("k9", "c1")), call("saveChatWake", wake("k1", "c1", { attempts: 1 })), wrong("saveChatWake", { id: "k1" }),
+  call("deleteChatWake", "k1"), call("deleteChatWake", "nope"), call("deleteChatWakes", "c1"), call("deleteChatWakes", "nope"),
   // Approval audit.
   call("appendApprovalAudit", audit("q9", { projectId: "p1", command: "ls", cwd: "/", machine: "m", by: "x" })),
   call("appendApprovalAudit", audit("q8")), call("appendApprovalAudit", audit("q1", { title: "Second write" })),
@@ -543,7 +547,7 @@ const READ_ONLY = [
   "listWebhookSubscriptions", "getWebhookSubscription", "getWebhookDelivery", "listWebhookDeliveries",
   "listPendingWebhookDeliveries", "listMcpPortLeases", "listWorktreeRecords", "getWorktreeRecord",
   "listTerminalRecords", "readTerminalLines", "listPrRecords", "getPrRecord", "listIssueClaims",
-  "getIssueClaim", "getIssueWatch", "listScheduleStates", "getScheduleState", "listApprovalAudit",
+  "getIssueClaim", "getIssueWatch", "listScheduleStates", "getScheduleState", "listChatWakes", "listApprovalAudit",
   "getCheckpoints", "getCheckpoint", "listCheckpointWorktrees", "getCheckpointsIn", "getSettings",
   "getReviewer",
 ] as const satisfies readonly Method[];
@@ -611,6 +615,9 @@ const OUTLINE: Record<Exclude<Method, (typeof READ_ONLY)[number]>, string> = {
   deleteIssueWatch: "DELETE issue_watch",
   saveScheduleState: "INSERT schedule_state",
   deleteScheduleState: "DELETE schedule_state",
+  saveChatWake: "INSERT chat_wake",
+  deleteChatWake: "DELETE chat_wake",
+  deleteChatWakes: "DELETE chat_wake",
   appendApprovalAudit: "INSERT approval_audit",
   saveCheckpoint: "INSERT checkpoint",
   deleteCheckpoint: "DELETE checkpoint",

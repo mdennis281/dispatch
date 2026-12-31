@@ -16,6 +16,8 @@
  *   GET    /api/chats/:id/checkpoints → Checkpoint[] (rollback anchors)
  *   GET    /api/chats/:id/exemptions → WorkflowExemption[] (live guard lifts)
  *   DELETE /api/chats/:id/exemptions/:exemptionId → revoke one
+ *   GET    /api/chats/:id/wakes     → ChatWake[] (messages queued to wake it)
+ *   DELETE /api/chats/:id/wakes/:wakeId → cancel one
  *   GET    /api/chats/processes     → { byChat, at } — OS processes per chat
  *   POST   /api/chats/processes/kill → reap a branch's processes
  */
@@ -273,6 +275,15 @@ export function registerChatRoutes(app: FastifyInstance): void {
       return reply.code(204).send();
     },
   );
+
+  /** Messages queued to wake this chat at a set time, and taking one back. */
+  app.get<OneChat>("/api/chats/:id/wakes", async (req) => app.services.chatWakes.list(req.params.id));
+
+  app.delete<{ Params: { id: string; wakeId: string } }>("/api/chats/:id/wakes/:wakeId", async (req, reply) => {
+    // Not a no-op when it has gone: it may be the turn that just started.
+    if (!(await app.services.chatWakes.cancel(req.params.wakeId, req.params.id))) throw new HttpError(404, "that wake is no longer queued");
+    return reply.code(204).send();
+  });
 
   // Live context-window breakdown (tokens by category + authoritative window),
   // for the composer meter's dropup. `usage` is null when the chat's subprocess

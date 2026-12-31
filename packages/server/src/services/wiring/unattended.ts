@@ -1,9 +1,11 @@
 /**
- * The two services that start chats on their own: new issues, and schedules.
- * What they start is in unattended-chats.ts. Both run only in the installed app.
+ * What starts turns with nobody at the keyboard: new issues, schedules, and
+ * messages queued for later. What the first two start is in unattended-chats.ts,
+ * and they run only in the installed app.
  */
 import type { Chat } from "@dispatch/shared";
 import type { CreateChatInput } from "../chat-creation.js";
+import { ChatWakes } from "../chat-wakes.js";
 import type { ServiceOverrides, Services } from "../container.js";
 import { IssueWatcher } from "../issue-watcher.js";
 import { ScheduleRunner } from "../schedule-runner.js";
@@ -18,7 +20,7 @@ export type UnattendedWiringDeps = Pick<Services, "store" | "bus" | "projectConf
 
 export function wireUnattended(
   { store, bus, projectConfig, issues, release, broker, overrides, createChat, ensureSession, launchTask }: UnattendedWiringDeps,
-): Pick<Services, "issueWatcher" | "scheduleRunner"> {
+): Pick<Services, "issueWatcher" | "scheduleRunner" | "chatWakes"> {
   const issueWatcher =
     overrides.issueWatcher ??
     new IssueWatcher({
@@ -58,5 +60,15 @@ export function wireUnattended(
       },
       spawn: (input) => spawnScheduledRun({ broker, createChat, ensureSession }, input),
     });
-  return { issueWatcher, scheduleRunner };
+  const chatWakes = new ChatWakes({
+    store,
+    bus,
+    getStatus: (chatId) => broker.getStatus(chatId),
+    send: async (chatId, text, opts) => {
+      await ensureSession(chatId);
+      // `queue` for a turn that opened since the status was read.
+      await broker.sendMessage(chatId, text, { ...opts, sendMode: "queue", keepPendingQuestions: true });
+    },
+  });
+  return { issueWatcher, scheduleRunner, chatWakes };
 }

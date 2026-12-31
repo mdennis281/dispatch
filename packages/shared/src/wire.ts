@@ -36,6 +36,7 @@ import { ArtifactSummarySchema } from "./artifacts.js";
 import { ProjectConfigSchema, ProjectConfigErrorSchema, BROWSER_MCP_SERVERS } from "./project-config.js";
 import { UsageSnapshotSchema } from "./usage.js";
 import { WorkflowExemptionSchema } from "./workflow.js";
+import { ChatWakesEventSchema } from "./chat-wakes.js";
 import { TerminalBackendInfoSchema, TerminalPortForwardSchema } from "./terminal-backend.js";
 
 /* =============================================================== server → client */
@@ -683,6 +684,7 @@ export const WsServerEventSchema = z.discriminatedUnion("type", [
   ChatStatusEventSchema,
   ChatContextEventSchema,
   ChatExemptionsEventSchema,
+  ChatWakesEventSchema,
   ChatBrowserEventSchema,
   PermissionRequestEventSchema,
   PermissionResolvedEventSchema,

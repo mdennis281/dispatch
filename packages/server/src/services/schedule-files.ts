@@ -46,6 +46,7 @@ export function renderScheduleFile(s: ScheduleInput): string {
   if (s.modeId) front.mode = s.modeId;
   if (s.enabled === false) front.enabled = false;
   if (s.catchUp === false) front.catchUp = false;
+  if (s.reuseChat) front.reuseChat = true;
   return `---\n${stringifyYaml(front).trimEnd()}\n---\n\n${s.prompt.trim()}\n`;
 }
 

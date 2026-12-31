@@ -1,7 +1,8 @@
 /**
  * Project settings → Scheduled chats.
  *
- * Each schedule is a prompt the app launches as a FRESH chat on a cron, and the
+ * Each schedule is a prompt the app launches on a cron, as a FRESH chat or the
+ * next turn of one it keeps using, and the
  * file it lives in (`.dispatch/schedules/<id>.md`) is the source of truth — this
  * pane is a form over that file plus the runner's view of it: when it fires
  * next, what the last run was, and why a slot was passed over.
@@ -334,6 +335,7 @@ function ScheduleRow({
             <span className="truncate text-sm font-medium text-primary">{s.name}</span>
             <span className="font-mono text-2xs text-faint">{s.id}</span>
             {!s.enabled && <Chip tone="muted">paused</Chip>}
+            {s.reuseChat && <Chip tone="muted">same chat</Chip>}
           </div>
           <div className="mt-0.5 text-xs text-secondary">
             {describeCron(s.cron)}
@@ -417,7 +419,9 @@ function ScheduleRow({
         <details className="group mt-2 text-2xs">
           <summary className="flex cursor-pointer list-none items-center gap-1 text-faint hover:text-secondary [&_svg]:size-3">
             <ChevronRight className="transition-transform group-open:rotate-90" />
-            {runs.length} past run{runs.length === 1 ? "" : "s"}
+            {s.reuseChat
+              ? `${runs.length} chat${runs.length === 1 ? "" : "s"} used`
+              : `${runs.length} past run${runs.length === 1 ? "" : "s"}`}
           </summary>
           <ul className="mt-1.5 space-y-1 pl-4">
             {runs.map((r) => (
@@ -783,6 +787,12 @@ function ScheduleEditor({
           onChange={(enabled) => patch({ enabled })}
           title="Enabled"
           description="Off pauses the schedule — nothing fires on its own, but Run now still works."
+        />
+        <ToggleRow
+          checked={draft.reuseChat === true}
+          onChange={(reuseChat) => patch({ reuseChat: reuseChat || undefined })}
+          title="Keep using the same chat"
+          description="Every run continues one chat, with the earlier runs in its context. The chat keeps its own model and settings once it exists. Archive it to start over in a new one."
         />
         <ToggleRow
           checked={draft.catchUp !== false}

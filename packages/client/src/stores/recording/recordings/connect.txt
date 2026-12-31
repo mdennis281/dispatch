@@ -59,6 +59,7 @@
   navigation.openPicker()
   messages.evictExcept(["c1"])
   -> chats.exemptions("c1")
+  -> chats.wakes("c1")
   -> attention.pendingPermissions()
   connection.noteHydrated()
   connection.noteHydrating(false)
@@ -84,6 +85,7 @@
   terminals.setBackends([], [])
   <- chats.exemptions("c1")
   chats.setExemptions("c1", [])
+  <- chats.wakes("c1")
   <- attention.pendingPermissions()
   messages.upsertPermissionRequest("c1", <card ask-1>)
   browserPreview.syncControlRequests([<card ask-1>], 1000000)
@@ -584,9 +586,22 @@
 + <- chats.exemptions("c1")
 + chats.setExemptions("c1", [])
 
-### when it fails: attention.pendingPermissions()
+### when it fails: chats.wakes("c1")
 
   @ chats.setExemptions("c1", [])
+- <- chats.wakes("c1")
++ <- chats.wakes("c1") FAILS 503
+
+### when it answers last: chats.wakes("c1")
+
+  @ chats.setExemptions("c1", [])
+- <- chats.wakes("c1")
+  @ memory.setForProject("p1", [<memory m1>])
++ <- chats.wakes("c1")
+
+### when it fails: attention.pendingPermissions()
+
+  @ <- chats.wakes("c1")
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)
@@ -594,7 +609,7 @@
 
 ### when it answers last: attention.pendingPermissions()
 
-  @ chats.setExemptions("c1", [])
+  @ <- chats.wakes("c1")
 - <- attention.pendingPermissions()
 - messages.upsertPermissionRequest("c1", <card ask-1>)
 - browserPreview.syncControlRequests([<card ask-1>], 1000000)

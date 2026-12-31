@@ -79,7 +79,7 @@ export async function spawnIssueChat(
   return out ? { chatId: out.chat.id } : null;
 }
 
-/** Start a schedule's next run as a fresh chat. Throws when it cannot; the runner records why. */
+/** Start a schedule's next run: a fresh chat, or the next turn of the one it continues. Throws when it cannot; the runner records why. */
 export async function spawnScheduledRun(
   { broker, createChat, ensureSession }: {
     broker: Pick<SessionBroker, "sendMessage">;
@@ -90,6 +90,19 @@ export async function spawnScheduledRun(
 ): Promise<{ chatId: string }> {
   const { schedule } = input;
   const parts = scheduleRunParts(input);
+  if (input.continueChatId) {
+    // The chat keeps the settings it has: somebody may have changed them there
+    // since, and the schedule's pins were applied when it was created.
+    await ensureSession(input.continueChatId);
+    await broker.sendMessage(input.continueChatId, composeMessageText(parts), {
+      parts,
+      // Only "Run now" can find it mid-turn. It waits, and doesn't dismiss a
+      // question the last run left for the human.
+      sendMode: "queue",
+      keepPendingQuestions: true,
+    });
+    return { chatId: input.continueChatId };
+  }
   // Pins only what the schedule actually names — anything passed to
   // createChat is frozen onto the chat and beats the project defaults
   // (see CreateChatInput), so an unset model must stay unset here.

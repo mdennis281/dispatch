@@ -4,6 +4,7 @@
  */
 import type { ProjectPaths } from "@dispatch/cli/core";
 import {
+  isGlobalProject,
   realProjects,
   type Project,
   type ResolvedReviewAgent,
@@ -57,6 +58,8 @@ export type ContextBroker = ManagerMcpBroker &
     | "prRegistry"
     | "spawnChat"
     | "messenger"
+    | "wakes"
+    | "schedules"
     | "plugins"
     | "browserPreviewStatus"
     | "requestSecret"
@@ -66,6 +69,7 @@ export type ContextBroker = ManagerMcpBroker &
     | "requestExemption"
     | "checkSpawnNesting"
     | "consentToSpawn"
+    | "consentToSchedule"
     | "setMode"
     | "setPersona"
   >;
@@ -273,6 +277,8 @@ export function buildManagerContext(input: ManagerContextInput): ManagerMcpConte
       : undefined,
     projects: projectsFor(input),
     messaging: messagingFor(input),
+    wakes: wakesFor(input),
+    schedules: schedulesFor(input),
     signal: session.abortController?.signal,
     onSteer: (listener) => {
       session.steerListeners.add(listener);
@@ -473,6 +479,29 @@ function chatsFor(input: ManagerContextInput): ManagerMcpContext["chats"] {
         parentChatId: session.chatId,
       });
     },
+  };
+}
+
+/** Queued wakes. `from` is closed over for the reason {@link messagingFor} gives. */
+function wakesFor({ session, broker }: ManagerContextInput): ManagerMcpContext["wakes"] {
+  if (!broker.wakes) return undefined;
+  return {
+    queue: (wake) => broker.wakes!.queue({ from: session.chatId, ...wake }),
+    list: () => broker.wakes!.visibleTo(session.chatId),
+    cancel: (id) => broker.wakes!.cancel(id, session.chatId),
+  };
+}
+
+/** The project's schedules. The global chat has no repo to keep them in. */
+function schedulesFor({ session, project, broker }: ManagerContextInput): ManagerMcpContext["schedules"] {
+  const { projectId } = session;
+  if (!broker.schedules || !projectId || isGlobalProject(projectId)) return undefined;
+  return {
+    list: () => broker.schedules!.list(projectId),
+    consent: (request) =>
+      broker.consentToSchedule(session.chatId, request, { id: projectId, name: project?.name ?? projectId }),
+    write: (schedule) => broker.schedules!.write(projectId, schedule),
+    remove: (id) => broker.schedules!.remove(projectId, id),
   };
 }
 

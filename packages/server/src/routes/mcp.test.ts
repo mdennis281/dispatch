@@ -102,6 +102,8 @@ describe("mcp-catalog — builder", () => {
         artifacts: true,
         browser: true,
         projects: true,
+        wakes: true,
+        schedules: true,
       },
     });
 
@@ -172,6 +174,8 @@ describe("mcp-catalog — builder", () => {
       "compact_context",
       "mcp_list",
       "prewarm_mcp",
+      "chat_wake_list",
+      "schedule_list",
     ]);
     // `config_list` takes only OPTIONAL narrowings, so it has properties but no
     // required ones — it is not in NO_ARG_TOOLS and must still declare params.
@@ -570,7 +574,7 @@ describe("GET /api/projects/:projectId/mcp", () => {
       manager.tools.every(
         (t) =>
           t.params.length > 0 ||
-          ["context_usage", "compact_context", "mcp_list", "prewarm_mcp", "secret_list", "ssh_key_list", "artifact_list"].includes(t.name),
+          ["context_usage", "compact_context", "mcp_list", "prewarm_mcp", "secret_list", "ssh_key_list", "artifact_list", "chat_wake_list", "schedule_list"].includes(t.name),
       ),
     ).toBe(true);
 
@@ -591,6 +595,8 @@ describe("GET /api/projects/:projectId/mcp", () => {
       "chat_read",
       "project_info",
       "secret_request",
+      "chat_wake",
+      "schedule_write",
     ]) {
       expect(manager.tools.find((t) => t.name === name)).toMatchObject({ name, available: true });
     }

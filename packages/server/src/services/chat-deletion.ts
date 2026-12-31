@@ -69,6 +69,7 @@ export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<vo
   // shared repo-wide, so the primary checkout can always delete them.
   await checkpoints.forget(id, owner?.repoPath).catch(logger("chat-deletion").swallow("checkpoint refs of a deleted chat not removed", { chatId: id }));
   await store.deleteChat(id);
+  await store.deleteChatWakes(id).catch(logger("chat-deletion").swallow("queued wakes of a deleted chat not removed", { chatId: id }));
   // Swept AGAIN, after the rows are gone. `forget` takes the per-chat lock,
   // so the first call already waited out any auto-checkpoint snapshot that
   // was mid-flight — but one that acquired the lock only after that call

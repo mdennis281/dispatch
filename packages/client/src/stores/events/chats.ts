@@ -5,6 +5,7 @@ import { useMessages } from "../messages.js";
 import { useAttention } from "../attention.js";
 import { useCheckpoints } from "../checkpoints.js";
 import { usePendingSends } from "../pendingSends.js";
+import { useWakes } from "../wakes.js";
 import { useArtifactView } from "../artifacts.js";
 import { useBrowserPreview } from "../browserPreview.js";
 import { preloadOnArtifactUpdated } from "../../lib/artifactPreload.js";
@@ -72,6 +73,10 @@ export const chatEvents = {
     useChats.getState().setExemptions(evt.chatId, evt.exemptions);
   },
 
+  "chat-wakes": (evt) => {
+    useWakes.getState().set(evt.chatId, evt.wakes);
+  },
+
   // The browser live-preview presence hint (shared/browser-preview.ts). A
   // hint only: the chat on screen re-probes when it changes (useBrowserProbe).
   "chat-browser": (evt) => {
@@ -90,6 +95,7 @@ export const chatEvents = {
     useAttention.getState().clearChat(evt.chatId);
     useChats.getState().removeChat(evt.chatId);
     useBrowserPreview.getState().forget(evt.chatId);
+    useWakes.getState().set(evt.chatId, []);
     void setAttentionBadge(useAttention.getState().visible.length);
   },
 

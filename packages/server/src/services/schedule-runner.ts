@@ -1,6 +1,7 @@
 /**
- * ScheduleRunner — fires each project's `.dispatch/schedules/*.md` as a fresh
- * chat when its cron comes due.
+ * ScheduleRunner — fires each project's `.dispatch/schedules/*.md` when its
+ * cron comes due: as a fresh chat, or with `reuseChat` as the next turn of the
+ * chat the last run used.
  *
  * What it is careful about, in the order that bites a timer like this:
  *
@@ -71,6 +72,8 @@ export interface ScheduleSpawn {
   previous: ScheduleRun[];
   /** 1-based: this run's position in the schedule's history. */
   runNumber: number;
+  /** The chat to continue. Absent → start a fresh one. */
+  continueChatId?: string;
 }
 
 export interface ScheduleRunnerOptions {
@@ -313,22 +316,39 @@ export class ScheduleRunner {
     if (slot !== undefined) await this.store.saveScheduleState(claimed);
 
     const all = runsOf(await this.store.listChats(projectId).catch(readFault("chat list", { projectId }, [])), schedule.id);
+    // The larger of the two: rows from before `runCount` have only their chats to count.
+    const runNumber = Math.max(all.length, state.runCount ?? 0) + 1;
     try {
+      const continueChatId = await this.chatToContinue(schedule, state);
       const { chatId } = await this.opts.spawn({
         projectId,
         schedule,
         trigger,
         previous: all.slice(0, RUNS_BRIEFED),
-        runNumber: all.length + 1,
+        runNumber,
+        ...(continueChatId ? { continueChatId } : {}),
       });
-      const { lastError: _e, lastSkip: _s, ...rest } = claimed;
-      await this.store.saveScheduleState({ ...rest, lastRunAt: now, lastChatId: chatId, lastTrigger: trigger });
+      const { lastError: _e, lastSkip: _s, reuseChatId: _r, ...rest } = claimed;
+      await this.store.saveScheduleState({ ...rest, lastRunAt: now, lastChatId: chatId, lastTrigger: trigger, runCount: runNumber,
+        ...(schedule.reuseChat ? { reuseChatId: chatId } : {}) });
       return { chatId };
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       await this.store.saveScheduleState({ ...claimed, lastError: reason, lastTrigger: trigger }).catch(log.swallow("schedule failure not recorded", { projectId, scheduleId: schedule.id }));
       throw err;
     }
+  }
+
+  /**
+   * The chat a `reuseChat` schedule carries on in, if it is still there. An
+   * archived one is not: archiving is how a human says they are done with a
+   * chat, and a run inside it would be a run nobody sees. A record that can't be
+   * READ throws, so the launch fails out loud instead of forking the history.
+   */
+  private async chatToContinue(schedule: Schedule, state: ScheduleState): Promise<string | undefined> {
+    if (!schedule.reuseChat || !state.reuseChatId) return undefined;
+    const chat = await this.store.getChat(state.reuseChatId);
+    return chat && !chat.archived ? chat.id : undefined;
   }
 }
 
@@ -359,7 +379,9 @@ const TRIGGER_TEXT: Record<ScheduleTrigger, string> = {
  * is the body because it is what tells one run from the next in a list that is
  * otherwise the same name forty times.
  */
-export function scheduleRunTitle(schedule: Pick<Schedule, "name">, now: number): string {
+export function scheduleRunTitle(schedule: Pick<Schedule, "name" | "reuseChat">, now: number): string {
+  // One chat for every run: the first run's time would be wrong from the second on.
+  if (schedule.reuseChat) return `**${schedule.name}**`;
   return `**${schedule.name}**: ${formatLocalTime(now, undefined, { seconds: false })}`;
 }
 
@@ -375,12 +397,33 @@ export function scheduleRunTitle(schedule: Pick<Schedule, "name">, now: number):
  */
 export function scheduleRunParts(input: ScheduleSpawn & { projectName?: string }): MessagePart[] {
   const { schedule, trigger, previous, runNumber, projectId } = input;
+  if (input.continueChatId) {
+    return [
+      {
+        kind: "brief",
+        label: `Scheduled run #${runNumber} — ${schedule.name}`,
+        text:
+          `Run #${runNumber} of the scheduled chat **${schedule.name}** (\`${schedule.id}\`), started ${TRIGGER_TEXT[trigger]}. ` +
+          "This schedule keeps using this chat, so the earlier runs are above: build on what they found and did rather than " +
+          "repeating it, and check anything that may have changed since. Nobody watched this run start, so whatever you report " +
+          "is what the human reads later.",
+      },
+      { kind: "instructions", label: "Scheduled prompt", text: schedule.prompt },
+    ];
+  }
   const lines: string[] = [
     `This chat was started by the scheduled chat **${schedule.name}** (\`${schedule.id}\`, ` +
       `${describeCron(schedule.cron).replace(/^./, (c) => c.toLowerCase())}), ${TRIGGER_TEXT[trigger]}. ` +
       `This is run #${runNumber}. Nobody watched it start, so whatever you report is what the human reads later.`,
     "",
   ];
+  if (schedule.reuseChat) {
+    lines.push(
+      "This schedule keeps using ONE chat: later runs arrive here as new messages, with this conversation as their context. " +
+        "End each run with a short summary of what you found and did.",
+      "",
+    );
+  }
   if (previous.length) {
     lines.push(`Previous runs, newest first (each was its own chat):`);
     for (const r of previous) {
@@ -396,7 +439,7 @@ export function scheduleRunParts(input: ScheduleSpawn & { projectName?: string }
       `- \`mcp__dispatch-chat__chat_find({ project: "${projectId}", schedule: "${schedule.id}" })\` lists every earlier run; ` +
         `add \`query: "<words>"\` to search their transcripts${previous.length >= RUNS_BRIEFED ? " — there may be more than the ones above" : ""}.`,
     );
-  } else {
+  } else if (!schedule.reuseChat) {
     lines.push(
       "This is the first run of this schedule — there is no earlier run to build on. Later runs will be pointed at this chat, " +
         "so end with a short summary of what you found and did.",

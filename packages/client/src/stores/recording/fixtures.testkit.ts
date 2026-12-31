@@ -164,6 +164,7 @@ const answers: Record<string, Answer> = {
     chatId === "long" ? LONG[(opts.beforeId ?? "newest") as keyof typeof LONG] : [said(chatId, "first"), said(chatId, "second")],
   "chats.checkpoints": (chatId: string) => [{ messageId: `checkpoint-of-${chatId}` }],
   "chats.exemptions": () => [],
+  "chats.wakes": () => [],
   "chats.messagesFull": (chatId: string, ids: string[]) => ids.map((id) => said(chatId, id, { text: `${id} in full` })),
   "attention.pendingPermissions": () => [card],
   "sshKeys.list": () => ({ keys: [] }),

@@ -83,6 +83,7 @@ const CHATS = {
   ],
   "chat-context": [on("chat-context", { type: "chat-context", chatId: "c1", contextTokens: 10, contextWindow: 200 })],
   "chat-exemptions": [on("chat-exemptions", { type: "chat-exemptions", chatId: "c1", exemptions: [] })],
+  "chat-wakes": [on("chat-wakes", { type: "chat-wakes", chatId: "c1", wakes: [] })],
   "chat-browser": [on("chat-browser", { type: "chat-browser", chatId: "c1", servers: ["playwright"] })],
   "chat-update": [on("chat-update", { type: "chat-update", chat: fx.c1Renamed })],
   "chat-deleted": [

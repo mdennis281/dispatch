@@ -25,6 +25,7 @@ export * from "./browser-takeover.js";
 export * from "./manifest.js";
 export * from "./agent-tasks.js";
 export * from "./schedules.js";
+export * from "./chat-wakes.js";
 export * from "./workflow.js";
 export * from "./workflow-hold.js";
 export * from "./shell-calls.js";

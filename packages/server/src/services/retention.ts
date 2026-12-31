@@ -365,7 +365,7 @@ export class RetentionService {
       .sort((a, b) => (a.updatedAt ?? a.createdAt ?? 0) - (b.updatedAt ?? b.createdAt ?? 0));
     for (const chat of candidates) {
       if (deleted.length >= AGED_CHAT_DELETE_LIMIT) break;
-      if (!this.mayDeleteAged(chat)) {
+      if (!(await this.mayDeleteAged(chat))) {
         skipped++;
         continue;
       }
@@ -391,12 +391,15 @@ export class RetentionService {
   }
 
   /** The refusals above, in the order that is cheapest to check. */
-  private mayDeleteAged(chat: Chat): boolean {
+  private async mayDeleteAged(chat: Chat): Promise<boolean> {
     if (this.isBusy(chat.id)) return false;
     if (isGlobalProject(chat.projectId)) return false;
     if (chat.worktrees.length) return false;
     if (chat.prs.some((pr) => pr.state !== "merged" && pr.state !== "closed")) return false;
-    return true;
+    // Idle on purpose: it queued itself, or was queued, a message for later, up to a
+    // year out. Unreadable counts as waiting; the next pass asks again.
+    const waiting = await this.store.listChatWakes(chat.id).then((w) => w.length > 0, () => true);
+    return !waiting;
   }
 
   /* --------------------------------------------------------------- images */

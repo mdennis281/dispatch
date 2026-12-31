@@ -177,6 +177,8 @@ export const GLOBAL_MODE_DISALLOWED_TOOLS: readonly string[] = [
   "mcp__dispatch-config__config_delete",
   "mcp__dispatch-config__mode_write",
   "mcp__dispatch-config__mode_delete",
+  "mcp__dispatch-config__schedule_write",
+  "mcp__dispatch-config__schedule_delete",
   "mcp__dispatch-mcp__mcp_add",
   "mcp__dispatch-mcp__mcp_remove",
   // install-wide secrets: `secret_delete` destroys a credential every project
