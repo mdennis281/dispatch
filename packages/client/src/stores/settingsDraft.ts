@@ -21,6 +21,7 @@ import type {
   ProjectAgentContext,
   ProjectRetention,
   ShellTranscriptFilter,
+  SidebarLayout,
   WorkflowConfig,
 } from "@dispatch/shared";
 import type { AppSettings, ProjectDefaultsPatch } from "../lib/api.js";
@@ -94,6 +95,7 @@ function reviewerPins(s: AppSettings) {
  * even though the server stores all of them under one key.
  */
 const SECTION_SLICE: Record<
+  | "sidebar"
   | "chat"
   | "review"
   | "context"
@@ -108,6 +110,7 @@ const SECTION_SLICE: Record<
   // can only light up if something else moved the key — which is exactly the
   // case worth a dot: it means a save from here would be about to delete it.
   plugins: (s) => s.plugins,
+  sidebar: (s) => s.sidebar,
   chat: (s) => [
     s.defaultModeId,
     s.globalChatModeId,
@@ -260,6 +263,8 @@ interface ProjectDraftStore {
   workflow: WorkflowConfig | null;
   /** null = untouched; `undefined` is a deliberate reset to app inheritance. */
   shellFilter: ShellTranscriptFilter | undefined | null;
+  /** null = untouched; `undefined` is a deliberate return to the app's layout. */
+  sidebar: SidebarLayout | undefined | null;
   /** null = untouched, like `workflow`. */
   chatDefaults: ChatDefaultsDraft | null;
   /**
@@ -273,6 +278,7 @@ interface ProjectDraftStore {
   bind: (projectId: string | null) => void;
   setWorkflow: (workflow: WorkflowConfig) => void;
   setShellFilter: (filter: ShellTranscriptFilter | undefined) => void;
+  setSidebar: (layout: SidebarLayout | undefined | null) => void;
   setChatDefaults: (draft: ChatDefaultsDraft) => void;
   setAgentContext: (draft: ProjectAgentContext) => void;
   setRetention: (draft: ProjectRetention) => void;
@@ -284,6 +290,7 @@ interface ProjectDraftStore {
 const UNTOUCHED = {
   workflow: null,
   shellFilter: null,
+  sidebar: null,
   chatDefaults: null,
   agentContext: null,
   retention: null,
@@ -296,6 +303,7 @@ export const useProjectSettingsDraft = create<ProjectDraftStore>((set) => ({
     set((s) => (s.projectId === projectId ? s : { projectId, ...UNTOUCHED })),
   setWorkflow: (workflow) => set({ workflow }),
   setShellFilter: (shellFilter) => set({ shellFilter }),
+  setSidebar: (sidebar) => set({ sidebar }),
   setChatDefaults: (chatDefaults) => set({ chatDefaults }),
   setAgentContext: (agentContext) => set({ agentContext }),
   setRetention: (retention) => set({ retention }),

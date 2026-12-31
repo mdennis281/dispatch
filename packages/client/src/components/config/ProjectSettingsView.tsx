@@ -81,6 +81,7 @@ import { ReviewerSection } from "./ReviewerSection.js";
 import { ChatDefaultsSection } from "./ChatDefaultsSection.js";
 import { AgentContextPane } from "./AgentContextPane.js";
 import { ProjectRetentionPane, retentionInvalid } from "./ProjectRetentionPane.js";
+import { SidebarLayoutPane } from "./SidebarLayoutPane.js";
 import { ConfigSectionPane } from "./ConfigSectionPane.js";
 import { sectionItems } from "./configItems.js";
 import { SECTIONS } from "./sections.js";
@@ -215,6 +216,8 @@ export function ProjectSettingsView() {
   const setAgentDraft = useProjectSettingsDraft((s) => s.setAgentContext);
   const retentionDraft = useProjectSettingsDraft((s) => s.retention);
   const setRetentionDraft = useProjectSettingsDraft((s) => s.setRetention);
+  const sidebarDraft = useProjectSettingsDraft((s) => s.sidebar);
+  const setSidebarDraft = useProjectSettingsDraft((s) => s.setSidebar);
   const discard = useProjectSettingsDraft((s) => s.discard);
 
   const config = result?.config ?? null;
@@ -251,7 +254,11 @@ export function ProjectSettingsView() {
   const savedRetention = config?.retention ?? null;
   const agentDirty = overridesDirty(agentDraft, savedAgent);
   const retentionDirty = overridesDirty(retentionDraft, savedRetention);
-  const dirty = workflowDirty || filterDirty || chatDirty || agentDirty || retentionDirty;
+  const savedSidebar = project?.sidebar;
+  const sidebarDirty =
+    sidebarDraft !== null && JSON.stringify(sidebarDraft) !== JSON.stringify(savedSidebar);
+  const dirty =
+    workflowDirty || filterDirty || chatDirty || agentDirty || retentionDirty || sidebarDirty;
 
   const errors = result?.errors ?? [];
   const hasDir = !!result?.sourceDir;
@@ -342,6 +349,12 @@ export function ProjectSettingsView() {
         target = out.target;
         manifestPath = out.manifestPath;
       }
+      if (sidebarDirty) {
+        const out = await api.projectConfig.saveSidebar(projectId, sidebarDraft ?? null);
+        useProjects.getState().upsertProject(out.project);
+        target = out.target;
+        manifestPath = out.manifestPath;
+      }
       // The overrides' baseline is the LOADED config, not the project row, so
       // dropping the draft before the watcher's reload lands would flash the
       // old values back for a beat. Wait for the file instead.
@@ -379,6 +392,8 @@ export function ProjectSettingsView() {
     agentDraft,
     retentionDirty,
     retentionDraft,
+    sidebarDirty,
+    sidebarDraft,
     discard,
     pushToast,
   ]);
@@ -531,6 +546,7 @@ export function ProjectSettingsView() {
           (s.id === "reviewer" && workflowDirty) ||
           (s.id === "chat" && (chatDirty || filterDirty)) ||
           (s.id === "agentContext" && agentDirty) ||
+          (s.id === "sidebar" && sidebarDirty) ||
           (s.id === "retention" && retentionDirty),
       }))}
       active={section}
@@ -741,6 +757,18 @@ export function ProjectSettingsView() {
                 hasConfigDir={hasDir}
                 value={agentDraft ?? savedAgent}
                 onChange={setAgentDraft}
+                disabled={saving}
+              />
+            )}
+
+            {activeSection.id === "sidebar" && (
+              <SidebarLayoutPane
+                hasConfigDir={hasDir}
+                value={sidebarDraft === null ? savedSidebar : sidebarDraft}
+                saved={savedSidebar}
+                // Back to what is saved is no draft. Kept as one, it would turn into an
+                // edit when a git pull changes the layout, and Save would undo the pull.
+                onChange={(next) => setSidebarDraft(JSON.stringify(next) === JSON.stringify(savedSidebar) ? null : next)}
                 disabled={saving}
               />
             )}

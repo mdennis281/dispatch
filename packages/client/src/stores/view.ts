@@ -47,6 +47,7 @@ export type AppView =
  */
 export type BuiltinAppSettingsSection =
   | "appearance"
+  | "sidebar"
   | "keybinds"
   | "chat"
   | "review"

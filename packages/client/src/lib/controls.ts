@@ -157,6 +157,9 @@ export function controlsFor(projectId: string | null | undefined): readonly Cont
 // Built once, so that a store selector or an effect can depend on the list.
 const BUILTIN_WITHOUT_REPO = BUILTIN.filter((c) => !c.needsRepo);
 
+/** Every control there is, whatever the project: what a layout for all of them is made of. */
+export const allControls = (): readonly ControlDef[] => BUILTIN;
+
 /** The active project's controls, in order. */
 export function useControls(): readonly ControlDef[] {
   return useProjects((s) => controlsFor(s.activeProjectId));

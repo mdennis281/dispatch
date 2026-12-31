@@ -102,6 +102,7 @@ export class SidebarRig extends RecordingRig {
   git = structuredClone(fx.GIT_STATUS);
   readonly projects: Project[];
   private readonly settings: Json;
+  private readonly layouts: boolean;
   /** Requests answered with a 500, by `METHOD /path`. */
   readonly refused = new Set<string>();
   private readonly waiting = new Map<string, Promise<void>>();
@@ -112,6 +113,7 @@ export class SidebarRig extends RecordingRig {
     super(page, { info, scenario, baseline: localBaseline("sidebar") });
     this.auth = opts.auth ?? fx.OWNER;
     const { app, project } = opts.layouts ?? {};
+    this.layouts = opts.layouts !== undefined;
     this.settings = app ? { sidebar: app } : {};
     this.projects = fx.PROJECTS.map((p) => (project && p.id === fx.PROJECT_ID ? ({ ...p, sidebar: project } as unknown as Project) : p));
   }
@@ -163,6 +165,12 @@ export class SidebarRig extends RecordingRig {
       // parse, and beats `{}`, which some callers would render.
       return json === undefined ? { status: 404, json: { error: "not part of the sidebar fixture" } } : { status: 200, json };
     }
+    const laidOut = /^\/api\/projects\/([^/]+)\/config\/sidebar$/.exec(url.pathname)?.[1];
+    if (laidOut) {
+      const at = this.projects.findIndex((p) => p.id === laidOut);
+      this.projects[at] = { ...this.projects[at]!, sidebar: body ?? undefined } as Project;
+      return { status: 200, json: { target: "manifest", project: this.projects[at] } };
+    }
     if (request === "POST /api/chats/processes/kill") {
       const ids = body?.chatIds as string[];
       for (const id of ids) delete this.processes[id];
@@ -193,6 +201,8 @@ export class SidebarRig extends RecordingRig {
     if (/^\/api\/chats\/[^/]+\/(exemptions|checkpoints|artifacts)$/.test(url.pathname)) return [];
     const project = /^\/api\/projects\/([^/]+)\/memory$/.exec(url.pathname)?.[1];
     if (project) return project === fx.PROJECT_ID ? fx.MEMORIES : [];
+    // A config dir, for the scenarios that save to it.
+    if (this.layouts && /^\/api\/projects\/[^/]+\/config$/.test(url.pathname)) return { sourceDir: `${fx.REPO}/.dispatch`, config: null, errors: [] };
     switch (url.pathname) {
       case "/api/auth/status":
         return this.auth;

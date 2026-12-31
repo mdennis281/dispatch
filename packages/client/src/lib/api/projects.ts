@@ -14,6 +14,7 @@ import type {
   HarnessKind,
   Effort,
   ShellTranscriptFilter,
+  SidebarLayout,
   IssueConfig,
 } from "@dispatch/shared";
 import {
@@ -102,6 +103,12 @@ export const projectConfig = {
     put<{ target: "manifest"; project: Project; manifestPath?: string }>(
       `/api/projects/${projectId}/config/retention`,
       block,
+    ),
+  /** Replace the project's sidebar layout, or with `null` go back to the app's. */
+  saveSidebar: (projectId: string, layout: SidebarLayout | null) =>
+    put<{ target: "manifest" | "store"; project: Project; manifestPath?: string }>(
+      `/api/projects/${projectId}/config/sidebar`,
+      layout,
     ),
   /**
    * Replace (or with `null`, remove) the manifest's `issues:` block. Manifest-
