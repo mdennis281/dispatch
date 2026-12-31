@@ -128,6 +128,7 @@ export async function hydrateFromServer(): Promise<boolean> {
   // Before the request goes out, so nothing the socket delivers while the batch
   // is in flight can be overwritten by the snapshot — see `journal` there.
   const attentionSync = useAttention.getState().beginSync();
+  const settingsBefore = [useSettings.getState().app, useAttention.getState().filter];
   try {
     [projects, agents, modes, chats, attention, runners, terminals, prs, settings] = await Promise.all([
       api.projects.list(),
@@ -170,7 +171,17 @@ export async function hydrateFromServer(): Promise<boolean> {
   // rows are what `setForChat` splices the fresh snapshot into.
   forgetLoadedTranscripts();
   forgetLoadedPanels();
-  if (settings) useSettings.getState().apply(settings);
+  if (settings) {
+    // A save here, or a queue filter another window saved, can land while the batch is
+    // out, and this answer is from before it. Then it is asked again: nothing would
+    // send the newer one a second time.
+    const { app } = useSettings.getState();
+    if (app === settingsBefore[0] && useAttention.getState().filter === settingsBefore[1]) {
+      useSettings.getState().apply(settings);
+    } else {
+      void api.settings.get().then((s) => useSettings.getState().apply(s)).catch(() => {});
+    }
+  }
   useProjects.getState().hydrate({ projects, agents, modes });
   // Best-effort: refresh the composer's model picker from the server, which
   // reads the live list off the Claude Code runtime. Kept out of the gating

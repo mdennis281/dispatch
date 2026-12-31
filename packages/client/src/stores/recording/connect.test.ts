@@ -47,6 +47,18 @@ it("the connects that follow", () =>
       },
     },
     {
+      title: "a setting saved while the lists are still being read is not undone",
+      given: (app) => app.connect(),
+      when: async (app) => {
+        await app.start("hello", () => app.hello());
+        await app.start("another window hides finished chats", () => {
+          app.replies["settings.get"] = () => settingsHidingDone;
+          app.stores.attention.getState().setFilter(settingsHidingDone.attentionQueue);
+        });
+        await app.step("the lists are answered", () => {});
+      },
+    },
+    {
       title: "the project and chat that were open are gone",
       given: async (app) => {
         await app.connect();
