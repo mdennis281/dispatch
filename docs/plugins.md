@@ -758,8 +758,12 @@ scan, no model.
   the ref/subdir split of `/tree/feat/x/plugins/a` takes the LONGEST branch or tag
   that prefixes the path, as GitHub's router does. A full sha is taken as-is; an
   abbreviated one is refused (resolving it needs the host's API). Git runs with
-  prompts and credential helpers off, so a private repo fails fast instead of
+  prompts and credential helpers off, so a repo it cannot read fails fast instead of
   opening a credential window on the host.
+- **Private GitHub repos** work when the host's `gh` CLI is logged in to an account
+  that can see them. Each request goes out anonymously first; only a "not found"
+  is retried with `gh auth token`, and only for github.com. Update checks and
+  installs use the same path. Private repos on other hosts are not supported here.
 - **Fetch** is GitHub's codeload tarball of that exact sha (other hosts: `git fetch
   --depth 1 <url> <sha>` + `git archive`), streamed through an in-process tar reader
   that writes only regular files and directories, refuses links, `..`, absolute
