@@ -106,6 +106,8 @@ export function SidebarLayoutEditor({
   };
 
   const holders = layout.groups.filter((g) => holdsControls(g.id));
+  /** It can be renamed, so what is said aloud uses the name on screen. */
+  const controlsName = layout.groups.find((g) => g.id === CONTROLS_GROUP)!.label;
   const startable = layout.groups.filter((g) => !g.hidden);
   // Not cleared when the last control leaves: that is halfway through rearranging, too.
   const isEmpty = (g: SidebarGroup) => holdsControls(g.id) && g.controls.length === 0;
@@ -171,7 +173,7 @@ export function SidebarLayoutEditor({
                     <IconButton
                       className={TOUCH}
                       tip={`Delete ${group.label}`}
-                      onClick={() => apply(edit.removeGroup(layout, group.id), `${group.label} deleted${group.controls.length ? ", its controls are in Controls" : ""}`, "add")}
+                      onClick={() => apply(edit.removeGroup(layout, group.id), `${group.label} deleted${group.controls.length ? `, its controls are in ${controlsName}` : ""}`, "add")}
                     >
                       <Trash2 />
                     </IconButton>
@@ -205,7 +207,7 @@ export function SidebarLayoutEditor({
                           >
                             <ArrowRightLeft />
                           </IconButton>
-                          <IconButton className={TOUCH} tip={`Hide ${nameOf(id)}`} onClick={() => apply(edit.hideControl(layout, id), `${nameOf(id)} hidden`, `${id}:show`)}>
+                          <IconButton data-edit={`${id}:hide`} className={TOUCH} tip={`Hide ${nameOf(id)}`} onClick={() => apply(edit.hideControl(layout, id), `${nameOf(id)} hidden`, `${id}:show`)}>
                             <EyeOff />
                           </IconButton>
                         </ControlLine>
@@ -275,7 +277,7 @@ export function SidebarLayoutEditor({
                         leftIcon={<Eye />}
                         className="pointer-coarse:h-9"
                         aria-label={`Show ${nameOf(id)}`}
-                        onClick={() => apply(edit.placeControl(layout, id, CONTROLS_GROUP), `${nameOf(id)} shown, in Controls`, `${id}:up`, `${id}:down`)}
+                        onClick={() => apply(edit.placeControl(layout, id, CONTROLS_GROUP), `${nameOf(id)} shown, in ${controlsName}`, `${id}:up`, `${id}:down`, `${id}:move`, `${id}:hide`)}
                       >
                         Show
                       </Button>

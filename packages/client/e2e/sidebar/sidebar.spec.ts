@@ -578,6 +578,10 @@ scenario("layout-editor", "a project gets a layout of its own, by keyboard", { l
   await focused("Move Source Control to another group");
   await press("Hide Memory");
   await focused("Show Memory");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Memory shown, in Everything else" })).toBeAttached();
+  await focused("Move Memory up");
+  await press("Hide Memory");
   await page.evaluate(() => void (Math.random = () => 0.123456789)); // A new group's id is random, and is in the request.
   await press("Add group");
   await page.keyboard.type("Later");
@@ -600,6 +604,22 @@ scenario("layout-editor", "a project gets a layout of its own, by keyboard", { l
     await press("Use the app layout");
     await button("Save").click();
   });
+  // Shown into an empty group it is the only row, so neither arrow can take the focus.
+  const hideAll = async () => {
+    const hide = page.getByRole("list", { name: "Everything else", exact: true }).getByRole("button", { name: /^Hide / });
+    for (let left = await hide.count(); left > 0; left--) {
+      await hide.first().click();
+      await expect(hide).toHaveCount(left - 1);
+    }
+  };
+  await press("Customize for this project");
+  await hideAll();
+  await press("Show Memory");
+  await focused("Move Memory to another group");
+  await press("Delete Repo");
+  await hideAll();
+  await press("Show Memory");
+  await focused("Hide Memory");
 });
 
 scenario("layout-viewer", "somebody who may only look at a layout", { auth: fx.VIEWER, layouts: { project: PROJECT_LAYOUT } }, async (rig) => {
@@ -617,6 +637,10 @@ scenario("layout-viewer", "somebody who may only look at a layout", { auth: fx.V
   await expect(editor.getByRole("button", { name: "Hide Metrics" })).toBeVisible();
   await expect(live).toHaveCount(0);
   await expect(page.getByLabel(/^Open at the start/)).toBeDisabled();
+  await expect(page.getByRole("note").filter({ hasText: "Read-only access" })).toBeVisible();
+  // A link only goes somewhere, so it works for them too.
+  await page.getByText("One project has its own layout").getByRole("button").click();
+  await expect(page.getByRole("button", { name: "Use the app layout" })).toBeVisible();
 });
 
 /* ----------------------------------------------------------- on a phone */
