@@ -261,6 +261,28 @@ describe("ProcessTracker sweeping", () => {
     }
   });
 
+  it("keeps its backoff when reads are failing, however old the last good table is", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    const tracker = new ProcessTracker({
+      read: async () => (++reads <= 2 ? [{ pid: 1, ppid: 0 }] : []),
+      sessionPids: () => new Map(),
+      activeForMs: 0,
+    });
+    try {
+      tracker.start();
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(reads).toBe(3); // the idle timer's sweep, which failed
+      await vi.advanceTimersByTimeAsync(2_000);
+      await tracker.read();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toBe(3);
+    } finally {
+      tracker.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("gives a caller who arrives mid-sweep the NEXT sweep, shared with others", async () => {
     const h = harness([{ pid: 1, ppid: 0 }]);
     const release = h.hold();

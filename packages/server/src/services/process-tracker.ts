@@ -194,6 +194,8 @@ export class ProcessTracker {
   private forgotten = new Map<number, number>();
   private lastReadAt = 0;
   private lastSweepMs = 0;
+  /** When the last sweep's read ended, whether or not it produced a table. */
+  private lastSweptAt = 0;
   private seq = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private started = false;
@@ -332,7 +334,8 @@ export class ProcessTracker {
     const rows = await this.readTable(onTable).catch(() => [] as ProcRow[]);
     if (!table) onTable();
     const { at: tableAt, ticks: after } = table!;
-    this.lastSweepMs = Math.max(0, this.now() - startedAt);
+    this.lastSweptAt = this.now();
+    this.lastSweepMs = Math.max(0, this.lastSweptAt - startedAt);
     // Averaged so the ticks describe the same instant as `measuredAt`.
     const read: ReadTime = {
       at: startedAt,
@@ -408,7 +411,9 @@ export class ProcessTracker {
   /** Bring an idle-cadence sweep forward now that somebody is looking. */
   private sweepIfOverdue(): void {
     if (!this.timer || this.running || !this.current) return;
-    const age = this.now() - (this.current.at + this.lastSweepMs);
+    // Since the last ATTEMPT, not the last good table: on a box where reads are
+    // timing out, the table's age is always overdue and every poll would sweep.
+    const age = this.now() - this.lastSweptAt;
     if (age >= this.paced(this.intervalMs)) this.sweepThenSchedule();
   }
 
