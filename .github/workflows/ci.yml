@@ -7,13 +7,10 @@
 # gating on nothing at all. This file is what turns that policy from a
 # description into an enforcement.
 #
-# WHY IT IS SHAPED LIKE THIS. Essentially all of the work runs on a SELF-HOSTED
-# Linux box. That started as a billing decision — the repo was private, and
-# GitHub charges private-repo minutes at 1× for Linux and 2× for Windows, so the
-# original `windows-latest` full suite was the largest line on the bill. The
-# repo is public now and hosted minutes are free, but the shape stayed, because
-# the self-hosted box is also the FAST path: a warm pnpm store on local disk and
-# no queue, versus a cold hosted runner on the critical path of every merge.
+# WHY IT IS SHAPED LIKE THIS. The heavy job runs on our own Proxmox node, through
+# the gh-action-orchestrator project: every job gets a new VM, which is deleted
+# when the job ends (`runs-on: pve-*`). Pull requests from forks run on GitHub's
+# machines instead, and so do small jobs that only talk to GitHub.
 #
 # The one Windows job that survived the billing cut has since moved to
 # `promote.yml` — see the note at the bottom of this file for why. Everything
@@ -35,8 +32,7 @@ permissions:
 
 # Agents push several times a minute. Without this, a PR costs one run per push
 # and the badge is perpetually reporting a commit nobody is looking at any more.
-# This matters more with a single self-hosted runner than it did on GitHub's
-# elastic fleet: superseded runs would otherwise sit in a queue one deep.
+# Superseded runs would also hold a share of the Proxmox node.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -60,25 +56,18 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   # ---------------------------------------------------------------------------
-  # THE GATE. Everything — build, typecheck, all 1226 tests — on the self-hosted
-  # Linux runner (`dispatch-runner`, an 8GB/4-core Proxmox guest). Free, so it
-  # runs the full suite rather than a means-tested subset.
+  # THE GATE. Everything (build, typecheck, every test) on a disposable Proxmox VM.
   #
-  # ⚠️ THIS JOB IS SAFE ONLY WHILE THE REPO IS PRIVATE. A self-hosted runner
-  # executes whatever the workflow says, on a box inside the LAN, with the
-  # persistent state of every previous job still on disk. On a PUBLIC repo
-  # anyone may open a pull request, and GitHub will happily run it here — that
-  # is remote code execution on the home network, and it is GitHub's own
-  # documented reason for saying not to do this. `.dispatch/` is gitignored
-  # "ahead of open-sourcing", so this is a live concern, not a hypothetical.
-  # The `if:` below is the guard: a pull request from a FORK does not run on
-  # this runner. The repo IS public now, and the answer to "then what gates a
-  # fork PR" is the `test-fork` job below — the same work on an ephemeral
-  # `ubuntu-latest`, which is the only place fork code is allowed to execute.
+  # ⚠️ A PULL REQUEST FROM A FORK MUST NEVER RUN HERE. A self-hosted runner
+  # executes whatever the workflow says, on our own hardware, and this repo is
+  # public, so anyone may open a pull request. The `if:` below is the guard, and
+  # the `test-fork` job does the same work for forks on `ubuntu-latest`. The VM is
+  # also blocked from the home network and refuses jobs from forks by itself, but
+  # those are second lines of defence, not a reason to drop this one.
   # ---------------------------------------------------------------------------
   test:
     name: build + typecheck + test (linux, self-hosted)
-    runs-on: [self-hosted, Linux, X64, dispatch]
+    runs-on: pve-cpu
     timeout-minutes: 30
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
@@ -104,19 +93,8 @@ jobs:
           # `no such module: fts5`. A gate on 22 would go green on a build with
           # no search. Pinned exactly so this leg notices if the floor moves.
           node-version: 24
-          # NO `cache: pnpm` HERE, DELIBERATELY. That option uploads and
-          # downloads the pnpm store through GitHub's cache service on every
-          # run. This runner is persistent: its pnpm store already survives
-          # between jobs on local disk, so a warm install is hardlinks from
-          # ~/.local/share/pnpm/store and needs no network at all. Adding the
-          # cache action here would make a fast install slower and burn cache
-          # quota to do it.
+          cache: pnpm
 
-      # `actions/checkout` runs `git clean -ffdx`, which deletes node_modules
-      # (gitignored) on every run. That is the correct trade: a self-hosted
-      # runner's workspace is otherwise the one place stale build output
-      # accumulates forever, and this repo has already been bitten by a stale
-      # tsbuildinfo skipping emit. The local store makes the reinstall cheap.
       - name: Install
         run: pnpm install --frozen-lockfile
 
@@ -197,9 +175,8 @@ jobs:
       #
       #   * e2e/shell-live.spec.ts picks its port as `40000 + random(15000)`
       #     with NO collision retry, boots a real Fastify server, and allows 45s
-      #     for /api/health under a 90s test timeout. That was a coin flip on a
-      #     shared runner and is a WORSE bet on this one, where a port may
-      #     genuinely be held by another repo's job on the same box.
+      #     for /api/health under a 90s test timeout. That is a coin flip on a
+      #     busy node.
       #   * e2e/verify-smoke.spec.ts points at an ALREADY-RUNNING cockpit on
       #     127.0.0.1:4319 and skips itself when none answers — in CI it would
       #     assert precisely nothing while still costing a browser download.
@@ -217,8 +194,7 @@ jobs:
   #
   # It only ever runs for fork PRs, so it costs a hosted runner on exactly the
   # pull requests that cannot use the free one. It is the same work as the gate
-  # on an ephemeral `ubuntu-latest`, with `cache: pnpm` because unlike the
-  # self-hosted box this runner has no store to reuse.
+  # on an ephemeral `ubuntu-latest`.
   #
   # NOT a replacement for the gate: when it IS the only Linux leg, nobody with
   # commit access has run the suite on this change yet, so read its result

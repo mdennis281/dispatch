@@ -18,13 +18,9 @@
 # property at the same file — needs an ORGANIZATION, and this repo is owned by a
 # user account.
 #
-# WHY ubuntu-latest, AND NOT THE SELF-HOSTED RUNNER. ci.yml puts its heavy job on
-# the self-hosted Linux box to avoid billing, and guards it with an `if:` so a
-# pull request from a FORK never runs there — because this repo is public and
-# that runner is a box on the home LAN. The same reasoning applies here with
-# nothing to trade off against it: a public repo gets GitHub-hosted minutes for
-# free, so there is no saving to justify pointing a fork-triggerable analysis at
-# the LAN. Do not "optimize" this onto `[self-hosted, …]`.
+# WHY ubuntu-latest, AND NOT THE PROXMOX RUNNERS. This is three jobs on every push
+# and pull request, forks included, and hosted minutes are free for a public repo.
+# On our own node they would only take room from the gate in ci.yml.
 #
 # LANGUAGES. The same set default setup had resolved: `actions`,
 # `javascript-typescript` (its `javascript` and `typescript` entries are aliases

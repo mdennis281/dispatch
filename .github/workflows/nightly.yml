@@ -32,9 +32,9 @@ concurrency:
 jobs:
   long:
     name: long-running tests (linux, self-hosted)
-    # Never add a `pull_request` trigger to this file: this is a box on the LAN
+    # Never add a `pull_request` trigger to this file: this is our own hardware
     # and the repo is public. See the fork guard in ci.yml.
-    runs-on: [self-hosted, Linux, X64, dispatch]
+    runs-on: pve-medium
     timeout-minutes: 45
 
     steps:
@@ -49,7 +49,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          # No `cache: pnpm`: this runner's store is persistent local disk.
+          cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -67,11 +67,11 @@ jobs:
 
   recordings:
     name: browser recordings (linux, self-hosted)
-    # After the other job, pass or fail: there are two of these runners, every
-    # PR's CI needs one, and side by side these jobs would hold both.
+    # After the other job, pass or fail: side by side they would hold twice the
+    # share of the node that PRs need.
     needs: long
     if: ${{ !cancelled() }}
-    runs-on: [self-hosted, Linux, X64, dispatch]
+    runs-on: pve-medium
     timeout-minutes: 60
 
     steps:
@@ -86,6 +86,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -94,16 +95,10 @@ jobs:
       - name: Build (shared + plugin SDK)
         run: pnpm --filter @dispatch/shared --filter @dispatch/plugin-sdk build
 
-      # Not the default `~/.cache/ms-playwright`: the other repos' runners on these
-      # machines keep their browsers there, and an install deletes every browser
-      # whose checkout it cannot find.
-      - name: Give the browser a folder of this runner's own
-        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TOOL_CACHE/ms-playwright" >> "$GITHUB_ENV"
-
-      # No `--with-deps`: that is apt under sudo, and the libraries are there.
+      # `--with-deps`: the VM starts without Chromium's libraries and fonts.
       - name: Install Chromium
         timeout-minutes: 10
-        run: pnpm --filter @dispatch/client exec playwright install --only-shell chromium
+        run: pnpm --filter @dispatch/client exec playwright install --with-deps --only-shell chromium
 
       # Recorded afresh, then compared by git in the last step. A plain run cannot
       # pass here: it also compares the exact DOM and the screenshots with a
