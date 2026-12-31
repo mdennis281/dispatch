@@ -225,6 +225,14 @@ def _restart_in_progress(paths: Paths) -> bool:
     return age < RESTART_WINDOW_S
 
 
+def _restart_overdue(paths: Paths) -> bool:
+    """Has a restart been tearing down for longer than any teardown may take?"""
+    try:
+        return time.time() - paths.restart_marker.stat().st_mtime > STOP_TIMEOUT_S
+    except OSError:
+        return False
+
+
 def find_free_port(start: int) -> int:
     for port in range(start, start + PORT_SCAN):
         if not port_alive(port, timeout=0.4):
@@ -329,8 +337,10 @@ def supervise(paths: Paths, app: Path, port: int) -> int:
     on the way out IF IT IS STILL OURS (see _release_runtime), so publish.mjs
     never sees a live app as stale (or the reverse).
 
-    The server exiting with RESTART_EXIT_CODE (Settings -> System -> Restart)
-    starts it again in THIS process. The restart has to happen here because
+    A restart (Settings -> System -> Restart) starts the server again in THIS
+    process. RESTART_EXIT_CODE is how the server asks, and the restart marker is
+    the proof it was asked for if the server dies or hangs before it can exit
+    with that code; see _supervise_once(). The restart has to happen here because
     nothing the server spawns can do it: its teardown tree-kills its own
     children. runtime.json stays in place across the gap, and the server's
     restart marker makes read_runtime() count the gap as running. Together they
@@ -445,6 +455,7 @@ def _supervise_once(paths: Paths, app: Path, port: int) -> int:
     url = local_url(port)
     stranded = False
     restarting = False
+    stopping = False
     # Inside the try, so a failed boot releases runtime.json too. On a first
     # boot there is none of ours to release. On a restart there is: the last
     # instance's, deliberately kept across the gap (see supervise()), and a
@@ -491,13 +502,19 @@ def _supervise_once(paths: Paths, app: Path, port: int) -> int:
         while proc.poll() is None:
             if paths.stop_request.exists():
                 paths.stop_request.unlink(missing_ok=True)
+                stopping = True
                 _ask_to_stop(proc)
+                break
+            # A restart gets the same limit as a stop. The server's own grace
+            # timer should fire first, but it cannot if the event loop is what
+            # hung, and nothing else would ever end that wait.
+            if _restart_overdue(paths):
                 break
             time.sleep(1.0)
         # Either it exited on its own or we just asked it to; either way give
         # teardown its grace window before abandoning the wait.
         try:
-            proc.wait(timeout=STOP_TIMEOUT_S)
+            proc.wait(timeout=STOP_TIMEOUT_S if stopping else 0)
         except subprocess.TimeoutExpired:
             if not _kill_tree(proc):
                 # We could not prove the server is dead, so we must not behave
@@ -519,8 +536,16 @@ def _supervise_once(paths: Paths, app: Path, port: int) -> int:
                     file=sys.stderr,
                 )
                 return 1
-        restarting = proc.returncode == RESTART_EXIT_CODE
-        return proc.returncode or 0
+        # The marker counts as much as the exit code. It is written when the
+        # restart is asked for and cleared once a server answers, so finding it
+        # here means THIS server died part-way through one. Going by the code
+        # alone turned every restart that did not end cleanly into a stop.
+        # A stop asked for meanwhile wins: it was the later request.
+        asked = proc.returncode == RESTART_EXIT_CODE or paths.restart_marker.exists()
+        restarting = asked and not stopping
+        if restarting:
+            return RESTART_EXIT_CODE
+        return 0 if asked else proc.returncode or 0
     finally:
         # A restart keeps runtime.json; supervise() is about to boot the next
         # server and overwrite it. Everything else releases.

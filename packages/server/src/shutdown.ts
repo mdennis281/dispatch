@@ -63,9 +63,10 @@ export const REAP_BUDGET_MS = 5_000;
  * Exit status that means "start me again", as agreed with `tools/app/launch.py`.
  *
  * 75 is EX_TEMPFAIL from sysexits.h, "try again later", so it cannot be
- * confused with a clean stop (0), the grace timer giving up (1), or a crash.
- * The supervisor relaunches on exactly this code and on nothing else; a server
- * that dies any other way stays down, as it always has.
+ * confused with a clean stop (0), a STOP whose grace timer gave up (1), or a
+ * crash. A restart exits with it however its teardown went. The supervisor also
+ * relaunches if the process dies before it can say so, going by the restart
+ * marker; a server that dies with no restart asked for stays down.
  */
 export const RESTART_EXIT_CODE = 75;
 
@@ -218,7 +219,10 @@ export function installShutdown(
       const timer = setTimeout(() => {
         // The `exit` handler in log.ts flushes this synchronously on the way out.
         log.error("teardown exceeded the grace window; exiting anyway", { graceMs });
-        exit(1);
+        // Still a restart if that is what was asked for. This was a flat
+        // `exit(1)`, which the launcher reads as "stay down": a restart whose
+        // teardown ran a second long left the app off until somebody noticed.
+        exit(restart ? RESTART_EXIT_CODE : 1);
       }, graceMs);
       timer.unref();
       // BEFORE `app.close()`, deliberately. Inside it, this is the last step of

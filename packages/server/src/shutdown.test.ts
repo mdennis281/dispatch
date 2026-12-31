@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { envNames } from "./config.js";
-import { installShutdown } from "./shutdown.js";
+import { installShutdown, RESTART_EXIT_CODE } from "./shutdown.js";
 
 /**
  * Run as if NOT owned by the desktop shell.
@@ -119,6 +119,27 @@ describe("installShutdown", () => {
       await vi.advanceTimersByTimeAsync(600);
 
       expect(exit).toHaveBeenCalledWith(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("still asks to be started again when a RESTART exceeds the grace window", async () => {
+    vi.useFakeTimers();
+    try {
+      const exit = vi.fn();
+      const decorated = new Map<string, (...args: unknown[]) => unknown>();
+      const app = Object.assign(fakeApp(() => new Promise<void>(() => {})), {
+        decorate: (name: string, fn: (...args: unknown[]) => unknown) => decorated.set(name, fn),
+      });
+      installShutdown(app, { exit, graceMs: 500, restartable: true });
+      void decorated.get("requestRestart")!("restart requested", true);
+
+      await vi.advanceTimersByTimeAsync(600);
+
+      // `exit(1)` here left the app down after a slow restart: the launcher
+      // reads it as a stop.
+      expect(exit.mock.calls).toEqual([[RESTART_EXIT_CODE]]);
     } finally {
       vi.useRealTimers();
     }
