@@ -79,6 +79,17 @@ export function matchByName(entries: FsEntry[], query: string): FsEntry[] {
 }
 
 /**
+ * The row at `path`. The same case wins, because on Linux `Makefile` and
+ * `makefile` are two files; any case will do when that is all there is.
+ */
+export function entryAt(entries: FsEntry[], path: string): FsEntry | undefined {
+  const folded = path.toLowerCase();
+  return (
+    entries.find((e) => e.path === path) ?? entries.find((e) => e.path.toLowerCase() === folded)
+  );
+}
+
+/**
  * Drop selected paths that are no longer in the list.
  *
  * A listing refresh after a delete or an external change can remove rows that

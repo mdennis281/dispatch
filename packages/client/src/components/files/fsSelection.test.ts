@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { fsIsSelectable, type FsEntry } from "@dispatch/shared";
-import { rangeSelection, matchByName, nextCursor, pruneSelection } from "./fsSelection.js";
+import { rangeSelection, entryAt, matchByName, nextCursor, pruneSelection } from "./fsSelection.js";
 
 const entry = (name: string, kind: FsEntry["kind"] = "file"): FsEntry => ({
   name,
@@ -113,6 +113,19 @@ describe("pruneSelection", () => {
 
   it("empties out when nothing survives", () => {
     expect(pruneSelection([], ["/x/a"])).toEqual([]);
+  });
+});
+
+describe("entryAt", () => {
+  const rows = ["/r/Makefile", "/r/makefile"].map((path) => ({ path }) as FsEntry);
+
+  it("prefers the same case", () => {
+    expect(entryAt(rows, "/r/makefile")?.path).toBe("/r/makefile");
+  });
+
+  it("falls back to any case", () => {
+    expect(entryAt(rows, "/r/MAKEFILE")?.path).toBe("/r/Makefile");
+    expect(entryAt(rows, "/r/other")).toBeUndefined();
   });
 });
 

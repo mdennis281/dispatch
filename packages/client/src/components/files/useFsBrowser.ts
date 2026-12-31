@@ -31,7 +31,7 @@ import {
 import { api } from "../../lib/api.js";
 import { useFsRoots, usePathPlatform } from "../../stores/fsRoots.js";
 import { cleanTypedPath } from "../../lib/typedPath.js";
-import { matchByName, nextCursor, pruneSelection, rangeSelection } from "./fsSelection.js";
+import { entryAt, matchByName, nextCursor, pruneSelection, rangeSelection } from "./fsSelection.js";
 
 export interface UseFsBrowserOptions {
   /** Where to start. Falls back to the server's home directory once known. */
@@ -324,8 +324,12 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
     );
     const q = query.trim();
     if (!q) return sorted;
-    return typedPath ? [] : matchByName(sorted, q);
-  }, [results, listing, showHidden, sort, query, typedPath]);
+    if (typedPath) return [];
+    // Narrowed as the server's answer will be. A greyed file here became the
+    // row Enter opens, and opening it in a folder picker does nothing.
+    const usable = sorted.filter((e) => e.kind === "directory" || fsIsSelectable(e, opts.filter));
+    return matchByName(usable, q);
+  }, [results, listing, showHidden, sort, query, typedPath, opts.filter]);
 
   const isSelectable = useCallback(
     (entry: FsEntry) => fsIsSelectable(entry, opts.filter),
@@ -396,8 +400,7 @@ export function useFsBrowser(opts: UseFsBrowserOptions): FsBrowser {
       return;
     }
     // A finished path goes exactly there; a partial one goes to its completion.
-    const whole = fsNormalize(typedPath, platform).toLowerCase();
-    const exact = entries.find((e) => e.path.toLowerCase() === whole);
+    const exact = entryAt(entries, fsNormalize(typedPath, platform));
     if (exact) activate(exact);
     else if (first && !typedPath.endsWith("/")) activate(first);
     else navigate(typedPath);
