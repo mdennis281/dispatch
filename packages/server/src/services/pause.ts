@@ -28,6 +28,7 @@ import {
 } from "@dispatch/shared";
 import { readJson, writeJsonAtomic } from "../store/fsq.js";
 import type { SessionBroker } from "./session-broker.js";
+import type { PausableChat } from "./broker/pause-gate.js";
 import { logger } from "../log.js";
 
 const log = logger("pause");
@@ -37,7 +38,7 @@ export interface PauseServiceDeps {
   /** `<dataDir>/pause.json`. */
   file: string;
   /** Every chat currently holding processes (session or shells). */
-  chatsWithProcesses: () => Promise<string[]>;
+  chatsWithProcesses: () => Promise<PausableChat[]>;
   /** Kill one chat's session subtree, shells and residue. */
   killChat: (chatId: string) => Promise<void>;
   /** Settle the process tally once the whole sweep is done. */
@@ -61,6 +62,7 @@ export class PauseService {
 
   constructor(private readonly deps: PauseServiceDeps) {
     this.now = deps.now ?? Date.now;
+    deps.broker.onPauseChanged(() => this.persist());
   }
 
   /** Boot: re-arm a pause that outlived the last process. Never throws. */
@@ -157,17 +159,27 @@ export class PauseService {
   }
 
   /**
-   * Kill every chat's processes. Only while paused: killing a RUNNING chat's
-   * subprocess is just a crash with extra steps, and the resume note is what
-   * tells the agent its shells are gone — without a pause there is no resume.
+   * Kill the processes of every PAUSED chat: all of them under a global pause,
+   * else those of each paused project and chat. Only while paused: killing a
+   * RUNNING chat's subprocess is just a crash with extra steps, and the resume
+   * note is what tells the agent its shells are gone — without a pause there is
+   * no resume.
    */
   async killProcesses(): Promise<{ chatIds: string[] }> {
-    if (!this.deps.broker.pause) throw new HttpError(409, "Pause all chats before killing their processes.");
-    const ids = await this.deps.chatsWithProcesses();
+    const { broker } = this.deps;
+    const scoped = { ...broker.projectPauseStates, ...broker.chatPauseStates };
+    if (!broker.pause && Object.keys(scoped).length === 0) {
+      throw new HttpError(409, "Pause the chats before killing their processes.");
+    }
+    // Asked after the scan, which can take seconds: a project resumed meanwhile is running again.
+    const chats = (await this.deps.chatsWithProcesses()).filter(
+      (c) => broker.pause ?? broker.projectPauseStates[c.projectId] ?? broker.chatPauseStates[c.chatId],
+    );
+    const ids = chats.map((c) => c.chatId);
     // Settled, not all: one chat that won't die must not spare the rest.
     await Promise.allSettled(ids.map((id) => this.deps.killChat(id)));
     await this.deps.afterKill?.(ids);
-    if (this.deps.broker.markKilled(ids)) await this.persist();
+    if (broker.markKilled(chats)) await this.persist();
     return { chatIds: ids };
   }
 

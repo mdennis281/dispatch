@@ -22,7 +22,7 @@ interface SchedulerStore {
   load: () => Promise<void>;
   pause: () => Promise<void>;
   resume: () => Promise<void>;
-  /** Kill every chat's processes; resolves to how many chats were reaped. */
+  /** Kill the paused chats' processes; resolves to how many chats were reaped. */
   kill: () => Promise<number>;
   /** Start one queued chat now, past the cap and ahead of the queue. */
   runNow: (chatId: string) => Promise<void>;

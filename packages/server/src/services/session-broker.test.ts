@@ -2509,7 +2509,8 @@ describe("SessionBroker — steering & concurrency", () => {
     // A plain stop() empties the outbox; this must not.
     await broker.stopKeepingQueued("c1");
     expect(broker.getStatus("c1")).toBe("queued");
-    expect(broker.markKilled(["c1"])?.killed).toEqual(["c1"]);
+    expect(broker.markKilled([{ chatId: "c1", projectId: "p1" }])).toBe(true);
+    expect(broker.pause?.killed).toEqual(["c1"]);
 
     const heldDone = waitForResults("c1", 1);
     broker.resumeAll();
