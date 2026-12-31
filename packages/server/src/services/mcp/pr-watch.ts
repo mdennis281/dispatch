@@ -238,6 +238,14 @@ export async function watchForPrActivity(
   const started = opts.now();
   const deadline = started + opts.timeoutMs;
   const aborted = (): boolean => opts.signals.some((s) => s?.aborted);
+  // Without a review to wait for, finished CI (or no CI) is the end of the road:
+  // only this agent will land the PR. So each call reports it afresh. Told once per
+  // session, a second push that settled the same way left the next call silent
+  // for its whole window.
+  if (opts.expectReview === false) {
+    st.greenAt = undefined;
+    st.notedNoChecks = false;
+  }
   for (;;) {
     if (aborted()) return { kind: "aborted" };
     opts.onPoll?.();

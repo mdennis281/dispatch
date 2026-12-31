@@ -1009,6 +1009,25 @@ describe("manager-mcp — watch_pr", () => {
     expect(text).toContain("no CI checks configured");
     expect(text).toContain("approve_pr");
     expect(text).not.toContain("request_review");
+
+    // Again after a later push: nothing else could end this wait.
+    const again = watchPr.handler({ number: 83, repo: undefined, timeoutSeconds: 1800 }, {});
+    await vi.advanceTimersByTimeAsync(NO_CHECKS_GRACE_MS);
+    expect(resultText(await again)).toContain("no CI checks configured");
+  });
+
+  it("reports a green build on every call where PRs are not reviewed", async () => {
+    const gh = fakeGitHub([
+      { merge: OPEN, checks: [PASS_BUILD], threads: [], review: { requested: [], reported: [] } },
+    ]);
+    const { watchPr } = createManagerTools({
+      chatId: "c1", bus, broker: fakeBroker({}), github: gh,
+      prCreate: { ...fakePrCreate(readyBranch()).binding, expectReview: false },
+    });
+    for (let call = 0; call < 2; call++) {
+      const res = await watchPr.handler({ number: 83, repo: undefined, timeoutSeconds: 30 }, {});
+      expect(resultText(res)).toContain('"checksPassing":true');
+    }
   });
 
   it("says so once when a PR has no checks at all, after the grace window", async () => {
