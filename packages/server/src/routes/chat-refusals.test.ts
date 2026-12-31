@@ -248,7 +248,7 @@ describe("pause", () => {
       "POST /api/pause/projects/nope/resume",
       "POST /api/scheduler/run/c1",
     ])).toMatchInlineSnapshot(`
-      "409 POST /api/pause/kill | Pause all chats before killing their processes.
+      "409 POST /api/pause/kill | Pause the chats before killing their processes.
       404 POST /api/pause/chats/nope | chat not found
       400 POST /api/pause/chats/..%2Fx | invalid chat id
       200 POST /api/pause/chats/nope/resume | ok

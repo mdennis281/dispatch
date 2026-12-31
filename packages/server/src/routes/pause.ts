@@ -2,7 +2,7 @@
  * REST for the global pause.
  *   GET  /api/scheduler       → SchedulerSnapshot (running, queued, pause state)
  *   POST /api/pause           → interrupt every live turn and hold the queue
- *   POST /api/pause/kill      → kill every chat's processes (paused only)
+ *   POST /api/pause/kill      → kill the paused chats' processes
  *   POST /api/pause/resume    → note each interrupted chat, then re-open the queue
  *   POST /api/pause/projects/:projectId        → pause one project's chats
  *   POST /api/pause/projects/:projectId/resume → lift that project's pause

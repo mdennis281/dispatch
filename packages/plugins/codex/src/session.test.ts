@@ -1311,6 +1311,30 @@ describe("CodexSession control", () => {
     });
   });
 
+  it("interrupts a spawned agent's turn too, after the root's has ended, and reports it stopped", async () => {
+    const { session, fake } = makeSession();
+    session.send({ text: "delegate this" });
+    await fake.tick();
+    const spawn = { type: "collabAgentToolCall", id: "spawn-1", tool: "spawnAgent", status: "completed", senderThreadId: "thread-1", receiverThreadIds: ["child-1", "child-2"], prompt: "Audit", agentsStates: {} };
+    fake.push("item/completed", { threadId: "thread-1", turnId: "turn-1", item: spawn });
+    fake.push("turn/started", { threadId: "child-1", turn: { id: "child-turn" } });
+    fake.push("turn/started", { threadId: "child-2", turn: { id: "done-turn" } });
+    fake.push("turn/completed", { threadId: "child-2", turn: { id: "done-turn", status: "completed", items: [] } });
+    fake.push("turn/completed", { threadId: "thread-1", turn: { id: "turn-1", status: "completed", items: [] } });
+    await fake.tick();
+
+    await session.interrupt();
+    expect(fake.calls.filter((c) => c.method === "turn/interrupt").map((c) => c.params)).toEqual([
+      { threadId: "child-1", turnId: "child-turn" },
+    ]);
+    fake.push("turn/completed", { threadId: "child-1", turn: { id: "child-turn", status: "interrupted", items: [] } });
+    for await (const event of session.events) {
+      if (event.type !== "task-notification" || event.taskId !== "child-1") continue;
+      expect(event.status).toBe("stopped");
+      break;
+    }
+  });
+
   /** Holds the answer to `method` until it is called. */
   function hold(fake: ReturnType<typeof fakeConn>, method: string, answer: unknown): () => void {
     let release!: () => void;

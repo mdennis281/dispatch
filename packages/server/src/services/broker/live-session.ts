@@ -297,6 +297,8 @@ export interface LiveSession {
   explicitInterruptPending: boolean;
   /** True only until this turn's terminal event starts being handled. */
   turnOpen: boolean;
+  /** An interrupt went out with only background subagents running; cleared when the next turn opens. */
+  stoppingSubagents?: boolean;
   /**
    * Where each thread is working on disk, and the guard that keeps a subagent
    * out of another task's worktree. Created on the first turn and kept for the

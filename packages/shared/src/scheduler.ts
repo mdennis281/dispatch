@@ -148,7 +148,7 @@ export function pauseResumeNote(
     killed
       ? "Your processes were killed during the pause: every shell, background command and dev server you had " +
         "running is gone and must be restarted before you rely on it."
-      : "Any shell or background command that was running in your turn was stopped with it — restart " +
+      : "Any shell, background command or subagent that was running in your turn was stopped with it — restart " +
         "existing shells and long-running processes before you rely on them.",
   ].join("\n\n");
 }

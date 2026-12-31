@@ -63,9 +63,12 @@ function fakeBroker() {
       await onArmed?.(state);
       return state;
     },
-    markKilled: (ids: string[]) => {
-      state = state && { ...state, killedAt: 1, killed: ids };
-      return state;
+    onPauseChanged: () => {},
+    markKilled: (killed: { chatId: string; projectId: string }[]) => {
+      const mark = (s: PauseState): PauseState => ({ ...s, killedAt: 1, killed: killed.map((c) => c.chatId) });
+      state = state && mark(state);
+      projects = Object.fromEntries(Object.entries(projects).map(([id, s]) => [id, mark(s)]));
+      return true;
     },
     resumeAll: (first: string[]) => {
       state = undefined;
@@ -91,7 +94,10 @@ describe("PauseService", () => {
     const svc = new PauseService({
       broker,
       file: join(dir, "pause.json"),
-      chatsWithProcesses: async () => ["a", "z"],
+      chatsWithProcesses: async () => [
+        { chatId: "a", projectId: "p1" },
+        { chatId: "z", projectId: "p2" },
+      ],
       killChat: overrides.killChat ?? (async () => {}),
       send: async (chatId, text) => {
         // The note must be sent while still paused so it queues, not starts.
@@ -165,8 +171,20 @@ describe("PauseService", () => {
   it("refuses to kill processes unless paused", async () => {
     const killChat = vi.fn(async () => {});
     const { svc } = make({ killChat });
-    await expect(svc.killProcesses()).rejects.toThrow("Pause all chats before killing their processes.");
+    await expect(svc.killProcesses()).rejects.toThrow("Pause the chats before killing their processes.");
     expect(killChat).not.toHaveBeenCalled();
+  });
+
+  it("under a project or chat pause, kills only the paused chats' processes and remembers it", async () => {
+    const killChat = vi.fn(async (_id: string) => {});
+    const { svc } = make({ killChat });
+    await svc.pauseProject("p1");
+    expect(await svc.killProcesses()).toEqual({ chatIds: ["a"] });
+    expect(JSON.parse(await readFile(join(dir, "pause.json"), "utf8")).projects.p1.killed).toEqual(["a"]);
+
+    await svc.pauseChat("z");
+    expect(await svc.killProcesses()).toEqual({ chatIds: ["a", "z"] });
+    expect(killChat.mock.calls.map(([id]) => id)).toEqual(["a", "a", "z"]);
   });
 
   it("on resume notes only the interrupted chats, says shells must restart, then reopens with them first", async () => {
@@ -187,6 +205,23 @@ describe("PauseService", () => {
       projects: {},
       chats: {},
     });
+  });
+
+  it("a chat cut off while the notes are still going out gets one too", async () => {
+    const { broker, calls } = fakeBroker();
+    const svc = new PauseService({
+      broker,
+      file: join(dir, "pause.json"),
+      chatsWithProcesses: async () => [],
+      killChat: async () => {},
+      // What `PauseGate.cutOff` does when a subagent reports back mid-resume.
+      send: async (chatId) => {
+        if (chatId === "b") broker.pause!.interrupted.push("late");
+      },
+    });
+    await svc.pause();
+    expect((await svc.resume()).notified).toEqual(["a", "b", "late"]);
+    expect(calls.at(-1)).toBe("resumeAll:a,b,late");
   });
 
   it("one chat whose note fails does not keep the rest paused", async () => {

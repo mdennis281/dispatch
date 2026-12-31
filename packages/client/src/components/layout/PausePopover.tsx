@@ -101,8 +101,8 @@ function Section({
 
 /**
  * The global pause: a header control with a live panel of what is running and
- * what is queued, Pause / Resume, and — once paused — a way to kill every
- * chat's processes.
+ * what is queued, Pause / Resume, and — once anything is paused — a way to kill
+ * the paused chats' processes.
  *
  * Pause interrupts; it cannot freeze. Neither runtime can suspend a turn, so
  * the tooltips say "interrupt" plainly rather than promising a resume-in-place
@@ -119,15 +119,19 @@ export function PausePopover({ compact }: { compact?: boolean }) {
   const projects = useProjects((s) => s.projects);
   const [confirmKill, setConfirmKill] = useState(false);
   const paused = snapshot?.paused ?? null;
+  const anyPause =
+    paused !== null ||
+    Object.keys(snapshot?.projectPauses ?? {}).length > 0 ||
+    Object.keys(snapshot?.chatPauses ?? {}).length > 0;
 
   // The process count only matters once paused (that is when Kill is offered),
   // and the store's own poll is 30s — too slow to watch it drop to zero.
   useEffect(() => {
-    if (!paused) return;
+    if (!anyPause) return;
     void refreshProcesses();
     const t = setInterval(() => void refreshProcesses(), 3_000);
     return () => clearInterval(t);
-  }, [paused, refreshProcesses]);
+  }, [anyPause, refreshProcesses]);
 
   // An armed Kill disarms itself. A confirm that stays live indefinitely is a
   // single click waiting for whoever next touches the panel.
@@ -151,10 +155,14 @@ export function PausePopover({ compact }: { compact?: boolean }) {
   // Only chats this instance knows. The server's process scan is machine-wide,
   // so the tally also carries the other instance's chats — which the kill
   // (correctly) will not touch, and a count including them would overpromise.
-  const mine = Object.entries(processes).filter(([id]) => id in chatsById);
+  // Of those, only the paused ones: the kill leaves a running project alone.
+  const mine = Object.entries(processes).filter(([id]) => {
+    const chat = chatsById[id];
+    return chat && (paused ?? snapshot.projectPauses?.[chat.projectId] ?? snapshot.chatPauses?.[id]);
+  });
   const procTotal = mine.reduce((n, [, t]) => n + t.session + t.shells, 0);
   const procChats = mine.length;
-  const killOff = !paused || procTotal === 0 || busy !== null;
+  const killOff = !anyPause || procTotal === 0 || busy !== null;
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   // Only projects this client knows: a pause for a since-deleted project would
   // otherwise be counted with no name to show for it.
@@ -277,21 +285,23 @@ export function PausePopover({ compact }: { compact?: boolean }) {
               <IconButton
                 size="md"
                 tip={
-                  !paused
-                    ? "Kill chat processes — pause first"
+                  !anyPause
+                    ? "Kill chat processes — pause everything, a project or a chat first"
                     : busy === "kill"
                       ? "Killing…"
                       : procTotal === 0
-                        ? "No chat processes left"
+                        ? paused
+                          ? "No chat processes left"
+                          : "No processes left in the paused chats"
                         : confirmKill
                           ? `Click again to kill ${plural(procTotal, "process", "processes")} across ${plural(procChats, "chat")} — dev servers and shells too`
-                          : `Kill chat processes (${procTotal})`
+                          : `Kill ${paused ? "chat" : "paused chats'"} processes (${procTotal})`
                 }
                 // Not `disabled`: a disabled button takes no pointer events, so
                 // its tooltip — the only thing saying WHY it is off — never shows.
                 aria-disabled={killOff}
                 className={cn(
-                  (!paused || procTotal === 0) && "opacity-40",
+                  (!anyPause || procTotal === 0) && "opacity-40",
                   confirmKill && "bg-danger-ghost",
                 )}
                 onClick={() => {
