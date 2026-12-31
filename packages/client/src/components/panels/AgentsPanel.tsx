@@ -7,17 +7,18 @@
  * inspector.
  */
 import { useMemo } from "react";
-import { Bot, Clock, Wrench, CornerDownRight, FolderGit2, FilePen, TriangleAlert } from "lucide-react";
+import { Bot, Clock, CornerDownRight, FolderGit2, FilePen, TriangleAlert } from "lucide-react";
 import type { Chat } from "@dispatch/shared";
 import { openAgentRun, useAgentRun, useRunElapsed } from "../../stores/agentRun.js";
 import { useSubagentRuns } from "../../lib/useSubagentRuns.js";
-import { runDuration, sortRunsForRoster, type SubagentRun } from "../../lib/subagentRuns.js";
+import { sortRunsForRoster, type SubagentRun } from "../../lib/subagentRuns.js";
 import { rootLabel } from "../../lib/runLocation.js";
 import {
   AgentGlyph,
-  EffortMeter,
+  RunMeta,
   RunProgressRail,
-  RunStatusChip,
+  RunState,
+  runTitle,
 } from "../agents/runVisuals.js";
 import { cn } from "../../lib/cn.js";
 
@@ -98,44 +99,27 @@ function RunRow({ run, active }: { run: SubagentRun; active: boolean }) {
                 : "border-line bg-panel-2/50 hover:bg-panel-2",
       )}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <AgentGlyph status={run.status} size={5} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-primary">
-          {run.agentType}
+      <div className="flex min-w-0 items-start gap-2">
+        <AgentGlyph status={run.status} size={5} className="shrink-0" />
+        <span className="line-clamp-2 min-w-0 flex-1 break-words text-sm font-medium leading-5 text-primary">
+          {runTitle(run)}
         </span>
-        <span className={cn("cm-mono !text-2xs tabular-nums", live ? "text-accent-hi" : "text-faint")}>
-          {runDuration(elapsed)}
+        <span className="flex h-5 shrink-0 items-center">
+          <RunState status={run.status} elapsed={elapsed} />
         </span>
       </div>
 
       {/* how this run was configured — differs from the chat's own model/effort
           whenever an agent definition pins its own or the model downgraded it */}
-      {(run.model || run.effort) && (
-        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-2xs text-faint">
-          {run.model && (
-            <span className="min-w-0 truncate cm-mono !text-2xs" title={run.model}>
-              {run.model}
-            </span>
-          )}
-          {run.effort && (
-            <span
-              className="ml-auto inline-flex shrink-0 items-center gap-1"
-              title={`ran at effort: ${run.effort}`}
-            >
-              <EffortMeter effort={run.effort} />
-              {run.effort}
-            </span>
-          )}
-        </div>
-      )}
+      <RunMeta run={run} className="mt-1">
+        {run.parentRunId && (
+          <span title="Spawned by another subagent" className="shrink-0">
+            <CornerDownRight />
+          </span>
+        )}
+      </RunMeta>
 
       <RunWhere run={run} />
-
-      {run.description && (
-        <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted">
-          {run.description}
-        </p>
-      )}
 
       {live && run.latest && (
         <div className="mt-1 flex min-w-0 items-center gap-1.5">
@@ -146,19 +130,7 @@ function RunRow({ run, active }: { run: SubagentRun; active: boolean }) {
         </div>
       )}
 
-      <div className="mt-1.5 flex items-center gap-2">
-        <RunProgressRail run={run} className="min-w-0 flex-1" />
-        <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-faint [&_svg]:size-3">
-          <Wrench />
-          {run.toolCount}
-        </span>
-        {run.parentRunId && (
-          <span title="Spawned by another subagent" className="shrink-0 text-faint [&_svg]:size-3">
-            <CornerDownRight />
-          </span>
-        )}
-        <RunStatusChip status={run.status} />
-      </div>
+      <RunProgressRail run={run} className="mt-2" />
     </button>
   );
 }

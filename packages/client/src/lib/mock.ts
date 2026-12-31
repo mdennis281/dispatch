@@ -365,6 +365,93 @@ function fileRun(
   ]);
 }
 
+/**
+ * Parallel subagent runs in every state the card has to fit: long and short
+ * tasks, a long agent name, no description, live, done and failed.
+ */
+function subagentRows(chatId: string): ChatMessage[] {
+  const specs: {
+    type: string;
+    description?: string;
+    mins: number;
+    tools: number;
+    end?: "done" | "failed";
+  }[] = [
+    { type: "general-purpose", description: "Seat A: design the save format and its migration path from v1", mins: 6.9, tools: 11, end: "done" },
+    { type: "Explore", description: "Find boss spawns", mins: 1.2, tools: 4, end: "failed" },
+    { type: "pr-review-toolkit:silent-failure-hunter", description: "Seat C: scope and cost of CI", mins: 10, tools: 48 },
+    { type: "general-purpose", mins: 4, tools: 0 },
+  ];
+  return specs.flatMap((spec, n): ChatMessage[] => {
+    const id = `t_sub${n}`;
+    const start = ago(spec.mins + 0.5);
+    const step = (spec.mins * 60_000) / (spec.tools + 2);
+    const base = { chatId, turn: 0 };
+    const child = { ...base, parentToolUseId: id };
+    const rows: ChatMessage[] = [
+      {
+        ...base,
+        kind: "tool_use",
+        id: `sub${n}`,
+        ts: start,
+        toolUseId: id,
+        name: "Agent",
+        input: { subagent_type: spec.type, description: spec.description, prompt: "Report back." },
+      },
+    ];
+    if (spec.tools > 0) {
+      rows.push({
+        ...child,
+        kind: "assistant",
+        id: `sub${n}a`,
+        ts: start + 1,
+        model: "claude-opus-4-8",
+        effort: "high",
+        text: "Starting with the existing code.",
+      });
+    }
+    for (let i = 0; i < spec.tools; i++) {
+      const ts = start + step * (i + 1);
+      const toolUseId = `${id}_${i}`;
+      rows.push({
+        ...child,
+        kind: "tool_use",
+        id: `sub${n}u${i}`,
+        ts,
+        toolUseId,
+        name: "Bash",
+        input: { command: `rg -n "saveVersion" packages/server/src/services/persistence/part-${i}` },
+      });
+      if (spec.end || i < spec.tools - 1) {
+        rows.push({
+          ...child,
+          kind: "tool_result",
+          id: `sub${n}r${i}`,
+          ts: ts + 1,
+          toolUseId,
+          ok: true,
+          isError: false,
+          content: "ok",
+        });
+      }
+    }
+    if (spec.end) {
+      const ok = spec.end === "done";
+      rows.push({
+        ...base,
+        kind: "tool_result",
+        id: `sub${n}end`,
+        ts: start + spec.mins * 60_000,
+        toolUseId: id,
+        ok,
+        isError: !ok,
+        content: ok ? "The format is **versioned JSON**, one file per slot." : "The run hit an error.",
+      });
+    }
+    return rows;
+  });
+}
+
 export const MOCK_MESSAGES: Record<string, ChatMessage[]> = {
   [CHAT_NECRO]: [
     {
@@ -694,6 +781,7 @@ export const MOCK_MESSAGES: Record<string, ChatMessage[]> = {
     },
   ],
   [CHAT_STEAM]: [
+    ...subagentRows(CHAT_STEAM),
     {
       kind: "user",
       id: "st1",
