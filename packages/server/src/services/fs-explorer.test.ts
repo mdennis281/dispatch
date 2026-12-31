@@ -40,9 +40,9 @@ import {
   resolvePosixOwner,
   quotePs,
   MAX_ENTRIES,
-  SEARCH_SKIP_DIRS,
   type TrashFn,
 } from "./fs-explorer.js";
+import { SEARCH_SKIP_DIRS } from "./fs-search.js";
 import { FsPathError } from "./fs-errors.js";
 import type { ExecFn } from "./worktree.js";
 import { removeTemp } from "../temp.testkit.js";
