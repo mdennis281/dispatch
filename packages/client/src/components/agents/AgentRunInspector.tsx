@@ -14,8 +14,6 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
-  Clock,
-  Wrench,
   RotateCw,
   ChevronLeft,
   ChevronRight,
@@ -23,8 +21,8 @@ import {
 } from "lucide-react";
 import { useAgentRun, useRunElapsed } from "../../stores/agentRun.js";
 import { useSubagentRuns } from "../../lib/useSubagentRuns.js";
-import { findRun, runDuration, type SubagentRun } from "../../lib/subagentRuns.js";
-import { AgentGlyph, EffortChip, RunProgressRail, RunStatusChip } from "./runVisuals.js";
+import { findRun, type SubagentRun } from "../../lib/subagentRuns.js";
+import { AgentGlyph, RunMeta, RunProgressRail, RunState, runTitle } from "./runVisuals.js";
 import { RunTimeline } from "./RunTimeline.js";
 import { RunStream } from "./RunStream.js";
 import { Markdown } from "../chat/Markdown.js";
@@ -34,16 +32,6 @@ import { SegmentedControl } from "../ui/SegmentedControl.js";
 import { cn } from "../../lib/cn.js";
 import { useDialogLayer } from "../../lib/layers.js";
 import { useLayoutMode } from "../../stores/layout.js";
-
-/** A labelled metric in the header strip. */
-function Stat({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1 text-xs text-muted [&_svg]:size-3 [&_svg]:text-faint">
-      {icon}
-      {children}
-    </span>
-  );
-}
 
 /** The report the subagent handed back — or its own closing message, when it was
  *  launched async and the spawner only ever got a launch acknowledgement.
@@ -184,86 +172,56 @@ export function AgentRunInspector({ chatId, runId }: { chatId: string; runId: st
           <>
             {/* ---------------------------------------------------------- header */}
             <div className="shrink-0 border-b border-line">
-              <div
-                className={cn(
-                  "flex items-center gap-2.5 px-3",
-                  compact ? "flex-wrap gap-y-1.5 py-2" : "h-12",
-                )}
-              >
+              <div className="flex items-center gap-2.5 px-3 py-2">
                 {parent && (
                   <IconButton
-                    tip={`Back to ${parent.agentType}`}
+                    tip={`Back to ${runTitle(parent)}`}
                     onClick={() => openRun(parent.id)}
                   >
                     <ChevronLeft />
                   </IconButton>
                 )}
-                <AgentGlyph status={run.status} size={7} />
+                <AgentGlyph status={run.status} size={7} className="shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <h2 className="truncate text-lg font-semibold tracking-tight text-primary">
-                      {run.agentType}
-                    </h2>
-                    {run.model && (
-                      <Chip tone="muted" mono className="hidden sm:inline-flex" title="model">
-                        {run.model}
-                      </Chip>
+                  <h2
+                    className={cn(
+                      "text-base font-semibold leading-5 tracking-tight text-primary",
+                      compact ? "line-clamp-2 break-words" : "truncate",
                     )}
-                    {run.effort && <EffortChip effort={run.effort} label="ran at effort" />}
+                    title={runTitle(run)}
+                  >
+                    {runTitle(run)}
+                  </h2>
+                  <RunMeta run={run} className="mt-0.5">
+                    {run.turnCount > 0 && (
+                      <span
+                        className="inline-flex shrink-0 items-center gap-1 tabular-nums"
+                        title={`${run.turnCount} turn${run.turnCount === 1 ? "" : "s"}`}
+                      >
+                        <RotateCw />
+                        {run.turnCount}
+                      </span>
+                    )}
                     {run.async && (
-                      <Chip
-                        tone="muted"
+                      <span
+                        className="shrink-0"
                         title="Launched in the background — the spawn returned immediately"
                       >
                         async
-                      </Chip>
+                      </span>
                     )}
-                  </div>
-                  {run.description && (
-                    <p className="truncate text-xs text-muted" title={run.description}>
-                      {run.description}
-                    </p>
-                  )}
+                  </RunMeta>
                 </div>
-
-                {compact && (
-                  <IconButton tip="Close" onClick={close} className="shrink-0">
-                    <X />
-                  </IconButton>
-                )}
-
-                <div
-                  className={cn(
-                    "flex items-center gap-3",
-                    // Its own full-width row under the title on a phone; the
-                    // stats crowded the agent name down to a few characters.
-                    compact ? "order-last w-full" : "ml-auto",
-                  )}
-                >
-                  <Stat icon={<Clock />}>
-                    <span
-                      className={cn("cm-mono !text-xs tabular-nums", live && "text-accent-hi")}
-                    >
-                      {runDuration(elapsed)}
-                    </span>
-                  </Stat>
-                  <Stat icon={<Wrench />}>
-                    {run.toolCount} tool{run.toolCount === 1 ? "" : "s"}
-                  </Stat>
-                  {run.turnCount > 0 && (
-                    <Stat icon={<RotateCw />}>
-                      {run.turnCount} turn{run.turnCount === 1 ? "" : "s"}
-                    </Stat>
-                  )}
-                  <RunStatusChip status={run.status} />
-                  {!compact && (
-                    <IconButton tip="Close" onClick={close}>
-                      <X />
-                    </IconButton>
-                  )}
-                </div>
+                <RunState status={run.status} elapsed={elapsed} />
+                <IconButton tip="Close" onClick={close} className="shrink-0">
+                  <X />
+                </IconButton>
               </div>
-              <RunProgressRail run={run} max={64} className="px-3 pb-2" />
+              {/* Padded from outside: the rail is 4px tall, border-box, so its own
+                  `pb-2` left the ticks no height and the rail was invisible. */}
+              <div className="px-3 pb-2">
+                <RunProgressRail run={run} max={64} />
+              </div>
             </div>
 
             {/* ------------------------------------------------ timeline + stream */}

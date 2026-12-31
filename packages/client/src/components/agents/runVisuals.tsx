@@ -3,40 +3,53 @@
  * transcript card, the Agents rail and the inspector: one status colour, one
  * glyph, one progress rail.
  */
-import { Bot, Check, X, Square } from "lucide-react";
+import type { ReactNode } from "react";
+import { Bot, Check, X, Square, Wrench } from "lucide-react";
 import type { Effort } from "@dispatch/shared";
-import type { RunStatus, SubagentRun } from "../../lib/subagentRuns.js";
+import { runDuration, type RunStatus, type SubagentRun } from "../../lib/subagentRuns.js";
 import { Chip } from "../ui/Chip.js";
 import { Spinner } from "../ui/Spinner.js";
 import { cn } from "../../lib/cn.js";
 
-/** The status pill used in every run header. */
-export function RunStatusChip({ status }: { status: RunStatus }) {
-  if (status === "running") {
-    return (
-      <Chip tone="accent" icon={<Spinner size={9} />}>
-        running
-      </Chip>
+/**
+ * How a run is going and how long it took, as one mark: `✓ 6:59`.
+ *
+ * Status and duration used to be separate — a filled pill in one corner, a
+ * clock in the other — and the pill said "done" on nearly every card. The two
+ * usual states are now just an icon by the time; only an outcome worth stopping
+ * for (failed, stopped) spends a word.
+ */
+export function RunState({ status, elapsed }: { status: RunStatus; elapsed: number }) {
+  const icon =
+    status === "running" ? (
+      <Spinner size={10} />
+    ) : status === "failed" ? (
+      <X />
+    ) : status === "stopped" ? (
+      <Square />
+    ) : (
+      <Check className="text-success" />
     );
-  }
-  if (status === "failed") {
-    return (
-      <Chip tone="danger" icon={<X />}>
-        failed
-      </Chip>
-    );
-  }
-  if (status === "stopped") {
-    return (
-      <Chip tone="muted" icon={<Square />}>
-        stopped
-      </Chip>
-    );
-  }
+  const spelled = status === "failed" || status === "stopped";
   return (
-    <Chip tone="success" icon={<Check />}>
-      done
-    </Chip>
+    <span
+      title={status}
+      className={cn(
+        // `relative` contains the `sr-only` word below, which is absolute: without
+        // it, runs below the fold of the Agents panel gave the whole app shell
+        // overflow that a `scrollIntoView` could then scroll off-screen.
+        "relative inline-flex shrink-0 items-center gap-1 text-2xs [&_svg]:size-3",
+        status === "running"
+          ? "text-accent-hi"
+          : status === "failed"
+            ? "text-danger"
+            : "text-muted",
+      )}
+    >
+      {icon}
+      <span className={cn(!spelled && "sr-only")}>{status}</span>
+      <span className="cm-mono !text-2xs tabular-nums">{runDuration(elapsed)}</span>
+    </span>
   );
 }
 
@@ -60,9 +73,9 @@ export function AgentGlyph({
         svg,
         status === "failed"
           ? "bg-danger-ghost/50 text-danger ring-danger-ghost"
-          : status === "stopped"
-            ? "bg-panel-2 text-muted ring-line"
-            : "bg-accent-ghost text-accent-hi ring-accent-line",
+          : status === "running"
+            ? "bg-accent-ghost text-accent-hi ring-accent-line"
+            : "bg-panel-2 text-muted ring-line",
         className,
       )}
     >
@@ -184,32 +197,67 @@ export function EffortChip({
 }
 
 /**
- * WHO ran and HOW: agent type, model, effort — the three facts that differ
- * between a run and the chat that spawned it. Shared so the transcript card, the
- * rail and the inspector never drift apart on what a run "is".
+ * What to call a run. The task it was given, because five parallel runs are
+ * usually five `general-purpose` agents and the type tells none of them apart.
  */
-export function RunIdentity({
+export function runTitle(run: SubagentRun): string {
+  return run.description ?? run.agentType;
+}
+
+/**
+ * WHO ran and HOW, as one quiet line: agent type, model, effort, tool count.
+ * Shared so the transcript card, the rail and the inspector never drift apart on
+ * what a run "is".
+ *
+ * Plain text, not chips. As chips these could not shrink, so on a phone they
+ * were drawn straight over the task description and the status beside them. Here
+ * the two long names truncate and everything else keeps its width.
+ */
+export function RunMeta({
   run,
+  children,
   className,
-  showAgent = true,
 }: {
   run: SubagentRun;
+  /** Extra facts for one surface, appended after the shared ones. */
+  children?: ReactNode;
   className?: string;
-  showAgent?: boolean;
 }) {
   return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
-      {showAgent && (
-        <Chip tone="agent" className="shrink-0">
+    <span
+      className={cn(
+        "flex min-w-0 items-center gap-2.5 text-2xs text-faint [&_svg]:size-3",
+        className,
+      )}
+    >
+      {/* Already the title when the run came with no description. */}
+      {run.description && (
+        <span className="min-w-0 truncate text-accent-2-hi" title={run.agentType}>
           {run.agentType}
-        </Chip>
+        </span>
       )}
       {run.model && (
-        <Chip tone="muted" mono className="hidden shrink-0 sm:inline-flex" title="model">
-          {run.model}
-        </Chip>
+        <span className="min-w-0 truncate" title={`model: ${run.model}`}>
+          {run.model.replace(/^claude-/, "")}
+        </span>
       )}
-      {run.effort && <EffortChip effort={run.effort} label="ran at effort" />}
+      {run.effort && (
+        <span
+          className="inline-flex shrink-0 items-center gap-1"
+          title={`ran at effort: ${run.effort}`}
+        >
+          <EffortMeter effort={run.effort} />
+          {run.effort}
+        </span>
+      )}
+      <span
+        className="inline-flex shrink-0 items-center gap-1 tabular-nums"
+        title={`${run.toolCount} tool call${run.toolCount === 1 ? "" : "s"}`}
+      >
+        <Wrench />
+        {run.toolCount}
+      </span>
+      {children}
     </span>
   );
 }
