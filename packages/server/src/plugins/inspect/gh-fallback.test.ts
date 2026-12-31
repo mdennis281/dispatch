@@ -1,6 +1,6 @@
 /** Private GitHub plugin repositories: when the gh login is used, and when it must not be. */
 import { describe, expect, it, vi } from "vitest";
-import { RepoNotVisible, withGhFallback } from "./fetch.js";
+import { RepoNotVisible, githubAuthEnv, withGhFallback } from "./fetch.js";
 import { PluginInspectError } from "./url.js";
 
 const hidden = () => new RepoNotVisible("repository not found, or it is private", 502);
@@ -38,5 +38,24 @@ describe("withGhFallback", () => {
     };
     await expect(withGhFallback("o/r", attempt, async () => undefined)).rejects.toThrow(/gh auth login/);
     await expect(withGhFallback("o/r", attempt, async () => "tok")).rejects.toThrow(/cannot see o\/r either/);
+  });
+
+  it("gives no login advice for a missing commit, which a visible repository also answers", async () => {
+    const attempt = async () => {
+      throw new RepoNotVisible("commit abc was not found in o/r, or the repository is private", 404);
+    };
+    for (const token of [undefined, "tok"]) {
+      await expect(withGhFallback("o/r", attempt, async () => token)).rejects.toThrow(/or the repository is private$/);
+    }
+  });
+});
+
+describe("githubAuthEnv", () => {
+  it("adds to git config already in the environment instead of replacing it", () => {
+    expect(Object.keys(githubAuthEnv("tok", {})).sort()).toEqual(["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"]);
+    const env = githubAuthEnv("tok", { GIT_CONFIG_COUNT: "2" });
+    expect(env.GIT_CONFIG_COUNT).toBe("3");
+    expect(env.GIT_CONFIG_KEY_2).toBe("http.https://github.com/.extraHeader");
+    expect(env.GIT_CONFIG_KEY_0).toBeUndefined();
   });
 });

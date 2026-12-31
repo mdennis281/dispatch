@@ -29,7 +29,7 @@
  * A github.com repository the anonymous request cannot see is asked for once
  * more with the `gh` CLI's token (see `withGhFallback`). `gh auth token` never
  * prompts, so the fail-fast rule above still holds. Anonymous goes first so
- * that a public plugin never depends on, or sends, the owner's login.
+ * that a public plugin works without a login and normally never sends one.
  */
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -109,7 +109,11 @@ function quietGitEnv(): NodeJS.ProcessEnv {
 /** `-c` flags that switch credential helpers off for one invocation. */
 const QUIET_GIT = ["-c", "credential.helper=", "-c", "core.askPass="];
 
-/** The anonymous request was refused in a way a login might fix. */
+/**
+ * The request was refused in a way a login might fix. Status 404 is a missing
+ * COMMIT, which a private repository's tarball also answers; the repository
+ * itself may be perfectly visible, so no login advice is attached to it.
+ */
 export class RepoNotVisible extends PluginInspectError {}
 
 function gitOutput(
@@ -180,12 +184,13 @@ export async function withGhFallback<T>(
     if (!(err instanceof RepoNotVisible)) throw err;
     const token = await getToken();
     if (!token) {
+      if (err.status === 404) throw err;
       throw new PluginInspectError(`${err.message} — for a private GitHub repository, run \`gh auth login\` on the Dispatch host`, err.status);
     }
     try {
       return await attempt(token);
     } catch (again) {
-      if (!(again instanceof RepoNotVisible)) throw again;
+      if (!(again instanceof RepoNotVisible) || again.status === 404) throw again;
       throw new PluginInspectError(`${again.message} — the gh CLI's account cannot see ${repo} either`, again.status);
     }
   }
@@ -194,12 +199,15 @@ export async function withGhFallback<T>(
 /**
  * The token as a git header, scoped to github.com. Through the environment
  * rather than `-c`, because arguments are readable in the process list.
+ * Appended after any entries the server was started with: replacing them would
+ * lose a proxy or CA setting the anonymous attempt had honoured.
  */
-function githubAuthEnv(token: string): NodeJS.ProcessEnv {
+export function githubAuthEnv(token: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
   return {
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader",
-    GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
+    GIT_CONFIG_COUNT: String(n + 1),
+    [`GIT_CONFIG_KEY_${n}`]: "http.https://github.com/.extraHeader",
+    [`GIT_CONFIG_VALUE_${n}`]: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
   };
 }
 
@@ -220,7 +228,7 @@ async function downloadTarball(owner: string, repo: string, sha: string, signal:
     if (signal.aborted) throw new PluginInspectError("timed out downloading from GitHub", 504);
     throw new PluginInspectError(`could not reach GitHub: ${err instanceof Error ? err.message : String(err)}`, 502);
   }
-  if (res.status === 404) throw new RepoNotVisible(`commit ${sha.slice(0, 7)} was not found in ${owner}/${repo}`, 404);
+  if (res.status === 404) throw new RepoNotVisible(`commit ${sha.slice(0, 7)} was not found in ${owner}/${repo}, or the repository is private`, 404);
   if (!res.ok || !res.body) throw new PluginInspectError(`GitHub answered ${res.status} for the tarball`, 502);
   return Readable.fromWeb(res.body as import("node:stream/web").ReadableStream<Uint8Array>);
 }
