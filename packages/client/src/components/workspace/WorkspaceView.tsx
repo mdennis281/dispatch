@@ -8,7 +8,7 @@
  * filling up or the port being taken.
  *
  * The PRs tab is the odd one out in one respect: its rows come from a STANDING
- * store fed by `pr-record-update`, not from a fetch when this opens. A PR's
+ * store fed by `pr-record-update`, not from a fetch when this is shown. A PR's
  * state changes while nobody is watching — CI finishes, a reviewer starts, a
  * thread lands — so the answer has to be here already and has to keep moving.
  * The project-wide PR overlay this replaced re-ran `gh pr list` on every open
@@ -17,8 +17,7 @@
  *
  * Two axes and one text box: WHAT (worktrees / terminals / PRs) × HOW WIDE (this
  * chat / this project / everything). The scope control is the point — "this
- * chat" is the view you already had, and the other two are the ones that were
- * missing.
+ * chat" is the view you already had, so the page opens on the project.
  *
  * Additive on purpose: the per-chat right-panel tabs stay as the in-flow view
  * while you work. This is the one you open when you want the whole board.
@@ -52,9 +51,11 @@ import type {
   WorktreeInfo,
 } from "@dispatch/shared";
 import { matchesScope } from "@dispatch/shared";
-import { Modal, InlineError } from "../sidebar/Modal.js";
+import { InlineError } from "../sidebar/Modal.js";
 import { Button } from "../ui/Button.js";
 import { Chip, type Tone } from "../ui/Chip.js";
+import { IconButton } from "../ui/IconButton.js";
+import { ScrollArea } from "../ui/ScrollArea.js";
 import { Select } from "../ui/Select.js";
 import { Spinner } from "../ui/Spinner.js";
 import { Tabs } from "../ui/Tabs.js";
@@ -63,7 +64,6 @@ import { api } from "../../lib/api.js";
 import { actions } from "../../lib/actions.js";
 import { relTime } from "../../lib/format.js";
 import { cn } from "../../lib/cn.js";
-import { useOverlay } from "../../stores/view.js";
 import { useChats } from "../../stores/chats.js";
 import { useProjects } from "../../stores/projects.js";
 import { useAllPrs, usePrs } from "../../stores/prs.js";
@@ -356,7 +356,6 @@ function KillAllButton({
 /* --------------------------------------------------------------- PR rows */
 
 function PrRow({ pr, showProject }: { pr: PrRosterRow; showProject: boolean }) {
-  const closeOverlay = useOverlay("workspace").close;
   const link = pr.url && pr.url !== "#" ? pr.url : undefined;
   const open = pr.state === "open";
   // Only offered for a PR this app could act on. A discovered PR belongs to
@@ -399,7 +398,7 @@ function PrRow({ pr, showProject }: { pr: PrRosterRow; showProject: boolean }) {
           {/* Dispatch's own reviewer. Not folded into `reviewers` above: those
               come from GitHub's queue, and in self-review mode ours is not in
               it — the state lives only on our row. */}
-          <ReviewAgentChip state={pr.reviewAgent} onNavigate={closeOverlay} />
+          <ReviewAgentChip state={pr.reviewAgent} />
         </>
       }
       actions={
@@ -481,7 +480,6 @@ function PrRow({ pr, showProject }: { pr: PrRosterRow; showProject: boolean }) {
 /* ------------------------------------------------------------------- view */
 
 export function WorkspaceView() {
-  const { open, close } = useOverlay("workspace");
   const {
     kind,
     scope,
@@ -503,7 +501,7 @@ export function WorkspaceView() {
   } = useWorkspace();
   const projectId = useProjects((s) => s.activeProjectId) ?? undefined;
   const chatId = useChats((s) => s.activeChatId) ?? undefined;
-  // PRs come from the STANDING catalog, so most are here when this opens — the
+  // PRs come from the STANDING catalog, so most are here when this is shown — the
   // one thing the overlay this replaces could never do. Scope is applied here
   // for the same reason `q` is: the rows are already local.
   const allPrs = useAllPrs();
@@ -515,13 +513,13 @@ export function WorkspaceView() {
     void load({ projectId, chatId }, opts);
   }, [load, projectId, chatId]);
 
-  // Fetch on open and whenever the QUESTION changes — the sort and the facets
+  // Fetch when shown and whenever the QUESTION changes — the sort and the facets
   // included, because the server is what answers them (`unmerged` needs git and
   // the PR records; nothing in the browser can compute it). Not on `q`: that
   // filter is applied to the rows we already have, so typing costs nothing.
   useEffect(() => {
-    if (open) refresh();
-  }, [open, kind, scope, sort, filters, connects, refresh]);
+    refresh();
+  }, [kind, scope, sort, filters, connects, refresh]);
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -562,34 +560,27 @@ export function WorkspaceView() {
   );
 
   return (
-    <Modal
-      open={open}
-      onClose={close}
-      title="Workspace"
-      icon={<FolderGit2 size={15} />}
-      description="Every worktree, shell and PR — scoped to this chat, this project, or everything."
-      width={860}
-      footer={
-        <div className="flex w-full items-center justify-between gap-3">
-          {/* Here and not by the list: this bar is always in view, and no row moves when they arrive. */}
-          {olderMissing ? (
-            <LoadNote
-              load={{ failed: Boolean(error), retry: () => refresh() }}
-              loading={`${list.length} PRs so far. Loading older ones…`}
-              failed={`${list.length} PRs. The older ones couldn't be loaded.`}
-            />
-          ) : (
+    <div className="flex min-w-0 flex-1 flex-col bg-app">
+      {/* toolbar — same 48px band as the Git and Memory views */}
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-3">
+        <FolderGit2 className="size-4 shrink-0 text-accent" />
+        <h1 className="shrink-0 text-base font-semibold text-primary">Workspace</h1>
+        <span className="hidden min-w-0 truncate text-xs text-faint md:block">
+          Every worktree, shell and PR, for this chat, this project, or everything
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {!olderMissing && (
             <span className="text-xs text-faint">
               {loading ? "Loading…" : `${list.length} ${kindLabel}`}
             </span>
           )}
-          <Button variant="ghost" size="sm" onClick={() => refresh({ again: true })} disabled={loading}>
-            <RefreshCw size={13} /> Refresh
-          </Button>
+          <IconButton tip="Refresh" onClick={() => refresh({ again: true })} disabled={loading}>
+            <RefreshCw />
+          </IconButton>
         </div>
-      }
-    >
-      <div className="flex flex-col gap-3">
+      </div>
+
+      <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-3 px-3 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Tabs
             value={kind}
@@ -666,6 +657,10 @@ export function WorkspaceView() {
             {kind === "terminals" && (
               <div className="ml-auto">
                 <KillAllButton
+                  // Unarmed for each new target. The sidebar is beside this
+                  // page, so the project can change under an armed button while
+                  // the count and "in this project" both stay as they were.
+                  key={`${scope}:${projectId}:${chatId}`}
                   count={runningCount}
                   scopeLabel={scopeLabel}
                   busy={killing}
@@ -695,7 +690,7 @@ export function WorkspaceView() {
         {error && <InlineError message={error} />}
         {kind === "prs" && <ReviewerProblemNotice prs={rows.prs} />}
 
-        <div className="cm-scroll flex max-h-[55vh] flex-col gap-2 overflow-y-auto">
+        <ScrollArea className="flex min-h-0 flex-1 flex-col gap-2 pb-3">
           {list.length === 0 && (olderMissing ? !error && !q : loading && kind !== "prs") ? (
             <div className="flex items-center gap-2 py-6 text-sm text-muted">
               <Spinner /> Loading…
@@ -728,9 +723,20 @@ export function WorkspaceView() {
               <TerminalRow key={t.id} term={t} showProject={showProject} onPurge={onPurge} />
             ))
           )}
-        </div>
+        </ScrollArea>
       </div>
-    </Modal>
+      {/* Under the list and not over it: always in view, and no row moves when
+          the older ones arrive and this goes. */}
+      {olderMissing && (
+        <div className="shrink-0 border-t border-line bg-surface px-3 py-1.5">
+          <LoadNote
+            load={{ failed: Boolean(error), retry: () => refresh() }}
+            loading={`${list.length} PRs so far. Loading older ones…`}
+            failed={`${list.length} PRs. The older ones couldn't be loaded.`}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 

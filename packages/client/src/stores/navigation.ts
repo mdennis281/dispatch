@@ -25,6 +25,7 @@ import { useChats, chatsForProject } from "./chats.js";
 import { useProjects } from "./projects.js";
 import { useView } from "./view.js";
 import { useLayout } from "./layout.js";
+import { useSidebarGroups } from "./sidebarGroups.js";
 import { ensureChatLoaded } from "../lib/actions.js";
 
 /**
@@ -67,6 +68,28 @@ export function openPicker(): void {
   layout.setPane("chat");
   layout.setLeftOpen(true);
   useChats.getState().setActiveChat(null);
+}
+
+/**
+ * {@link openPicker}, for somebody who asked for the CHATS: the sidebar's Chats
+ * group is opened too, or the picker shows whichever group was used last and
+ * may hold no chat at all. Separate because the boot opens the picker as well,
+ * and that must leave the remembered group alone.
+ */
+export function openChatList(): void {
+  if (useLayout.getState().mode !== "sm") return;
+  openPicker();
+  useSidebarGroups.getState().openGroup("chats");
+}
+
+/**
+ * Back to the picker from what was on screen. Out of a chat that means the
+ * chats. Out of a page it means the group the page was opened from.
+ */
+export function backToPicker(): void {
+  const inChat = useView.getState().view === "chat" && !!useChats.getState().activeChatId;
+  if (inChat) openChatList();
+  else openPicker();
 }
 
 /**
@@ -352,7 +375,7 @@ export function openProject(projectId: string): void {
   if (useLayout.getState().mode === "sm") {
     selectProject(projectId);
     useView.getState().setView("chat");
-    openPicker();
+    openChatList();
     return;
   }
   const recent = chatsForProject(useChats.getState(), projectId)[0];

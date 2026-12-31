@@ -13,6 +13,7 @@ import type { NavPlace } from "./navState.js";
 import { useLayout } from "../../stores/layout.js";
 import { openAppSettings, useView } from "../../stores/view.js";
 import { useChats } from "../../stores/chats.js";
+import { useSidebarGroups } from "../../stores/sidebarGroups.js";
 
 /** The phone, on the transcript, nothing else open. */
 const AT_CHAT: NavPlace = {
@@ -78,9 +79,16 @@ describe("swipeMove — back", () => {
     // Read before the picker's flag, which stays set under settings: "go-home"
     // here would walk past the screen settings was opened over.
     const settings = at({ view: "app-settings", leftOpen: true });
-    expect(swipeMove({ ...settings, settingsDetail: true }, "back")).toBe("settings-index");
+    expect(swipeMove({ ...settings, pageDetail: true }, "back")).toBe("page-index");
     expect(swipeMove(settings, "back")).toBe("leave-settings");
     expect(swipeMove(settings, "forward")).toBeNull();
+  });
+
+  it("goes from an MCP server to the list of them before it leaves the page", () => {
+    expect(swipeMove(at({ view: "mcp", pageDetail: true }), "back")).toBe("page-index");
+    expect(swipeMove(at({ view: "mcp" }), "back")).toBe("open-picker");
+    // The picker is over the page, so it is what a swipe is about.
+    expect(swipeMove(at({ view: "mcp", pageDetail: true, leftOpen: true }), "back")).toBe("go-home");
   });
 
   it("stands down above sm, where none of these surfaces are off-canvas", () => {
@@ -140,6 +148,22 @@ describe("runSwipe", () => {
     expect(useChats.getState().activeChatId).toBeNull();
   });
 
+  it("goes back to the chats from a chat, and to the open group from a page", () => {
+    const { openGroup } = useSidebarGroups.getState();
+    const open = () => useSidebarGroups.getState().open;
+    openGroup("controls");
+    useView.setState({ view: "git" });
+    useChats.setState({ activeChatId: "c1" });
+    runSwipe("open-picker");
+    expect(open()).toBe("controls");
+
+    useLayout.setState({ leftOpen: false });
+    useView.setState({ view: "chat" });
+    useChats.setState({ activeChatId: "c1" });
+    runSwipe("open-picker");
+    expect(open()).toBe("chats");
+  });
+
   it("resets a Ship/Run pane when it closes the chat under it", () => {
     // With no chat open `App` unmounts the pane's drawer entirely, so a pane
     // left selected here is invisible until it springs back over the next chat
@@ -173,9 +197,9 @@ describe("runSwipe", () => {
     useView.setState({ view: "git" });
     useLayout.setState({ pane: "run" });
     openAppSettings();
-    useView.getState().setSettingsDetail(true);
-    runSwipe("settings-index");
-    expect(useView.getState()).toMatchObject({ view: "app-settings", settingsDetail: false });
+    useView.getState().setPageDetail(true);
+    runSwipe("page-index");
+    expect(useView.getState()).toMatchObject({ view: "app-settings", pageDetail: false });
     runSwipe("leave-settings");
     expect(useView.getState().view).toBe("git");
     expect(useLayout.getState().pane).toBe("run");
@@ -230,7 +254,7 @@ describe("swipeDrag", () => {
     expect(swipeDrag("go-home")).toBeNull();
     expect(swipeDrag("leave-home")).toBeNull();
     expect(swipeDrag("leave-new-project")).toBeNull();
-    expect(swipeDrag("settings-index")).toBeNull();
+    expect(swipeDrag("page-index")).toBeNull();
     expect(swipeDrag("leave-settings")).toBeNull();
   });
 

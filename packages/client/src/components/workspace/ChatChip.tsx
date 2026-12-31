@@ -4,7 +4,7 @@ import { Button } from "../ui/Button.js";
 import { Chip } from "../ui/Chip.js";
 import { useChats } from "../../stores/chats.js";
 import { selectChat } from "../../stores/navigation.js";
-import { useOverlay, useView } from "../../stores/view.js";
+import { useView } from "../../stores/view.js";
 import { ensureChatLoaded } from "../../lib/actions.js";
 
 /**
@@ -17,7 +17,6 @@ import { ensureChatLoaded } from "../../lib/actions.js";
  */
 export function ChatChip({ chatId }: { chatId?: string }) {
   const chat = useChats((s) => (chatId ? s.byId[chatId] : undefined));
-  const close = useOverlay("workspace").close;
   if (!chatId) return <Chip tone="warn">unattributed</Chip>;
   if (!chat) return <UnlistedChat chatId={chatId} />;
   return (
@@ -25,10 +24,7 @@ export function ChatChip({ chatId }: { chatId?: string }) {
       variant="subtle"
       size="sm"
       className="max-w-[18rem] gap-1 px-1.5 text-xs"
-      onClick={() => {
-        selectChat(chatId);
-        close();
-      }}
+      onClick={() => selectChat(chatId)}
       title={`Go to “${chat.title}”`}
     >
       <MessageSquare size={11} className="shrink-0" />
@@ -55,11 +51,10 @@ function UnlistedChat({ chatId }: { chatId: string }) {
     } catch {
       return setState("failed");
     }
-    // Closed while the chat was on its way: do not pull the reader out of
+    // Left while the chat was on its way: do not pull the reader out of
     // whatever they went on to.
-    if (useView.getState().overlay !== "workspace") return;
+    if (useView.getState().view !== "workspace") return;
     selectChat(chatId);
-    useView.getState().closeOverlay();
   };
 
   return (

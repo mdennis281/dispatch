@@ -3,6 +3,7 @@ import { actions } from "../lib/actions.js";
 import { isUnstartedChat, useChats } from "./chats.js";
 import type { Chat } from "@dispatch/shared";
 import { selectChat } from "./navigation.js";
+import { useSidebarGroups } from "./sidebarGroups.js";
 
 /**
  * "A New chat is on its way" — per project, shared by every entry point.
@@ -87,6 +88,9 @@ export function isOurNewChat(chat: Chat | undefined, projectId: string, sentAt: 
 export function createChatAndFocus(input: { projectId: string; modeId?: string }): void {
   const { projectId } = input;
   if (usePendingChat.getState().byProject[projectId] !== undefined) return;
+
+  // The placeholder, and then the chat, are rows of the sidebar's Chats group.
+  useSidebarGroups.getState().openGroup("chats");
 
   const token = ++seq;
   usePendingChat.setState((s) => ({ byProject: { ...s.byProject, [projectId]: token } }));

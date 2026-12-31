@@ -40,8 +40,8 @@ export interface NavPlace {
    * list on screen to reveal a panel reading "pick a chat from the sidebar".
    */
   hasChat: boolean;
-  /** App settings is showing one section rather than its index (`sm` only). */
-  settingsDetail?: boolean;
+  /** The page is showing one thing rather than its index (`sm` only): see `pageDetail` in stores/view. */
+  pageDetail?: boolean;
 }
 
 /**
@@ -55,7 +55,7 @@ export interface NavPlace {
  * `view: "memory"` + `pane: "run"` is representable and only one of the two is
  * on screen.
  *
- * Overlays (Workspace, MCP tools) deliberately don't figure. They render at the
+ * Overlays (running processes) deliberately don't figure. They render at the
  * dialog layer, which is above the nav, so the strip isn't visible — let alone
  * pressable — while one is up, and a highlight nobody can see is a rule nobody
  * can maintain.

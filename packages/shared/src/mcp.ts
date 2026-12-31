@@ -1,7 +1,7 @@
 /**
  * MCP catalog view DTOs — the read-only shape returned by
  * `GET /api/projects/:projectId/mcp` and consumed by the client's MCP catalog
- * overlay. These are transient VIEW types (never persisted), so unlike the
+ * page. These are transient VIEW types (never persisted), so unlike the
  * entities in `domain.ts` they are plain interfaces rather than zod schemas —
  * the server assembles them by introspecting the in-process "manager" MCP and
  * probing each external server's `tools/list`.

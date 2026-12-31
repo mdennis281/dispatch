@@ -102,7 +102,7 @@ export default function App() {
   const pane = useLayout((s) => s.pane);
   const setLeftOpen = useLayout((s) => s.setLeftOpen);
   const setPane = useLayout((s) => s.setPane);
-  const settingsDetail = useView((s) => s.settingsDetail);
+  const pageDetail = useView((s) => s.pageDetail);
 
   // Every global shortcut (Settings → Keyboard) dispatches from one window
   // listener installed here, in the one component that is mounted for the life
@@ -116,7 +116,7 @@ export default function App() {
    * a swipe.
    *
    * Installed only at `sm` — above it every surface in that stack is inline or
-   * absent — and only while no OVERLAY is up. An overlay (Workspace, MCP tools,
+   * absent — and only while no OVERLAY is up. An overlay (running processes,
    * the agent inspector) renders at the dialog layer above the nav, so moving
    * the shell underneath one would strand it over a screen it has nothing to do
    * with. Modals that aren't in this store are refused by the gesture itself,
@@ -127,7 +127,7 @@ export default function App() {
   useEdgeSwipe(
     swipeEnabled,
     (dir) => {
-      const move = swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, settingsDetail }, dir);
+      const move = swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, pageDetail }, dir);
       if (move) runSwipe(move);
     },
     // Asked once per gesture, at `touchstart`. The same `place` resolves the
@@ -136,7 +136,7 @@ export default function App() {
     // this returns a grip on, and that is painted outside React.
     (dir) => {
       const target = swipeDrag(
-        swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, settingsDetail }, dir),
+        swipeMove({ mode, view, pane, leftOpen, moreOpen, hasChat: !!chat, pageDetail }, dir),
       );
       return target ? beginPanelDrag(target.panel, target.toOpen) : null;
     },
@@ -405,6 +405,10 @@ export default function App() {
             <FilesView />
           ) : view === "metrics" ? (
             <MetricsView />
+          ) : view === "workspace" ? (
+            <WorkspaceView />
+          ) : view === "mcp" ? (
+            <McpCatalogView />
           ) : view === "project-settings" ? (
             <ProjectSettingsView />
           ) : view === "app-settings" ? (
@@ -469,9 +473,7 @@ export default function App() {
           this whole subtree and needs all three. The file dialog in particular
           is the browser's missing one, and `pickPath()` has to work from
           anywhere without each call site rendering its own modal. */}
-      <WorkspaceView />
       <ProcessesOverlay />
-      <McpCatalogView />
       <ManageConfigDialog />
       <ViewportDebug />
       {/* An update also stops the server, and "Dispatch has stopped, start it

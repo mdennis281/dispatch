@@ -46,7 +46,7 @@ export function createMcpConfigTools(ctx: ManagerMcpContext) {
     "List the MCP servers configured for THIS project in `.dispatch/project.yaml`. " +
       "Call this before adding one so you don't duplicate a server the project already has, " +
       "and to see the exact names the project's tools are addressed under (`mcp__<name>__<tool>`). " +
-      "Note this lists CONFIGURED servers; the manager UI's MCP catalog shows each one's live " +
+      "Note this lists CONFIGURED servers; the MCP tools page shows each one's live " +
       "connection status and full tool list.",
     {},
     async (): Promise<CallToolResult> => {
@@ -200,7 +200,7 @@ export function createMcpConfigTools(ctx: ManagerMcpContext) {
         return textResult(
           `${verb} MCP server "${name}" in ${manifestPath}.\n` +
             `Its tools are available to new turns as \`mcp__${name}__<tool>\` — no restart needed. ` +
-            `Open the manager's MCP catalog to see the tools it actually exposes and whether it connected.`,
+            `Open MCP tools in the sidebar's Controls to see the tools it actually exposes and whether it connected.`,
         );
       } catch (err) {
         return textResult(

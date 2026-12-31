@@ -12,10 +12,7 @@
   toasts:
     (none)
   apps:
-    "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
-    "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
-    "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
-    "Docs site" secondary | circle muted, square-terminal secondary, play secondary
+    (none)
   rows:
     chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
     chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
@@ -35,26 +32,13 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - button "Memory 2"
-      - button "Source Control 3"
-      - button "CI/CD"
-      - button "Files"
-      - button "Metrics"
-      - text: Apps 4
-      - button "main"
-      - text: Game client :4321
-      - button "Current and recent runs"
-      - button "Stop"
-      - text: Metrics exit 1
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Studio SIGKILL
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Docs site
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Chats 23 New
+      - heading "Controls" [level=2]:
+        - button "Controls"
+      - heading "Apps 4" [level=2]:
+        - button "Apps 4"
+      - heading "Chats 23" [level=2]:
+        - button "Chats 23" [disabled] [expanded]
+      - text: New
       - button "India unstarted New · 17h"
       - button "Chat options"
       - text: Needs input
@@ -173,6 +157,8 @@
 
 ## leaving the field saves too
   ws {"type":"set-title","chatId":"chat_echo","title":"Echo renamed"}
+  focus:
+    sidebar: Chats23
   rows:
     - chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
     + chat "Echo renamed" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
@@ -182,6 +168,8 @@
 
 ## write a new title
   ws {"type":"regenerate-title","chatId":"chat_charlie"}
+  focus:
+    nothing
 
 ## copy the id
   toasts:
@@ -275,8 +263,10 @@
   rows:
     - chat "docs" accent, ": Golf nightly" secondary, "Idle" faint, "15h" muted | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
   screen:
-    -   - text: Chats 23 New
-    +   - text: Chats 22 New
+    -   - heading "Chats 23" [level=2]:
+    -     - button "Chats 23" [disabled] [expanded]
+    +   - heading "Chats 22" [level=2]:
+    +     - button "Chats 22" [disabled] [expanded]
     -   - 'button "1 background shell docs: Golf nightly Idle · 15h"'
     -   - button "End 1 processes"
     -   - button "Chat options"
@@ -309,8 +299,10 @@
     + chat "fix" accent, ": Alpha helper" secondary, "Idle" faint, "4h" muted, "1h 2m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal info | titles: "1h 2m of agent time — this chat, its subagents, and 1 chat"
     + chat "review: before PRs were named" secondary, "Idle" faint, "1d" muted | 10px | messages-square faint, messages-square faint, square-terminal faint | titles: "Reviewing a pull request"
   screen:
-    -   - text: Chats 22 New
-    +   - text: Chats 21 New
+    -   - heading "Chats 22" [level=2]:
+    -     - button "Chats 22" [disabled] [expanded]
+    +   - heading "Chats 21" [level=2]:
+    +     - button "Chats 21" [disabled] [expanded]
     -   - 'button "4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle 1 background shell, 5 session processes Alpha parent Idle · 1h · 1h 16m"'
     -   - button "End 6 processes"
     -   - 'button "Show 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat"'

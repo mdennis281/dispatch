@@ -18,6 +18,7 @@ import {
   toggleHome,
   lastPlace,
 } from "./navigation.js";
+import { useSidebarGroups } from "./sidebarGroups.js";
 
 /* --------------------------------------------------------------- fixtures */
 
@@ -478,6 +479,13 @@ describe("openPicker", () => {
 });
 
 describe("openProject on a phone", () => {
+  it("lands on the chats, whichever of the sidebar's groups was open last", () => {
+    seed({ chats: [chat("c1", "p1"), chat("c2", "p2")], activeChatId: "c1" });
+    useSidebarGroups.getState().openGroup("controls");
+    openProject("p2");
+    expect(useSidebarGroups.getState().open).toBe("chats");
+  });
+
   beforeEach(() => {
     useLayout.setState({ mode: "sm", leftOpen: false, pane: "chat" });
   });

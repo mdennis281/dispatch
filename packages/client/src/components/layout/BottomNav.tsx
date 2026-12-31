@@ -1,18 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  BarChart3,
   MessageSquare,
   Ship,
   Play,
   MoreHorizontal,
-  Brain,
-  FolderOpen,
-  GitBranch,
-  Workflow,
   Settings,
-  Blocks,
-  FileCog,
-  GitPullRequest,
   Ruler,
 } from "lucide-react";
 import type { Chat } from "@dispatch/shared";
@@ -25,15 +17,12 @@ import {
   dismissLeftDrawer,
   type Pane,
 } from "../../stores/layout.js";
-import { useView, openOverlay, toggleAppSettings, type AppView } from "../../stores/view.js";
-import { openWorkspace } from "../../stores/workspace.js";
+import { useView, toggleAppSettings } from "../../stores/view.js";
 import { useAttention } from "../../stores/attention.js";
-import { useProjectMemories } from "../../stores/memory.js";
-import { useProjects } from "../../stores/projects.js";
-import { useGitChangeCount } from "../../stores/git.js";
 import { useViewport } from "../../stores/viewport.js";
 import { currentSlot, chatsAction } from "./navState.js";
-import { leaveHome, openPicker } from "../../stores/navigation.js";
+import { leaveHome, openChatList } from "../../stores/navigation.js";
+import { pressControl, useControlCount, useControls, type ControlDef } from "../../lib/controls.js";
 import { LAYER } from "../../lib/layers.js";
 import { watchTextEntry } from "../../lib/textEntryFocus.js";
 import { cn } from "../../lib/cn.js";
@@ -163,6 +152,19 @@ function SheetRow({
   );
 }
 
+/** One control in the More sheet. A component of its own because `useControlCount` is a hook. */
+function ControlSheetRow({ control }: { control: ControlDef }) {
+  const Icon = control.icon;
+  return (
+    <SheetRow
+      icon={<Icon />}
+      label={control.label}
+      count={useControlCount(control)}
+      onClick={() => pressControl(control)}
+    />
+  );
+}
+
 /**
  * True while the caret is in a text field.
  *
@@ -223,9 +225,7 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
   const moreOpen = useLayout((s) => s.moreOpen);
   const setMoreOpen = useLayout((s) => s.setMoreOpen);
 
-  const project = useProjects((s) => s.activeProjectId);
-  const memCount = useProjectMemories(project).length;
-  const changeCount = useGitChangeCount();
+  const controls = useControls();
   // The same "needs you" tally the sidebar rows carry, rolled up onto Chats —
   // the whole point of the badge is to be readable while the sidebar is
   // off-canvas.
@@ -252,17 +252,6 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
     dismissLeftDrawer();
   };
 
-  /** Everything below the pane switcher goes back to the transcript first. */
-  const goView = (next: AppView) => {
-    setView(next);
-    // `view` and `pane` are two axes over the same real estate, and
-    // `view: "memory"` + `pane: "run"` is representable and meaningless. Resolve
-    // it here rather than letting it emerge: choosing a view IS choosing the
-    // main area, so the pane resets with it.
-    setPane("chat");
-    dismissSheets();
-  };
-
   const goPane = (next: Pane) => {
     // Ship/Run are chat-scoped surfaces; leaving Memory or Source Control on
     // screen underneath them would show the panel for a chat you can't see.
@@ -284,13 +273,15 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
         // Closes the chat on the way — the list is a place, not a sheet over
         // the transcript, and the Ship/Run slots beside this one must not stay
         // live for a chat that is no longer on screen. See `openPicker`.
-        openPicker();
+        openChatList();
         break;
       case "close-picker":
         setLeftOpen(false);
         break;
       case "stay":
-        // Already on the deepest surface there is. See `chatsAction`.
+        // Already on the deepest surface there is (see `chatsAction`), though
+        // perhaps not on the chats: another of the sidebar's groups can be open.
+        openChatList();
         break;
       case "go-chat":
         // From the homepage this is the SAME return the brand lockup performs —
@@ -302,14 +293,9 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
         setPane("chat");
         dismissSheets();
         // Settings opened from the list has no chat to go back to, only the list.
-        if (view === "app-settings" && !chat) openPicker();
+        if (view === "app-settings" && !chat) openChatList();
         break;
     }
-  };
-
-  const goOverlay = (id: Parameters<typeof openOverlay>[0]) => {
-    openOverlay(id);
-    dismissSheets();
   };
 
   // `lg` has no bottom nav at all — every surface it switches between is already
@@ -426,8 +412,8 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
         </div>
       </nav>
 
-      {/* Everything the top bar drops below `md`, plus the sidebar's two
-          top-level nav buttons — which are unreachable behind a closed drawer. */}
+      {/* The sidebar's controls, which are unreachable behind a closed drawer,
+          plus what the top bar drops at this width. */}
       <Drawer
         open={moreOpen}
         // Unconditional: this component has already returned null at `lg`.
@@ -441,62 +427,14 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
             so without this the list refuses to shrink under the sheet's
             `max-h` and scrolls the page instead of itself. */}
         <div className="cm-scroll min-h-0 overflow-y-auto p-1.5 pb-[calc(var(--dp-bottom-nav-space)+0.375rem)]">
-          <SheetRow
-            icon={<Brain />}
-            label="Memory"
-            count={memCount}
-            onClick={() => goView(view === "memory" ? "chat" : "memory")}
-          />
-          <SheetRow
-            icon={<GitBranch />}
-            label="Source Control"
-            count={changeCount}
-            onClick={() => goView(view === "git" ? "chat" : "git")}
-          />
-          <SheetRow
-            icon={<Workflow />}
-            label="CI/CD"
-            onClick={() => goView(view === "ci" ? "chat" : "ci")}
-          />
-          <SheetRow
-            icon={<FolderOpen />}
-            label="Files"
-            onClick={() => goView(view === "files" ? "chat" : "files")}
-          />
-          <SheetRow
-            icon={<BarChart3 />}
-            label="Metrics"
-            onClick={() => goView(view === "metrics" ? "chat" : "metrics")}
-          />
+          {controls.map((control) => (
+            <ControlSheetRow key={control.id} control={control} />
+          ))}
           <div className="my-1 h-px bg-line-soft" />
-          <SheetRow
-            icon={<GitPullRequest />}
-            label="Pull requests"
-            onClick={() => {
-              // PRs are a Workspace tab now, not their own overlay — so this
-              // opens the same list every other entry point does.
-              openWorkspace("prs");
-              setMoreOpen(false);
-            }}
-          />
-          <SheetRow
-            icon={<Blocks />}
-            label="MCP tools"
-            onClick={() => goOverlay("mcp")}
-          />
-          {/* Both settings surfaces are pages, so a second tap leaves them, the
-              way it does Memory and Source Control. */}
-          <SheetRow
-            icon={<FileCog />}
-            label="Project settings"
-            onClick={() =>
-              goView(view === "project-settings" ? "chat" : "project-settings")
-            }
-          />
           <SheetRow
             icon={<Settings />}
             label="Settings"
-            // Not `goView`: settings covers the picker and the pane rather than
+            // Not a control: settings covers the picker and the pane rather than
             // replacing them, so both stay put for the way back.
             onClick={() => {
               toggleAppSettings();

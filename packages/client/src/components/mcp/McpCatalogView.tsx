@@ -1,5 +1,5 @@
 /**
- * McpCatalogView — the app-wide MCP catalog overlay. Visualizes every MCP tool
+ * McpCatalogView — the MCP tools page. Visualizes every MCP tool
  * endpoint a project's agents can call: the in-process "manager" server, the
  * BUNDLED servers Dispatch injects on the project's behalf (playwright and
  * chrome-devtools), and any external/passthrough servers on the project's
@@ -19,19 +19,20 @@
  * decided that. A server switched off is still listed, because this is also the
  * only place to switch it back on.
  *
- * Mounted once in App; open state lives in the view store's `overlay` field
- * (see stores/view.ts). Left pane = server list (grouped Custom / Bundled /
+ * One of the sidebar's controls (lib/controls). On a phone the two panes are two
+ * steps: the server list, then the server. Left pane = server list (grouped Custom / Bundled /
  * External, each with a status dot and a switch); right pane = the selected
  * server's enablement block plus its tools as expandable endpoint cards (params
  * table + raw JSON Schema toggle). For a probed server the pane also shows what
  * the server said about itself — name/version, declared capabilities, the
  * `instructions` it injects into every session, and its resources, resource
  * templates and prompts — because "what does adding this server actually give
- * the agent?" is not answered by its tool list alone. Pure REST via the `useMcp` store — fetched on
- * open, on project change, on Refresh, and re-returned by every toggle write.
+ * the agent?" is not answered by its tool list alone. Pure REST via the `useMcp` store — fetched
+ * when shown, on project change, on Refresh, and re-returned by every toggle write.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  ArrowLeft,
   Blocks,
   Boxes,
   Cpu,
@@ -63,12 +64,11 @@ import type {
 } from "@dispatch/shared";
 import { api } from "../../lib/api.js";
 import { useHarnesses } from "../../stores/harnesses.js";
-import { Modal, InlineError } from "../sidebar/Modal.js";
+import { InlineError } from "../sidebar/Modal.js";
 import { Button } from "../ui/Button.js";
 import { Chip } from "../ui/Chip.js";
 import { IconButton } from "../ui/IconButton.js";
-import { SegmentedControl } from "../ui/SegmentedControl.js";
-import { Select } from "../ui/Select.js";
+import { ScrollArea } from "../ui/ScrollArea.js";
 import { Spinner } from "../ui/Spinner.js";
 import { StatusDot, type DotTone } from "../ui/StatusDot.js";
 import { Switch } from "../ui/Switch.js";
@@ -77,7 +77,9 @@ import { useProjects } from "../../stores/projects.js";
 import { useMcp, useMcpTogglePending, useProjectMcp } from "../../stores/mcp.js";
 import { copyToClipboard } from "../../lib/clipboard.js";
 import { cn } from "../../lib/cn.js";
-import { useOverlay } from "../../stores/view.js";
+import { McpScopePicker } from "./McpScopePicker.js";
+import { useLayoutMode } from "../../stores/layout.js";
+import { useView } from "../../stores/view.js";
 
 /* --------------------------------------------------------------- status */
 
@@ -709,16 +711,20 @@ function ServerGroup({
   );
 }
 
-/* ------------------------------------------------------------------ overlay */
+/* --------------------------------------------------------------------- page */
 
 export function McpCatalogView() {
-  const { open, close } = useOverlay("mcp");
+  const compact = useLayoutMode() === "sm";
+  // Consulted only when compact. You arrive on the list, because arriving on
+  // the first server hides the fact that there are others.
+  const onServer = useView((s) => s.pageDetail);
+  const setOnServer = useView((s) => s.setPageDetail);
   const project = useProjects((s) => s.projects.find((p) => p.id === s.activeProjectId) ?? null);
   const projectId = project?.id ?? null;
   const { catalog, loading, error } = useProjectMcp(projectId);
 
   const [selected, setSelected] = useState<string | null>(null);
-  // Project-scoped by default: this overlay is about one project, and a decision
+  // Project-scoped by default: this page is about one project, and a decision
   // that belongs to the repo should be the one you make without thinking. App
   // scope is the deliberate step, because it silently changes every project.
   const [scope, setScope] = useState<McpEnablementScope>("project");
@@ -778,10 +784,16 @@ export function McpCatalogView() {
     [projectId, runtime],
   );
 
-  // (Re)fetch whenever the overlay opens or the active project changes while open.
+  // Fetch when the page is shown, and again when the active project changes under it.
   useEffect(() => {
-    if (open) load();
-  }, [open, load]);
+    load();
+  }, [load]);
+  // Every reconnect drops the catalogs, and this page can be up when it does.
+  // Not after an error, which would ask again for as long as it kept failing.
+  const dropped = !catalog && !loading && !error;
+  useEffect(() => {
+    if (dropped) load();
+  }, [dropped, load]);
 
   const servers = catalog?.servers ?? [];
   const custom = useMemo(() => servers.filter((s) => s.kind === "custom"), [servers]);
@@ -798,25 +810,40 @@ export function McpCatalogView() {
   const activeServer = servers.find((s) => s.name === selected) ?? null;
   const toolCount = servers.reduce((n, s) => n + s.tools.length, 0);
   const offCount = servers.filter((s) => !s.enablement.effective).length;
+  const select = (name: string) => {
+    setSelected(name);
+    setOnServer(true);
+  };
+  const showList = !compact || !onServer;
+  // On a phone the list is a screen of its own, and nothing on it is current.
+  const shownServer = compact ? null : selected;
+  const showServer = !compact || onServer;
 
   return (
-    <Modal
-      open={open}
-      onClose={close}
-      width={920}
-      icon={<Blocks />}
-      title="MCP tools"
-      description={
-        project ? `Every MCP endpoint available in ${project.name}` : "No project selected"
-      }
-      footer={
-        <>
-          {error ? (
-            <div className="mr-auto min-w-0 flex-1">
-              <InlineError message={error} />
-            </div>
-          ) : (
-            <span className="mr-auto text-xs text-muted tabular-nums">
+    <div className="flex min-w-0 flex-1 flex-col bg-app">
+      {/* toolbar — same 48px band as the Git and Memory views */}
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-3">
+        {showList ? (
+          <>
+            <Blocks className="size-4 shrink-0 text-accent" />
+            <h1 className="shrink-0 text-base font-semibold text-primary">MCP tools</h1>
+            <span className="hidden min-w-0 truncate text-xs text-faint md:block">
+              {project ? `Every MCP endpoint available in ${project.name}` : "No project selected"}
+            </span>
+          </>
+        ) : (
+          <>
+            <IconButton tip="All servers" onClick={() => setOnServer(false)}>
+              <ArrowLeft />
+            </IconButton>
+            <h1 className="min-w-0 truncate cm-mono !text-base font-semibold text-primary">
+              {activeServer?.name ?? "MCP tools"}
+            </h1>
+          </>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {showList && (
+            <span className="text-xs tabular-nums text-muted">
               {loading && servers.length === 0
                 ? "Loading…"
                 : `${servers.length} server${servers.length === 1 ? "" : "s"} · ${toolCount} tool${
@@ -824,19 +851,19 @@ export function McpCatalogView() {
                   }${offCount ? ` · ${offCount} off` : ""}`}
             </span>
           )}
-          <Button
-            variant="default"
-            leftIcon={loading ? <Spinner size={12} /> : <RefreshCw />}
-            disabled={loading || !projectId}
-            onClick={() => load(true)}
-          >
-            Refresh
-          </Button>
-        </>
-      }
-    >
+          <IconButton tip="Refresh" disabled={loading || !projectId} onClick={() => load(true)}>
+            {loading ? <Spinner size={12} /> : <RefreshCw />}
+          </IconButton>
+        </div>
+      </div>
+      {error && (
+        <div className="shrink-0 px-3 pt-3">
+          <InlineError message={error} />
+        </div>
+      )}
+
       {!projectId ? (
-        <div className="rounded-md border border-dashed border-line px-3 py-10 text-center">
+        <div className="m-3 rounded-md border border-dashed border-line px-3 py-10 text-center">
           <Blocks className="mx-auto mb-1.5 size-5 text-faint" />
           <p className="text-sm text-muted">No active project.</p>
           <p className="mt-0.5 text-xs text-faint">Pick a project to see its MCP tools.</p>
@@ -846,82 +873,40 @@ export function McpCatalogView() {
           <Spinner size={14} /> Probing MCP servers…
         </div>
       ) : (
-        <div className="flex h-[60vh] gap-3">
+        <div className="flex min-h-0 flex-1">
           {/* left — server list */}
-          <div className="cm-scroll w-64 shrink-0 space-y-2 overflow-y-auto border-r border-line-soft pr-2">
-            {/* One picker for every switch below it: which LAYER a click writes.
-                Per-row scope pickers would mean reading the scope off each row
-                to know what you were about to change. */}
-            <div className="space-y-1 px-1 pb-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-2xs font-semibold uppercase tracking-[0.09em] text-faint">
-                  Toggles apply to
-                </span>
-              </div>
-              <SegmentedControl
-                segments={[
-                  { value: "project", label: "Repo" },
-                  { value: "app", label: "App" },
-                  { value: "harness", label: "Provider" },
-                  { value: "model", label: "Model" },
-                ]}
-                value={scope}
-                onChange={setScope}
-                className="w-full [&>button]:flex-1"
-              />
-              {(scope === "harness" || scope === "model") && (
-                <div className="space-y-1 pt-1">
-                  <Select
-                    value={harness}
-                    onChange={setHarness}
-                    label="Provider"
-                    className="w-full"
-                    options={harnesses.map((h) => ({ value: h.kind, label: h.kind }))}
-                  />
-                  {scope === "model" && (
-                    <Select
-                      value={model}
-                      onChange={setModel}
-                      label="Model"
-                      className="w-full"
-                      options={
-                        harnessModels.length
-                          ? harnessModels.map((m) => ({ value: m.value, label: m.label }))
-                          : [{ value: "", label: "no models found" }]
-                      }
-                    />
-                  )}
-                </div>
-              )}
-              <p className="text-2xs leading-snug text-faint">
-                {scope === "project"
-                  ? "Committed to .dispatch/project.yaml — everyone on this repo."
-                  : scope === "app"
-                    ? "Saved to this install only, across every project. Never committed."
-                    : scope === "harness"
-                      ? `Every ${harness} chat, whatever the model. Never committed — a provider's surface is a fact about the runtime, not the repo.`
-                      : `Only ${harness} running ${harnessModels.find((m) => m.value === model)?.label ?? model ?? "this model"}. Beats the repo and provider pins — it is the narrowest claim.`}
-              </p>
-            </div>
+          {showList && (
+          <ScrollArea
+            className={cn("space-y-2 p-2", compact ? "min-w-0 flex-1" : "w-64 shrink-0 border-r border-line")}
+          >
+            <McpScopePicker
+              scope={scope}
+              onScope={setScope}
+              harness={harness}
+              onHarness={setHarness}
+              model={model}
+              onModel={setModel}
+              models={harnessModels}
+            />
             <ServerGroup
               projectId={projectId}
               label="Custom"
               icon={<Cpu />}
               servers={custom}
-              selected={selected}
+              selected={shownServer}
               scope={scope}
               runtime={runtime}
-              onSelect={setSelected}
+              onSelect={select}
             />
             <ServerGroup
               projectId={projectId}
               label="Bundled"
               icon={<Globe />}
               servers={bundled}
-              selected={selected}
+              selected={shownServer}
               scope={scope}
               runtime={runtime}
-              onSelect={setSelected}
+              onSelect={select}
             />
             {/* Only when a plugin contributes one: most installs have none, and
                 an empty "Plugins" heading would read as something missing. */}
@@ -931,10 +916,10 @@ export function McpCatalogView() {
                 label="Plugins"
                 icon={<Puzzle />}
                 servers={plugin}
-                selected={selected}
+                selected={shownServer}
                 scope={scope}
                 runtime={runtime}
-                onSelect={setSelected}
+                onSelect={select}
               />
             )}
             <ServerGroup
@@ -942,10 +927,10 @@ export function McpCatalogView() {
               label="External"
               icon={<Boxes />}
               servers={external}
-              selected={selected}
+              selected={shownServer}
               scope={scope}
               runtime={runtime}
-              onSelect={setSelected}
+              onSelect={select}
             />
             {external.length === 0 && (
               // The catalog is where you come to check whether a server is wired
@@ -966,10 +951,12 @@ export function McpCatalogView() {
                 </p>
               </div>
             )}
-          </div>
+          </ScrollArea>
+          )}
 
           {/* right — the selected server's enablement, then its tools */}
-          <div className="cm-scroll min-w-0 flex-1 space-y-2 overflow-y-auto">
+          {showServer && (
+          <ScrollArea className="min-w-0 flex-1 space-y-2 p-3">
             {!activeServer ? (
               <div className="pt-16 text-center text-sm text-muted">Select a server.</div>
             ) : (
@@ -1039,9 +1026,10 @@ export function McpCatalogView() {
                 {activeServer.introspection && <ServerSurface intro={activeServer.introspection} />}
               </div>
             )}
-          </div>
+          </ScrollArea>
+          )}
         </div>
       )}
-    </Modal>
+    </div>
   );
 }

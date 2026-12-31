@@ -2,7 +2,7 @@
  * The tracked-PR catalog, client side.
  *
  * A STANDING store, unlike `stores/workspace`'s worktree and terminal lists
- * which are fetched when the modal opens. The difference is deliberate and is
+ * which are fetched when the Workspace page is shown. The difference is deliberate and is
  * the whole reason the registry exists: a PR's state changes while nobody is
  * looking — CI finishes, a reviewer starts, a thread lands — so the answer has
  * to already be here when you open the tab, and it has to keep changing while

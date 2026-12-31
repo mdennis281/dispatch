@@ -5,7 +5,7 @@
  * to a chat, inside a project, inside the app. Before this module each of them
  * was queried differently: `/api/worktrees` demanded a `projectId`,
  * `/api/terminals` demanded a `chatId`, and neither could answer "everything, on
- * this machine" — which is exactly the question the Workspace modal asks and the
+ * this machine" — which is exactly the question the Workspace page asks and the
  * question an agent asks when it has lost track of a shell it started.
  *
  * Defining the predicate once, here, is what keeps the visual filters and the
@@ -46,7 +46,7 @@ export type RegistryOrder = z.infer<typeof RegistryOrderSchema>;
  *
  * Each is a question about ONE record that the catalog answers with an accessor
  * (below), so a facet means the same thing to the REST route, the MCP tool and
- * the modal's checkbox. A catalog that has no answer for a facet does not get to
+ * the page's checkbox. A catalog that has no answer for a facet does not get to
  * ignore it — see the "unsupported facet" rule in {@link applyRegistryQuery}.
  */
 export const RegistryFacetSchema = z.enum([

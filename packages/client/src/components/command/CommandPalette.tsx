@@ -50,15 +50,11 @@ import {
   SquareTerminal,
   GitPullRequest,
   Sparkles,
-  Blocks,
-  FileCog,
   CornerDownLeft,
   ArrowUp,
   ArrowDown,
   Power,
-  FolderOpen,
   FileText,
-  Workflow,
   MessageSquareText,
   Loader2,
 } from "lucide-react";
@@ -68,15 +64,14 @@ import { createChatAndFocus } from "../../stores/pendingChat.js";
 import { api } from "../../lib/api.js";
 import { openCodeViewer } from "../monaco/store.js";
 import { useChats } from "../../stores/chats.js";
-import { useProjects, useRealProjects } from "../../stores/projects.js";
+import { useActiveProject, useProjects, useRealProjects } from "../../stores/projects.js";
 import { selectChat, selectGlobalChat, selectProject } from "../../stores/navigation.js";
 import {
   useView,
-  openOverlay,
   openAppSettings,
+  openPage,
   openProjectSettings,
 } from "../../stores/view.js";
-import { openWorkspace } from "../../stores/workspace.js";
 import { useAppSections } from "../settings/appSections.js";
 import { SECTIONS } from "../config/sections.js";
 import { requestFocusPanel, type FocusPanelTab } from "../panels/panelBus.js";
@@ -85,9 +80,10 @@ import { useKeybindHandler, useKeybindMap } from "../../stores/keybinds.js";
 import { formatChord, type KeybindId } from "../../lib/keybinds.js";
 import { isApple } from "../../lib/submitHint.js";
 import { cn } from "../../lib/cn.js";
+import { useControls } from "../../lib/controls.js";
 import { isFullWindow } from "../../lib/fullWindow.js";
 import { LAYER } from "../../lib/layers.js";
-import { fuzzyScore } from "../../lib/fuzzy.js";
+import { commandScore } from "../../lib/fuzzy.js";
 import { ago } from "../metrics/chrome.js";
 
 interface Command {
@@ -365,6 +361,9 @@ export function CommandPalette({
   }, [open]);
 
   const appSections = useAppSections();
+  // Unlike `projects`, this can be the global one: it has controls too.
+  const current = useActiveProject();
+  const controls = useControls();
   const commands = useMemo<Command[]>(() => {
     const list: Command[] = [];
     const project = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -384,74 +383,29 @@ export function CommandPalette({
         run: () => createChatAndFocus({ projectId: project.id }),
         keybind: "chat.new",
       });
-      // The cross-cutting catalog: worktrees + shells at chat / project / app
-      // scope. Distinct from the per-chat right-panel tabs, which only ever
-      // show the chat you're in — which is how a stray worktree or a shell in a
-      // closed chat stayed invisible.
-      list.push({
-        id: "workspace",
-        title: "Workspace",
-        subtitle: "worktrees, terminals and PRs across every scope",
-        group: "Navigate",
-        icon: <FolderGit2 />,
-        keywords:
-          "workspace worktree worktrees terminal terminals shell shells catalog registry all everything scope orphan unattributed",
-        run: () => openOverlay("workspace"),
-      });
-      // The file manager: this machine's disks, not just the checkout. Distinct
-      // from the file HITS below, which only ever cover the project.
-      list.push({
-        id: "browse-files",
-        title: "Browse files",
-        subtitle: "this machine's drives, mounts, projects and worktrees",
-        group: "Navigate",
-        icon: <FolderOpen />,
-        keywords:
-          "files file explorer browse folder directory disk drive volume mount path finder manager",
-        run: () => useView.getState().setView("files"),
-      });
-      list.push({
-        id: "ci",
-        title: "CI/CD",
-        subtitle: "workflows, run history, job logs — re-run, cancel, run a workflow",
-        group: "Navigate",
-        icon: <Workflow />,
-        keywords:
-          "ci cd ci/cd actions github actions workflow workflows runs pipeline build builds checks jobs logs rerun re-run cancel dispatch deploy",
-        run: () => useView.getState().setView("ci"),
-      });
-      // The tracked-PR catalog (distinct from the per-chat "Go to PRs" panel).
-      list.push({
-        id: "project-prs",
-        title: "Pull requests",
-        subtitle: "tracked PRs, with live review and CI state",
-        group: "Navigate",
-        icon: <GitPullRequest />,
-        keywords: "pr pull request github review merge hold board project all open tracked",
-        run: () => openWorkspace("prs"),
-      });
-      // MCP catalog — every tool endpoint (custom manager + external) for the project.
-      list.push({
-        id: "mcp-catalog",
-        title: "MCP tools",
-        subtitle: `every MCP endpoint in ${project.name}`,
-        group: "Navigate",
-        icon: <Blocks />,
-        keywords: "mcp tool endpoint schema server manager show visualize catalog",
-        run: () => openOverlay("mcp"),
-      });
-      // Project config — the loaded `.dispatch/` (instructions/subApps/
-      // MCP/agents/modes/memory) + reload / export / import.
-      list.push({
-        id: "project-config",
-        title: "Project settings",
-        subtitle: `.dispatch/ for ${project.name}`,
-        group: "Navigate",
-        icon: <FileCog />,
-        keywords: "config settings Dispatch manifest instructions subapps mcp agents modes memory export import scaffold reload",
-        run: () => openProjectSettings(),
-        keybind: "settings.project",
-      });
+    }
+
+    // The sidebar's Controls, and the only place each is found by what is IN it
+    // ("pr" finds Workspace, "disk" finds Files). Before the settings subpages: a tie
+    // goes to the earlier one, and "project settings" is asking for the page.
+    if (current) {
+      for (const c of controls) {
+        list.push({
+          id: `control-${c.id}`,
+          title: c.label,
+          subtitle: c.palette.subtitle(current.name),
+          group: "Navigate",
+          icon: <c.icon />,
+          keywords: c.palette.keywords,
+          keybind: c.palette.keybind,
+          // Opens, where the sidebar's button toggles: somebody who typed the
+          // name of the page they are on did not mean to leave it.
+          run: () => openPage(c.view),
+        });
+      }
+    }
+
+    if (project) {
       // One entry per subpage. This is what the modal couldn't do: its section
       // was local state, so "Skills" was somewhere you had to arrive at rather
       // than somewhere you could go. Each section's own `blurb` is the subtitle,
@@ -522,10 +476,11 @@ export function CommandPalette({
 
     list.push({
       id: "open-settings",
-      title: "Open Settings",
+      // Starts with the word people type, as its subpages do, or they outrank it.
+      title: "Settings",
       group: "Navigate",
       icon: <SlidersHorizontal />,
-      keywords: "preferences theme webhook config gear notifications",
+      keywords: "open settings preferences theme webhook config gear notifications",
       run: () => openAppSettings(),
       keybind: "settings.app",
     });
@@ -617,7 +572,7 @@ export function CommandPalette({
     }
 
     return list;
-  }, [projects, activeProjectId, chatsById, chatOrder, activeChatId, appSections]);
+  }, [projects, activeProjectId, chatsById, chatOrder, activeChatId, appSections, current, controls]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
   const fileCommands = useProjectFileCommands(
@@ -633,8 +588,7 @@ export function CommandPalette({
   const results = useMemo(() => {
     const scored: { cmd: Command; score: number; i: number }[] = [];
     commands.forEach((cmd, i) => {
-      const hay = `${cmd.title} ${cmd.subtitle ?? ""} ${cmd.group} ${cmd.keywords ?? ""}`;
-      const score = fuzzyScore(query.trim(), hay);
+      const score = commandScore(query.trim(), `${cmd.title} ${cmd.subtitle ?? ""} ${cmd.group}`, cmd.keywords);
       if (score !== null) scored.push({ cmd, score, i });
     });
     // stable: by score desc, then original order.

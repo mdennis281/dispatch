@@ -1,5 +1,5 @@
 /**
- * What the Workspace modal actually ASKS the server.
+ * What the Workspace page actually ASKS the server.
  *
  * The whole point of putting the sort and the facets in `RegistryQuery` is that
  * the controls describe one question the server answers — so the thing worth
@@ -166,7 +166,86 @@ describe("workspace store — kill all", () => {
   });
 });
 
+describe("workspace store — the project changing under it", () => {
+  const shell = (id: string) => ({ id, name: id }) as never;
+
+  it("drops the last project's rows at once, and its answer if that comes late", async () => {
+    useWorkspace.setState({ kind: "terminals", scope: "project" });
+    terminalsList.mockResolvedValueOnce([shell("a1")]);
+    await useWorkspace.getState().load({ projectId: "a" });
+    expect(useWorkspace.getState().terminals).toHaveLength(1);
+
+    let late!: (rows: never[]) => void;
+    terminalsList.mockReturnValueOnce(new Promise((done) => (late = done)));
+    const again = useWorkspace.getState().load({ projectId: "a" });
+    expect(useWorkspace.getState().terminals).toHaveLength(1);
+
+    terminalsList.mockResolvedValueOnce([shell("b1"), shell("b2")]);
+    const other = useWorkspace.getState().load({ projectId: "b" });
+    expect(useWorkspace.getState().terminals).toEqual([]);
+    await other;
+    late([shell("a1")]);
+    await again;
+    expect(useWorkspace.getState().terminals.map((t) => t.id)).toEqual(["b1", "b2"]);
+    expect(useWorkspace.getState().loading).toBe(false);
+  });
+
+  it("drops them on the PRs tab too, which has nothing to fetch", async () => {
+    useWorkspace.setState({ kind: "terminals", scope: "project" });
+    terminalsList.mockResolvedValueOnce([shell("a1")]);
+    await useWorkspace.getState().load({ projectId: "a" });
+    useWorkspace.getState().setKind("prs");
+    await useWorkspace.getState().load({ projectId: "a" });
+    expect(usePrs.getState().complete).toBe(true);
+    expect(useWorkspace.getState().terminals).toHaveLength(1);
+
+    await useWorkspace.getState().load({ projectId: "b" });
+    expect(useWorkspace.getState().terminals).toEqual([]);
+    expect(prsList).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads the project on screen when a kill for the last one finishes", async () => {
+    useWorkspace.setState({ kind: "terminals", scope: "project" });
+    terminalsList.mockImplementation(async (q: { projectId: string }) => [shell(`${q.projectId}1`)]);
+    await useWorkspace.getState().load({ projectId: "a" });
+
+    let done!: (r: { killed: number; ids: string[] }) => void;
+    killAll.mockReturnValueOnce(new Promise((resolve) => (done = resolve)));
+    const kill = useWorkspace.getState().killAll({ projectId: "a" });
+    await useWorkspace.getState().load({ projectId: "b" });
+    done({ killed: 1, ids: ["a1"] });
+    await kill;
+    expect(killAll.mock.calls[0]![0]).toMatchObject({ projectId: "a" });
+    expect(useWorkspace.getState().terminals.map((t) => t.id)).toEqual(["b1"]);
+  });
+});
+
 describe("workspace store — persistence", () => {
+  const reload = async (saved?: object) => {
+    localStorage.clear();
+    if (saved) localStorage.setItem("dispatch:workspace.view", JSON.stringify(saved));
+    vi.resetModules();
+    return (await import("./workspace.js")).useWorkspace;
+  };
+
+  it("starts on the project", async () => {
+    expect((await reload()).getState().scope).toBe("project");
+  });
+
+  // Every save wrote every field, so an old "chat" is the old default far more
+  // often than a choice, and somebody who had only changed the tab kept it.
+  it("moves an older save off the old default, and keeps a scope somebody chose", async () => {
+    const old = { kind: "prs", scope: "chat", sort: "name", filters: {} };
+    expect((await reload(old)).getState()).toMatchObject({ kind: "prs", scope: "project", sort: "name" });
+    expect((await reload({ ...old, scope: "all" })).getState().scope).toBe("all");
+  });
+
+  it("keeps This chat once it has been picked", async () => {
+    (await reload()).getState().setScope("chat");
+    const saved = JSON.parse(localStorage.getItem("dispatch:workspace.view")!) as object;
+    expect((await reload(saved)).getState().scope).toBe("chat");
+  });
+
   it("restores kind, scope, sort and filters, and ignores junk from an older build", async () => {
     useWorkspace.getState().setKind("terminals");
     useWorkspace.getState().setScope("all");

@@ -12,10 +12,7 @@
   toasts:
     (none)
   apps:
-    "Game client" secondary, ":" success, "4321" success | gamepad2 accent-hi, square-terminal secondary, square secondary
-    "Metrics" secondary, "exit 1" danger | database muted, square-terminal secondary, play secondary
-    "Studio" secondary, "SIGKILL" danger | clapperboard muted, square-terminal secondary, play secondary
-    "Docs site" secondary | circle muted, square-terminal secondary, play secondary
+    (none)
   rows:
     chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
     chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
@@ -35,26 +32,13 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - button "Memory 2"
-      - button "Source Control 3"
-      - button "CI/CD"
-      - button "Files"
-      - button "Metrics"
-      - text: Apps 4
-      - button "main"
-      - text: Game client :4321
-      - button "Current and recent runs"
-      - button "Stop"
-      - text: Metrics exit 1
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Studio SIGKILL
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Docs site
-      - button "Current and recent runs"
-      - button "Run"
-      - text: Chats 24 New
+      - heading "Controls" [level=2]:
+        - button "Controls"
+      - heading "Apps 4" [level=2]:
+        - button "Apps 4"
+      - heading "Chats 24" [level=2]:
+        - button "Chats 24" [disabled] [expanded]
+      - text: New
       - button "India unstarted New · 17h"
       - button "Chat options"
       - text: Needs input
@@ -162,8 +146,10 @@
     + spawn "test" accent, ": New helper" secondary, "Awaiting input" warn, "1m 5s" accent-2 | 28px | messages-square warn live, dot warn live | fold: chevron-right muted half open | titles: "**test**: New helper", "1m 5s of agent time"
     + spawn "Grandchild" secondary, "Running" accent, "now" muted | 48px | messages-square accent live | titles: "Grandchild"
   screen:
-    -   - text: Chats 24 New
-    +   - text: Chats 25 New
+    -   - heading "Chats 24" [level=2]:
+    -     - button "Chats 24" [disabled] [expanded]
+    +   - heading "Chats 25" [level=2]:
+    +     - button "Chats 25" [disabled] [expanded]
     -   - button "1 chat — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
     +   - button "2 chats — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
     +   - button "Show all — 1 chat"
@@ -189,8 +175,10 @@
     + chat "Charlie running" secondary, "Running" accent, "11h" muted, "1m 47s" accent-2 | 10px | dot accent live, messages-square warn, square-terminal accent-2 | tray out | titles: "1m 47s of agent time — this chat, its subagents, and 3 chats"
     + spawn "Great-grandchild" secondary, "Running" accent, "now" muted | 48px | messages-square accent live | titles: "Great-grandchild"
   screen:
-    -   - text: Chats 25 New
-    +   - text: Chats 26 New
+    -   - heading "Chats 25" [level=2]:
+    -     - button "Chats 25" [disabled] [expanded]
+    +   - heading "Chats 26" [level=2]:
+    +     - button "Chats 26" [disabled] [expanded]
     -   - button "2 chats — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
     +   - button "3 chats — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
     -   - button "Show all — 1 chat"
@@ -224,8 +212,10 @@
     + spawn "Great-grandchild" secondary, "Running" accent, "now" muted | 28px | messages-square accent live | titles: "Great-grandchild"
     + chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
   screen:
-    -   - text: Chats 26 New
-    +   - text: Chats 25 New
+    -   - heading "Chats 26" [level=2]:
+    -     - button "Chats 26" [disabled] [expanded]
+    +   - heading "Chats 25" [level=2]:
+    +     - button "Chats 25" [disabled] [expanded]
     -   - button "3 chats — needs an answer 1 background shell, 3 session processes Charlie running Running · 11h · 1m 47s"
     -   - button "Show live chats only" [expanded]
     +   - button "1 chat — 1 working Grandchild Awaiting input · now"

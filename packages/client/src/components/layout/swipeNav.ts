@@ -17,7 +17,7 @@
  * no JSX, so a rule expressed as a ternary inside a touch handler can only be
  * checked on a phone, and a rule expressed here is checked by calling it.
  */
-import { goHome, leaveHome, openPicker } from "../../stores/navigation.js";
+import { backToPicker, goHome, leaveHome } from "../../stores/navigation.js";
 import { useLayout } from "../../stores/layout.js";
 import { leaveAppSettings, useView } from "../../stores/view.js";
 import type { SwipeDir } from "../../lib/edgeSwipe.js";
@@ -28,7 +28,7 @@ import type { SwipePanelId } from "../../lib/swipeDrag.js";
 export type SwipeMove =
   | "close-more"
   | "leave-new-project"
-  | "settings-index"
+  | "page-index"
   | "leave-settings"
   | "close-pane"
   | "open-picker"
@@ -64,7 +64,7 @@ export type SwipeMove =
  * same guard `chatsAction` carries.
  */
 export function swipeMove(place: NavPlace, dir: SwipeDir): SwipeMove | null {
-  const { mode, view, pane, leftOpen, moreOpen, hasChat, settingsDetail } = place;
+  const { mode, view, pane, leftOpen, moreOpen, hasChat, pageDetail } = place;
   if (mode !== "sm") return null;
 
   if (dir === "back") {
@@ -80,9 +80,11 @@ export function swipeMove(place: NavPlace, dir: SwipeDir): SwipeMove | null {
     // silently threw the whole thing away.
     if (view === "new-project") return "leave-new-project";
     // Settings is two deep on a phone: a section, then the index it came from.
-    if (view === "app-settings") return settingsDetail ? "settings-index" : "leave-settings";
+    if (view === "app-settings") return pageDetail ? "page-index" : "leave-settings";
     if (view === "home") return null;
     if (leftOpen) return "go-home";
+    // MCP tools is two deep as well. After the picker, which is drawn over it.
+    if (view === "mcp" && pageDetail) return "page-index";
     if (pane !== "chat") return "close-pane";
     return "open-picker";
   }
@@ -127,8 +129,8 @@ export function runSwipe(move: SwipeMove): void {
       // is still set, so this lands back on the list it was opened from.
       useView.getState().setView("chat");
       return;
-    case "settings-index":
-      useView.getState().setSettingsDetail(false);
+    case "page-index":
+      useView.getState().setPageDetail(false);
       return;
     case "leave-settings":
       leaveAppSettings();
@@ -139,9 +141,9 @@ export function runSwipe(move: SwipeMove): void {
     case "open-picker":
       // Not `setLeftOpen(true)`: arriving at the list closes the chat behind it
       // so the nav beside it stops being scoped to one you have left. See
-      // `openPicker` in stores/navigation — the one definition of that, shared
+      // `backToPicker` in stores/navigation — the one definition of that, shared
       // with the Chats slot and the homepage grid.
-      openPicker();
+      backToPicker();
       return;
     case "close-picker":
       layout.setLeftOpen(false);
@@ -164,7 +166,7 @@ export function runSwipe(move: SwipeMove): void {
       // was. The chat going again is the same rule as everywhere else: the
       // picker is a place, and it doesn't hold a chat open behind it.
       leaveHome();
-      openPicker();
+      backToPicker();
       return;
   }
 }
@@ -173,7 +175,7 @@ export function runSwipe(move: SwipeMove): void {
  * Which panel (if any) a move drags under the finger, and where it is headed.
  *
  * Only three of the nine moves are a PANEL sliding. The rest swap the whole
- * view — `go-home`, `leave-home`, `leave-new-project`, the settings pair — and there is no second
+ * view — `go-home`, `leave-home`, `leave-new-project`, `page-index`, `leave-settings` — and there is no second
  * copy of the homepage mounted to pull in from the edge, so those stay what
  * they were: a threshold flick, which hands off to the navigation slide that
  * `lib/viewSlide` plays on the crossing. `close-more` is left out on purpose

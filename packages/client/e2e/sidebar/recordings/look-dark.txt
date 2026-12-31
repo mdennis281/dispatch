@@ -4,7 +4,7 @@
   drawer:
     (none)
   selected:
-    Memory
+    Controls
   focus:
     nothing
   tooltip:
@@ -14,18 +14,16 @@
   apps:
     (none)
   rows:
-    
+    (none)
   screen:
     - complementary:
       - button "Empty repo C:/work/empty-repo"
-      - button "Memory 0"
-      - button "Source Control"
-      - button "CI/CD"
-      - button "Files"
-      - button "Metrics"
-      - text: Apps 0
+      - heading "Controls" [level=2]:
+        - button "Controls"
+      - heading "Apps 0" [level=2]:
+        - button "Apps 0" [disabled] [expanded]
       - paragraph: No apps configured.
-      - text: Chats
-      - paragraph: No chats yet.
+      - heading "Chats" [level=2]:
+        - button "Chats"
       - button "New chat"
       - paragraph: v2026.01.05.00000
