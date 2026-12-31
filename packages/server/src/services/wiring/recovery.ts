@@ -7,6 +7,7 @@
 import type { ServiceOverrides, Services } from "../container.js";
 import { FailoverService } from "../failover.js";
 import { PauseService } from "../pause.js";
+import type { PausableChat } from "../broker/pause-gate.js";
 import { RestartResumeService } from "../restart-resume.js";
 import { ResumeScheduler } from "../resume-scheduler.js";
 
@@ -28,10 +29,9 @@ export async function chatsWithProcesses(
     store: Pick<Services["store"], "listChats">;
     chatProcesses: Pick<Services["chatProcesses"], "counts">;
   },
-): Promise<string[]> {
+): Promise<PausableChat[]> {
   const [counts, chats] = await Promise.all([chatProcesses.counts(), store.listChats()]);
-  const mine = new Set(chats.map((c) => c.id));
-  return Object.keys(counts.byChat).filter((id) => mine.has(id));
+  return chats.filter((c) => c.id in counts.byChat).map((c) => ({ chatId: c.id, projectId: c.projectId }));
 }
 
 export function wireRecovery(

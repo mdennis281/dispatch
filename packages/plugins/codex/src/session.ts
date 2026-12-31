@@ -42,6 +42,7 @@ import type {
   HarnessSession,
   HarnessSessionSpec,
 } from "@dispatch/shared";
+import { ChildTurns } from "./child-turns.js";
 import { CodexStreamDecoder, codexToolCall, legacySubagentToolUseId, questionsOf } from "./stream.js";
 import { toCodexPosture, toDeveloperInstructions, clampEffort } from "./options.js";
 import { HarnessEventQueue, catchToolGuard, codexCompactNote, normalizeCompactFocus, runtimeDeath } from "@dispatch/shared";
@@ -140,10 +141,8 @@ export class CodexSession implements HarnessSession {
   /** One decoder per native child thread; their streams interleave with root. */
   private readonly childDecoders = new Map<string, CodexStreamDecoder>();
   /** Child thread → the neutral Agent tool that spawned it. */
-  private readonly childContexts = new Map<
-    string,
-    { parentToolUseId: string; subagentType: string }
-  >();
+  private readonly childContexts = new Map<string, { parentToolUseId: string; subagentType: string }>();
+  private readonly childTurns = new ChildTurns();
   /** Latest spawn item per sender, used when the activity marker names the child first. */
   private readonly pendingSpawns = new Map<string, string>();
   private readonly opts: CodexSessionOpts;
@@ -483,7 +482,7 @@ export class CodexSession implements HarnessSession {
       const blocked = await this.guardStartedItem(frame);
       if (blocked) {
         this.emit(blocked);
-        void this.interrupt();
+        void this.interruptRoot();
       }
       this.deliver(events);
     });
@@ -636,6 +635,7 @@ export class CodexSession implements HarnessSession {
 
   /** Child-thread events become tagged transcript rows, never root turn state. */
   private onChildNotification(threadId: string, frame: RpcFrame): void {
+    this.childTurns.note(threadId, frame);
     this.observeCollaboration(frame);
     const decoder = this.childDecoders.get(threadId);
     const context = this.childContexts.get(threadId);
@@ -678,11 +678,7 @@ export class CodexSession implements HarnessSession {
             type: "task-notification",
             taskId: threadId,
             toolUseId: context.parentToolUseId,
-            status: event.ok
-              ? "completed"
-              : event.subtype === "interrupted"
-                ? "stopped"
-                : "failed",
+            status: event.ok ? "completed" : event.subtype === "interrupted" ? "stopped" : "failed",
             summary: event.result,
             durationMs: event.durationMs,
           });
@@ -735,7 +731,7 @@ export class CodexSession implements HarnessSession {
     // Its approval prompt already refused (and reported) this item. A refused
     // item should never start; if Codex starts it anyway, still stop the turn
     // — but do not report the same refusal a second time.
-    if (blocked && !fresh) void this.interrupt();
+    if (blocked && !fresh) void this.interruptRoot();
     return fresh ? blocked : null;
   }
 
@@ -888,6 +884,10 @@ export class CodexSession implements HarnessSession {
   /* --------------------------------------------------------- control */
 
   async interrupt(signal?: AbortSignal): Promise<void> {
+    await Promise.all([this.interruptRoot(signal), this.childTurns.interrupt(this.conn, signal)]);
+  }
+  /** The root turn alone: a guard stopping one bad call must not take the spawned agents with it. */
+  private async interruptRoot(signal?: AbortSignal): Promise<void> {
     if (!this.turnId) await this.submitting?.catch(() => {});
     if (!this.threadId || !this.turnId) return;
     try {

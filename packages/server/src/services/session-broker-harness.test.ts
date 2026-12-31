@@ -106,7 +106,10 @@ class FakeHarnessSession implements HarnessSession {
   }
 
   pending() { return 0; }
-  async interrupt() {}
+  interrupts = 0;
+  async interrupt() {
+    this.interrupts++;
+  }
   async setPermissionMode() {}
   async setModel() {}
   readonly efforts: string[] = [];
@@ -1075,6 +1078,107 @@ describe("SessionBroker neutral harness path", () => {
     expect(rows.some((row) => row.kind === "result" && row.subtype === "guard-recovered")).toBe(false);
     expect(rows.find((row) => row.kind === "result" && row.subtype === "interrupted")).toMatchObject({
       isError: false,
+    });
+  });
+
+  describe("work no message asked for", () => {
+    // Claude opens a turn itself when a background subagent reports back. Pausing
+    // Bayou Boys on 2026-12-31 left four of its six chats running because of it.
+    const SUB = { parentToolUseId: "agent-1", subagentType: "general-purpose" };
+    const subagentCall: HarnessEvent = { type: "tool-use", toolUseId: "sub-tool", name: "Read", input: { file_path: "a.txt" }, ...SUB };
+    const stopped: HarnessEvent = { type: "task-notification", taskId: "t1", toolUseId: "agent-1", status: "stopped" };
+    const mainSays = (id: string): HarnessEvent => ({ type: "assistant", id, text: "The subagent is done." });
+    const cutTurn: HarnessEvent = { type: "turn-end", ok: false, subtype: "error_during_execution" };
+
+    /** A chat whose own turn has ended, on a runtime that is still up. */
+    async function settled(): Promise<string> {
+      session = new FakeHarnessSession(true);
+      const chat = await store.saveChat({ id: "self", projectId: "p1", title: "Self", modeId: "auto", effort: "low", harness: "codex", worktrees: [], prs: [], createdAt: 1 });
+      broker.create(chat);
+      await broker.sendMessage(chat.id, "go");
+      await waitUntil(() => session.sent.length === 1);
+      session.emit({ type: "init", sessionId: "s1", model: "m" }, mainSays("a1"), { type: "turn-end", ok: true, subtype: "success" });
+      await broker.waitFor(chat.id, "idle");
+      return chat.id;
+    }
+
+    it("a pause stops a turn the runtime opened itself, and so does Stop", async () => {
+      const id = await settled();
+      session.emit(mainSays("a2"));
+      await broker.waitFor(id, "running");
+      expect(await broker.interrupt(id)).toBe(true);
+      session.emit(cutTurn);
+      await broker.waitFor(id, "idle");
+
+      session.emit(mainSays("a3"));
+      await broker.waitFor(id, "running");
+      await broker.pauseProject("p1");
+      expect(session.interrupts).toBe(2);
+      session.emit(cutTurn);
+      await broker.waitFor(id, "queued");
+    });
+
+    it("a turn the runtime opens DURING a pause is cut off, and owed the resume note", async () => {
+      const id = await settled();
+      const saves: string[][] = [];
+      broker.onPauseChanged(async () => void saves.push(broker.projectPauseStates.p1!.interrupted));
+      const { interrupted } = await broker.pauseProject("p1");
+      expect(interrupted).toEqual([]);
+
+      session.emit(mainSays("a2"));
+      await waitUntil(() => session.interrupts === 1);
+      session.emit(cutTurn);
+      await broker.waitFor(id, "queued");
+      expect(saves).toEqual([[id]]);
+      expect(interrupted, "a Resume already walking this list must see the newcomer").toEqual([id]);
+    });
+
+    it("a pause stops background subagents, and their late results do not revive the chat", async () => {
+      const id = await settled();
+      session.emit(subagentCall);
+      await broker.waitFor(id, "running");
+      await broker.pauseProject("p1");
+      expect(session.interrupts).toBe(1);
+
+      session.emit(stopped);
+      await broker.waitFor(id, "queued");
+      session.emit({ type: "tool-result", toolUseId: "sub-tool", ok: false, content: "interrupted", ...SUB });
+      await waitUntil(async () => (await store.readMessages(id)).some((r) => r.kind === "tool_result"));
+      expect(broker.getStatus(id)).toBe("queued");
+    });
+
+    it("a subagent that was quiet when the pause landed is stopped at its next step", async () => {
+      const id = await settled();
+      await broker.pauseProject("p1");
+      expect(session.interrupts).toBe(0);
+      session.emit(subagentCall);
+      await waitUntil(() => session.interrupts === 1);
+      session.emit(stopped);
+      await broker.waitFor(id, "queued");
+      expect(broker.projectPauseStates.p1!.interrupted).toEqual([id]);
+    });
+
+    it("a subagent stopping its own background shell does not settle the chat", async () => {
+      const id = await settled();
+      session.emit(subagentCall);
+      await broker.waitFor(id, "running");
+      session.emit({ ...stopped, taskId: "shell-1", toolUseId: "sub-shell" });
+      await waitUntil(async () => (await store.readMessages(id)).some((r) => r.kind === "task_status"));
+      expect(broker.getStatus(id)).toBe("running");
+    });
+
+    it("Stop on a chat with only subagents running settles it, and leaves the next turn unmarked", async () => {
+      const id = await settled();
+      session.emit(subagentCall);
+      await broker.waitFor(id, "running");
+      expect(await broker.interrupt(id)).toBe(true);
+      session.emit(stopped);
+      await broker.waitFor(id, "idle");
+
+      // A real failure must read as one, not as the Stop before it.
+      await broker.sendMessage(id, "again");
+      session.emit(cutTurn);
+      await broker.waitFor(id, "failed");
     });
   });
 

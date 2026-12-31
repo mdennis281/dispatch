@@ -163,6 +163,7 @@ import { SecretCards } from "./broker/secret-cards.js";
 import { SentContexts } from "./broker/sent-context.js";
 import { cleanupSkills, exposeSkills } from "./broker/session-skills.js";
 import { SlotRules } from "./broker/slot-rules.js";
+import { PauseGate, type PausableChat, type SavePause } from "./broker/pause-gate.js";
 import { ToolGuards } from "./broker/tool-guards.js";
 import { announceGuardBlock } from "./broker/guard-notice.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
@@ -301,20 +302,8 @@ export class SessionBroker {
    * a tier. Push order is kept only as the tie-break.
    */
   private queue: QueueEntry[] = [];
-  /**
-   * The global pause, when one is in force. While set, nothing STARTS a turn:
-   * every path that would — a human send, a peer's `chat_send`, a usage-limit
-   * resume, a PR review round — reaches `schedule()` and parks as `queued`
-   * exactly as if the cap were full. See {@link pauseAll}.
-   */
-  private pauseState: PauseState | undefined;
-  /**
-   * Per-project pauses, keyed by project id. The same gate as `pauseState`,
-   * applied only to that project's chats — see {@link SlotRules.pauseFor}.
-   */
-  private projectPauses = new Map<string, PauseState>();
-  /** Per-chat pauses, keyed by chat id — the narrowest scope of the same gate. */
-  private chatPauses = new Map<string, PauseState>();
+  /** Every pause in force. While one covers a chat, nothing starts a turn in it: `schedule` parks it as if the cap were full. */
+  private readonly pauses: PauseGate;
   /** Debounce for the `scheduler` broadcast — see {@link publishScheduler}. */
   private schedulerTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -434,9 +423,18 @@ export class SessionBroker {
       queue: () => this.queue,
       cap: () => this.cap,
       reviewersSkipCap: () => this.reviewersSkipCap,
-      pauseState: () => this.pauseState,
-      projectPauses: () => this.projectPauses,
-      chatPauses: () => this.chatPauses,
+      pauseState: () => this.pauses.global,
+      projectPauses: () => this.pauses.projects,
+      chatPauses: () => this.pauses.chats,
+    });
+    this.pauses = new PauseGate({
+      sessions: this.sessions,
+      slots: this.slots,
+      now: this.now,
+      stopTimeoutMs: this.stopTimeoutMs,
+      interrupt: (chatId) => this.interrupt(chatId, true),
+      publish: () => this.publishScheduler(),
+      lift: (interrupted, first) => this.liftPause(interrupted, first),
     });
     this.context = new ContextControl({
       bus: this.bus,
@@ -616,15 +614,20 @@ export class SessionBroker {
   /**
    * Interrupt the running turn (streaming-input only), or end one that is still starting. False: nothing to stop.
    * Messages the runtime still holds go with it, unless `keepWaiting`: they would be answered after "Interrupted.".
+   *
+   * Live with no turn open is a chat whose background subagents are all that is running. Claude and Codex both stop
+   * those too, but end no turn, so the marker below would be left for the NEXT one to trip over;
+   * {@link onSubagentStopped} settles the chat instead.
    */
   async interrupt(chatId: string, keepWaiting = false): Promise<boolean> {
     const session = this.sessions.get(chatId);
-    if (!session?.turnOpen) return false;
+    if (!session || !(session.turnOpen || this.slots.isTurnLive(session))) return false;
     if (!session.harnessSession || session.opening) return session.started && stopStart(session, this.coldStart(session));
     // A late Codex guard and the Composer's Stop button both end as
     // `subtype: "interrupted"`. Remember the user's intent before awaiting the
     // provider so a queued guard event cannot turn Stop into an automatic resume.
-    session.explicitInterruptPending = true;
+    session.explicitInterruptPending = session.turnOpen;
+    session.stoppingSubagents = !session.turnOpen;
     try {
       if (!keepWaiting) session.harnessSession.dropPending?.();
       await session.harnessSession.interrupt();
@@ -637,6 +640,7 @@ export class SessionBroker {
       // No terminal event follows a rejected interrupt. Let a separately-owned
       // guard interrupt recover normally if it still completes afterward.
       session.explicitInterruptPending = false;
+      session.stoppingSubagents = false;
       const detail = err instanceof Error ? err.message : String(err);
       this.bus.publish({ type: "error", chatId, message: "interrupt failed", detail });
       return false;
@@ -1049,166 +1053,62 @@ export class SessionBroker {
 
   /** The global pause in force, if any. */
   get pause(): PauseState | undefined {
-    return this.pauseState;
+    return this.pauses.global;
   }
-
-  /**
-   * Re-arm a pause that was in force when the process last stopped, WITHOUT
-   * interrupting anything — at boot there is nothing running to interrupt, and
-   * this must land before `RestartResumeService` sends its continuations or
-   * they would start turns the human deliberately held.
-   */
-  restorePause(state: PauseState): void {
-    this.pauseState = state;
-    this.publishScheduler();
-  }
-
   /** Per-project pauses in force, keyed by project id. */
   get projectPauseStates(): Record<string, PauseState> {
-    return Object.fromEntries(this.projectPauses);
+    return Object.fromEntries(this.pauses.projects);
   }
-
-  /** {@link restorePause} for the per-project pauses. */
-  restoreProjectPauses(states: Record<string, PauseState>): void {
-    this.projectPauses = new Map(Object.entries(states));
-    this.publishScheduler();
-  }
-
   /** Per-chat pauses in force, keyed by chat id. */
   get chatPauseStates(): Record<string, PauseState> {
-    return Object.fromEntries(this.chatPauses);
+    return Object.fromEntries(this.pauses.chats);
   }
-
-  /** {@link restorePause} for the per-chat pauses. */
-  restoreChatPauses(states: Record<string, PauseState>): void {
-    this.chatPauses = new Map(Object.entries(states));
-    this.publishScheduler();
+  /** Called when a pause in force cuts off another chat, so it can be saved. See {@link PauseGate.cutOff}. */
+  onPauseChanged(save: () => Promise<void>): void {
+    this.pauses.onChanged = save;
   }
-
-  /**
-   * Pause one chat: interrupt its turn if one is open and hold whatever it is
-   * sent next — a peer's `chat_send`, a PR review round, a usage-limit resume —
-   * until it is resumed. A chat with no turn open is simply held.
-   */
-  async pauseChat(chatId: string, onArmed?: (state: PauseState) => Promise<void>): Promise<PauseState> {
-    const existing = this.chatPauses.get(chatId);
-    if (existing) return existing;
-    const session = this.sessions.get(chatId);
-    const live = session && this.slots.isTurnLive(session) ? [session] : [];
-    const state: PauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
-    this.chatPauses.set(chatId, state);
-    this.publishScheduler();
-    await onArmed?.(state).catch(log.swallow("pause not saved; a restart will not know of it", { chatId }));
-    await this.interruptBounded(live);
-    return state;
+  /** See {@link PauseGate.restore}. */
+  restorePause(state: PauseState): void {
+    this.pauses.restore({ global: state });
   }
-
-  /** Lift one chat's pause — {@link resumeAll}, scoped. */
-  resumeChat(chatId: string, first: string[] = []): void {
-    const state = this.chatPauses.get(chatId);
-    if (!state) return;
-    this.chatPauses.delete(chatId);
-    this.liftPause(state.interrupted, first);
+  restoreProjectPauses(projects: Record<string, PauseState>): void {
+    this.pauses.restore({ projects });
   }
-
-  /**
-   * Pause one project: interrupt its open turns and hold its chats, exactly as
-   * {@link pauseAll} does for everything. Other projects keep running and keep
-   * their slots — a paused project's chats simply stop being admitted.
-   */
-  async pauseProject(
-    projectId: string,
-    onArmed?: (state: PauseState) => Promise<void>,
-  ): Promise<PauseState> {
-    const existing = this.projectPauses.get(projectId);
-    if (existing) return existing;
-    const live = [...this.sessions.values()].filter(
-      (s) => s.projectId === projectId && this.slots.isTurnLive(s),
-    );
-    const state: PauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
-    this.projectPauses.set(projectId, state);
-    this.publishScheduler();
-    await onArmed?.(state).catch(log.swallow("pause not saved; a restart will not know of it", { projectId }));
-    await this.interruptBounded(live);
-    return state;
+  restoreChatPauses(chats: Record<string, PauseState>): void {
+    this.pauses.restore({ chats });
   }
-
-  /** Lift one project's pause — {@link resumeAll}, scoped. */
-  resumeProject(projectId: string, first: string[] = []): void {
-    const state = this.projectPauses.get(projectId);
-    if (!state) return;
-    this.projectPauses.delete(projectId);
-    this.liftPause(state.interrupted, first);
+  /** Stop every open turn and close the queue. See {@link PauseGate.pause}. */
+  pauseAll(onArmed?: SavePause): Promise<PauseState> {
+    return this.pauses.pause({ kind: "all" }, onArmed);
   }
-
-  /**
-   * Stop every open turn and close the queue.
-   *
-   * WHY INTERRUPT AND NOT FREEZE. Neither runtime can suspend a turn: Claude's
-   * SDK has `interrupt()`, Codex has `turn/interrupt`, and both END the turn.
-   * Suspending the process tree instead would leave a provider stream open
-   * with nobody reading it, which times out into an error on resume — strictly
-   * worse than a clean interrupt the chat can be told about.
-   *
-   * The state is set BEFORE the interrupts are awaited: each one settles
-   * through a turn-end handler, and that handler must already see the pause or
-   * it would chain the next queued message straight into a fresh turn.
-   *
-   * Every turn-live chat is interrupted, including ones blocked on a human or
-   * on `watch_pr` — those wake on their own when CI answers, and a pause that
-   * let them is not a pause.
-   *
-   * `onArmed` runs once the gate is shut and BEFORE any interrupt is awaited,
-   * so the caller can persist the pause first. An interrupt has no deadline of
-   * its own; if persisting waited on them, a provider that never answered
-   * would leave the pause unrecorded, and a restart in that window would come
-   * back unpaused and have `RestartResumeService` restart everything. Each
-   * interrupt is also bounded so the request itself cannot hang.
-   */
-  async pauseAll(onArmed?: (state: PauseState) => Promise<void>): Promise<PauseState> {
-    if (this.pauseState) return this.pauseState;
-    const live = [...this.sessions.values()].filter((s) => this.slots.isTurnLive(s));
-    this.pauseState = { since: this.now(), interrupted: live.map((s) => s.chatId) };
-    this.publishScheduler();
-    await onArmed?.(this.pauseState).catch(log.swallow("pause not saved; a restart will not know of it"));
-    await this.interruptBounded(live);
-    return this.pauseState;
+  /** {@link pauseAll} for one project: the others keep running and keep their slots. */
+  pauseProject(id: string, onArmed?: SavePause): Promise<PauseState> {
+    return this.pauses.pause({ kind: "project", id }, onArmed);
   }
-
-  private async interruptBounded(live: LiveSession[]): Promise<void> {
-    // Settled, not all: one provider refusing must not leave the rest running.
-    await Promise.allSettled(
-      live.map((s) =>
-        Promise.race([
-          this.interrupt(s.chatId, true),
-          new Promise<void>((resolve) => setTimeout(resolve, this.stopTimeoutMs).unref?.()),
-        ]),
-      ),
-    );
+  /** {@link pauseAll} for one chat, which also holds whatever it is sent next. */
+  pauseChat(id: string, onArmed?: SavePause): Promise<PauseState> {
+    return this.pauses.pause({ kind: "chat", id }, onArmed);
   }
-
-  /** Record that "kill processes" ran during this pause, for the resume note. */
-  markKilled(chatIds: string[]): PauseState | undefined {
-    if (!this.pauseState) return undefined;
-    const killed = new Set([...(this.pauseState.killed ?? []), ...chatIds]);
-    this.pauseState = { ...this.pauseState, killedAt: this.now(), killed: [...killed] };
-    this.publishScheduler();
-    return this.pauseState;
-  }
-
   /**
    * Lift the pause. `first` jumps those chats to the head of the queue — the
    * ones the pause cut off mid-task go before work that merely arrived while
    * it was in force — and the queue then drains under the ordinary cap.
    */
   resumeAll(first: string[] = []): void {
-    if (!this.pauseState) return;
-    const { interrupted } = this.pauseState;
-    this.pauseState = undefined;
-    this.liftPause(interrupted, first);
+    this.pauses.resume({ kind: "all" }, first);
+  }
+  resumeProject(id: string, first: string[] = []): void {
+    this.pauses.resume({ kind: "project", id }, first);
+  }
+  resumeChat(id: string, first: string[] = []): void {
+    this.pauses.resume({ kind: "chat", id }, first);
+  }
+  /** Record that "kill processes" ran, for the resume note. See {@link PauseGate.markKilled}. */
+  markKilled(chats: PausableChat[]): boolean {
+    return this.pauses.markKilled(chats);
   }
 
-  /** The shared tail of {@link resumeAll} and {@link resumeProject}. */
+  /** The queue's half of lifting a pause, whatever its scope. */
   private liftPause(interrupted: string[], first: string[]): void {
     // An interrupted chat whose resume note never landed is parked with
     // nothing to say. Admitted, it would open a turn on an empty prompt. One
@@ -1525,6 +1425,7 @@ export class SessionBroker {
     session.onLentSlot = lent;
     session.turnOpen = true;
     session.explicitInterruptPending = false;
+    session.stoppingSubagents = false;
     if (!session.started) {
       // Before `startQuery`, which awaits first: a message in that gap started a second process.
       session.started = true;
@@ -1866,7 +1767,7 @@ export class SessionBroker {
 
   private drainQueue(): void {
     // Paused: the queue is closed, not merely full. `resumeAll` re-pumps.
-    if (this.pauseState) return;
+    if (this.pauses.global) return;
     // The other half of the reconciliation: a slot just freed, so if the cap moved
     // under us this is the moment a parked chat should notice. `setCap` re-enters
     // `pump` on a raise, and a no-change `setCap` returns before it does — so this
@@ -2185,6 +2086,7 @@ export class SessionBroker {
       case "assistant":
         session.streamAssistantId = undefined;
         this.setStatus(session, "running", { state: "responding", label: "responding" });
+        this.noteRuntimeTurn(session, event.parentToolUseId);
         await this.emit(session, {
           ...base,
           id: event.id,
@@ -2236,6 +2138,7 @@ export class SessionBroker {
           toolName: event.name,
           target: deriveTarget(event.input),
         });
+        this.noteRuntimeTurn(session, event.parentToolUseId);
         await this.emit(session, {
           ...base,
           kind: "tool_use",
@@ -2350,6 +2253,7 @@ export class SessionBroker {
           toolUses: event.toolUses,
           durationMs: event.durationMs,
         });
+        if (event.status === "stopped") this.onSubagentStopped(session);
         return;
       case "usage":
         this.meter.noteContext(session, event.contextTokens, event.contextWindow);
@@ -2482,6 +2386,38 @@ export class SessionBroker {
         if (holdForPause) this.parkForPause(session);
         return;
     }
+  }
+
+  /**
+   * Work seen with no turn open. From the main agent, it means the runtime opened a turn itself, as Claude does when
+   * a background subagent reports back. Unmarked, neither Stop nor a pause could reach it: a paused project kept
+   * four of its six chats running (2026-12-31). From a subagent, it is one that was between steps when a pause was
+   * armed, so the chat read as idle and was passed over.
+   *
+   * Called after the status is set, because {@link interrupt} asks whether the chat is live.
+   */
+  private noteRuntimeTurn(session: LiveSession, parentToolUseId?: string | null): void {
+    if (session.turnOpen || !session.started) return;
+    if (!parentToolUseId) {
+      session.turnOpen = true;
+      session.explicitInterruptPending = false;
+      session.stoppingSubagents = false;
+    } else if (session.stoppingSubagents) return; // Asked already: this is a straggler from before it landed.
+    if (this.slots.pauseFor(session)) this.pauses.cutOff(session, { interrupt: true });
+  }
+
+  /**
+   * A background task was stopped. With no turn open, no turn-end will follow to settle the chat. Only when WE asked:
+   * a subagent that kills its own dev server reports the same status, and is still working.
+   */
+  private onSubagentStopped(session: LiveSession): void {
+    if (session.turnOpen || !session.stoppingSubagents) return;
+    // Its last tool result can land seconds later, and would light the chat up as running again.
+    session.toolTurn.clear();
+    if (this.slots.isTurnLive(session)) this.onTurnEnd(session, { stopped: true });
+    if (!this.slots.pauseFor(session)) return;
+    this.pauses.cutOff(session);
+    if (session.status === "idle") this.parkForPause(session);
   }
 
   /* ----------------------------------------------- cards and approvals */
