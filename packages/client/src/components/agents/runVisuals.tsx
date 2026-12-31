@@ -35,7 +35,10 @@ export function RunState({ status, elapsed }: { status: RunStatus; elapsed: numb
     <span
       title={status}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 text-2xs [&_svg]:size-3",
+        // `relative` contains the `sr-only` word below, which is absolute: without
+        // it, runs below the fold of the Agents panel gave the whole app shell
+        // overflow that a `scrollIntoView` could then scroll off-screen.
+        "relative inline-flex shrink-0 items-center gap-1 text-2xs [&_svg]:size-3",
         status === "running"
           ? "text-accent-hi"
           : status === "failed"
