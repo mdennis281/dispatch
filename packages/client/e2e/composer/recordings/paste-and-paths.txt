@@ -91,7 +91,7 @@
     +   - button "Back" [disabled]
     +   - button "Forward" [disabled]
     +   - button "Up one level"
-    +   - textbox "Search this folder…"
+    +   - textbox "Search in this folder, or paste a path…"
     +   - button "Show hidden files"
     +   - button "Refresh"
     +   - button "C:/"
@@ -131,7 +131,7 @@
     -   - button "Back" [disabled]
     -   - button "Forward" [disabled]
     -   - button "Up one level"
-    -   - textbox "Search this folder…"
+    -   - textbox "Search in this folder, or paste a path…"
     -   - button "Show hidden files"
     -   - button "Refresh"
     -   - button "C:/"
