@@ -28,10 +28,13 @@ jobs:
   build:
     name: build, test, and package release
     # Release reruns the gate against the exact merge SHA because PR checks
-    # cover the head commit and a later main push may cancel push CI. The repo
-    # is private and this is the same trusted runner as CI and promotion, so the
-    # expensive work belongs here instead of on metered hosted Linux.
-    runs-on: [self-hosted, Linux, X64, dispatch]
+    # cover the head commit and a later main push may cancel push CI. Only pushes
+    # to main and manual runs get here, never a pull request.
+    runs-on: pve-cpu
+    env:
+      # Node sizes its heap from the machine's memory. The web build needs more than
+      # the 2 GB it picks on an 8 GB VM, and dies with exit code 134.
+      NODE_OPTIONS: --max-old-space-size=4096
     timeout-minutes: 30
     outputs:
       release_tag: ${{ steps.version.outputs.release_tag }}
@@ -50,7 +53,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          # No hosted cache: the self-hosted runner's pnpm store persists.
+          cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -113,9 +116,7 @@ jobs:
       RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
 
     steps:
-      # Keep this tiny job hosted: `gh` is part of the hosted image but is not
-      # guaranteed on a self-hosted runner. Build/test/package consumed nearly
-      # all of the old job's billed time; this only tags and uploads.
+      # Hosted, because it only tags and uploads: no build runs with this token.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
