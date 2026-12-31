@@ -118,8 +118,10 @@ export class PauseGate {
     if (!this.deps.slots.interruptedByPause(session)) {
       const target = this.targetsFor(session)[0];
       const state = target && this.get(target);
-      if (target && state) {
-        this.set(target, { ...state, interrupted: [...state.interrupted, session.chatId] });
+      if (state) {
+        // Into the SAME array: a Resume in progress is walking it to send the
+        // notes, and a chat added to a copy would be let go without one.
+        state.interrupted.push(session.chatId);
         this.deps.publish();
         void this.onChanged().catch(log.swallow("pause not saved; a restart will not know of it", { chatId: session.chatId }));
       }

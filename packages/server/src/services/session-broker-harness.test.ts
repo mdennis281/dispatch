@@ -1122,13 +1122,15 @@ describe("SessionBroker neutral harness path", () => {
       const id = await settled();
       const saves: string[][] = [];
       broker.onPauseChanged(async () => void saves.push(broker.projectPauseStates.p1!.interrupted));
-      expect((await broker.pauseProject("p1")).interrupted).toEqual([]);
+      const { interrupted } = await broker.pauseProject("p1");
+      expect(interrupted).toEqual([]);
 
       session.emit(mainSays("a2"));
       await waitUntil(() => session.interrupts === 1);
       session.emit(cutTurn);
       await broker.waitFor(id, "queued");
       expect(saves).toEqual([[id]]);
+      expect(interrupted, "a Resume already walking this list must see the newcomer").toEqual([id]);
     });
 
     it("a pause stops background subagents, and their late results do not revive the chat", async () => {

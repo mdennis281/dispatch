@@ -207,6 +207,23 @@ describe("PauseService", () => {
     });
   });
 
+  it("a chat cut off while the notes are still going out gets one too", async () => {
+    const { broker, calls } = fakeBroker();
+    const svc = new PauseService({
+      broker,
+      file: join(dir, "pause.json"),
+      chatsWithProcesses: async () => [],
+      killChat: async () => {},
+      // What `PauseGate.cutOff` does when a subagent reports back mid-resume.
+      send: async (chatId) => {
+        if (chatId === "b") broker.pause!.interrupted.push("late");
+      },
+    });
+    await svc.pause();
+    expect((await svc.resume()).notified).toEqual(["a", "b", "late"]);
+    expect(calls.at(-1)).toBe("resumeAll:a,b,late");
+  });
+
   it("one chat whose note fails does not keep the rest paused", async () => {
     const { broker, calls } = fakeBroker();
     const svc = new PauseService({

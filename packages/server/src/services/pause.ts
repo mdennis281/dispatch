@@ -151,9 +151,9 @@ export class PauseService {
     const { broker } = this.deps;
     const state = (scope === "project" ? broker.projectPauseStates : broker.chatPauseStates)[id];
     if (!state) return { notified: [] };
-    const notified = await this.brief(state, scope);
-    if (scope === "project") broker.resumeProject(id, notified);
-    else broker.resumeChat(id, notified);
+    const notified = await this.brief(state, scope, (first) =>
+      scope === "project" ? broker.resumeProject(id, first) : broker.resumeChat(id, first),
+    );
     await this.persist();
     return { notified };
   }
@@ -199,14 +199,18 @@ export class PauseService {
   private async resumeOnce(): Promise<{ notified: string[] }> {
     const state = this.deps.broker.pause;
     if (!state) return { notified: [] };
-    const notified = await this.brief(state, "all");
-    this.deps.broker.resumeAll(notified);
+    const notified = await this.brief(state, "all", (first) => this.deps.broker.resumeAll(first));
     await this.persist();
     return { notified };
   }
 
-  /** Send the resume note to every chat this pause cut off; returns who got one. */
-  private async brief(state: PauseState, scope: PauseScope): Promise<string[]> {
+  /**
+   * Send the resume note to every chat this pause cut off, then `lift` it;
+   * returns who got one. The list can GROW during the sends — a subagent
+   * reporting back is cut off while the gate is still shut — so the loop walks
+   * the live array, and lifts in the same tick it runs out.
+   */
+  private async brief(state: PauseState, scope: PauseScope, lift: (notified: string[]) => void): Promise<string[]> {
     const now = this.now();
     const notified: string[] = [];
     for (const chatId of state.interrupted) {
@@ -224,6 +228,7 @@ export class PauseService {
         log.warn("resume note failed", { chatId, err });
       }
     }
+    lift(notified);
     return notified;
   }
 
