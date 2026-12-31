@@ -33,7 +33,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
-import { envVar } from "./config.js";
+import { envNames, envVar } from "./config.js";
 import { flushLogs, logger } from "./log.js";
 
 const log = logger("shutdown");
@@ -125,6 +125,14 @@ export function installShutdown(
   const killTreeSync = opts.killTreeSync ?? syncKillTree;
   let closing: Promise<void> | undefined;
 
+  // Read once, then removed: they are the launcher talking to THIS process.
+  // Left in place, every shell and sub-app we spawn inherits them, and a dev
+  // instance started from one offered a Restart nobody would complete and
+  // wrote its marker over the installed app's.
+  const restartable = opts.restartable ?? envVar(process.env, "RESTART") === "1";
+  const restartMarker = envVar(process.env, "RESTART_MARKER");
+  for (const name of [...envNames("RESTART"), ...envNames("RESTART_MARKER")]) delete process.env[name];
+
   /**
    * Flush every shell's buffered output and kill it — the first thing teardown
    * does, and bounded so it can never be the step that eats the grace window.
@@ -189,10 +197,11 @@ export function installShutdown(
       // Synchronously, before the listener closes: from that moment until the
       // next server answers, this marker is the only thing telling the launcher
       // the port is dark on purpose (see `read_runtime` in launch.py).
-      const marker = envVar(process.env, "RESTART_MARKER");
-      if (marker) {
+      // It holds our pid because the launcher acts on it: it may kill and
+      // relaunch the server the marker names, and only that one.
+      if (restartMarker) {
         try {
-          writeFileSync(marker, String(Date.now()));
+          writeFileSync(restartMarker, String(process.pid));
         } catch {
           /* worst case is the old race, not a failed restart */
         }
@@ -266,7 +275,7 @@ export function installShutdown(
     // launcher older than this) exiting 75 is just a stop, and a Restart button
     // that leaves the server down is the dead end it was meant to replace. So
     // there's no decoration, and the route refuses.
-    if (opts.restartable ?? envVar(process.env, "RESTART") === "1") {
+    if (restartable) {
       app.decorate("requestRestart", (reason: string, resumeAgents: boolean) =>
         close(reason, { resumeAgents }),
       );

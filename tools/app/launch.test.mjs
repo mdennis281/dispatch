@@ -26,7 +26,7 @@ const fs = require("node:fs");
 const boots = process.env.TEST_BOOTS;
 fs.appendFileSync(boots, "x");
 const first = fs.readFileSync(boots, "utf8").length === 1;
-const restart = () => fs.writeFileSync(process.env.DISPATCH_RESTART_MARKER, "now");
+const restart = (pid = process.pid) => fs.writeFileSync(process.env.DISPATCH_RESTART_MARKER, String(pid));
 require("node:net").createServer((s) => s.destroy()).listen(+process.env.DISPATCH_PORT, "127.0.0.1");
 setTimeout(() => {
   if (!first) process.exit(0);
@@ -80,6 +80,14 @@ const CASES = [
   ["a restart that dies with any other code comes back", "restart(); process.exit(1);", 2, 0],
   ["a restart whose event loop hangs is killed and comes back", "restart(); for (;;);", 2, 0],
   ["a crash nobody asked for stays down", "process.exit(1);", 1, 1],
+  // Outlives the 3s limit, then stops by itself: killed or relaunched, it
+  // would not end on one boot and a 0.
+  [
+    "another server's restart marker neither kills nor relaunches this one",
+    "restart(1); setTimeout(() => process.exit(0), 7000);",
+    1,
+    0,
+  ],
   [
     "a stop sent during a restart wins",
     'restart(); fs.writeFileSync(process.env.TEST_STOP, "stop"); setTimeout(() => process.exit(75), 1500);',

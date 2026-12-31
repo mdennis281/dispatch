@@ -225,8 +225,25 @@ def _restart_in_progress(paths: Paths) -> bool:
     return age < RESTART_WINDOW_S
 
 
-def _restart_overdue(paths: Paths) -> bool:
-    """Has a restart been tearing down for longer than any teardown may take?"""
+def _restart_asked(paths: Paths, pid: int) -> bool:
+    """
+    Did the server with this pid ask to be restarted?
+
+    The pid is checked because the caller may kill that server. The marker's
+    path once leaked to everything the server spawned, so a dev instance run
+    from an agent's shell could write one here on its own behalf, and two
+    supervisors sharing a root share the file.
+    """
+    try:
+        return paths.restart_marker.read_text("utf-8").strip() == str(pid)
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def _restart_overdue(paths: Paths, pid: int) -> bool:
+    """Has its restart been tearing down for longer than any teardown may take?"""
+    if not _restart_asked(paths, pid):
+        return False
     try:
         return time.time() - paths.restart_marker.stat().st_mtime > STOP_TIMEOUT_S
     except OSError:
@@ -508,7 +525,7 @@ def _supervise_once(paths: Paths, app: Path, port: int) -> int:
             # A restart gets the same limit as a stop. The server's own grace
             # timer should fire first, but it cannot if the event loop is what
             # hung, and nothing else would ever end that wait.
-            if _restart_overdue(paths):
+            if _restart_overdue(paths, proc.pid):
                 break
             time.sleep(1.0)
         # Either it exited on its own or we just asked it to; either way give
@@ -541,7 +558,7 @@ def _supervise_once(paths: Paths, app: Path, port: int) -> int:
         # here means THIS server died part-way through one. Going by the code
         # alone turned every restart that did not end cleanly into a stop.
         # A stop asked for meanwhile wins: it was the later request.
-        asked = proc.returncode == RESTART_EXIT_CODE or paths.restart_marker.exists()
+        asked = proc.returncode == RESTART_EXIT_CODE or _restart_asked(paths, proc.pid)
         restarting = asked and not stopping
         if restarting:
             return RESTART_EXIT_CODE
