@@ -143,8 +143,8 @@ describe("project config", () => {
       ["PUT /api/projects/good/config/sidebar", { groups: [{ label: "Repo" }] }],
       "PUT /api/projects/good/config/sidebar",
     ])).toMatchInlineSnapshot(`
-      "400 PUT /api/projects/good/config/workflow {"profile":5} | profile must be none, commit or review
-      400 PUT /api/projects/good/config/workflow {"profile":"no-such-profile"} | profile must be none, commit or review
+      "400 PUT /api/projects/good/config/workflow {"profile":5} | profile must be none, commit, pr or review
+      400 PUT /api/projects/good/config/workflow {"profile":"no-such-profile"} | profile must be none, commit, pr or review
       400 PUT /api/projects/good/config/workflow {"profile":"review","ship":null} | ship must be text
       400 PUT /api/projects/good/config/workflow {"profile":"review","pr":{"draft":null}} | pr.draft must be true or false
       400 PUT /api/projects/good/config/defaults {"defaults":null} | defaults must be an object
@@ -230,7 +230,7 @@ describe("project config", () => {
       "200 PUT /api/projects/bare/config/shell-filter {"shellFilter":null} | ok
       200 PUT /api/projects/bare/config/defaults {"defaults":{"model":null},"spawnChat":{"autoApprove":null}} | ok
       200 PUT /api/projects/bare/config/workflow {"profile":"review","pr":{"reviewAgent":{"model":null}}} | ok
-      400 PUT /api/projects/bare/config/workflow {"profile":null} | profile must be none, commit or review"
+      400 PUT /api/projects/bare/config/workflow {"profile":null} | profile must be none, commit, pr or review"
     `);
   });
 

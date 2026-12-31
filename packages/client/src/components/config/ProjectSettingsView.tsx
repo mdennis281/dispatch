@@ -131,7 +131,9 @@ function savedWorkflow(project: Project | null): WorkflowConfig {
     syncMainAfter: r.syncMainAfter,
     memory: r.memory,
     guard: r.guard,
-    autoMerge: r.autoMerge,
+    // `pr` always resolves to `on-green`. Saving that would switch auto-merge on
+    // for a project that later moves to `review`, where it is the human's choice.
+    autoMerge: r.profile === "pr" ? (project?.workflow?.autoMerge ?? "off") : r.autoMerge,
     mergeMethod: r.mergeMethod,
     pr: {
       // The ROSTER, not the asked list: a project whose manifest mutes a

@@ -152,7 +152,9 @@ export function buildWorkflowDirective(
       `- **Don't** open pull requests or create branches — this project doesn't use them.`,
     );
   } else {
-    // review — the full worktree → PR → review-loop → merge contract.
+    // pr / review — the worktree → PR → merge contract, with or without the
+    // review round in the middle.
+    const reviewed = wf.reviewLoop;
     const worktreeCmd = wf.worktreeCmd ? ` (\`${wf.worktreeCmd} <type>/<slug>\`)` : "";
     // `create_pr` when we have it, because it is the only path that requests the
     // configured reviewers, links the PR to this chat and arms the watcher — the
@@ -163,9 +165,11 @@ export function buildWorkflowDirective(
         ? `\`${wf.shipCmd}\``
         : "`gh pr create`";
     lines.push(
-      `This project is on the **\`review\`** workflow profile — a multi-agent repo where ` +
+      `This project is on the **\`${wf.profile}\`** workflow profile — a multi-agent repo where ` +
         `several agents work in parallel. **All work is isolated in a git worktree and ` +
-        `lands through a reviewed PR.** This is not negotiable; the loop is the point.`,
+        (reviewed
+          ? `lands through a reviewed PR.** This is not negotiable; the loop is the point.`
+          : `lands through a PR.** Nobody reviews it: CI decides, where there is CI.`),
       "",
       `**The loop**`,
       "",
@@ -174,15 +178,29 @@ export function buildWorkflowDirective(
       `2. **Work** — small, coherent, conventional commits (\`feat(scope): …\`). Touch only ` +
         `what your task needs; an unrelated regression you didn't cause is not yours to ` +
         `fold in.`,
-      `3. **Ship** — ${shipCmd} pushes the branch, opens the PR, and requests review` +
+      `3. **Ship** — ${shipCmd} pushes the branch${
+        reviewed ? ", opens the PR, and requests review" : " and opens the PR"
+      }` +
         `${
-          ctx.prCreate
-            ? " — never `gh pr create` by hand, which opens a PR with nobody asked to " +
-              "review it and nothing watching it"
-            : ""
+          !ctx.prCreate
+            ? ""
+            : reviewed
+              ? " — never `gh pr create` by hand, which opens a PR with nobody asked to " +
+                "review it and nothing watching it"
+              : " — never `gh pr create` by hand, which opens a PR with nothing watching it"
         }.`,
     );
-    if (ctx.github) {
+    if (!reviewed) {
+      lines.push(
+        ctx.github
+          ? `4. **Check** — call \`mcp__dispatch-github__watch_pr\`: it returns when CI finishes, ` +
+              `or after about a minute if the PR has no checks at all. Fix anything red, push, and ` +
+              `call it again. Don't request a review and don't wait for one. If someone comments ` +
+              `anyway, deal with it and call \`mcp__dispatch-github__resolve_thread\`. Never ` +
+              `hand-roll a \`gh pr checks\` polling loop.`
+          : `4. **Check** — get CI green, if the repo has CI.`,
+      );
+    } else if (ctx.github) {
       lines.push(
         `4. **Review** — then call \`mcp__dispatch-github__watch_pr\` **in a loop**: it returns the ` +
           `instant a check fails or a review comment lands. Fix what it reports, call ` +
@@ -198,9 +216,11 @@ export function buildWorkflowDirective(
     const autoMerge = wf.autoMerge === "on-green" && ctx.github;
     if (autoMerge) {
       lines.push(
-        `5. **Land it** — once CI is green and no review thread is open, call ` +
-          `\`mcp__dispatch-github__approve_pr\` and the change is in. That is the DEFAULT here: this ` +
-          `project has auto-merge on, so finishing a task means the work is merged, not that ` +
+        `5. **Land it** — once CI is green${
+          reviewed ? "" : " (or the PR has no checks)"
+        } and no review thread is open, call ` +
+          `\`mcp__dispatch-github__approve_pr\` and the change is in. That is the DEFAULT here: ` +
+          `${reviewed ? "this project has auto-merge on" : "agents land their own PRs"}, so finishing a task means the work is merged, not that ` +
           `a PR link is waiting for someone to click.`,
         "",
         `   **Unless the user said otherwise.** If they asked to look first or not to merge ` +
@@ -213,7 +233,7 @@ export function buildWorkflowDirective(
       );
     } else {
       lines.push(
-        `5. **Done** — the merge lands the PR once review is green. You don't click merge and ` +
+        `5. **Done** — the merge lands the PR once ${reviewed ? "review" : "CI"} is green. You don't click merge and ` +
           `you don't hand back a link to click. When the user says "ship it", ship it and move on.`,
       );
     }
@@ -236,7 +256,7 @@ export function buildWorkflowDirective(
         : []),
       `- Resolve only your own PR's threads.`,
     );
-    // State where the session actually is — a review-profile session sitting in
+    // State where the session actually is — a PR-profile session sitting in
     // the primary checkout is the exact condition that produces trunk commits.
     if (!ctx.inWorktree) {
       lines.push(

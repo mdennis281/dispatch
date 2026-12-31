@@ -980,6 +980,37 @@ describe("manager-mcp — watch_pr", () => {
     expect(resultText(second)).toContain('"checksPassing":true');
   });
 
+  it("does not report an empty reviewer queue where PRs are not reviewed", async () => {
+    const gh = fakeGitHub([
+      { merge: OPEN, checks: [RUNNING_BUILD], threads: [], review: { requested: [], reported: [] } },
+    ]);
+    const { watchPr } = createManagerTools({
+      chatId: "c1", bus, broker: fakeBroker({}), github: gh,
+      prCreate: { ...fakePrCreate(readyBranch()).binding, expectReview: false },
+    });
+    const p = watchPr.handler({ number: 83, repo: undefined, timeoutSeconds: 300 }, {});
+    await vi.advanceTimersByTimeAsync(300_000);
+    const text = resultText(await p);
+    expect(text).toContain('"timedOut":true');
+    expect(text).not.toContain("review-stalled");
+  });
+
+  it("sends a PR with no checks straight to approve_pr where PRs are not reviewed", async () => {
+    const gh = fakeGitHub([
+      { merge: OPEN, checks: [], threads: [], review: { requested: [], reported: [] } },
+    ]);
+    const { watchPr } = createManagerTools({
+      chatId: "c1", bus, broker: fakeBroker({}), github: gh,
+      prCreate: { ...fakePrCreate(readyBranch()).binding, expectReview: false },
+    });
+    const p = watchPr.handler({ number: 83, repo: undefined, timeoutSeconds: 1800 }, {});
+    await vi.advanceTimersByTimeAsync(NO_CHECKS_GRACE_MS);
+    const text = resultText(await p);
+    expect(text).toContain("no CI checks configured");
+    expect(text).toContain("approve_pr");
+    expect(text).not.toContain("request_review");
+  });
+
   it("says so once when a PR has no checks at all, after the grace window", async () => {
     const gh = fakeGitHub([{ merge: OPEN, checks: [], threads: [] }]);
     const { watchPr } = createManagerTools({ chatId: "c1", bus, broker: fakeBroker({}), github: gh });
@@ -2793,6 +2824,13 @@ describe("prLandingBlockers", () => {
         allowNoChecks: true,
       }),
     ).toEqual([]);
+  });
+
+  it("waits out the moments after a push before believing there is no CI", () => {
+    const fresh = readyPr({ checks: [], checksSettling: true });
+    expect(prLandingBlockers(fresh, {}).map((b) => b.code)).toEqual(["checks-pending"]);
+    expect(prLandingBlockers(readyPr({ checks: [], checksSettling: false }), {})).toEqual([]);
+    expect(prLandingBlockers(readyPr({ checksSettling: true }), {})).toEqual([]);
   });
 
   it("still blocks a PASSING check set from being called 'no checks'", () => {

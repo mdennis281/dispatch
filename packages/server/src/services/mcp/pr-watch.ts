@@ -217,6 +217,12 @@ export async function watchForPrActivity(
      */
     onPoll?: () => void;
     /**
+     * False where nobody reviews PRs (`ResolvedWorkflow.reviewLoop`). An empty
+     * reviewer queue is then the normal state, and reporting it would interrupt
+     * every wait on CI to tell the agent to request a review.
+     */
+    expectReview?: boolean;
+    /**
      * Dispatch's own reviewer on this PR, reduced to the one question GitHub
      * cannot answer: has the round cap been spent, and is the final round over?
      * Null = it hasn't (or there is no reviewer, or no catalog to ask).
@@ -344,8 +350,8 @@ export async function watchForPrActivity(
       st.queueEmptySince = undefined;
       // `notedStalled` deliberately survives. It is dedup memory for news already
       // delivered, and a read hiccup is not a reason to say the same thing twice.
-    } else if (review.requested.length > 0) {
-      // Someone IS on the hook: waiting is the right move, and the next time the
+    } else if (opts.expectReview === false || review.requested.length > 0) {
+      // Someone IS on the hook (or nobody is meant to be): waiting is the right move, and the next time the
       // queue empties is news again.
       st.notedStalled = false;
       st.queueEmptySince = undefined;

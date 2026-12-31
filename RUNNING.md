@@ -59,6 +59,7 @@ Dispatch both injects it into every session and enforces it.
 |---|---|---|
 | **`none`** | Work in the checkout. Don't branch, don't open PRs, don't commit unasked — the human batches commits. | nothing |
 | **`commit`** | Same checkout, but finish a task by committing it: small conventional commits, no dirty tree at the end. Still no branches or PRs. | memory writes are committed |
+| **`pr`** | One task → one worktree → one PR that nobody reviews. Open it with `create_pr`, wait for CI with `watch_pr`, land it with `approve_pr`. A repo with no CI lands without checks; a red or running check still blocks. | same as `review` |
 | **`review`** | One task → one worktree → one reviewed PR. Open it with `create_pr`, work the CI + review loop with `watch_pr`, let the merge land it — or land it yourself with `approve_pr` when [auto-merge](#workflow-profiles) is on. | `git commit`/`push` targeting the trunk, `gh pr create` and `gh pr merge` are all **refused**; memory committed; trunk fast-forwarded after every merge |
 
 Pick one in **Project config** (the ⚙ view), or — better, since it's then committable —
@@ -114,11 +115,14 @@ correctly, and on a real run all four of these went wrong at once:
 | `requireChecks` | `true` | `approve_pr` refuses when **no check reported at all** — "green" on no evidence is not green. |
 | `draft` | `false` | Open PRs as drafts. |
 
+On `pr` only `draft` applies: nobody is asked to review and checks are not required, even
+if the block says otherwise. Auto-merge is always on there.
+
 On `none` and `commit` the whole block resolves inert, exactly like `autoMerge` — those
 rungs have no PR, so a policy there would be a trap for anything that trusted the field.
 
 **Opening a PR: `mcp__dispatch-github__create_pr`.** A raw `gh pr create` is now **refused** on
-any `review` project, the same way `gh pr merge` always was. In one call `create_pr`
+any `pr` or `review` project, the same way `gh pr merge` always was. In one call `create_pr`
 pushes the branch with an upstream, opens the PR, requests the reviewers above, writes
 the PR onto the chat (`Chat.prs` — the ownership record everything downstream reads), and
 arms the review watcher. It refuses on the mistakes that produce a useless PR — you're on
@@ -144,7 +148,7 @@ the moment it actually matters.
 
 **Why memory rides its own lane.** Memory is project-scoped, not branch-scoped, so it is
 always written to the **primary checkout** — an agent in a worktree can't carry it in a
-PR even in principle. Under `commit`/`review` the manager therefore commits
+PR even in principle. Under `commit`/`pr`/`review` the manager therefore commits
 `.dispatch/memory/` itself, in its own `chore(memory):` commit (pathspec-limited,
 so your staged work is never swept in), and pushes when the trunk has an upstream. It
 also sweeps at boot, so memory stranded while the manager was down still lands. If your

@@ -21,6 +21,7 @@ import type {
   ManagerMcpPrCreate,
   PrLandingPolicy,
 } from "../mcp/manager-mcp.js";
+import { NO_CHECKS_GRACE_MS } from "../mcp/pr-watch.js";
 import { type SessionDirs, makeDirResolver, makeRepoResolver } from "./repo-resolver.js";
 
 /**
@@ -215,6 +216,7 @@ export function makePrCreateBinding(
     trunk: string;
     reviewers: readonly string[];
     draft: boolean;
+    expectReview?: boolean;
     /** Pre-seeds the review watcher's dedup state; absent → no watcher wired. */
     arm?: (chatId: string, ref: PRRef) => void;
   },
@@ -308,6 +310,7 @@ export function makePrCreateBinding(
   return {
     reviewers: opts.reviewers,
     draft: opts.draft,
+    expectReview: opts.expectReview,
     preflight: async (base, at) => {
       // `where` FIRST: it is an input to naming the repository, not just a place
       // to run the preflight once the repository is known.
@@ -662,6 +665,7 @@ export function makePrApprovalBinding(
         reviewDecision: pr.reviewDecision ?? null,
         labels: pr.labels ?? [],
         checks: pr.checks,
+        checksSettling: Date.now() - Date.parse(pr.updatedAt ?? "") < NO_CHECKS_GRACE_MS,
         threads,
         requestedReviewers: reviews?.requested ?? null,
         submittedReviews: reviews?.reported ?? null,

@@ -161,6 +161,22 @@ describe("buildWorkflowDirective", () => {
     expect(out).not.toContain("You don't click merge");
   });
 
+  it("tells a `pr` project to land its own PR without asking for a review", () => {
+    const out = buildWorkflowDirective(resolveWorkflow({ workflow: { profile: "pr" } }), {
+      ...ctx,
+      inWorktree: false,
+      branch: "main",
+      prCreate: true,
+    })!;
+    expect(out).toContain("`pr`");
+    expect(out).toContain("mcp__dispatch-github__create_pr");
+    expect(out).toContain("mcp__dispatch-github__approve_pr");
+    expect(out).toContain("(or the PR has no checks)");
+    expect(out).toContain("You are running in the primary checkout");
+    expect(out).toContain("Never commit or push to `main`");
+    expect(out).not.toMatch(/request_review|reviewed PR|requests review/);
+  });
+
   it("keeps the plain merge rule when auto-merge is on but GitHub isn't wired", () => {
     const wf = resolveWorkflow({ workflow: { profile: "review", autoMerge: "on-green" } });
     const out = buildWorkflowDirective(wf, { ...ctx, github: false })!;

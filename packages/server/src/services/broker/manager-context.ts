@@ -192,6 +192,7 @@ export function buildManagerContext(input: ManagerContextInput): ManagerMcpConte
             trunk: session.trunk ?? "main",
             reviewers: askedReviewers(input),
             draft: workflow.pr.draft,
+            expectReview: workflow.reviewLoop,
             arm: broker.armPrWatch,
           })
         : undefined,
