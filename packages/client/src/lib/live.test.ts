@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // What the shell starts beside the socket, and none of it is about the session.
 vi.mock("../plugins/start.js", () => ({ startClientPlugins: () => {} }));
@@ -54,6 +54,14 @@ async function startedTab(enabled = true) {
   calls = [];
   return { useAuth, useConnection, sockets: () => FakeSocket.all.length };
 }
+
+// Loading these for the first time transforms the store graph behind them, which
+// took over 5s on a loaded CI runner and failed a release on the first test's
+// timeout (#824). Each test still gets fresh copies: `resetModules` drops the
+// evaluated modules and keeps the transformed code, which is the slow part.
+beforeAll(async () => {
+  await Promise.all([import("../stores/auth.js"), import("../stores/connection.js"), import("./live.js")]);
+}, 60_000);
 
 beforeEach(() => {
   vi.resetModules();
