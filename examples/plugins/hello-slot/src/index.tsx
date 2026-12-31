@@ -6,6 +6,7 @@
 //                          menu drill-in counts, greets and pings the server
 //   slots.chatBadge        the count, as a chip in the chat header
 //   slots.settingsSection  Settings → "Hello (slot)", with a kit Toggle/Field
+//   slots.page             "To-do" in the sidebar, a list per project (./todos.tsx)
 //   chat.setExt            the count lives in `chat.ext["hello-slot"]`
 //   events.onPlugin        the server half's plugin-events become toasts
 //   api.fetch              `/api/plugins/hello-slot/ping`, authenticated
@@ -16,6 +17,7 @@
 // the app around it.
 import { useEffect, useState } from "react";
 import { Hand, Radio, Sparkles } from "lucide-react";
+import { registerTodos } from "./todos.js";
 import { defineClientPlugin, type ClientHost, type PluginChatRef } from "@dispatch/plugin-sdk";
 
 interface HelloExt {
@@ -166,7 +168,9 @@ export default defineClientPlugin({
       icon: Sparkles,
       render: () => <HelloSettings host={host} />,
     });
+    registerTodos(host);
     host.events.onPlugin((payload) => {
+      if ((payload as { todos?: unknown }).todos) return; // The page's, in ./todos.tsx.
       host.toast(`hello-slot: ${JSON.stringify(payload)}`);
     });
   },

@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { cn } from "../../lib/cn.js";
 import { ActiveRail } from "./ActiveRail.js";
 
@@ -6,14 +6,14 @@ import { ActiveRail } from "./ActiveRail.js";
 export function NavButton({
   icon: Icon,
   label,
-  count,
+  tally,
   active,
   onClick,
 }: {
   icon: ComponentType<{ className?: string }>;
   label: string;
-  /** Right-aligned tally; hidden when undefined (never rendered as "0"). */
-  count?: number;
+  /** At the right edge: a {@link NavCount}, if anything. */
+  tally?: ReactNode;
   active: boolean;
   onClick: () => void;
 }) {
@@ -30,9 +30,11 @@ export function NavButton({
       <ActiveRail active={active} />
       <Icon className={active ? "text-accent" : "text-muted"} />
       <span className="flex-1 text-left">{label}</span>
-      {count !== undefined && (
-        <span className="cm-mono !text-2xs text-faint">{count}</span>
-      )}
+      {tally}
     </button>
   );
+}
+
+export function NavCount({ count }: { count: number }) {
+  return <span className="cm-mono !text-2xs text-faint">{count}</span>;
 }

@@ -23,8 +23,9 @@ import { useAttention } from "../../stores/attention.js";
 import { useViewport } from "../../stores/viewport.js";
 import { currentSlot, chatsAction } from "./navState.js";
 import { leaveHome, openChatList } from "../../stores/navigation.js";
-import { pressControl, useControlCount, type ControlDef } from "../../lib/controls.js";
+import { pressControl, type ControlDef } from "../../lib/controls.js";
 import { useDrawnGroups } from "../../lib/sidebarLayout.js";
+import { ControlTally } from "../sidebar/ControlTally.js";
 import { LAYER } from "../../lib/layers.js";
 import { watchTextEntry } from "../../lib/textEntryFocus.js";
 import { cn } from "../../lib/cn.js";
@@ -133,12 +134,12 @@ function NavSlot({
 function SheetRow({
   icon,
   label,
-  count,
+  tally,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
-  count?: number;
+  tally?: ReactNode;
   onClick: () => void;
 }) {
   return (
@@ -149,19 +150,19 @@ function SheetRow({
     >
       {icon}
       <span className="flex-1 text-left">{label}</span>
-      {count !== undefined && count > 0 && <Badge count={count} tone="warn" />}
+      {tally}
     </Button>
   );
 }
 
-/** One control in the More sheet. A component of its own because `useControlCount` is a hook. */
+/** One control in the More sheet. */
 function ControlSheetRow({ control }: { control: ControlDef }) {
   const Icon = control.icon;
   return (
     <SheetRow
       icon={<Icon />}
       label={control.label}
-      count={useControlCount(control)}
+      tally={<ControlTally control={control}>{(count) => count > 0 && <Badge count={count} tone="warn" />}</ControlTally>}
       onClick={() => pressControl(control)}
     />
   );

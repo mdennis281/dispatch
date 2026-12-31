@@ -6,34 +6,37 @@
  * missing from the phone, Memory from the palette, and the More sheet offered
  * Source Control in the global project, which has no repo.
  *
- * Read it with {@link useControls}, never from `BUILTIN` directly. The list is
- * going to be longer than the built-ins, and to change after first paint, once a
- * plugin can contribute a page; the hook is where that is added. Refer to a
- * control by `id`, which is what a saved layout will hold, and expect an id with
- * no control behind it.
+ * Read it with {@link useControls}, never from `BUILTIN` directly: the pages of
+ * plugins (plugins/pages.tsx) are in it too, and those arrive after first paint.
+ * Refer to a control by `id`, which is what a saved layout holds, and expect an
+ * id with no control behind it.
  */
-import type { ComponentType } from "react";
+import { useMemo, type ComponentType } from "react";
 import { BarChart3, Blocks, Brain, FileCog, FolderGit2, FolderOpen, GitBranch, Workflow } from "lucide-react";
-import { isGlobalProject } from "@dispatch/shared";
+import { isGlobalProject, type PageDef } from "@dispatch/shared";
 import type { KeybindId } from "./keybinds.js";
+import { pageControl } from "../plugins/pages.js";
+import { useSlots, type Registered } from "../plugins/slots.js";
 import { useGitChangeCount } from "../stores/git.js";
 import { useProjectMemories } from "../stores/memory.js";
 import { useProjects } from "../stores/projects.js";
 import { togglePage, type AppView } from "../stores/view.js";
 
 export interface ControlDef {
-  /** Stable, and saved: never rename one. A plugin's will be `<pluginId>:<id>`. */
+  /** Stable, and saved: never rename one. A plugin's is `<pluginId>:<id>`. */
   id: string;
   label: string;
   icon: ComponentType<{ className?: string }>;
   /** What fills the main area. */
   view: AppView;
   /**
-   * A hook: the live tally beside the label, or undefined to show none. Call it
-   * through {@link useControlCount}, from a component that draws ONE control, so
-   * that a list which changes length does not change the order of hooks.
+   * A hook: the live tally beside the label, or undefined to show none. Drawn by
+   * `ControlTally`, one component per control, so that a list which changes length
+   * does not change the order of hooks.
    */
   useCount?: () => number | undefined;
+  /** The plugin's page this is the control of. Its count and its content are the plugin's code. */
+  page?: Registered<PageDef>;
   /** Means nothing without a repo, so the global project does not list it. */
   needsRepo?: boolean;
   palette: {
@@ -147,29 +150,27 @@ const BUILTIN: readonly ControlDef[] = [
   },
 ];
 
-/** The controls a project has. The global project has no repo, so it has fewer. */
-export function controlsFor(projectId: string | null | undefined): readonly ControlDef[] {
+/** Every control there is, the built-ins first. */
+export const allControls = (pages: readonly Registered<PageDef>[]): readonly ControlDef[] => [...BUILTIN, ...pages.map(pageControl)];
+
+/** The ones a project has. The global project has no repo, so it has fewer. */
+export function controlsFor(projectId: string | null | undefined, controls: readonly ControlDef[]): readonly ControlDef[] {
   // Left out rather than disabled: nothing would ever make one available there,
   // and a grey row invites a click that explains nothing.
-  return isGlobalProject(projectId) ? BUILTIN_WITHOUT_REPO : BUILTIN;
+  return isGlobalProject(projectId) ? controls.filter((c) => !c.needsRepo) : controls;
 }
 
-// Built once, so that a store selector or an effect can depend on the list.
-const BUILTIN_WITHOUT_REPO = BUILTIN.filter((c) => !c.needsRepo);
-
-/** Every control there is, whatever the project: what a layout for all of them is made of. */
-export const allControls = (): readonly ControlDef[] => BUILTIN;
+/** Every control, whatever the project: what a layout for all of them is made of. */
+export function useAllControls(): readonly ControlDef[] {
+  const pages = useSlots((s) => s.pages);
+  return useMemo(() => allControls(pages), [pages]);
+}
 
 /** The active project's controls, in order. */
 export function useControls(): readonly ControlDef[] {
-  return useProjects((s) => controlsFor(s.activeProjectId));
-}
-
-const noCount = () => undefined;
-
-/** One control's live tally. See `ControlDef.useCount` for where it may be called. */
-export function useControlCount(control: ControlDef): number | undefined {
-  return (control.useCount ?? noCount)();
+  const all = useAllControls();
+  const projectId = useProjects((s) => s.activeProjectId);
+  return useMemo(() => controlsFor(projectId, all), [projectId, all]);
 }
 
 /** What pressing one does: show its page, or go back to the chat from it. */

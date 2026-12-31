@@ -19,6 +19,8 @@ export interface RigOptions extends PageOptions {
   auth?: unknown;
   /** Sidebar layouts as somebody saved them: the app's, and the fixture project's own. */
   layouts?: { app?: Json; project?: Json };
+  /** A plugin called `demo`, whose client half does nothing but put its host on `window.demo`. */
+  plugin?: boolean;
 }
 
 const RAIL = '[data-shell-piece="rail"]';
@@ -107,11 +109,13 @@ export class SidebarRig extends RecordingRig {
   readonly refused = new Set<string>();
   private readonly waiting = new Map<string, Promise<void>>();
   private readonly auth: unknown;
+  private readonly plugin: boolean;
   private now = fx.NOW;
 
   private constructor(page: Page, info: TestInfo, scenario: string, opts: RigOptions) {
     super(page, { info, scenario, baseline: localBaseline("sidebar") });
     this.auth = opts.auth ?? fx.OWNER;
+    this.plugin = !!opts.plugin;
     const { app, project } = opts.layouts ?? {};
     this.layouts = opts.layouts !== undefined;
     this.settings = app ? { sidebar: app } : {};
@@ -127,6 +131,11 @@ export class SidebarRig extends RecordingRig {
     if (opts.layouts) await page.addInitScript(keepHeaders);
     await page.clock.setFixedTime(fx.NOW);
     const rig = new SidebarRig(page, info, scenario, opts);
+    if (opts.plugin) {
+      await page.route((url) => url.pathname === "/plugins/demo/index.js", (route) =>
+        route.fulfill({ contentType: "text/javascript", body: "export const activate = (host) => void (window.demo = host);" }),
+      );
+    }
     await rig.load();
     // The count beside "Apps" and the project's memories are the last things to land.
     await expect(rig.header("Apps")).toHaveText("Apps4");
@@ -245,8 +254,9 @@ export class SidebarRig extends RecordingRig {
       case "/api/subscriptions":
       case "/api/terminals":
       case "/api/worktrees":
-      case "/api/plugins":
         return [];
+      case "/api/plugins":
+        return this.plugin ? [{ id: "demo", name: "Demo", status: "active", clientUrl: "/plugins/demo/index.js", settings: {} }] : [];
       default:
         return undefined;
     }

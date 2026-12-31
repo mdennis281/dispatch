@@ -7,6 +7,7 @@
  *
  *   slots.composerControl → the ladder registry in lib/composerPrefs
  *   slots.settingsSection / panelTab / chatBadge → plugins/slots
+ *   slots.page            → plugins/pages
  *   toast                 → stores/notices (the same stack `notice` events use)
  *   engines.*             → lib/engines
  *   events.on             → lib/eventTap, after the stores have applied the frame
@@ -37,6 +38,7 @@ import { useEngines } from "../lib/engines.js";
 import { useChats } from "../stores/chats.js";
 import { useNotices } from "../stores/notices.js";
 import { sessionFetch } from "../stores/auth.js";
+import { registerPage } from "./pages.js";
 import { registerChatBadge, registerPanelTab, registerSettingsSection } from "./slots.js";
 import { adoptPluginSettings, onPluginSettings, pluginSettings } from "./settings.js";
 
@@ -108,6 +110,7 @@ export function createClientHost(
       settingsSection: (def) => registerSettingsSection(pluginId, def),
       panelTab: (def) => registerPanelTab(pluginId, def),
       chatBadge: (def) => registerChatBadge(pluginId, def),
+      page: (def) => registerPage(pluginId, def),
     },
     toast: (message, opts) =>
       useNotices.getState().push({

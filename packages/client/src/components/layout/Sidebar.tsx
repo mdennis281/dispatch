@@ -21,7 +21,7 @@ import { useRunners } from "../../stores/runners.js";
 import { useAttention } from "../../stores/attention.js";
 import { createChatAndFocus, usePendingChat } from "../../stores/pendingChat.js";
 import { cn } from "../../lib/cn.js";
-import { pressControl, useControlCount, useControls, type ControlDef } from "../../lib/controls.js";
+import { pressControl, useControls, type ControlDef } from "../../lib/controls.js";
 import { useDrawnGroups, useSidebarLayout } from "../../lib/sidebarLayout.js";
 import { useFlipReorder } from "../../lib/useFlip.js";
 import { LAYER } from "../../lib/layers.js";
@@ -30,7 +30,8 @@ import { BranchWorktreePicker } from "../panels/BranchWorktreePicker.js";
 import { useReadOnly } from "../../stores/auth.js";
 import { READ_ONLY_HINT } from "../ui/ReadOnly.js";
 import { useLaunchTargets, useLaunchBranch, findRunner } from "../panels/useLauncher.js";
-import { NavButton } from "../sidebar/NavButton.js";
+import { ControlTally } from "../sidebar/ControlTally.js";
+import { NavButton, NavCount } from "../sidebar/NavButton.js";
 import { OlderChatsFooter } from "../sidebar/OlderChatsFooter.js";
 import { SidebarGroup } from "../sidebar/SidebarGroup.js";
 import { PendingChatRow } from "../sidebar/PendingChatRow.js";
@@ -58,13 +59,13 @@ const SECTION_LABEL: Record<ChatSection, string> = {
   idle: "Idle",
 };
 
-/** One row of Controls. A component of its own because `useControlCount` is a hook. */
+/** One row of Controls. */
 function ControlRow({ control, active }: { control: ControlDef; active: boolean }) {
   return (
     <NavButton
       icon={control.icon}
       label={control.label}
-      count={useControlCount(control)}
+      tally={<ControlTally control={control}>{(count) => <NavCount count={count} />}</ControlTally>}
       active={active}
       onClick={() => pressControl(control)}
     />

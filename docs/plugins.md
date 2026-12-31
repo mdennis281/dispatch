@@ -2217,6 +2217,9 @@ export interface ClientHost {
     settingsSection(def: { id; label; blurb; icon: ComponentType; render(): ReactNode }): () => void;
     panelTab(def: { id; label; group: "run" | "ship"; icon?; render(chat: PluginChatRef): ReactNode }): () => void;
     chatBadge(def: { render(chat: PluginChatRef): ReactNode }): () => void;
+    page?(def: { id; label; icon: ComponentType; description?; keywords?; needsRepo?;   // optional: older hosts lack it
+                 useCount?(project: PluginProjectRef): number | undefined;              // { id, name, repoPath? }
+                 render(project: PluginProjectRef): ReactNode }): () => void;
   };
   toast(msg: string, opts?: { kind?: "info" | "warn" | "error"; detail?: string }): void;
   engines: {
@@ -2266,6 +2269,30 @@ Rules:
   has no `menu`), and it never adds a row to the composer box. The persona row
   incident is the reason this is a rule and not a suggestion. The drill-in is
   rows, never a popover: on a phone the menu is a bottom sheet.
+- **A page is a control like the built-in ones.** `slots.page` lists it, as
+  `<pluginId>:<id>`, in the sidebar, the phone's More sheet, the command palette
+  and the sidebar layout editor. Until somebody places it, it is at the end of
+  Controls. A saved layout keeps the id while the plugin is off or gone, so the
+  page comes back where it was put: never rename one.
+  - *It fills the main area* beside the sidebar. The host draws the title bar from
+    `icon` and `label`; the plugin draws below it, in a scrolling column with no
+    padding of its own (`p-4` for a document, `flex-1` for something that fills it).
+  - *It belongs to the active project.* `render` and `useCount` get
+    `{ id, name, repoPath? }`, and both are mounted anew when the project changes,
+    so state in a component cannot leak from one to the next. State kept outside
+    one (a store, a cache) must be keyed by `project.id`. `repoPath` is absent for
+    the global chat, which is a project with no repo; `needsRepo: true` leaves the
+    page out there.
+  - *`useCount` is a hook*, run as a component of its own while the control is on
+    screen and not otherwise, so it must not be what keeps data fresh for anything
+    else. Whole numbers above zero are shown. One that throws loses its count until
+    the project is switched or the app reloaded, and is logged; the row stays.
+  - *A `render` that throws* shows the error and Retry in the page's place.
+  - *Unregistering a page that is open* goes back to the chat.
+  - *Feature-detect it.* The slot came later than API major 1, and `dispatch: ">=1"`
+    does not tell the two apart. It is typed optional, so call
+    `host.slots.page?.({ … })`: a plain call throws on an older host, and a throw in
+    `activate` is the whole plugin failing to load.
 - **Engines are per browser, not per chat.** Which dictation or TTS engine is
   active is a local preference beside the composer-control visibility prefs;
   the built-in Web Speech dictation and `speechSynthesis` TTS are always
@@ -2287,7 +2314,8 @@ Rules:
   authors get the kit, and the examples use it.
 
 Reference: `examples/plugins/hello-slot` (every slot once, `ext`-backed count,
-`onPlugin` echo, a server half with two routes).
+`onPlugin` echo, a per-project page with a live count, and the server half behind
+them).
 
 ## Integrations
 

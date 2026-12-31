@@ -2,7 +2,7 @@
   "name": "@dispatch/example-hello-slot",
   "private": true,
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Example Dispatch plugin with a client half \u2014 builds client/index.js with the SDK's Vite preset against the host's globals shim.",
   "scripts": {
     "build": "vite build",
