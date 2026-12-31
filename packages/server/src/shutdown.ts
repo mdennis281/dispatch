@@ -33,7 +33,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
-import { envVar } from "./config.js";
+import { envNames, envVar } from "./config.js";
 import { flushLogs, logger } from "./log.js";
 
 const log = logger("shutdown");
@@ -63,9 +63,10 @@ export const REAP_BUDGET_MS = 5_000;
  * Exit status that means "start me again", as agreed with `tools/app/launch.py`.
  *
  * 75 is EX_TEMPFAIL from sysexits.h, "try again later", so it cannot be
- * confused with a clean stop (0), the grace timer giving up (1), or a crash.
- * The supervisor relaunches on exactly this code and on nothing else; a server
- * that dies any other way stays down, as it always has.
+ * confused with a clean stop (0), a STOP whose grace timer gave up (1), or a
+ * crash. A restart exits with it however its teardown went. The supervisor also
+ * relaunches if the process dies before it can say so, going by the restart
+ * marker; a server that dies with no restart asked for stays down.
  */
 export const RESTART_EXIT_CODE = 75;
 
@@ -123,6 +124,14 @@ export function installShutdown(
   const exit = opts.exit ?? ((code: number) => process.exit(code));
   const killTreeSync = opts.killTreeSync ?? syncKillTree;
   let closing: Promise<void> | undefined;
+
+  // Read once, then removed: they are the launcher talking to THIS process.
+  // Left in place, every shell and sub-app we spawn inherits them, and a dev
+  // instance started from one offered a Restart nobody would complete and
+  // wrote its marker over the installed app's.
+  const restartable = opts.restartable ?? envVar(process.env, "RESTART") === "1";
+  const restartMarker = envVar(process.env, "RESTART_MARKER");
+  for (const name of [...envNames("RESTART"), ...envNames("RESTART_MARKER")]) delete process.env[name];
 
   /**
    * Flush every shell's buffered output and kill it — the first thing teardown
@@ -188,10 +197,11 @@ export function installShutdown(
       // Synchronously, before the listener closes: from that moment until the
       // next server answers, this marker is the only thing telling the launcher
       // the port is dark on purpose (see `read_runtime` in launch.py).
-      const marker = envVar(process.env, "RESTART_MARKER");
-      if (marker) {
+      // It holds our pid because the launcher acts on it: it may kill and
+      // relaunch the server the marker names, and only that one.
+      if (restartMarker) {
         try {
-          writeFileSync(marker, String(Date.now()));
+          writeFileSync(restartMarker, String(process.pid));
         } catch {
           /* worst case is the old race, not a failed restart */
         }
@@ -218,7 +228,10 @@ export function installShutdown(
       const timer = setTimeout(() => {
         // The `exit` handler in log.ts flushes this synchronously on the way out.
         log.error("teardown exceeded the grace window; exiting anyway", { graceMs });
-        exit(1);
+        // Still a restart if that is what was asked for. This was a flat
+        // `exit(1)`, which the launcher reads as "stay down": a restart whose
+        // teardown ran a second long left the app off until somebody noticed.
+        exit(restart ? RESTART_EXIT_CODE : 1);
       }, graceMs);
       timer.unref();
       // BEFORE `app.close()`, deliberately. Inside it, this is the last step of
@@ -262,7 +275,7 @@ export function installShutdown(
     // launcher older than this) exiting 75 is just a stop, and a Restart button
     // that leaves the server down is the dead end it was meant to replace. So
     // there's no decoration, and the route refuses.
-    if (opts.restartable ?? envVar(process.env, "RESTART") === "1") {
+    if (restartable) {
       app.decorate("requestRestart", (reason: string, resumeAgents: boolean) =>
         close(reason, { resumeAgents }),
       );

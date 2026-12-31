@@ -17,7 +17,7 @@
 import { useEffect, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { Button } from "./ui/Button.js";
-import { Spinner } from "./ui/Spinner.js";
+import { BootMark } from "./brand/BootMark.js";
 import { useConnection } from "../stores/connection.js";
 import { LAYER } from "../lib/layers.js";
 import { isNewProcess, probeHealth, probeReady, type HealthProbe } from "../lib/updateProbe.js";
@@ -81,10 +81,10 @@ export function RestartingScreen() {
       style={{ zIndex: LAYER.shutdown }}
       className="cm-takeover fixed inset-x-0 bottom-0 top-(--dp-titlebar-h) flex flex-col items-center justify-center bg-app/95 backdrop-blur-sm"
     >
-      <span className="mb-3.5 flex size-12 items-center justify-center rounded-xl border border-line bg-panel-2 text-muted">
-        <Spinner size={20} />
-      </span>
-      <p className="text-lg font-medium text-primary">Restarting Dispatch…</p>
+      {/* The boot mark, like every other wait: the page this reloads into opens
+          on the same one, so the restart reads as one screen, not two. */}
+      <BootMark size={104} />
+      <p className="mt-5 text-lg font-medium text-primary">Restarting Dispatch…</p>
       <p className="mt-1 max-w-[420px] text-center text-sm leading-relaxed text-muted">
         Shutting down cleanly and starting again. This page reloads by itself when the
         server is back.

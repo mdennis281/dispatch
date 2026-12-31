@@ -1,7 +1,11 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { envNames } from "./config.js";
-import { installShutdown } from "./shutdown.js";
+import { installShutdown, RESTART_EXIT_CODE } from "./shutdown.js";
+import { removeTemp } from "./temp.testkit.js";
 
 /**
  * Run as if NOT owned by the desktop shell.
@@ -121,6 +125,56 @@ describe("installShutdown", () => {
       expect(exit).toHaveBeenCalledWith(1);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("still asks to be started again when a RESTART exceeds the grace window", async () => {
+    vi.useFakeTimers();
+    try {
+      const exit = vi.fn();
+      const decorated = new Map<string, (...args: unknown[]) => unknown>();
+      const app = Object.assign(fakeApp(() => new Promise<void>(() => {})), {
+        decorate: (name: string, fn: (...args: unknown[]) => unknown) => decorated.set(name, fn),
+      });
+      installShutdown(app, { exit, graceMs: 500, restartable: true });
+      void decorated.get("requestRestart")!("restart requested", true);
+
+      await vi.advanceTimersByTimeAsync(600);
+
+      // `exit(1)` here left the app down after a slow restart: the launcher
+      // reads it as a stop.
+      expect(exit.mock.calls).toEqual([[RESTART_EXIT_CODE]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("installShutdown — the launcher's restart variables", () => {
+  it("names itself in the marker, and leaves nothing for child processes to inherit", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dispatch-marker-"));
+    const marker = join(dir, "restart.marker");
+    vi.stubEnv("DISPATCH_RESTART", "1");
+    vi.stubEnv("DISPATCH_RESTART_MARKER", marker);
+    try {
+      const exit = vi.fn();
+      const decorated = new Map<string, (...args: unknown[]) => unknown>();
+      const app = Object.assign(fakeApp(async () => {}), {
+        decorate: (name: string, fn: (...args: unknown[]) => unknown) => decorated.set(name, fn),
+      });
+      installShutdown(app, { exit });
+
+      // A dev instance started from one of our shells inherited these, and its
+      // Restart then marked the INSTALLED server for a restart.
+      expect(process.env.DISPATCH_RESTART).toBeUndefined();
+      expect(process.env.DISPATCH_RESTART_MARKER).toBeUndefined();
+
+      await decorated.get("requestRestart")!("restart requested", true);
+      expect(readFileSync(marker, "utf8")).toBe(String(process.pid));
+      expect(exit).toHaveBeenCalledWith(RESTART_EXIT_CODE);
+    } finally {
+      vi.unstubAllEnvs();
+      await removeTemp(dir);
     }
   });
 });

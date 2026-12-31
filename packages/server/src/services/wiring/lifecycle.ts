@@ -19,6 +19,9 @@ import { runWarmPass } from "../warm-pass.js";
 
 const log = logger("services");
 
+/** How long one shutdown step may take before the log names it. */
+const SLOW_STEP_MS = 3_000;
+
 /** The services boot and shutdown touch, plus the parts no route or plugin ever sees. */
 export type LifecycleDeps = Pick<
   Services,
@@ -121,11 +124,21 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       stepFailed(name, err);
     }
   };
+  // Named WHILE it is stuck, not when it returns: a step that outlasts the grace
+  // window never returns, and all the log said then was that teardown ran out of
+  // time, with ~20 awaits it could have been.
   const finish = async (name: string, fn: () => Promise<unknown>): Promise<void> => {
+    const slow = setTimeout(
+      () => log.warn("shutdown step still running", { step: name, afterMs: SLOW_STEP_MS }),
+      SLOW_STEP_MS,
+    );
+    slow.unref?.();
     try {
       await fn();
     } catch (err) {
       stepFailed(name, err);
+    } finally {
+      clearTimeout(slow);
     }
   };
 
@@ -476,7 +489,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // Stopped before the wait, not after: a first heal reading a large store
       // would otherwise hold this shutdown until the grace timer killed it.
       step("worktreeDetector.stop", () => worktreeDetector.stop());
-      await warming?.catch(() => {});
+      await finish("warm", async () => warming);
       step("secrets.stop", () => secrets.stop());
       step("offCheckpoint", () => offCheckpoint?.());
       offCheckpoint = undefined;
