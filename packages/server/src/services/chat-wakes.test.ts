@@ -17,6 +17,7 @@ let now: number;
 let statuses: Map<string, ChatStatus>;
 let sent: { chatId: string; text: string; parts: MessagePart[]; peer?: PeerSender }[];
 let sendFails: string | undefined;
+let duringSend: (() => Promise<void>) | undefined;
 
 /** A fresh service over the same rows: what a restart leaves. */
 const service = () =>
@@ -26,6 +27,7 @@ const service = () =>
     now: () => now,
     getStatus: (id) => statuses.get(id),
     send: async (chatId, text, opts) => {
+      await duringSend?.();
       if (sendFails) throw new Error(sendFails);
       sent.push({ chatId, text, ...opts });
     },
@@ -44,6 +46,7 @@ beforeEach(async () => {
   statuses = new Map();
   sent = [];
   sendFails = undefined;
+  duringSend = undefined;
 });
 afterEach(async () => {
   store.close();
@@ -102,6 +105,20 @@ describe("ChatWakes", () => {
     }
     expect(await wakes.list("a")).toEqual([]);
     expect(await store.readMessages("a")).toMatchObject([{ kind: "notice", level: "error", text: expect.stringContaining("Check it") }]);
+  });
+
+  it("refuses a cancel while the message is being handed over, and takes one again after it failed", async () => {
+    const wakes = service();
+    const queued = await wakes.queue({ from: "a", to: "a", message: "m", at: T0 + HOUR });
+    const id = queued.ok ? queued.wake.id : "";
+    now += HOUR;
+    sendFails = "signed out";
+    let accepted: boolean | undefined;
+    duringSend = async () => { accepted = await wakes.cancel(id, "a"); };
+    await wakes.sweep();
+    expect(accepted).toBe(false);
+    expect(await wakes.cancel(id, "a")).toBe(true);
+    expect(await wakes.list("a")).toEqual([]);
   });
 
   it("does not wake an archived chat", async () => {

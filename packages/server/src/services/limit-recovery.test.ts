@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { registerProvider, type Chat, type ChatMessage, type RuntimeLoginStatus } from "@dispatch/shared";
+import { registerProvider, type Chat, type ChatMessage, type ChatWake, type RuntimeLoginStatus } from "@dispatch/shared";
 import { CLAUDE_PROVIDER } from "@dispatch/plugin-claude/descriptor";
 import { EventBus } from "../bus.js";
 import { HarnessRegistry, ProviderUnavailableError } from "../harness/index.js";
@@ -169,6 +169,7 @@ describe("a usage limit with a fallback account that will not work", () => {
     resume.dispose();
     await resume.drain();
     logs.restore();
+    store.close();
     await removeTemp(dir);
   });
 
@@ -388,9 +389,10 @@ describe("a usage limit with a fallback account that will not work", () => {
 
 describe("readRunOutcome", () => {
   const rows = (...r: Partial<ChatMessage>[]) => r as ChatMessage[];
-  const store = (messages: ChatMessage[], chat: Partial<Chat> = {}) => ({
+  const store = (messages: ChatMessage[], chat: Partial<Chat> = {}, wakes: ChatWake[] = []) => ({
     readMessages: async () => messages,
     chatOrNull: async () => chat as Chat,
+    listChatWakes: async () => wakes,
   });
   const limit = { kind: "result", isError: true, result: LIMIT } as const;
 
@@ -403,6 +405,13 @@ describe("readRunOutcome", () => {
   it("does not blame this run for how an earlier one ended", async () => {
     const later = rows(limit, { kind: "user" }, { kind: "notice" });
     expect(await readRunOutcome(store(later), "c", "error")).toEqual({ ended: "error" });
+  });
+
+  it("reports a wake the chat queued for itself, not one another chat queued", async () => {
+    const done = rows({ kind: "result", isError: false, result: "done" });
+    const wake = (fromChatId: string, at: number): ChatWake => ({ id: fromChatId, chatId: "c", fromChatId, message: "m", at, createdAt: NOW });
+    expect(await readRunOutcome(store(done, {}, [wake("other", 5), wake("c", 9)]), "c", "idle")).toEqual({ ended: "ok", resumesAt: 9 });
+    expect(await readRunOutcome(store(done, {}, [wake("other", 5)]), "c", "idle")).toEqual({ ended: "ok" });
   });
 
   it("reports a resume only while it is still going to happen", async () => {

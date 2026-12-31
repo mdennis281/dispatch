@@ -54,6 +54,14 @@ describe("schedule_write", () => {
     expect(t.written[0]!.model).toBeUndefined();
   });
 
+  it("drops the old provider's model when only the provider changes", async () => {
+    const t = setup({ schedules: [{ ...NIGHTLY, harness: "claude" }] });
+    await t.write({ id: "nightly", provider: null });
+    await t.write({ id: "nightly", provider: "claude" });
+    await t.write({ id: "nightly", provider: null, model: "m2" });
+    expect(t.written.map((s) => s.model)).toEqual([undefined, "m1", "m2"]);
+  });
+
   it("refuses without a card: a bad cron, a missing prompt, a file that does not load", async () => {
     const t = setup({ errors: [{ file: "broken.md", message: "missing `cron`" }] });
     expect((await t.write({ id: "a", cron: "* * * * *", prompt: "x" })).isError).toBe(true);

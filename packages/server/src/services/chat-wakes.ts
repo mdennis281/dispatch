@@ -72,6 +72,8 @@ export class ChatWakes {
   private readonly genId: () => string;
   private timer: unknown;
   private disposed = false;
+  /** The wake being handed over right now. Too late to take back, and `cancel` says so. */
+  private sending: string | undefined;
   private sweeping: Promise<void> | undefined;
 
   constructor(private readonly opts: ChatWakesOptions) {
@@ -132,10 +134,11 @@ export class ChatWakes {
     return (await this.store.listChatWakes()).filter((w) => w.chatId === chatId || w.fromChatId === chatId);
   }
 
-  /** Take one back. False when it is not there: delivered, cancelled, or not this chat's. */
+  /** Take one back. False when it can't be: delivered (or being delivered), cancelled, or not this chat's. */
   async cancel(id: string, chatId: string): Promise<boolean> {
     const wake = (await this.visibleTo(chatId)).find((w) => w.id === id);
-    if (!wake || !(await this.store.deleteChatWake(id))) return false;
+    // A cancel accepted mid-send would be a lie if it lands, and undone by `failed` if it doesn't.
+    if (!wake || this.sending === id || !(await this.store.deleteChatWake(id))) return false;
     await this.publish(wake.chatId);
     return true;
   }
@@ -160,8 +163,18 @@ export class ChatWakes {
 
   private async deliver(wake: ChatWake): Promise<void> {
     const { chatId, id: wakeId } = wake;
-    // Deliveries before this one take seconds each, long enough to cancel this one in.
-    if (!(await this.store.listChatWakes(chatId)).some((w) => w.id === wakeId)) return;
+    this.sending = wakeId;
+    try {
+      // Deliveries before this one take seconds each, long enough to cancel this one in.
+      if (!(await this.store.listChatWakes(chatId)).some((w) => w.id === wakeId)) return;
+      await this.handOver(wake);
+    } finally {
+      this.sending = undefined;
+    }
+  }
+
+  private async handOver(wake: ChatWake): Promise<void> {
+    const { chatId, id: wakeId } = wake;
     try {
       const chat = await this.store.getChat(chatId);
       if (chat && !chat.archived) {

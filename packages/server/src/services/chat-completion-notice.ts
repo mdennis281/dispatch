@@ -261,9 +261,9 @@ export class ChatCompletionNotices {
   private async fire(chatId: string, to: string, status: ChatStatus, told: boolean): Promise<void> {
     try {
       const outcome = await this.getOutcome(chatId, status);
-      // The one outcome a wait does not carry: it answers `idle` for a chat that
-      // stopped on a limit, and the parent takes that for finished.
-      if (told && outcome.ended !== "limit") return;
+      // What a wait does not carry: it answers `idle` for a chat that stopped on a
+      // limit or continues by itself later, and the parent takes that for finished.
+      if (told && outcome.ended !== "limit" && outcome.resumesAt === undefined) return;
       const title = (await this.getTitle?.(chatId).catch(() => undefined)) ?? this.titles.get(chatId);
       const message = completionNotice({ chatId, title }, outcome);
       if (!(await admitNotice(this.gate, { kind: "child-run-ended", chatId: to, fromChatId: chatId, status, text: message }))) {

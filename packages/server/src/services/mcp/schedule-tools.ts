@@ -110,7 +110,7 @@ export function createScheduleTools(ctx: ManagerMcpContext) {
       personaId: pin("Persona for the runs."),
       provider: HarnessKindSchema.refine(isKnownProvider, "not an installed provider").nullable().optional()
         .describe(`Provider for the runs (${providerIds().join(", ")}). Default: the project's. null clears it.`),
-      model: pin("Model id. Set provider with it."),
+      model: pin("Model id. Set provider with it; changing the provider alone clears it."),
       effort: EffortSchema.nullable().optional().describe("Reasoning effort. Default: the project's. null clears it."),
       modeId: pin("Mode id from mode_list. Default: the project's."),
       reason: z.string().optional().describe("Why you want this, shown to the human on the approval card."),
@@ -138,7 +138,8 @@ export function createScheduleTools(ctx: ManagerMcpContext) {
           timezone: text(args.timezone, old?.timezone),
           personaId: text(args.personaId, old?.personaId),
           harness: kept(args.provider, old?.harness),
-          model: text(args.model, old?.model),
+          // A model belongs to one provider: moving the schedule leaves the old one's behind.
+          model: text(args.model, args.provider === undefined || args.provider === old?.harness ? old?.model : undefined),
           effort: kept(args.effort, old?.effort),
           modeId: text(args.modeId, old?.modeId),
           reuseChat: args.reuseChat ?? old?.reuseChat,
