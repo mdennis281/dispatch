@@ -4,7 +4,7 @@
  * The profile decides what the agent is TOLD to do (the injected workflow
  * contract), what it's stopped from doing (the trunk guard), whether memory
  * writes get committed, and whether the primary checkout follows the trunk after
- * a merge. So it's worth showing all of that, not just a three-way radio: the
+ * a merge. So it's worth showing all of that, not just a row of radios: the
  * consequences are the point, and picking "review" for a project with no CI is a
  * mistake you want to see before you make it.
  *
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import {
   resolveWorkflow,
+  switchWorkflowProfile,
   type WorkflowConfig,
   type WorkflowMergeMethod,
   type WorkflowProfile,
@@ -62,6 +63,18 @@ const OPTIONS: ProfileOption[] = [
       "Atomic conventional commits before a task is done",
       "Still no branches or PRs",
       "Memory committed automatically",
+    ],
+  },
+  {
+    id: "pr",
+    icon: GitMerge,
+    label: "PR",
+    blurb: "One task → one worktree → one PR. No review.",
+    effects: [
+      "Agent merges its own PR once CI is green",
+      "No CI on the repo? It merges without checks",
+      "Commits/pushes to the trunk are refused",
+      "Memory committed; trunk fast-forwarded after each merge",
     ],
   },
   {
@@ -114,7 +127,7 @@ export function WorkflowProfilePicker({
 
   function pick(profile: WorkflowProfile) {
     if (profile === active || disabled) return;
-    patch({ profile });
+    onChange(switchWorkflowProfile({ ...value, profile: active }, profile));
   }
 
   return (
@@ -129,7 +142,7 @@ export function WorkflowProfilePicker({
           how change ships in this repo
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-1.5 border-t border-line-soft px-3 py-2">
+      <div className="grid grid-cols-2 gap-1.5 border-t border-line-soft px-3 py-2">
         {OPTIONS.map((opt) => {
           const selected = opt.id === active;
           const Icon = opt.icon;
@@ -140,7 +153,7 @@ export function WorkflowProfilePicker({
               disabled={disabled}
               onClick={() => pick(opt.id)}
               className={cn(
-                "rounded-md border px-2.5 py-2 text-left transition-colors disabled:opacity-60",
+                "flex flex-col rounded-md border px-2.5 py-2 text-left transition-colors disabled:opacity-60",
                 selected
                   ? "border-accent/50 bg-accent-ghost"
                   : "border-line hover:border-line-strong hover:bg-panel-2",
@@ -171,9 +184,18 @@ export function WorkflowProfilePicker({
           );
         })}
       </div>
-      {/* Auto-merge is a sub-setting OF review: the lower rungs have no PR to
-          land, so showing the toggle there would only invite a click that does
-          nothing. */}
+      {active === "pr" && (
+        <div className="flex items-center gap-2 border-t border-line-soft px-3 py-2">
+          <span className="text-2xs text-faint">Merge strategy</span>
+          <SegmentedControl
+            segments={MERGE_METHODS}
+            value={resolved.mergeMethod}
+            onChange={(v) => patch({ mergeMethod: v })}
+          />
+        </div>
+      )}
+      {/* Auto-merge is a sub-setting OF review: `pr` always lands its own and the
+          lower rungs have no PR to land, so a toggle there would do nothing. */}
       {active === "review" && (
         <div className="border-t border-line-soft px-3 py-2">
           <button

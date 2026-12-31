@@ -33,6 +33,8 @@ export async function checkWorkflowCoherence(
 ): Promise<void> {
   const wf = resolveWorkflow({ workflow: manifest.workflow, shipCmd: manifest.ship });
   if (wf.autoMerge !== "on-green") return;
+  // `pr` promises no review and lands without checks by design: nothing to warn about.
+  if (!wf.reviewLoop) return;
   if (wf.pr.reviewers.length > 0) return;
   // The list can be empty and somebody still asked: a dedicated reviewer needs
   // no entry in it. Judged on the manifest being loaded, not the stored row.

@@ -4,6 +4,7 @@ import {
   DEFAULT_REVIEW_ROUNDS,
   applyReviewAgentDefaults,
   resolveWorkflow,
+  switchWorkflowProfile,
   reviewRoundCap,
   authorReviewerRoster,
   normalizeReviewerRoster,
@@ -93,6 +94,53 @@ describe("resolveWorkflow", () => {
       const wf = resolveWorkflow({ workflow: { profile, autoMerge: "on-green" } });
       expect(wf.autoMerge, profile).toBe("off");
     }
+  });
+
+  it("resolves `pr` to a worktree and a self-landed PR that nobody reviews", () => {
+    expect(resolveWorkflow({ workflow: { profile: "pr" } })).toMatchObject({
+      isolate: true,
+      requirePr: true,
+      reviewLoop: false,
+      guard: "deny",
+      syncMainAfter: "merge",
+      autoMerge: "on-green",
+      pr: { reviewers: [], requireReview: false, requireChecks: false },
+    });
+  });
+
+  it("drops saved review settings on `pr`, so switching from `review` really drops the review", () => {
+    // What the settings page writes for a `review` project, with only the profile changed.
+    const wf = resolveWorkflow({
+      workflow: {
+        profile: "pr",
+        autoMerge: "off",
+        pr: {
+          reviewers: ["someone"],
+          requireReview: true,
+          requireChecks: true,
+          draft: true,
+          reviewAgent: { enabled: true },
+        },
+      },
+    });
+    expect(wf.autoMerge).toBe("on-green");
+    expect(wf.pr).toMatchObject({
+      reviewers: [],
+      requireReview: false,
+      requireChecks: false,
+      draft: true,
+      reviewAgent: { enabled: false },
+    });
+  });
+
+  it("switching profile moves the old defaults along and keeps real overrides", () => {
+    const saved = { profile: "none", guard: "off", memory: "ignore", syncMainAfter: "never" } as const;
+    const next = switchWorkflowProfile(saved, "pr");
+    expect(next).toEqual({ profile: "pr", guard: "deny", memory: "commit", syncMainAfter: "merge" });
+    expect(switchWorkflowProfile(next, "none")).toEqual(saved);
+    expect(switchWorkflowProfile({ profile: "review", guard: "warn" }, "pr").guard).toBe("warn");
+    // An unset field stays unset: a new project's manifest should not fill up with defaults.
+    expect(switchWorkflowProfile({ profile: "none" }, "review")).toEqual({ profile: "review" });
   });
 
   it("carries the configured merge strategy through", () => {

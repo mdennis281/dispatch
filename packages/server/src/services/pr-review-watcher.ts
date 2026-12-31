@@ -41,7 +41,7 @@ import type {
   ResolvedReviewAgent,
   ReviewKind,
 } from "@dispatch/shared";
-import { changedLines, reviewRoundCap } from "@dispatch/shared";
+import { changedLines, resolveWorkflow, reviewRoundCap } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { Store } from "../store/index.js";
 import { readFault } from "../store/read-fault.js";
@@ -934,13 +934,13 @@ export class PrReviewWatcher {
 
     // ONLY the owning chat is woken — see the module docblock. `chat` here IS the
     // owner by construction: we found this PR by walking ITS `prs`.
-    await this.wake(chat.id, ref, reasons, reviewKinds);
+    await this.wake(chat, ref, reasons, reviewKinds);
     return { chatId: chat.id, ref, reasons };
   }
 
   /** Nudge the owning chat to work the round, unless it's already busy. */
   private async wake(
-    chatId: string,
+    { id: chatId, projectId }: Chat,
     ref: PRRef,
     reasons: string[],
     kinds: ReadonlySet<ReviewKind>,
@@ -951,6 +951,10 @@ export class PrReviewWatcher {
     // nothing to address sends the agent hunting for work. It gets its own
     // instruction — confirm nothing is outstanding, then land.
     const onlyPassed = kinds.size === 1 && kinds.has("passed");
+    // On `pr` there is nobody to put back on the hook, and `request_review` refuses.
+    const project = await this.store.getProject(projectId).catch(readFault("project"));
+    const { requirePr, reviewLoop } = resolveWorkflow(project);
+    const unreviewed = requirePr && !reviewLoop;
     const prompt = onlyPassed
       ? `CI passed on your ${head}.\n\n` +
         "Call `mcp__dispatch-github__watch_pr` to confirm nothing else is outstanding " +
@@ -960,9 +964,13 @@ export class PrReviewWatcher {
       `${reasons.join("; ")}.\n\n` +
       "Work this review round: call `mcp__dispatch-github__watch_pr` for the details, address " +
       "what it reports, call `mcp__dispatch-github__resolve_thread` for each thread you actually " +
-      "fixed, and once your fixes are pushed call `mcp__dispatch-github__request_review` to put " +
-      "the reviewer back on the hook (submitting a review clears their request — new " +
-      "commits do NOT re-queue them). Keep going until the PR lands.";
+      "fixed, and " +
+      (unreviewed
+        ? "push your fixes. PRs here are not reviewed, so don't request one. "
+        : "once your fixes are pushed call `mcp__dispatch-github__request_review` to put " +
+          "the reviewer back on the hook (submitting a review clears their request — new " +
+          "commits do NOT re-queue them). ") +
+      "Keep going until the PR lands.";
     // Sent as a `brief`, not as bare text: nobody typed this. Rendered flat it
     // arrived in the human's own speech bubble, so the transcript read as though
     // they had sat there and dictated the watcher's standing instructions —

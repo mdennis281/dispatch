@@ -6,6 +6,7 @@ import type {
   Chat,
   MessagePart,
   PRRef,
+  Project,
   ResolvedReviewAgent,
   WsServerEvent,
 } from "@dispatch/shared";
@@ -463,6 +464,30 @@ describe("PrReviewWatcher — CI passed", () => {
 });
 
 describe("PrReviewWatcher — auto-resume", () => {
+  it("asks for a re-review only where the project reviews its PRs", async () => {
+    await makeChat("c1", [REF]);
+    const promptOn = async (profile: "pr" | "review"): Promise<string> => {
+      await store.saveProject({
+        id: "p1", name: "P", repoPath: root, worktreeRoot: root, subApps: [], createdAt: 1,
+        workflow: { profile },
+      } as Project);
+      let prompt = "";
+      await new PrReviewWatcher({
+        store,
+        bus,
+        github: fakeGitHub({
+          prChecks: async () => [{ name: "build", status: "completed", conclusion: "failure" }],
+        }),
+        resume: async (_c, text) => void (prompt = text),
+      }).sweep();
+      return prompt;
+    };
+    expect(await promptOn("review")).toContain("request_review");
+    const unreviewed = await promptOn("pr");
+    expect(unreviewed).toContain("push your fixes");
+    expect(unreviewed).not.toContain("request_review");
+  });
+
   it("wakes ONLY the chat whose own `prs` carries the PR", async () => {
     // Chosen deliberately over blanket auto-resume: `Chat.prs` is the ownership
     // record, and waking unrelated chats about someone else's review round is

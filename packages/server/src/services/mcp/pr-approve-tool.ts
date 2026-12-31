@@ -37,6 +37,11 @@ export interface PrReadiness {
   reviewDecision?: ReviewDecision | null;
   labels: string[];
   checks: CheckRun[];
+  /**
+   * The PR changed moments ago, so an empty {@link checks} may only mean that CI
+   * has not registered yet.
+   */
+  checksSettling?: boolean;
   /** null = the threads couldn't be READ — a blocker, not an empty list. */
   threads: ReviewThread[] | null;
   /**
@@ -355,6 +360,19 @@ export function prLandingBlockers(
         "No checks are reporting on this PR at all, so \"green\" here means nothing was " +
         "ever run. This project's workflow sets `pr.requireChecks`. Either get CI to " +
         "report on it, or pass `allowNoChecks: true` if this repo genuinely has no CI.",
+    });
+  }
+
+  // Where no checks is fine, an empty list still says nothing for the first
+  // seconds after a push: landing then would merge ahead of the CI it was about to
+  // run. Pending, not `no-checks`, because waiting is the whole fix.
+  if (!policy.requireChecks && pr.checks.length === 0 && pr.checksSettling) {
+    blockers.push({
+      code: "checks-pending",
+      detail:
+        "No checks are reporting, but this PR changed less than a minute ago and CI takes " +
+        "a few seconds to appear. Call watch_pr: it returns when CI finishes, or says so " +
+        "if there is none.",
     });
   }
 
@@ -705,7 +723,9 @@ export function createPrApproveTools(ctx: ManagerMcpContext) {
       const body =
         typeof args.note === "string" && args.note.trim()
           ? args.note.trim()
-          : "Checks green and review threads resolved — approved by Dispatch.";
+          : pr.checks.length === 0
+            ? "No checks report on this PR and no review thread is open — approved by Dispatch."
+            : "Checks green and review threads resolved — approved by Dispatch.";
       // Approval first so the record shows WHY it merged, but never a gate: an
       // author can't approve their own PR, and that's the usual case here.
       const approved = await approval

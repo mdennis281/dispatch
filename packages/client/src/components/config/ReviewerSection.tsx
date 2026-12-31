@@ -346,7 +346,8 @@ export function ReviewerSection({
         <div className="flex items-start gap-2 rounded-md border border-warn-line bg-warn-ghost px-3 py-2">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" />
           <p className="text-2xs leading-snug text-secondary">
-            The workflow is <span className="cm-mono">{value.profile}</span>, which opens no PRs.
+            The workflow is <span className="cm-mono">{value.profile}</span>, which{" "}
+            {value.profile === "pr" ? "lands PRs without a review" : "opens no PRs"}.
             These apply once it is set to <span className="font-medium">Review</span>.
           </p>
         </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isHeldByLabel } from "./workflow.js";
+import { isHeldByLabel } from "./workflow-hold.js";
 
 describe("isHeldByLabel", () => {
   it("reads a hold label however somebody typed it, as the merge gate does", () => {

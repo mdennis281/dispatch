@@ -151,6 +151,12 @@ export interface PrCreateResult {
 export interface ManagerMcpPrCreate {
   /** Reviewers the project configured (`workflow.pr.reviewers`). */
   reviewers: readonly string[];
+  /**
+   * Whether PRs here get reviewed (`ResolvedWorkflow.reviewLoop`). Only an
+   * explicit `false` quiets the "nobody is reviewing this" warnings, here and in
+   * `watch_pr`.
+   */
+  expectReview?: boolean;
   /** Whether the project opens PRs as drafts by default. */
   draft: boolean;
   /**
@@ -425,7 +431,7 @@ export function createPrCreateTools(ctx: ManagerMcpContext) {
       ];
       if (res.reviewersRequested.length) {
         lines.push(`  · review requested from ${res.reviewersRequested.join(", ")}`);
-      } else if (!prCreate.reviewers.length) {
+      } else if (!prCreate.reviewers.length && prCreate.expectReview !== false) {
         // Say it out loud. Silence here is exactly how a PR ends up with nobody
         // looking at it and everyone assuming somebody is.
         lines.push(
@@ -459,8 +465,10 @@ export function createPrCreateTools(ctx: ManagerMcpContext) {
         (await ctx.prRegistry?.refresh(res.number)) ?? null,
         {
           text:
-            `${lines.join("\n")}\n\nNow call \`mcp__dispatch-github__watch_pr\` in a loop to work the ` +
-            `review round.\n` +
+            `${lines.join("\n")}\n\nNow call \`mcp__dispatch-github__watch_pr\` ` +
+            (prCreate.expectReview === false
+              ? "to wait for CI. Nobody reviews PRs on this project.\n"
+              : "in a loop to work the review round.\n") +
             JSON.stringify({
               number: res.number,
               url: res.url,

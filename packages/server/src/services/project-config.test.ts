@@ -994,6 +994,13 @@ describe("ProjectConfigService — vacuous auto-merge warning", () => {
     expect(res.errors.filter((e) => /vacuous/.test(e.message))).toEqual([]);
   });
 
+  it("stays quiet on `pr`, where landing without checks or review is the choice made", async () => {
+    await manifest("  profile: pr\n");
+    const svc = new ProjectConfigService({ store, bus, watch: () => null });
+    const res = await svc.load(await seedProject());
+    expect(res.errors.filter((e) => /vacuous/.test(e.message))).toEqual([]);
+  });
+
   it("stays quiet when auto-merge is off — there's nothing to be vacuous", async () => {
     await manifest("  profile: review\n");
     const svc = new ProjectConfigService({ store, bus, watch: () => null });

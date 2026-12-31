@@ -10,7 +10,7 @@
  * WHY "Mission", AND WHY NOT THE OBVIOUS NAMES.
  *
  *   - `Workflow` is taken TWICE. `shared/workflow.ts` is the per-project ship
- *     profile (none/commit/review) that drives the permission guard, and
+ *     profile (none/commit/pr/review) that drives the permission guard, and
  *     `domain.ts` already exports `WorkflowDefSchema`/`WorkflowRunSchema` for
  *     GitHub Actions. A third meaning would collide with both.
  *   - `Project` is a git repo here, in hundreds of places.

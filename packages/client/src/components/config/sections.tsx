@@ -82,7 +82,7 @@ export const SECTIONS: SectionDef[] = [
     label: "Workflow",
     blurb: "How change ships in this repo",
     explainer:
-      "How agents land work here: loose edits, commits, or reviewed PRs. Enforced, not just suggested.",
+      "How agents land work here: loose edits, commits, or PRs. Enforced, not just suggested.",
     noun: "workflow",
     countable: false,
     group: "Behaviour",

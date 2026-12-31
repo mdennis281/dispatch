@@ -9,7 +9,7 @@
  * drives the injected workflow rules, the permission guard, the memory commit
  * policy, and the post-merge main sync.
  *
- * Three rungs, in increasing ceremony:
+ * Four rungs, in increasing ceremony:
  *
  *   - `none`   — work in the primary checkout. No branch, no PR, no commit
  *                obligation. The agent edits; the human batches commits. This is
@@ -18,6 +18,10 @@
  *                conventional commits before a task is done. No branches, no
  *                GitHub. The rung a project graduates to once losing work starts
  *                to hurt.
+ *   - `pr`     — one task → one worktree → one PR, and nobody is asked to review
+ *                it. The agent lands it itself once CI is green, or straight away
+ *                on a repo with no CI. Direct commits/pushes to the trunk are
+ *                refused, as on `review`.
  *   - `review` — one task → one worktree → one PR. Commit, ship, let CI and the
  *                reviewer run, respond to review, and let the merge land the
  *                branch; local `main` is fast-forwarded afterwards. Direct
@@ -32,8 +36,8 @@ import { ReviewerIdentitySchema } from "./reviewer.js";
 
 /* ------------------------------------------------------------------ profile */
 
-/** The three workflow rungs. See the module docblock. */
-export const WorkflowProfileSchema = z.enum(["none", "commit", "review"]);
+/** The four workflow rungs. See the module docblock. */
+export const WorkflowProfileSchema = z.enum(["none", "commit", "pr", "review"]);
 export type WorkflowProfile = z.infer<typeof WorkflowProfileSchema>;
 
 /**
@@ -71,7 +75,8 @@ export type WorkflowSyncMain = z.infer<typeof WorkflowSyncMainSchema>;
 
 /**
  * Whether the agent may LAND its own PR, and how far that permission goes. A
- * `review`-only sub-setting: the other rungs have no PR to land.
+ * `review`-only sub-setting: `pr` is always `on-green`, and the lower rungs have
+ * no PR to land.
  *
  *   - `off`      — the agent ships and waits; a human (or the repo's auto-merge
  *                  job) merges. The default, and what `review` has always meant.
@@ -457,36 +462,6 @@ export const ResolvedPrPolicySchema = z.object({
 export type ResolvedPrPolicy = z.infer<typeof ResolvedPrPolicySchema>;
 
 /**
- * The label that parks a PR. Pre-existing (the repo's auto-merge job honours it);
- * auto-merge honours it too, so a human can stop a specific PR from being landed
- * without turning the feature off project-wide.
- */
-export const MERGE_HOLD_LABEL = "hold";
-
-/**
- * Every label this app reads as "parked", not just the one it writes.
- *
- * `MERGE_HOLD_LABEL` is what `hold()` applies; these are the conventions a HUMAN
- * may have applied instead, and a PR carrying `do-not-merge` must not be
- * rendered as ready to land just because the label isn't spelled `hold`. The
- * client had this set duplicated in two components with no shared definition —
- * which is how "held" came to mean something slightly different in each panel.
- */
-export const HOLD_LABELS: readonly string[] = [
-  MERGE_HOLD_LABEL,
-  "no-automerge",
-  "do-not-merge",
-  "wip",
-];
-
-/** Is this PR parked by a hold label? Case-insensitive, like `approve_pr`'s gate. */
-export function isHeldByLabel(labels: readonly string[] | undefined): boolean {
-  if (!labels?.length) return false;
-  const held = new Set(HOLD_LABELS);
-  return labels.some((l) => held.has(l.trim().toLowerCase()));
-}
-
-/**
  * GitHub's Copilot code reviewer. The `review` profile's default reviewer, and
  * the login every hand-rolled ship path in this repo already requested.
  *
@@ -533,7 +508,7 @@ export const ResolvedWorkflowSchema = z.object({
   requireCommit: z.boolean(),
   /** Change reaches the trunk through a PR, not a direct push. */
   requirePr: z.boolean(),
-  /** Ship, then work the CI + review loop until the PR lands. */
+  /** Somebody reviews the PR. False on `pr`, where CI alone decides. */
   reviewLoop: z.boolean(),
   worktreeCmd: z.string().optional(),
   shipCmd: z.string().optional(),
@@ -611,6 +586,23 @@ const PROFILE_DEFAULTS: Record<WorkflowProfile, Omit<ResolvedWorkflow, "worktree
       mergeMethod: "squash",
       pr: INERT_PR_POLICY,
     },
+    pr: {
+      profile: "pr",
+      isolate: true,
+      requireCommit: true,
+      requirePr: true,
+      reviewLoop: false,
+      syncMainAfter: "merge",
+      memory: "commit",
+      guard: "deny",
+      // Not opt-in like `review`: with nobody to review it, a PR that also waited
+      // for a human to click merge would just sit there.
+      autoMerge: "on-green",
+      mergeMethod: "squash",
+      // `requireChecks` off as well: a repo with no CI must still be able to land.
+      // A check that exists and is red or running blocks the merge regardless.
+      pr: INERT_PR_POLICY,
+    },
     review: {
       profile: "review",
       isolate: true,
@@ -665,12 +657,15 @@ export interface WorkflowSource {
  * resolves to `review`; anything else resolves to `none`. That keeps every
  * pre-existing project behaving exactly as it did before profiles existed.
  *
- * `autoMerge` is clamped to `off` outside the `review` rung — the lower rungs
- * don't open PRs, so an authored `autoMerge` there is a mistake, and resolving it
- * away here means no consumer has to re-check the profile before trusting it.
+ * `autoMerge` is only a choice on the `review` rung: the lower rungs have no PR to
+ * land, and `pr` always lands its own. Resolving it here means no consumer has to
+ * re-check the profile before trusting it.
  * The authored `pr:` block is clamped INERT on those same rungs for exactly the
  * same reason: there is no PR to request reviewers on, so a policy there would be
  * a trap for any consumer that trusted the field without re-checking the profile.
+ * On `pr` everything but `draft` is clamped too: the settings page saves the
+ * reviewer list and both `require*` flags whatever the profile, so honouring them
+ * would bring back the review, and the CI requirement, that picking `pr` dropped.
  */
 export function resolveWorkflow(source: WorkflowSource | null | undefined): ResolvedWorkflow {
   const wf = source?.workflow;
@@ -690,7 +685,7 @@ export function resolveWorkflow(source: WorkflowSource | null | undefined): Reso
     syncMainAfter: wf?.syncMainAfter ?? base.syncMainAfter,
     memory: wf?.memory ?? base.memory,
     guard: wf?.guard ?? base.guard,
-    autoMerge: profile === "review" ? (wf?.autoMerge ?? base.autoMerge) : "off",
+    autoMerge: profile === "review" ? (wf?.autoMerge ?? base.autoMerge) : base.autoMerge,
     mergeMethod: wf?.mergeMethod ?? base.mergeMethod,
     pr:
       profile === "review"
@@ -702,8 +697,27 @@ export function resolveWorkflow(source: WorkflowSource | null | undefined): Reso
             draft: pr?.draft ?? base.pr.draft,
             reviewAgent: resolveReviewAgent(pr?.reviewAgent, base.pr.reviewAgent),
           }
-        : INERT_PR_POLICY,
+        : { ...base.pr, draft: profile === "pr" ? (pr?.draft ?? false) : false },
   });
+}
+
+/**
+ * Move an authored workflow block to another profile.
+ *
+ * The settings page edits a block with every default written out, so changing
+ * only `profile` kept the old rung's values as if they were overrides: a project
+ * moved from `none` to `review` saved `guard: off` with it, and its trunk was
+ * never guarded. A value that is just the old profile's default follows the
+ * profile; one that differs is a real override and stays.
+ */
+export function switchWorkflowProfile(wf: WorkflowConfig, profile: WorkflowProfile): WorkflowConfig {
+  const from = PROFILE_DEFAULTS[wf.profile];
+  const to = PROFILE_DEFAULTS[profile];
+  const next: WorkflowConfig = { ...wf, profile };
+  if (wf.guard === from.guard) next.guard = to.guard;
+  if (wf.memory === from.memory) next.memory = to.memory;
+  if (wf.syncMainAfter === from.syncMainAfter) next.syncMainAfter = to.syncMainAfter;
+  return next;
 }
 
 /**

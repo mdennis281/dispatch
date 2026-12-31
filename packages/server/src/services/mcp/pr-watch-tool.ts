@@ -124,6 +124,7 @@ export function createPrWatchTools(ctx: ManagerMcpContext) {
         timeoutMs: timeoutSeconds * 1000,
         signals: [ctx.signal, extraSignal(extra), steer.signal],
         now: ctx.now ?? (() => Date.now()),
+        expectReview: ctx.prCreate?.expectReview,
         onPoll: () => void ctx.prRegistry?.noteWatched(number, repo)
           .catch(logger("pr-registry").swallow("watch_pr poll record failed", { repo, number })),
         reviewRounds: async () =>
@@ -378,7 +379,10 @@ export function createPrWatchTools(ctx: ManagerMcpContext) {
               "Nothing to fix yet, but Dispatch's review of this PR is already requested " +
                 "and in progress (see above). Call watch_pr again — it returns the moment " +
                 "that review posts."
-            : "Nothing to fix. Merge it if you're ready, or call watch_pr again to wait for " +
+            : ctx.prCreate?.expectReview === false
+              ? "Nothing to fix, and PRs here are not reviewed. Land it with " +
+                "`mcp__dispatch-github__approve_pr`, unless the user asked you to hold it."
+              : "Nothing to fix. Merge it if you're ready, or call watch_pr again to wait for " +
                 "the merge and any later review round.",
         );
       }
