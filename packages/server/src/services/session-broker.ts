@@ -612,8 +612,8 @@ export class SessionBroker {
    * Interrupt the running turn (streaming-input only), or end one that is still starting. False: nothing to stop.
    * Messages the runtime still holds go with it, unless `keepWaiting`: they would be answered after "Interrupted.".
    *
-   * Live with no turn open is a chat whose background subagents are all that is running. The runtime's interrupt
-   * stops those too, but ends no turn, so the marker below would be left for the NEXT one to trip over;
+   * Live with no turn open is a chat whose background subagents are all that is running. Claude and Codex both stop
+   * those too, but end no turn, so the marker below would be left for the NEXT one to trip over;
    * {@link onSubagentStopped} settles the chat instead.
    */
   async interrupt(chatId: string, keepWaiting = false): Promise<boolean> {
@@ -624,6 +624,7 @@ export class SessionBroker {
     // `subtype: "interrupted"`. Remember the user's intent before awaiting the
     // provider so a queued guard event cannot turn Stop into an automatic resume.
     session.explicitInterruptPending = session.turnOpen;
+    session.stoppingSubagents = !session.turnOpen;
     try {
       if (!keepWaiting) session.harnessSession.dropPending?.();
       await session.harnessSession.interrupt();
@@ -636,6 +637,7 @@ export class SessionBroker {
       // No terminal event follows a rejected interrupt. Let a separately-owned
       // guard interrupt recover normally if it still completes afterward.
       session.explicitInterruptPending = false;
+      session.stoppingSubagents = false;
       const detail = err instanceof Error ? err.message : String(err);
       this.bus.publish({ type: "error", chatId, message: "interrupt failed", detail });
       return false;
@@ -1420,6 +1422,7 @@ export class SessionBroker {
     session.onLentSlot = lent;
     session.turnOpen = true;
     session.explicitInterruptPending = false;
+    session.stoppingSubagents = false;
     if (!session.started) {
       // Before `startQuery`, which awaits first: a message in that gap started a second process.
       session.started = true;
@@ -2395,13 +2398,17 @@ export class SessionBroker {
     if (!parentToolUseId) {
       session.turnOpen = true;
       session.explicitInterruptPending = false;
-    }
+      session.stoppingSubagents = false;
+    } else if (session.stoppingSubagents) return; // Asked already: this is a straggler from before it landed.
     if (this.slots.pauseFor(session)) this.pauses.cutOff(session, { interrupt: true });
   }
 
-  /** A background subagent was stopped. With no turn open, no turn-end will follow to settle the chat. */
+  /**
+   * A background task was stopped. With no turn open, no turn-end will follow to settle the chat. Only when WE asked:
+   * a subagent that kills its own dev server reports the same status, and is still working.
+   */
   private onSubagentStopped(session: LiveSession): void {
-    if (session.turnOpen) return;
+    if (session.turnOpen || !session.stoppingSubagents) return;
     // Its last tool result can land seconds later, and would light the chat up as running again.
     session.toolTurn.clear();
     if (this.slots.isTurnLive(session)) this.onTurnEnd(session, { stopped: true });

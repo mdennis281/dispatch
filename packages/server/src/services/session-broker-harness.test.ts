@@ -1156,6 +1156,15 @@ describe("SessionBroker neutral harness path", () => {
       expect(broker.projectPauseStates.p1!.interrupted).toEqual([id]);
     });
 
+    it("a subagent stopping its own background shell does not settle the chat", async () => {
+      const id = await settled();
+      session.emit(subagentCall);
+      await broker.waitFor(id, "running");
+      session.emit({ ...stopped, taskId: "shell-1", toolUseId: "sub-shell" });
+      await waitUntil(async () => (await store.readMessages(id)).some((r) => r.kind === "task_status"));
+      expect(broker.getStatus(id)).toBe("running");
+    });
+
     it("Stop on a chat with only subagents running settles it, and leaves the next turn unmarked", async () => {
       const id = await settled();
       session.emit(subagentCall);
