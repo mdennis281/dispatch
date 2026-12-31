@@ -31,6 +31,10 @@ jobs:
     # cover the head commit and a later main push may cancel push CI. Only pushes
     # to main and manual runs get here, never a pull request.
     runs-on: pve-cpu
+    env:
+      # Node sizes its heap from the machine's memory. The web build needs more than
+      # the 2 GB it picks on an 8 GB VM, and dies with exit code 134.
+      NODE_OPTIONS: --max-old-space-size=4096
     timeout-minutes: 30
     outputs:
       release_tag: ${{ steps.version.outputs.release_tag }}
