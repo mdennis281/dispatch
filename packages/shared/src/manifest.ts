@@ -98,6 +98,7 @@ export function projectToManifest(project: ManifestSource): ProjectManifest {
     // memory gets committed. Scaffolding without it used to silently drop the
     // choice, since an absent `workflow:` block re-infers the rung from `ship`.
     workflow: project.workflow,
+    sidebar: project.sidebar,
     subApps,
     mcpServers,
   });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Loader2 } from "lucide-react";
-import { isGlobalProject } from "@dispatch/shared";
+import { APPS_GROUP, CHATS_GROUP, CONTROLS_GROUP } from "@dispatch/shared";
 import type { RunnerRow } from "@dispatch/shared";
 import { SectionLabel } from "../ui/Panel.js";
 import { useActiveProject } from "../../stores/projects.js";
@@ -22,6 +22,7 @@ import { useAttention } from "../../stores/attention.js";
 import { createChatAndFocus, usePendingChat } from "../../stores/pendingChat.js";
 import { cn } from "../../lib/cn.js";
 import { pressControl, useControlCount, useControls, type ControlDef } from "../../lib/controls.js";
+import { useDrawnGroups, useSidebarLayout } from "../../lib/sidebarLayout.js";
 import { useFlipReorder } from "../../lib/useFlip.js";
 import { LAYER } from "../../lib/layers.js";
 import { ProjectSwitcher } from "./ProjectSwitcher.js";
@@ -81,8 +82,6 @@ export function Sidebar() {
   const inDrawer = mode === "sm";
 
   const project = useActiveProject();
-  // The global surface has no repo, so it has no apps to run either.
-  const repoless = isGlobalProject(project?.id);
   const branches = useProjectChatTree(project?.id ?? null);
   const chatCount = branches.reduce((n, b) => n + 1 + b.descendants.length, 0);
   const runtimeByChat = useChatRuntime((s) => s.byChat);
@@ -100,9 +99,9 @@ export function Sidebar() {
   const view = useView((s) => s.view);
   const setView = useView((s) => s.setView);
   const controls = useControls();
-  const openGroup = useSidebarGroups((s) =>
-    shownGroup(s.open, repoless ? ["controls", "chats"] : ["controls", "apps", "chats"]),
-  );
+  const groups = useDrawnGroups();
+  const defaultOpen = useSidebarLayout()?.defaultOpen;
+  const openGroup = useSidebarGroups((s) => shownGroup(s, groups, defaultOpen));
 
   // Keep the Source Control tally live without opening the view, or this group. One `git
   // status` a minute is nothing, and it means the badge is already right when
@@ -170,7 +169,7 @@ export function Sidebar() {
   // lib/useFlip: every reorder that happened out of sight would otherwise replay
   // at once on the first frame after opening.
   const chatListRef = useRef<HTMLDivElement>(null);
-  useFlipReorder(chatListRef, openGroup === "chats" && (!inDrawer || leftOpen));
+  useFlipReorder(chatListRef, openGroup === CHATS_GROUP && (!inDrawer || leftOpen));
 
   // New chat = instant create with defaults + auto-select (no dialog). Gated on a
   // selected project, so the trigger is disabled until there's somewhere to create.
@@ -209,6 +208,116 @@ export function Sidebar() {
       branch: selectedTarget?.branch,
       worktreePath: selectedTarget?.worktreePath,
     });
+
+  const apps = (
+    <SidebarGroup
+      key={APPS_GROUP}
+      id={APPS_GROUP}
+      label="Apps"
+      open={openGroup === APPS_GROUP}
+      count={project?.subApps.length ?? 0}
+      actions={
+        project && project.subApps.length > 0 ? (
+          <BranchWorktreePicker
+            targets={targets}
+            value={selectedBranch}
+            onChange={setSelectedBranch}
+            align="end"
+          />
+        ) : undefined
+      }
+    >
+      {!project ? (
+        <p className="px-2.5 py-1.5 text-xs text-faint">No project selected.</p>
+      ) : project.subApps.length === 0 ? (
+        <p className="px-2.5 py-1.5 text-xs text-faint">No apps configured.</p>
+      ) : (
+        project.subApps.map((app) => (
+          <SubAppRow
+            key={app.id}
+            app={app}
+            project={project}
+            target={selectedTarget}
+            runner={runnerFor(app.id)}
+          />
+        ))
+      )}
+    </SidebarGroup>
+  );
+
+  // No "+" on the header: New chat is pinned under the groups, where it
+  // is reachable whichever one is open.
+  //
+  // Kept mounted while closed, so that unfolded branches and the scroll
+  // position are still there when it opens again.
+  //
+  // The count is every chat, folded reviewers included: it answers "how
+  // much is in this project", and one that dropped by four when a PR got
+  // reviewed four times would answer something else.
+  const chats = (
+    <SidebarGroup
+      key={CHATS_GROUP}
+      id={CHATS_GROUP}
+      label="Chats"
+      open={openGroup === CHATS_GROUP}
+      count={chatCount || undefined}
+      needsInput={waitingCount}
+      current={view === "chat" && activeChatId !== null}
+      keepMounted
+    >
+      {/* No horizontal padding and no gaps: a row's highlight has to reach both
+          edges of the sidebar, which it can't do from inside a padded box, and
+          square rows with air between them read as a stack of cards. */}
+      <div ref={chatListRef}>
+        {chatCount === 0 && !creating ? (
+          <p className="px-2.5 py-1.5 text-xs text-faint">
+            {project ? "No chats yet." : "Select a project to see its chats."}
+          </p>
+        ) : (
+          // One run per queue, labelled only when it has rows: an empty
+          // "Needs input" header would be a permanent line of chrome saying
+          // nothing.
+          //
+          // One flat list of keyed siblings, with no wrapper and no
+          // `<Fragment key={section}>` per queue: React carries a keyed child
+          // over only within the same parent. Grouped by queue, a chat that
+          // went from idle to working got a brand-new row, so an unfolded
+          // branch folded itself and a rename being typed was thrown away.
+          CHAT_SECTIONS.flatMap((section) => {
+            const run = branches.filter((b) => b.section === section);
+            // A brand-new chat files under "New", newest first, so that is
+            // where its placeholder goes — even when the section is otherwise
+            // empty and would not be drawn at all.
+            const placeholder = creating && section === "new";
+            if (run.length === 0 && !placeholder) return [];
+            return [
+              <SectionLabel
+                key={`section:${section}`}
+                className="px-2.5 pb-0.5 pt-2 first:pt-0 !text-[0.6rem]"
+              >
+                {SECTION_LABEL[section]}
+              </SectionLabel>,
+              placeholder && <PendingChatRow key="pending" />,
+              ...run.map((branch) => (
+                <ChatBranchRows
+                  key={branch.chat.id}
+                  branch={branch}
+                  activeChatId={activeChatId}
+                  attentionByChat={attentionByChat}
+                  runtimeByChat={runtimeByChat}
+                  now={now}
+                  onSelect={setActiveChat}
+                />
+              )),
+            ];
+          })
+        )}
+      </div>
+      {/* Outside `chatListRef` deliberately: it is not a chat row, and FLIP
+          would animate it as one sliding into place on every reorder. */}
+      <OlderChatsFooter projectId={project?.id ?? null} />
+    </SidebarGroup>
+  );
 
   return (
     <aside
@@ -250,118 +359,28 @@ export function Sidebar() {
         />
       </div>
 
+      {/* Keyed siblings, so that a group which moves in the layout is moved and not
+          rebuilt: Chats would lose every unfolded branch. */}
       <div className="flex min-h-0 flex-1 flex-col">
-        <SidebarGroup id="controls" label="Controls" open={openGroup === "controls"} current={view !== "chat"}>
-          {controls.map((control) => (
-            <ControlRow key={control.id} control={control} active={view === control.view} />
-          ))}
-        </SidebarGroup>
-
-        {!repoless && (
-          <SidebarGroup
-            id="apps"
-            label="Apps"
-            open={openGroup === "apps"}
-            count={project?.subApps.length ?? 0}
-            actions={
-              project && project.subApps.length > 0 ? (
-                <BranchWorktreePicker
-                  targets={targets}
-                  value={selectedBranch}
-                  onChange={setSelectedBranch}
-                  align="end"
-                />
-              ) : undefined
-            }
-          >
-            {!project ? (
-              <p className="px-2.5 py-1.5 text-xs text-faint">No project selected.</p>
-            ) : project.subApps.length === 0 ? (
-              <p className="px-2.5 py-1.5 text-xs text-faint">No apps configured.</p>
-            ) : (
-              project.subApps.map((app) => (
-                <SubAppRow
-                  key={app.id}
-                  app={app}
-                  project={project}
-                  target={selectedTarget}
-                  runner={runnerFor(app.id)}
-                />
-              ))
-            )}
-          </SidebarGroup>
+        {groups.map((group) =>
+          group.id === APPS_GROUP ? apps : group.id === CHATS_GROUP ? chats : (
+            <SidebarGroup
+              key={group.id}
+              id={group.id}
+              label={group.label}
+              open={openGroup === group.id}
+              current={
+                group.controls.some((c) => c.view === view) ||
+                // A page that is no control's, such as Add project, is Controls' too.
+                (group.id === CONTROLS_GROUP && view !== "chat" && !controls.some((c) => c.view === view))
+              }
+            >
+              {group.controls.map((control) => (
+                <ControlRow key={control.id} control={control} active={view === control.view} />
+              ))}
+            </SidebarGroup>
+          ),
         )}
-
-        {/* No "+" on the header: New chat is pinned under the groups, where it
-            is reachable whichever one is open.
-
-            Kept mounted while closed, so that unfolded branches and the scroll
-            position are still there when it opens again.
-
-            The count is every chat, folded reviewers included: it answers "how
-            much is in this project", and one that dropped by four when a PR got
-            reviewed four times would answer something else. */}
-        <SidebarGroup
-          id="chats"
-          label="Chats"
-          open={openGroup === "chats"}
-          count={chatCount || undefined}
-          needsInput={waitingCount}
-          current={view === "chat" && activeChatId !== null}
-          keepMounted
-        >
-        {/* No horizontal padding and no gaps: a row's highlight has to reach both
-            edges of the sidebar, which it can't do from inside a padded box, and
-            square rows with air between them read as a stack of cards. */}
-        <div ref={chatListRef}>
-          {chatCount === 0 && !creating ? (
-            <p className="px-2.5 py-1.5 text-xs text-faint">
-              {project ? "No chats yet." : "Select a project to see its chats."}
-            </p>
-          ) : (
-            // One run per queue, labelled only when it has rows: an empty
-            // "Needs input" header would be a permanent line of chrome saying
-            // nothing.
-            //
-            // One flat list of keyed siblings, with no wrapper and no
-            // `<Fragment key={section}>` per queue: React carries a keyed child
-            // over only within the same parent. Grouped by queue, a chat that
-            // went from idle to working got a brand-new row, so an unfolded
-            // branch folded itself and a rename being typed was thrown away.
-            CHAT_SECTIONS.flatMap((section) => {
-              const run = branches.filter((b) => b.section === section);
-              // A brand-new chat files under "New", newest first, so that is
-              // where its placeholder goes — even when the section is otherwise
-              // empty and would not be drawn at all.
-              const placeholder = creating && section === "new";
-              if (run.length === 0 && !placeholder) return [];
-              return [
-                <SectionLabel
-                  key={`section:${section}`}
-                  className="px-2.5 pb-0.5 pt-2 first:pt-0 !text-[0.6rem]"
-                >
-                  {SECTION_LABEL[section]}
-                </SectionLabel>,
-                placeholder && <PendingChatRow key="pending" />,
-                ...run.map((branch) => (
-                  <ChatBranchRows
-                    key={branch.chat.id}
-                    branch={branch}
-                    activeChatId={activeChatId}
-                    attentionByChat={attentionByChat}
-                    runtimeByChat={runtimeByChat}
-                    now={now}
-                    onSelect={setActiveChat}
-                  />
-                )),
-              ];
-            })
-          )}
-        </div>
-        {/* Outside `chatListRef` deliberately: it is not a chat row, and FLIP
-            would animate it as one sliding into place on every reorder. */}
-        <OlderChatsFooter projectId={project?.id ?? null} />
-        </SidebarGroup>
       </div>
 
       {/* new chat */}

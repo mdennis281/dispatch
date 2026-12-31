@@ -1,0 +1,289 @@
+## opened on the group it names
+  in the main area:
+    Alpha parent
+  drawer:
+    (none)
+  selected:
+    Chats
+  focus:
+    elsewhere
+  tooltip:
+    (none)
+  toasts:
+    (none)
+  apps:
+    (none)
+  rows:
+    (none)
+  screen:
+    - complementary:
+      - button "Sidebar fixture C:/work/sidebar-fixture"
+      - heading "Ship" [level=2]:
+        - button "Ship" [disabled] [expanded]
+      - button "CI/CD"
+      - button "Source Control 3"
+      - heading "Controls" [level=2]:
+        - button "Controls"
+      - heading "Chats 23 2 waiting for your answer" [level=2]:
+        - button "Chats 23 2 waiting for your answer"
+      - heading "Apps 4" [level=2]:
+        - button "Apps 4"
+      - button "New chat"
+      - paragraph: v2026.01.05.00000
+
+## unfold a branch in Chats
+  selected:
+    Alpha parent
+  focus:
+    sidebar: Hide 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat
+  rows:
+    - (none)
+    + chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
+    + chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    + chat "Foxtrot failed" secondary, "Failed" danger, "14h" muted | 10px | dot danger, messages-square faint, square-terminal faint
+    + chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint
+    + spawn "Juliet asker" secondary, "Awaiting input" warn | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
+    + chat "Hotel writes a skill" secondary, "Queued" accent, "16h" muted | 10px | wand-sparkles accent, messages-square faint, square-terminal faint | titles: "Writing a skill"
+    + chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    + chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    + spawn "Bravo worker" secondary, "Running" accent, "11m 1s" accent-2, "7h" muted | 28px | messages-square accent live | fold: chevron-right muted half open | titles: "Bravo worker", "11m 1s of agent time"
+    + review "#103" secondary, "Waiting" info, "1m 1s" accent-2, "8h" muted | 48px | git-pull-request-arrow info live | titles: "Pull request 103", "1m 1s reviewing"
+    + chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    + review "#101" secondary, "no comments" info, "2h" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 101"
+    + review "#101" secondary, "3 comments" warn, "1m 35s" accent-2, "3h" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 101", "1m 35s reviewing"
+    + spawn "fix" accent, ": Alpha helper" secondary, "Idle" faint, "1h 2m" accent-2, "4h" muted | 28px | messages-square faint | fold: chevron-right muted | titles: "**fix**: Alpha helper", "1h 2m of agent time"
+    + review "PR" secondary, "Idle" faint, "1d" muted | 28px | git-pull-request-arrow faint | titles: "Reviewing a pull request"
+    + chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
+    + chat "docs" accent, ": Golf nightly" secondary, "Idle" faint, "15h" muted | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
+    + chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    + chat "Lima unknown purpose" secondary, "Done" success, "1w" muted | 10px | dot success, messages-square faint, square-terminal faint
+  screen:
+    -     - button "Ship" [disabled] [expanded]
+    -   - button "CI/CD"
+    -   - button "Source Control 3"
+    +     - button "Ship"
+    -   - heading "Chats 23 2 waiting for your answer" [level=2]:
+    -     - button "Chats 23 2 waiting for your answer"
+    +   - heading "Chats 23" [level=2]:
+    +     - button "Chats 23" [disabled] [expanded]
+    +   - text: New
+    +   - button "India unstarted New · 17h"
+    +   - button "Chat options"
+    +   - text: Needs input
+    +   - button "Echo question Awaiting input · 13h"
+    +   - button "Chat options"
+    +   - button "Foxtrot failed Failed · 14h"
+    +   - button "Chat options"
+    +   - button "2 chats — needs an answer Juliet asked below Idle · 18h"
+    +   - button "Show all — 2 chats"
+    +   - button "Chat options"
+    +   - button "Juliet asker Awaiting input"
+    +   - text: Working
+    +   - button "Hotel writes a skill Queued · 16h"
+    +   - button "Chat options"
+    +   - button "1 session process Charlie running Running · 11h · 42s"
+    +   - button "Chat options"
+    +   - 'button "1 review of #103 and 3 chats — 2 working Bravo busy below Idle · 6h · 11m 1s"'
+    +   - 'button "Show all — 1 review of #103 and 3 chats"'
+    +   - button "Chat options"
+    +   - 'button "Show all — 1 review of #103"'
+    +   - button "Bravo worker Running 11m 1s 7h"
+    +   - button "#103 Waiting 1m 1s 8h"
+    +   - text: Idle
+    +   - 'button "4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle 1 background shell, 5 session processes Alpha parent Idle · 1h · 1h 16m"'
+    +   - button "End 6 processes"
+    +   - 'button "Hide 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat" [expanded]'
+    +   - button "Chat options"
+    +   - button "#101 no comments 2h"
+    +   - button "#101 3 comments 1m 35s 3h"
+    +   - 'button "Show 1 review of #102"'
+    +   - 'button "fix: Alpha helper Idle 1h 2m 4h"'
+    +   - button "PR Idle 1d"
+    +   - button "Delta landed PR done · 12h"
+    +   - button "Chat options"
+    +   - 'button "1 background shell docs: Golf nightly Idle · 15h"'
+    +   - button "End 1 processes"
+    +   - button "Chat options"
+    +   - button "Kilo with a title that is far too long to fit in a column this narrow Idle · 2d · 2h"
+    +   - button "Chat options"
+    +   - button "Lima unknown purpose Done · 1w"
+    +   - button "Chat options"
+    +   - button "3 older chats"
+
+## the layout changes: Chats moves, stays open, and the branch is still unfolded
+  screen:
+    -   - heading "Ship" [level=2]:
+    -     - button "Ship"
+    -   - heading "Controls" [level=2]:
+    -     - button "Controls"
+    +   - heading "Ship" [level=2]:
+    +     - button "Ship"
+    +   - heading "Controls" [level=2]:
+    +     - button "Controls"
+
+## a project without one: the app's, on the group that names
+  GET /api/git/status?repoPath=C%3A%2Fwork%2Fother-repo -> 200
+  GET /api/branches?projectId=other -> 200
+  in the main area:
+    (no chat open)
+  selected:
+    (nothing)
+  focus:
+    nothing
+  rows:
+    - chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
+    - chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
+    - chat "Foxtrot failed" secondary, "Failed" danger, "14h" muted | 10px | dot danger, messages-square faint, square-terminal faint
+    - chat "Juliet asked below" secondary, "Idle" faint, "18h" muted | 10px | dot faint, messages-square warn, square-terminal faint
+    - spawn "Juliet asker" secondary, "Awaiting input" warn | 28px | messages-square warn live, dot warn live | titles: "Juliet asker"
+    - chat "Hotel writes a skill" secondary, "Queued" accent, "16h" muted | 10px | wand-sparkles accent, messages-square faint, square-terminal faint | titles: "Writing a skill"
+    - chat "Charlie running" secondary, "Running" accent, "11h" muted, "42s" accent-2 | 10px | dot accent live, messages-square faint, square-terminal info | titles: "42s of agent time — this chat and its subagents"
+    - chat "Bravo busy below" secondary, "Idle" faint, "6h" muted, "11m 1s" accent-2 | 10px | dot faint, messages-square accent, square-terminal faint | titles: "11m 1s of agent time — this chat, its subagents, and 4 chats"
+    - spawn "Bravo worker" secondary, "Running" accent, "11m 1s" accent-2, "7h" muted | 28px | messages-square accent live | fold: chevron-right muted half open | titles: "Bravo worker", "11m 1s of agent time"
+    - review "#103" secondary, "Waiting" info, "1m 1s" accent-2, "8h" muted | 48px | git-pull-request-arrow info live | titles: "Pull request 103", "1m 1s reviewing"
+    - chat "Alpha parent" primary, "Idle" faint, "1h" muted, "1h 16m" accent-2 | 10px | dot faint, messages-square secondary, square-terminal accent-2 | tray out | titles: "1h 16m of agent time — this chat, its subagents, and 5 chats"
+    - review "#101" secondary, "no comments" info, "2h" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 101"
+    - review "#101" secondary, "3 comments" warn, "1m 35s" accent-2, "3h" muted | 28px | git-pull-request-arrow faint | titles: "Pull request 101", "1m 35s reviewing"
+    - spawn "fix" accent, ": Alpha helper" secondary, "Idle" faint, "1h 2m" accent-2, "4h" muted | 28px | messages-square faint | fold: chevron-right muted | titles: "**fix**: Alpha helper", "1h 2m of agent time"
+    - review "PR" secondary, "Idle" faint, "1d" muted | 28px | git-pull-request-arrow faint | titles: "Reviewing a pull request"
+    - chat "Delta landed" secondary, "PR done" success, "12h" muted | 10px | dot success, messages-square faint, square-terminal faint
+    - chat "docs" accent, ": Golf nightly" secondary, "Idle" faint, "15h" muted | 10px | calendar-clock faint, messages-square faint, square-terminal success | titles: "Nightly docs"
+    - chat "Kilo with a title that is far too long to fit in a column this narrow" secondary, "Idle" faint, "2d" muted, "2h" accent-2 | 10px | dot faint, messages-square faint, square-terminal faint | titles: "2h of agent time — this chat and its subagents"
+    - chat "Lima unknown purpose" secondary, "Done" success, "1w" muted | 10px | dot success, messages-square faint, square-terminal faint
+    + (none)
+  screen:
+    -   - button "Sidebar fixture C:/work/sidebar-fixture"
+    -   - heading "Chats 23" [level=2]:
+    -     - button "Chats 23" [disabled] [expanded]
+    -   - text: New
+    -   - button "India unstarted New · 17h"
+    -   - button "Chat options"
+    -   - text: Needs input
+    -   - button "Echo question Awaiting input · 13h"
+    -   - button "Chat options"
+    -   - button "Foxtrot failed Failed · 14h"
+    -   - button "Chat options"
+    -   - button "2 chats — needs an answer Juliet asked below Idle · 18h"
+    -   - button "Show all — 2 chats"
+    -   - button "Chat options"
+    -   - button "Juliet asker Awaiting input"
+    -   - text: Working
+    -   - button "Hotel writes a skill Queued · 16h"
+    -   - button "Chat options"
+    -   - button "1 session process Charlie running Running · 11h · 42s"
+    -   - button "Chat options"
+    -   - 'button "1 review of #103 and 3 chats — 2 working Bravo busy below Idle · 6h · 11m 1s"'
+    -   - 'button "Show all — 1 review of #103 and 3 chats"'
+    -   - button "Chat options"
+    -   - 'button "Show all — 1 review of #103"'
+    -   - button "Bravo worker Running 11m 1s 7h"
+    -   - button "#103 Waiting 1m 1s 8h"
+    -   - text: Idle
+    -   - 'button "4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat — all idle 1 background shell, 5 session processes Alpha parent Idle · 1h · 1h 16m"'
+    -   - button "End 6 processes"
+    -   - 'button "Hide 4 reviews — 2 of #101, 1 of #102, 1 unattributed and 1 chat" [expanded]'
+    -   - button "Chat options"
+    -   - button "#101 no comments 2h"
+    -   - button "#101 3 comments 1m 35s 3h"
+    -   - 'button "Show 1 review of #102"'
+    -   - 'button "fix: Alpha helper Idle 1h 2m 4h"'
+    -   - button "PR Idle 1d"
+    -   - button "Delta landed PR done · 12h"
+    -   - button "Chat options"
+    -   - 'button "1 background shell docs: Golf nightly Idle · 15h"'
+    -   - button "End 1 processes"
+    -   - button "Chat options"
+    -   - button "Kilo with a title that is far too long to fit in a column this narrow Idle · 2d · 2h"
+    -   - button "Chat options"
+    -   - button "Lima unknown purpose Done · 1w"
+    -   - button "Chat options"
+    -   - button "3 older chats"
+    -   - heading "Apps 4" [level=2]:
+    -     - button "Apps 4"
+    -   - heading "Ship" [level=2]:
+    -     - button "Ship"
+    -   - heading "Controls" [level=2]:
+    -     - button "Controls"
+    +   - button "Other repo C:/work/other-repo"
+    +   - heading "Chats 2" [level=2]:
+    +     - button "Chats 2"
+    +   - heading "Repo" [level=2]:
+    +     - button "Repo"
+    +   - heading "Everything else" [level=2]:
+    +     - button "Everything else"
+    +   - heading "Apps 0" [level=2]:
+    +     - button "Apps 0" [disabled] [expanded]
+    +   - paragraph: No apps configured.
+
+## the global project uses the app's too, and has no Apps to start on
+  GET /api/chats/chat_oscar/messages?limit=150 -> 200
+  GET /api/git/status?repoPath=C%3A%2Fwork%2Fglobal -> 200
+  GET /api/branches?projectId=__global__ -> 200
+  in the main area:
+    Oscar everywhere
+  selected:
+    Oscar everywhere
+  focus:
+    elsewhere
+  rows:
+    - (none)
+    + chat "Oscar everywhere" primary, "Idle" faint, "23h" muted | 10px | dot faint, messages-square faint, square-terminal faint
+  screen:
+    -   - button "Other repo C:/work/other-repo"
+    -   - heading "Chats 2" [level=2]:
+    -     - button "Chats 2"
+    -   - heading "Repo" [level=2]:
+    -     - button "Repo"
+    +   - button "Global every project · spawn and observe"
+    +   - heading "Chats 1" [level=2]:
+    +     - button "Chats 1" [disabled] [expanded]
+    +   - text: Idle
+    +   - button "Oscar everywhere Idle · 23h"
+    +   - button "Chat options"
+    -   - heading "Apps 0" [level=2]:
+    -     - button "Apps 0" [disabled] [expanded]
+    -   - paragraph: No apps configured.
+
+## back: on the group it names again
+  GET /api/git/status?repoPath=C%3A%2Fwork%2Fsidebar-fixture -> 200
+  GET /api/branches?projectId=proj -> 200
+  in the main area:
+    (no chat open)
+  selected:
+    (nothing)
+  focus:
+    nothing
+  rows:
+    - chat "Oscar everywhere" primary, "Idle" faint, "23h" muted | 10px | dot faint, messages-square faint, square-terminal faint
+    + (none)
+  screen:
+    -   - button "Global every project · spawn and observe"
+    -   - heading "Chats 1" [level=2]:
+    -     - button "Chats 1" [disabled] [expanded]
+    -   - text: Idle
+    -   - button "Oscar everywhere Idle · 23h"
+    -   - button "Chat options"
+    -   - heading "Everything else" [level=2]:
+    -     - button "Everything else"
+    +   - button "Sidebar fixture C:/work/sidebar-fixture"
+    +   - heading "Chats 23 2 waiting for your answer" [level=2]:
+    +     - button "Chats 23 2 waiting for your answer"
+    +   - heading "Apps 4" [level=2]:
+    +     - button "Apps 4"
+    +   - heading "Ship" [level=2]:
+    +     - button "Ship" [disabled] [expanded]
+    +   - button "CI/CD"
+    +   - button "Source Control 3"
+    +   - heading "Controls" [level=2]:
+    +     - button "Controls"
+
+## headers shown
+  Ship (open), Controls, Chats232 waiting for your answer, Apps
+Ship, Controls, Chats (open), Apps
+Chats (open), Apps, Ship, Controls
+Chats, Repo, Everything else, Apps (open)
+Chats (open), Everything else
+Chats232 waiting for your answer, Apps, Ship (open), Controls
+
+## remembered on this device
+  chats

@@ -1,0 +1,72 @@
+## opened on the group it names
+  in the main area:
+    (no chat open)
+  drawer:
+    open
+  selected:
+    (nothing)
+  focus:
+    elsewhere
+  tooltip:
+    (none)
+  toasts:
+    (none)
+  apps:
+    (none)
+  rows:
+    (none)
+  screen:
+    - complementary:
+      - button "Sidebar fixture C:/work/sidebar-fixture"
+      - heading "Chats 23 2 waiting for your answer" [level=2]:
+        - button "Chats 23 2 waiting for your answer"
+      - heading "Repo" [level=2]:
+        - button "Repo" [disabled] [expanded]
+      - button "Source Control 3"
+      - button "Files"
+      - heading "Everything else" [level=2]:
+        - button "Everything else"
+      - heading "Apps 4" [level=2]:
+        - button "Apps 4"
+      - button "New chat"
+      - paragraph: v2026.01.05.00000
+
+## the More sheet
+  - dialog "More":
+  - text: Repo
+  - button "Source Control 3":
+    - img
+    - text: Source Control 3
+  - button "Files":
+    - img
+    - text: Files
+  - text: Everything else
+  - button "Workspace":
+    - img
+    - text: Workspace
+  - button "Project settings":
+    - img
+    - text: Project settings
+  - button "MCP tools":
+    - img
+    - text: MCP tools
+  - button "Memory 2":
+    - img
+    - text: Memory 2
+  - button "CI/CD":
+    - img
+    - text: CI/CD
+  - button "Settings":
+    - img
+    - text: Settings
+  - button "Viewport readout":
+    - img
+    - text: Viewport readout
+
+## a page from the sheet
+  drawer:
+    shut
+  selected:
+    Files
+  focus:
+    nothing

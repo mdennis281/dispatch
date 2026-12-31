@@ -162,7 +162,7 @@
   in the main area:
     Charlie running
   selected:
-    Chats232 waiting for your answer
+    Chats
   focus:
     elsewhere
 

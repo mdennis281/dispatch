@@ -9,7 +9,7 @@
  * clock on and fires what is due.
  */
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
-import type { Chat } from "@dispatch/shared";
+import type { Chat, Project } from "@dispatch/shared";
 import { localBaseline } from "../recording/paths.js";
 import { clipAround, normalise, openPage, readable, RecordingRig, type Answer, type Json, type PageOptions } from "../recording/rig.js";
 import * as fx from "./fixture.js";
@@ -17,6 +17,8 @@ import * as fx from "./fixture.js";
 export interface RigOptions extends PageOptions {
   /** `/api/auth/status`: the owner unless said otherwise. */
   auth?: unknown;
+  /** Sidebar layouts as somebody saved them: the app's, and the fixture project's own. */
+  layouts?: { app?: Json; project?: Json };
 }
 
 const RAIL = '[data-shell-piece="rail"]';
@@ -58,6 +60,22 @@ function holdLongIntervals(): void {
   };
 }
 
+/** Keeps every different set of group headers the page has shown, however briefly, once the splash was gone. */
+function keepHeaders(): void {
+  const seen: string[] = [];
+  (window as unknown as { __headers: string[] }).__headers = seen;
+  const look = () => {
+    const splash = document.querySelector("#boot-splash");
+    if (splash?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
+    const now = [...document.querySelectorAll('[data-shell-piece="rail"] h2 button')]
+      .map((b) => b.textContent!.replace(/\d+$/, "") + (b.getAttribute("aria-expanded") === "true" ? " (open)" : ""))
+      .join(", ");
+    if (now && now !== seen.at(-1)) seen.push(now);
+  };
+  // The splash goes by a class on it, so attributes as well as nodes.
+  new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true });
+}
+
 /** Keeps what this page copied: the clipboard itself is shared by every scenario running. */
 function keepCopies(): void {
   const write = navigator.clipboard.writeText.bind(navigator.clipboard);
@@ -82,6 +100,8 @@ export class SidebarRig extends RecordingRig {
   runtime = structuredClone(fx.RUNTIME);
   scheduler = structuredClone(fx.SCHEDULER);
   git = structuredClone(fx.GIT_STATUS);
+  readonly projects: Project[];
+  private readonly settings: Json;
   /** Requests answered with a 500, by `METHOD /path`. */
   readonly refused = new Set<string>();
   private readonly waiting = new Map<string, Promise<void>>();
@@ -91,6 +111,9 @@ export class SidebarRig extends RecordingRig {
   private constructor(page: Page, info: TestInfo, scenario: string, opts: RigOptions) {
     super(page, { info, scenario, baseline: localBaseline("sidebar") });
     this.auth = opts.auth ?? fx.OWNER;
+    const { app, project } = opts.layouts ?? {};
+    this.settings = app ? { sidebar: app } : {};
+    this.projects = fx.PROJECTS.map((p) => (project && p.id === fx.PROJECT_ID ? ({ ...p, sidebar: project } as unknown as Project) : p));
   }
 
   static async open(info: TestInfo, scenario: string, opts: RigOptions = {}): Promise<SidebarRig> {
@@ -99,6 +122,7 @@ export class SidebarRig extends RecordingRig {
     const page = await openPage({ height: 1600, ...opts });
     await page.addInitScript(holdLongIntervals);
     await page.addInitScript(keepCopies);
+    if (opts.layouts) await page.addInitScript(keepHeaders);
     await page.clock.setFixedTime(fx.NOW);
     const rig = new SidebarRig(page, info, scenario, opts);
     await rig.load();
@@ -130,6 +154,9 @@ export class SidebarRig extends RecordingRig {
       await held;
     }
     if (this.refused.has(request)) return { status: 500, json: { error: "the fixture refused this" } };
+    // Longer than the splash takes to fade (BOOT_SPLASH_EXIT_MS): a client that did not wait
+    // for this would otherwise draw the wrong groups behind it, unseen.
+    if (request === "GET /api/settings" && this.settings.sidebar) await new Promise((done) => setTimeout(done, 2500));
     if (method === "GET") {
       const json = this.read(url);
       // An honest "no" beats Vite's index.html with a 200, which a caller would try to
@@ -172,7 +199,7 @@ export class SidebarRig extends RecordingRig {
       case "/api/setup":
         return { completed: true };
       case "/api/projects":
-        return fx.PROJECTS;
+        return this.projects;
       case "/api/chats":
         return url.searchParams.get("all") ? [...this.chats, ...fx.OLDER] : this.chats;
       case "/api/chats/totals":
@@ -199,7 +226,7 @@ export class SidebarRig extends RecordingRig {
       case "/api/scheduler":
         return this.scheduler;
       case "/api/settings":
-        return {};
+        return this.settings;
       case "/api/agents":
       case "/api/modes":
       case "/api/attention/permissions":
@@ -259,8 +286,8 @@ export class SidebarRig extends RecordingRig {
   chevron(id: string): Locator {
     return this.row(id).locator("xpath=preceding-sibling::button");
   }
-  /** A group's header: Controls, Apps or Chats. */
-  header(group: "Controls" | "Apps" | "Chats"): Locator {
+  /** A group's header: Controls, Apps, Chats, or one a layout added. */
+  header(group: string): Locator {
     return this.rail.locator("h2").getByRole("button", { name: new RegExp(`^${group}`) });
   }
   nav(name: RegExp | string): Locator {
@@ -271,7 +298,8 @@ export class SidebarRig extends RecordingRig {
 
   async ready(): Promise<void> {
     await this.page.locator("#boot-splash").waitFor({ state: "hidden", timeout: 120_000 });
-    await this.rail.locator(ROWS).first().waitFor({ timeout: 60_000 });
+    // In the document, not in view: a layout can start on another group.
+    await this.rail.locator(ROWS).first().waitFor({ state: "attached", timeout: 60_000 });
   }
 
   /**
@@ -289,6 +317,11 @@ export class SidebarRig extends RecordingRig {
     // A string, because the module is the page's: the same URL is the app's own instance.
     await expect.poll(() => this.page.evaluate<number>('import("/src/lib/ws.ts").then((m) => m.ws.heardAt)')).toBe(this.now);
     await this.page.evaluate((ms) => (window as unknown as { __beat: (ms: number) => void }).__beat(ms), ms);
+  }
+
+  /** The sets of headers shown since this was last asked. */
+  async headersShown(): Promise<string> {
+    return (await this.page.evaluate(() => (window as unknown as { __headers: string[] }).__headers.splice(0))).join("\n");
   }
 
   /** The last thing this page put on the clipboard. */

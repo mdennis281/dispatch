@@ -18,6 +18,7 @@ import {
   toggleHome,
   lastPlace,
 } from "./navigation.js";
+import { useSettings } from "./settings.js";
 import { useSidebarGroups } from "./sidebarGroups.js";
 
 /* --------------------------------------------------------------- fixtures */
@@ -484,6 +485,16 @@ describe("openProject on a phone", () => {
     useSidebarGroups.getState().openGroup("controls");
     openProject("p2");
     expect(useSidebarGroups.getState().open).toBe("chats");
+  });
+
+  it("starts on the group the layout names, but only when it is another project", () => {
+    seed({ chats: [chat("c1", "p1")], activeChatId: "c1" });
+    useSettings.getState().apply({ sidebar: { groups: [], hidden: [], defaultOpen: "controls" } });
+    openProject("p2");
+    expect(useSidebarGroups.getState().opened).toBeNull();
+    openProject("p2");
+    expect(useSidebarGroups.getState().opened).toBe("chats");
+    useSettings.getState().apply({});
   });
 
   beforeEach(() => {

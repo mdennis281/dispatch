@@ -672,6 +672,15 @@ export class ProjectConfigService {
     }
     const manifest = parsed.data;
 
+    const authoredSidebar = (manifestData as { sidebar?: unknown } | null)?.sidebar;
+    if (authoredSidebar != null && !manifest.sidebar) {
+      errors.push({
+        scope: "manifest",
+        file: MANIFEST_FILE,
+        message: "`sidebar` is not a layout, so the app's is used. It needs a list of `groups`.",
+      });
+    }
+
     // A backend id this version cannot read is KEPT — a newer instance sharing
     // this config wrote it, and failing the manifest over it took the whole
     // project's config down with it. A human still needs to hear that terminals
@@ -849,6 +858,7 @@ export class ProjectConfigService {
       spawnChat: manifest.spawnChat,
       agentContext: manifest.agentContext,
       retention: manifest.retention,
+      sidebar: manifest.sidebar,
       issues: manifest.issues,
       browser: manifest.browser,
       defaults: manifest.defaults,
@@ -1359,6 +1369,8 @@ export function mergeProject(stored: Project, config: ProjectConfig): Project {
     // A manifest-backed project uses absence to mean "inherit from the app".
     // Keeping the stored value here would resurrect an override the user reset.
     shellFilter: config.defaults?.shellFilter,
+    // Likewise: absence is "use the app's layout".
+    sidebar: config.sidebar,
     subApps: mergeById(config.subApps, stored.subApps),
     mcpServers:
       Object.keys(config.mcpServers).length || stored.mcpServers

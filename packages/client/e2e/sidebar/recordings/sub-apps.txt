@@ -4,7 +4,7 @@
   drawer:
     (none)
   selected:
-    Chats232 waiting for your answer
+    Chats
   focus:
     sidebar: Apps4
   tooltip:

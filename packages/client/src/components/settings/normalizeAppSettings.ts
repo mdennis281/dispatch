@@ -42,6 +42,8 @@ export function normalizeAppSettings(s: AppSettings): AppSettings {
     },
     showInjectedContext: s.showInjectedContext ?? false,
     shellFilter: s.shellFilter ?? [...SHELL_TRANSCRIPT_CATEGORIES],
+    // Carried RAW: unset is the built-in layout, which must not be written out.
+    sidebar: s.sidebar,
     // Carried RAW: unset means "no choice", and a field this function drops is
     // a field the next save of anything else DELETES (PUT is a full replace).
     terminalLocations: s.terminalLocations,

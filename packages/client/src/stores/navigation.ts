@@ -27,6 +27,7 @@ import { useView } from "./view.js";
 import { useLayout } from "./layout.js";
 import { useSidebarGroups } from "./sidebarGroups.js";
 import { ensureChatLoaded } from "../lib/actions.js";
+import { sidebarLayout } from "../lib/sidebarLayout.js";
 
 /**
  * Focus a project. Switching AWAY closes the open chat: it belongs to the
@@ -373,9 +374,12 @@ export function leaveHome(): void {
 export function openProject(projectId: string): void {
   useLayout.getState().setPane("chat");
   if (useLayout.getState().mode === "sm") {
+    const switching = useProjects.getState().activeProjectId !== projectId;
     selectProject(projectId);
     useView.getState().setView("chat");
-    openChatList();
+    // The list means the chats, unless the layout says which group a project starts on.
+    if (switching && sidebarLayout()?.defaultOpen) openPicker();
+    else openChatList();
     return;
   }
   const recent = chatsForProject(useChats.getState(), projectId)[0];
