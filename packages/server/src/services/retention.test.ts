@@ -324,6 +324,16 @@ describe("aged chats (rule 4)", () => {
     expect((await service().sweep()).agedChats.deleted).toEqual([]);
   });
 
+  it("keeps an old chat that a queued wake is still going to come back to", async () => {
+    await window(30);
+    await chat("waiting", { updatedAt: NOW - 40 * DAY });
+    await store.saveChatWake({ id: "w", chatId: "waiting", fromChatId: "waiting", message: "m", at: NOW + 5 * DAY, createdAt: NOW - 40 * DAY });
+
+    expect((await service().sweep()).agedChats.deleted).toEqual([]);
+    await store.deleteChatWake("w");
+    expect((await service().sweep()).agedChats.deleted).toEqual(["waiting"]);
+  });
+
   it("keeps a busy chat, and the global chat however old", async () => {
     await window(30);
     await chat("busy-one", { updatedAt: NOW - 90 * DAY });
