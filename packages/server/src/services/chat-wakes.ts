@@ -27,6 +27,7 @@ import { randomUUID } from "node:crypto";
 import {
   composeMessageText,
   formatLocalTime,
+  isChatWorking,
   WAKE_MAX_PER_CHAT,
   type Chat,
   type ChatStatus,
@@ -63,8 +64,12 @@ export interface ChatWakesOptions {
 
 export type QueueWakeResult = { ok: true; wake: ChatWake; title?: string } | { ok: false; error: string };
 
-/** A turn is open, so a message would land inside it or dismiss its question. */
-const midTurn = (s: ChatStatus | undefined): boolean => s === "running" || s === "waiting" || s === "awaiting-input";
+/**
+ * A turn is open, or about to be, so a message would land inside it or dismiss its
+ * question. `queued` counts: the broker takes a message for a chat waiting for a
+ * slot into memory, where Stop or a crash would lose it.
+ */
+const busy = (s: ChatStatus | undefined): boolean => isChatWorking(s) || s === "awaiting-input";
 
 export class ChatWakes {
   private readonly store: ChatWakesOptions["store"];
@@ -155,7 +160,7 @@ export class ChatWakes {
       if (this.disposed) return;
       if (wake.at > now || (wake.retryAt ?? 0) > now) continue;
       // Read per wake: delivering the one before may have opened this chat's turn.
-      if (midTurn(this.opts.getStatus(wake.chatId))) continue;
+      if (busy(this.opts.getStatus(wake.chatId))) continue;
       // One chat's trouble (a locked record, say) must not cost the others their wake.
       await this.deliver(wake).catch(log.swallow("wake delivery failed", { chatId: wake.chatId, wakeId: wake.id }));
     }

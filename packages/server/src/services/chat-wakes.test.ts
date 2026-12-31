@@ -79,7 +79,7 @@ describe("ChatWakes", () => {
     expect(sent[0]!.parts).toContainEqual({ kind: "text", text: "Rebase now" });
   });
 
-  it.each(["running", "waiting", "awaiting-input"] as const)("keeps a due wake queued while its chat is %s", async (status) => {
+  it.each(["running", "waiting", "queued", "awaiting-input"] as const)("keeps a due wake queued while its chat is %s", async (status) => {
     const wakes = service();
     await wakes.queue({ from: "a", to: "a", message: "m", at: T0 + HOUR });
     now += HOUR;

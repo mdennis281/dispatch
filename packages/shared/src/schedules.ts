@@ -78,8 +78,8 @@ export const ScheduleSchema = z.object({
    */
   catchUp: z.boolean().default(true),
   /**
-   * Continue the last run's chat instead of starting a fresh one, so a run has
-   * the earlier ones in its own context. A chat that was archived or deleted is
+   * Keep one chat for every run instead of starting a fresh one, so a run has the
+   * earlier ones in its own context. The first run after switching it on starts it. A chat that was archived or deleted is
    * not continued: the next run starts a new one and later runs follow that.
    */
   reuseChat: z.boolean().optional(),
@@ -123,6 +123,12 @@ export const ScheduleStateSchema = z.object({
   lastError: z.string().optional(),
   /** Why the most recent due slot was passed over (overlap, disabled…). */
   lastSkip: z.string().optional(),
+  /**
+   * The chat a `reuseChat` schedule carries on in. Its own field, not `lastChatId`:
+   * switching reuse on must not adopt the last fresh run's chat, which holds one
+   * run and has settings and a title made for it alone.
+   */
+  reuseChatId: z.string().optional(),
   /** Runs started so far. With `reuseChat` there is one chat however many runs, so chats can't be counted. */
   runCount: z.number().int().optional(),
 });

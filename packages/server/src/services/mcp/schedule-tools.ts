@@ -155,6 +155,12 @@ export function createScheduleTools(ctx: ManagerMcpContext) {
           // Not an error, for the reason spawn_chat's decline isn't: it would be retried.
           return textResult(`Not saved: the schedule was not approved.${consent.message ? ` ${consent.message}` : ""}\nDo NOT retry it; ask the human what they'd prefer.`);
         }
+        // The card can stay up for hours, and the human can edit this very schedule
+        // meanwhile. Writing the merge from before it would undo that.
+        const now = (await ctx.schedules.list()).schedules.find((v) => v.schedule.id === args.id)?.schedule;
+        if (JSON.stringify(now) !== JSON.stringify(old)) {
+          return textResult("Not saved: the schedule was changed while the approval was open. Read it with schedule_list, then ask again if your change still makes sense.", true);
+        }
         const after = await ctx.schedules.write(schedule);
         const view = after.schedules.find((v) => v.schedule.id === args.id);
         return textResult(`${old ? "Changed" : "Created"} the schedule${consent.auto ? " (auto-approved by the human's settings)" : ""}.\n${view ? renderSchedule(view) : args.id}${inactiveNote(after)}`);

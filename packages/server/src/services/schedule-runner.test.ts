@@ -306,6 +306,18 @@ describe("scheduleRunParts", () => {
 });
 
 describe("a schedule that keeps using its chat", () => {
+  it("starts its own chat when switched on, rather than adopting the last fresh run's", async () => {
+    const h = harness({ now: at("2026-11-01T08:00:00Z") });
+    await h.runner.runNow("p1", "audit");
+    h.setSchedules([schedule({ reuseChat: true })]);
+    await h.runner.runNow("p1", "audit");
+    await h.runner.runNow("p1", "audit");
+    expect(h.spawned.map((s) => s.continueChatId)).toEqual([undefined, undefined, "chat-2"]);
+    const text = scheduleRunParts(h.spawned[1]!).map((p) => p.text).join("\n");
+    expect(text).toContain("chat-1");
+    expect(text).toContain("ONE chat");
+  });
+
   it("continues the last run's chat, counts runs, and starts over once it is archived", async () => {
     const h = harness({ now: at("2026-11-01T08:00:00Z"), schedules: [schedule({ reuseChat: true })] });
     await h.runner.sweep(); // seen

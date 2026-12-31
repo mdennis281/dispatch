@@ -8,7 +8,7 @@ const NIGHTLY: Schedule = {
   id: "nightly", name: "Nightly", cron: "0 2 * * *", prompt: "Sweep.", model: "m1", enabled: true, catchUp: true, file: "nightly.md",
 };
 
-function setup(over: { approve?: boolean; schedules?: Schedule[]; errors?: SchedulesResponse["errors"] } = {}) {
+function setup(over: { approve?: boolean; onAsk?: () => void; schedules?: Schedule[]; errors?: SchedulesResponse["errors"] } = {}) {
   const asked: ScheduleConsentRequest[] = [];
   const written: ScheduleInput[] = [];
   const response = (schedules: Schedule[]): SchedulesResponse => ({
@@ -17,16 +17,17 @@ function setup(over: { approve?: boolean; schedules?: Schedule[]; errors?: Sched
   });
   const schedules: ManagerMcpSchedules = {
     list: async () => response(over.schedules ?? []),
-    consent: async (r) => { asked.push(r); return { approved: over.approve ?? true, auto: false }; },
+    consent: async (r) => { asked.push(r); over.onAsk?.(); return { approved: over.approve ?? true, auto: false }; },
     write: async (s) => { written.push(s); return response([{ enabled: true, catchUp: true, file: `${s.id}.md`, ...JSON.parse(JSON.stringify(s)) }]); },
     remove: async () => response([]),
   };
+  const edit = (s: Schedule[]) => { over.schedules = s; };
   const { scheduleWrite } = createScheduleTools({ chatId: "c1", schedules } as unknown as ManagerMcpContext);
   const write = async (args: Record<string, unknown>) => {
     const r = await scheduleWrite.handler(args as never, {});
     return { isError: r.isError, text: (r.content[0] as { text: string }).text };
   };
-  return { asked, written, write };
+  return { asked, written, write, edit };
 }
 
 describe("schedule_write", () => {
@@ -52,6 +53,12 @@ describe("schedule_write", () => {
     expect(t.asked[0]!.isNew).toBe(false);
     expect(t.written[0]).toMatchObject({ name: "Nightly", cron: "0 2 * * *", prompt: "Sweep.", enabled: false });
     expect(t.written[0]!.model).toBeUndefined();
+  });
+
+  it("does not undo an edit made while the card was open", async () => {
+    const t = setup({ schedules: [NIGHTLY], onAsk: () => t.edit([{ ...NIGHTLY, enabled: false }]) });
+    expect((await t.write({ id: "nightly", prompt: "New." })).text).toContain("changed while the approval was open");
+    expect(t.written).toEqual([]);
   });
 
   it("drops the old provider's model when only the provider changes", async () => {

@@ -328,8 +328,9 @@ export class ScheduleRunner {
         runNumber,
         ...(continueChatId ? { continueChatId } : {}),
       });
-      const { lastError: _e, lastSkip: _s, ...rest } = claimed;
-      await this.store.saveScheduleState({ ...rest, lastRunAt: now, lastChatId: chatId, lastTrigger: trigger, runCount: runNumber });
+      const { lastError: _e, lastSkip: _s, reuseChatId: _r, ...rest } = claimed;
+      await this.store.saveScheduleState({ ...rest, lastRunAt: now, lastChatId: chatId, lastTrigger: trigger, runCount: runNumber,
+        ...(schedule.reuseChat ? { reuseChatId: chatId } : {}) });
       return { chatId };
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -345,8 +346,8 @@ export class ScheduleRunner {
    * READ throws, so the launch fails out loud instead of forking the history.
    */
   private async chatToContinue(schedule: Schedule, state: ScheduleState): Promise<string | undefined> {
-    if (!schedule.reuseChat || !state.lastChatId) return undefined;
-    const chat = await this.store.getChat(state.lastChatId);
+    if (!schedule.reuseChat || !state.reuseChatId) return undefined;
+    const chat = await this.store.getChat(state.reuseChatId);
     return chat && !chat.archived ? chat.id : undefined;
   }
 }
