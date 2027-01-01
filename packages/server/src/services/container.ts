@@ -53,6 +53,7 @@ import type { RetentionService } from "./retention.js";
 import { deleteChat } from "./chat-deletion.js";
 import type { GitService } from "./git.js";
 import type { GrowthService } from "./growth.js";
+import type { ProjectPulseService } from "./project-pulse.js";
 import type { CommitMessageService } from "./commit-message.js";
 import type { RunnerService } from "./runner.js";
 import type { ProcessService } from "./processes.js";
@@ -162,6 +163,7 @@ export interface ServiceOverrides {
   retention?: RetentionService;
   git?: GitService;
   growth?: GrowthService;
+  projectPulse?: ProjectPulseService;
   commitMessage?: CommitMessageService;
   runner?: RunnerService;
   processes?: ProcessService;
@@ -265,6 +267,8 @@ export interface Services extends ServiceBase {
   git: GitService;
   /** The Growth tab's on-demand `git log --numstat` walk. Stateless, no cache. */
   growth: GrowthService;
+  /** The last month of a project's trunk, for its Home page. Walked once, then added to. */
+  projectPulse: ProjectPulseService;
   /** One-shot AI commit messages drafted from the staged diff. */
   commitMessage: CommitMessageService;
   runner: RunnerService;
@@ -406,7 +410,7 @@ export function createServices(
     memoryCommitter, memoryHistory, projectConfigArchive, inspect,
   } = wireProjectConfig({ config, store, bus, overrides, trunkSync: () => trunkSync });
   const {
-    trunkSync, github, prRegistry, ci, issues, artifacts, checkpoints, worktrees, git, growth, commitMessage,
+    trunkSync, github, prRegistry, ci, issues, artifacts, checkpoints, worktrees, git, growth, projectPulse, commitMessage,
     runner, processes,
   } = wireWorkspace({
     store, bus, harnesses, projectConfig, secrets, sshKeys, terminals, overrides,
@@ -604,6 +608,7 @@ export function createServices(
     retention,
     git,
     growth,
+    projectPulse,
     commitMessage,
     runner,
     processes,

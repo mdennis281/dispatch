@@ -33,7 +33,7 @@ import {
 } from "@dispatch/shared";
 
 /** Same never-prompt env the other git services run under. */
-const GIT_ENV: Record<string, string> = {
+export const GIT_ENV: Record<string, string> = {
   GIT_TERMINAL_PROMPT: "0",
   GIT_ASKPASS: "",
   SSH_ASKPASS: "",
@@ -56,7 +56,7 @@ const PROGRESS_EVERY_MS = 120;
  * before the lines actually landed on main — and "when did the trunk grow" is
  * the question.
  */
-const HEADER = "%x00%H%x09%ct%x09%aN%x09%s";
+export const HEADER = "%x00%H%x09%ct%x09%aN%x09%s";
 
 const DAY_MS = 86_400_000;
 

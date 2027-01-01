@@ -13,6 +13,7 @@ import type { ServiceOverrides, Services } from "../container.js";
 import { GitService } from "../git.js";
 import { GitHubService } from "../github.js";
 import { GrowthService } from "../growth.js";
+import { ProjectPulseService } from "../project-pulse.js";
 import { IssueService } from "../issues/service.js";
 import { PrRegistry } from "../pr-registry.js";
 import { ProcessService } from "../processes.js";
@@ -23,7 +24,7 @@ import { WorktreeService } from "../worktree.js";
 const log = logger("services");
 
 type Overridable =
-  | "trunkSync" | "github" | "prRegistry" | "ci" | "issues" | "checkpoints" | "worktrees" | "git" | "growth"
+  | "trunkSync" | "github" | "prRegistry" | "ci" | "issues" | "checkpoints" | "worktrees" | "git" | "growth" | "projectPulse"
   | "commitMessage" | "runner" | "processes";
 
 export type WorkspaceWiringDeps =
@@ -114,6 +115,7 @@ export function wireWorkspace(
   // scoped to a `repoPath` the route passes), so it needs no bus/store wiring.
   const git = overrides.git ?? new GitService();
   const growth = overrides.growth ?? new GrowthService();
+  const projectPulse = overrides.projectPulse ?? new ProjectPulseService({ prs: prRegistry });
   const commitMessage =
     overrides.commitMessage ??
     new CommitMessageService({
@@ -152,7 +154,7 @@ export function wireWorkspace(
       listingTable: async () => (await processTracker().read(true)).rows,
     });
   return {
-    trunkSync, github, prRegistry, ci, issues, artifacts, checkpoints, worktrees, git, growth, commitMessage,
+    trunkSync, github, prRegistry, ci, issues, artifacts, checkpoints, worktrees, git, growth, projectPulse, commitMessage,
     runner, processes,
   };
 }
