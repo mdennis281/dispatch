@@ -9,8 +9,6 @@ import { HOME_WINDOW_MS, METRIC_OTHER_KEY, type HomeWindow, type PulseArea, type
 import type { ChatBranch } from "../../stores/chats.js";
 import type { Activity } from "../../stores/projectHome.js";
 
-const HOUR = 3_600_000;
-
 /* ---------------------------------------------------------------- the timeline */
 
 export interface Span {
