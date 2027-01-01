@@ -70,6 +70,7 @@ export * from "./pr-flow.js";
 export * from "./metrics-coarsen.js";
 export * from "./limit-history.js";
 export * from "./home.js";
+export * from "./project-pulse.js";
 export * from "./growth.js";
 export * from "./pr-tools.js";
 export * from "./issue-tools.js";
