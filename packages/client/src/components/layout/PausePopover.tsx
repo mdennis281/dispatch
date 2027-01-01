@@ -100,6 +100,26 @@ function Section({
 }
 
 /**
+ * Keeps the process counts fresh for the Kill button: the sidebar's own poll is
+ * 30s, too slow to watch them drop to zero.
+ *
+ * A component rather than an effect in `PausePopover`, so that it lives only as
+ * long as the open panel. `PausePopover` is always mounted, and a project can
+ * stay paused for days: polling from there had every window asking every 3s for
+ * a number nobody could see, at moments the sidebar recordings could not
+ * predict (#830).
+ */
+function ProcessCountPoll() {
+  const refresh = useChatProcesses((s) => s.refresh);
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(() => void refresh(), 3_000);
+    return () => clearInterval(t);
+  }, [refresh]);
+  return null;
+}
+
+/**
  * The global pause: a header control with a live panel of what is running and
  * what is queued, Pause / Resume, and — once anything is paused — a way to kill
  * the paused chats' processes.
@@ -123,15 +143,6 @@ export function PausePopover({ compact }: { compact?: boolean }) {
     paused !== null ||
     Object.keys(snapshot?.projectPauses ?? {}).length > 0 ||
     Object.keys(snapshot?.chatPauses ?? {}).length > 0;
-
-  // The process count only matters once paused (that is when Kill is offered),
-  // and the store's own poll is 30s — too slow to watch it drop to zero.
-  useEffect(() => {
-    if (!anyPause) return;
-    void refreshProcesses();
-    const t = setInterval(() => void refreshProcesses(), 3_000);
-    return () => clearInterval(t);
-  }, [anyPause, refreshProcesses]);
 
   // An armed Kill disarms itself. A confirm that stays live indefinitely is a
   // single click waiting for whoever next touches the panel.
@@ -218,6 +229,7 @@ export function PausePopover({ compact }: { compact?: boolean }) {
         };
         return (
           <div className="w-full">
+            {anyPause && <ProcessCountPoll />}
             {/* One row: what the scheduler is doing, then every action as an
                 icon. The tooltips carry the explanation, so the body is just
                 the lists. */}
