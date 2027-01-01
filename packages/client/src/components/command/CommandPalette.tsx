@@ -42,6 +42,7 @@ import {
   FolderGit2,
   FolderPlus,
   Globe,
+  LayoutDashboard,
   MessageSquare,
   SlidersHorizontal,
   GitBranch,
@@ -65,7 +66,7 @@ import { api } from "../../lib/api.js";
 import { openCodeViewer } from "../monaco/store.js";
 import { useChats } from "../../stores/chats.js";
 import { useActiveProject, useProjects, useRealProjects } from "../../stores/projects.js";
-import { selectChat, selectGlobalChat, selectProject } from "../../stores/navigation.js";
+import { selectChat, selectGlobalChat, switchProject } from "../../stores/navigation.js";
 import {
   useView,
   openAppSettings,
@@ -81,7 +82,7 @@ import { formatChord, type KeybindId } from "../../lib/keybinds.js";
 import { isApple } from "../../lib/submitHint.js";
 import { cn } from "../../lib/cn.js";
 import { useControls } from "../../lib/controls.js";
-import { isFullWindow } from "../../lib/fullWindow.js";
+import { useHasProjectHome } from "../../lib/sidebarLayout.js";
 import { LAYER } from "../../lib/layers.js";
 import { commandScore } from "../../lib/fuzzy.js";
 import { ago } from "../metrics/chrome.js";
@@ -364,6 +365,7 @@ export function CommandPalette({
   // Unlike `projects`, this can be the global one: it has controls too.
   const current = useActiveProject();
   const controls = useControls();
+  const hasHome = useHasProjectHome();
   const commands = useMemo<Command[]>(() => {
     const list: Command[] = [];
     const project = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -389,6 +391,17 @@ export function CommandPalette({
     // ("pr" finds Workspace, "disk" finds Files). Before the settings subpages: a tie
     // goes to the earlier one, and "project settings" is asking for the page.
     if (current) {
+      if (hasHome) {
+        list.push({
+          id: "project-home",
+          title: "Home",
+          subtitle: `what has been happening in ${current.name}`,
+          group: "Navigate",
+          icon: <LayoutDashboard />,
+          keywords: "project home overview dashboard activity changes timeline",
+          run: () => openPage("project-home"),
+        });
+      }
       for (const c of controls) {
         list.push({
           id: `control-${c.id}`,
@@ -546,13 +559,7 @@ export function CommandPalette({
         group: "Projects",
         icon: <FolderGit2 />,
         keywords: `project repo ${p.repoPath ?? ""}`,
-        run: () => {
-          selectProject(p.id);
-          // Home and settings don't show which project is active, so switching
-          // under one of them looks like the command did nothing.
-          const { view, setView } = useView.getState();
-          if (isFullWindow(view)) setView("chat");
-        },
+        run: () => switchProject(p.id),
       });
     }
 
@@ -572,7 +579,7 @@ export function CommandPalette({
     }
 
     return list;
-  }, [projects, activeProjectId, chatsById, chatOrder, activeChatId, appSections, current, controls]);
+  }, [projects, activeProjectId, chatsById, chatOrder, activeChatId, appSections, current, controls, hasHome]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
   const fileCommands = useProjectFileCommands(

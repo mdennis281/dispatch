@@ -7,6 +7,7 @@ import type {
   WorktreeInfo,
   ProjectRetention,
   ProjectConfigResult,
+  ProjectPulse,
   ProjectConfigLocation,
   WorkflowConfig,
   LaunchAgentTaskInput,
@@ -19,6 +20,7 @@ import type {
 } from "@dispatch/shared";
 import {
   ProjectConfigResultSchema,
+  ProjectPulseSchema,
   ProjectSchema,
   SchedulesResponseSchema,
   WorktreeInfoSchema,
@@ -48,6 +50,8 @@ export interface ProjectDefaultsPatch {
 export const projects = {
   list: () => get<Project[]>("/api/projects", ProjectSchema.array()),
   get: (id: string) => get<Project>(route`/api/projects/${id}`, ProjectSchema),
+  /** The last month of its trunk, for its Home page. Slow the first time after a start: git diffs every commit. */
+  pulse: (id: string) => get<ProjectPulse>(route`/api/projects/${id}/pulse`, ProjectPulseSchema),
   /**
    * Create a project. `initRepo` additionally creates the directory and
    * `git init`s it — for the case where the human is STARTING a project

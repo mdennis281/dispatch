@@ -15,8 +15,10 @@ import type {
   Chat,
   ChatMessage,
   GitStatus,
+  MetricSeriesResponse,
   Project,
   ProjectMemory,
+  ProjectPulse,
   PrRosterRow,
   RunnerRow,
   SchedulerSnapshot,
@@ -375,4 +377,24 @@ export const VIEWER = {
   configured: true,
   firstRunDismissed: true,
   user: { id: "viewer", username: "viewer", displayName: "Viewer", role: "viewer" },
+};
+
+/** What a project's Home page reads. Small: the suites here record the sidebar beside it, not the page. */
+export const pulse = (projectId: string): ProjectPulse => {
+  const area = { path: "src", rest: false, additions: 40, deletions: 8, commits: 1, lastTs: NOW - 2 * HOUR, meanTs: NOW - 2 * HOUR };
+  return {
+    projectId,
+    ref: "main",
+    commits: [{ sha: "a1b2c3d", ts: NOW - 2 * HOUR, subject: "feat: something landed", author: "Sam", additions: 40, deletions: 8, files: 3 }],
+    prs: [],
+    areas: { "24h": [area], "7d": [area], "30d": [area] },
+    computedAt: NOW,
+  };
+};
+export const ACTIVITY: MetricSeriesResponse = {
+  buckets: [NOW - 2 * HOUR],
+  bucket: "hour",
+  series: [{ key: ALPHA, label: ALPHA, values: [3], total: 3 }],
+  total: 3,
+  truncated: 0,
 };

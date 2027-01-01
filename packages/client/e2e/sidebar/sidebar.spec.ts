@@ -585,7 +585,7 @@ scenario("layout-editor", "a project gets a layout of its own, by keyboard", { l
   await page.evaluate(() => void (Math.random = () => 0.123456789)); // A new group's id is random, and is in the request.
   await press("Add group");
   await page.keyboard.type("Later");
-  const start = page.getByLabel(/^Open at the start/);
+  const start = page.getByLabel(/^Group open at the start/);
   await expect(start.getByRole("option", { name: "Later (empty)" })).toHaveAttribute("disabled");
   await press("Move CI/CD to another group");
   await page.getByRole("group", { name: "Move CI/CD to" }).getByRole("button", { name: "Later" }).press("Enter");
@@ -659,6 +659,8 @@ const PLUGIN_LAYOUT = {
   groups: [{ id: "g-demo", label: "Mine", controls: ["demo:notes"] }, ...APP_LAYOUT.groups],
   hidden: [],
   defaultOpen: "g-demo",
+  // With no Home to land on, a switch keeps the page that is open: the case recorded below.
+  landing: "chat",
 };
 
 scenario("plugin-page", "a plugin's page, from arriving late to going away", { plugin: true, layouts: { app: PLUGIN_LAYOUT } }, async (rig) => {
@@ -717,7 +719,7 @@ scenario("layout-viewer", "somebody who may only look at a layout", { auth: fx.V
   await expect(page.getByText("One project has its own layout")).toBeVisible();
   await expect(editor.getByRole("button", { name: "Hide Metrics" })).toBeVisible();
   await expect(live).toHaveCount(0);
-  await expect(page.getByLabel(/^Open at the start/)).toBeDisabled();
+  await expect(page.getByLabel(/^Group open at the start/)).toBeDisabled();
   await expect(page.getByRole("note").filter({ hasText: "Read-only access" })).toBeVisible();
   // A link only goes somewhere, so it works for them too.
   await page.getByText("One project has its own layout").getByRole("button").click();

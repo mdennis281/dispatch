@@ -10,6 +10,7 @@ import {
   selectGlobalChat,
   openChat,
   openProject,
+  switchProject,
   reconcileActiveChat,
   openPicker,
   visibleChat,
@@ -82,6 +83,74 @@ beforeEach(() => {
   useChats.setState({ byId: {}, order: [], activeChatId: null, lastActivity: {} });
   useProjects.setState({ projects: [], activeProjectId: null });
   useView.setState({ view: "chat" });
+  useSettings.getState().apply({});
+});
+
+/** With no page to land on, which is what the rules below about chats are for. */
+const landOnChats = () => useSettings.getState().apply({ sidebar: { groups: [], hidden: [], landing: "chat" } });
+
+describe("landing on a project's Home page", () => {
+  afterEach(() => {
+    useLayout.setState({ mode: "lg", leftOpen: false, pane: "chat" });
+  });
+  const world = () => seed({ chats: [chat("c1", "p1"), chat("c2", "p2")], activeChatId: "c1" });
+  const view = () => useView.getState().view;
+
+  it("is what picking a project does, from the switcher and from the overview", () => {
+    world();
+    switchProject("p2");
+    expect([activeProject(), activeChat(), view()]).toEqual(["p2", null, "project-home"]);
+    world();
+    useView.setState({ view: "home" });
+    openProject("p2");
+    expect([activeProject(), activeChat(), view()]).toEqual(["p2", null, "project-home"]);
+  });
+
+  it("is on screen on a phone too, not under the list it was picked from", () => {
+    world();
+    useLayout.setState({ mode: "sm", leftOpen: true, pane: "run" });
+    switchProject("p2");
+    expect(view()).toBe("project-home");
+    expect(useLayout.getState()).toMatchObject({ leftOpen: false, pane: "chat" });
+  });
+
+  it("is not what picking the project you are in does", () => {
+    world();
+    switchProject("p1");
+    expect([activeChat(), view()]).toEqual(["c1", "chat"]);
+  });
+
+  it("is not what opening a chat or the global chat does", () => {
+    world();
+    selectChat("c2");
+    expect(view()).toBe("chat");
+    selectGlobalChat();
+    expect(view()).toBe("chat");
+  });
+
+  it.each([
+    ["it is turned off", { groups: [{ id: "home", label: "Home", controls: [], hidden: true as const }], hidden: [] }],
+    ["the layout says so", { groups: [], hidden: [], landing: "chat" as const }],
+  ])("does not happen where %s", (_, sidebar) => {
+    world();
+    useSettings.getState().apply({ sidebar });
+    useView.setState({ view: "git" });
+    switchProject("p2");
+    expect(view()).toBe("git");
+    useView.setState({ view: "app-settings" });
+    switchProject("p1");
+    expect(view()).toBe("chat");
+  });
+
+  it("follows the layout of the project it goes to", () => {
+    world();
+    const own = { groups: [], hidden: [], landing: "chat" as const };
+    useProjects.setState((s) => ({ projects: s.projects.map((p) => (p.id === "p2" ? { ...p, sidebar: own } : p)) }));
+    switchProject("p2");
+    expect(view()).toBe("chat");
+    switchProject("p1");
+    expect(view()).toBe("project-home");
+  });
 });
 
 /* -------------------------------------------------------- selectProject */
@@ -407,6 +476,7 @@ describe("navigating to a chat clears a stale Ship/Run pane", () => {
   });
 
   it("openProject — unchanged, and asserted beside the two above", () => {
+    landOnChats();
     seed({ chats: [chat("c1", "p1"), chat("c2", "p2")], activeChatId: "c1" });
     onRun();
     openProject("p2");
@@ -489,7 +559,7 @@ describe("openProject on a phone", () => {
 
   it("starts on the group the layout names, but only when it is another project", () => {
     seed({ chats: [chat("c1", "p1")], activeChatId: "c1" });
-    useSettings.getState().apply({ sidebar: { groups: [], hidden: [], defaultOpen: "controls" } });
+    useSettings.getState().apply({ sidebar: { groups: [], hidden: [], defaultOpen: "controls", landing: "chat" } });
     openProject("p2");
     expect(useSidebarGroups.getState().opened).toBeNull();
     openProject("p2");
@@ -498,6 +568,7 @@ describe("openProject on a phone", () => {
   });
 
   beforeEach(() => {
+    landOnChats();
     useLayout.setState({ mode: "sm", leftOpen: false, pane: "chat" });
   });
 

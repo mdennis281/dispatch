@@ -185,6 +185,7 @@ export class SidebarRig extends RecordingRig {
       for (const id of ids) delete this.processes[id];
       return { status: 200, json: { chatIds: ids, freed: ids.length } };
     }
+    if (request === "POST /api/metrics/series") return { status: 200, json: fx.ACTIVITY };
     const pause = /^\/api\/pause\/chats\/([^/]+)(\/resume)?$/.exec(url.pathname);
     if (pause?.[2]) delete this.scheduler.chatPauses[pause[1]!];
     else if (pause) this.scheduler.chatPauses[pause[1]!] = { since: fx.NOW, interrupted: [] };
@@ -210,6 +211,8 @@ export class SidebarRig extends RecordingRig {
     if (/^\/api\/chats\/[^/]+\/(exemptions|checkpoints|artifacts)$/.test(url.pathname)) return [];
     const project = /^\/api\/projects\/([^/]+)\/memory$/.exec(url.pathname)?.[1];
     if (project) return project === fx.PROJECT_ID ? fx.MEMORIES : [];
+    const home = /^\/api\/projects\/([^/]+)\/pulse$/.exec(url.pathname)?.[1];
+    if (home) return fx.pulse(home);
     // A config dir, for the scenarios that save to it.
     if (this.layouts && /^\/api\/projects\/[^/]+\/config$/.test(url.pathname)) return { sourceDir: `${fx.REPO}/.dispatch`, config: null, errors: [] };
     switch (url.pathname) {

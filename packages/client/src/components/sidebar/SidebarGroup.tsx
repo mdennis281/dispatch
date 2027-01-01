@@ -15,6 +15,9 @@ import { ActiveRail } from "./ActiveRail.js";
  * There is always one open, so the open header has nothing to do and says so
  * (`aria-disabled`). It stays focusable: a header that dropped out of the tab
  * order on the press that opened it would take the focus with it.
+ *
+ * Home's is the exception. Its group has a page, and `onOpen` shows that, so the
+ * open header still does something while another page is on screen.
  */
 export function SidebarGroup({
   id,
@@ -25,6 +28,7 @@ export function SidebarGroup({
   current,
   actions,
   keepMounted,
+  onOpen,
   children,
 }: {
   id: string;
@@ -40,9 +44,12 @@ export function SidebarGroup({
   actions?: ReactNode;
   /** Hide the rows when closed instead of dropping them, for rows that hold state. */
   keepMounted?: boolean;
+  /** Also run by a press on the header. Absent while it would change nothing. */
+  onOpen?: () => void;
   children: ReactNode;
 }) {
   const openGroup = useSidebarGroups((s) => s.openGroup);
+  const inert = open && !onOpen;
   const body = `sidebar-group-${id}`;
   return (
     <>
@@ -52,11 +59,15 @@ export function SidebarGroup({
           <RowButton
             aria-expanded={open}
             aria-controls={open || keepMounted ? body : undefined}
-            aria-disabled={open || undefined}
-            onClick={() => openGroup(id)}
+            aria-disabled={inert || undefined}
+            onClick={() => {
+              openGroup(id);
+              onOpen?.();
+            }}
             className={cn(
               "flex h-full w-full items-center gap-1.5 px-2.5 text-2xs font-semibold uppercase tracking-[0.09em]",
-              open ? "cursor-default text-secondary" : "text-faint hover:bg-hover hover:text-primary",
+              open ? "text-secondary" : "text-faint",
+              inert ? "cursor-default" : "hover:bg-hover hover:text-primary",
             )}
           >
             <ChevronRight
