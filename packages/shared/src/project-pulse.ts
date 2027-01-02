@@ -43,9 +43,13 @@ export type PulsePr = z.infer<typeof PulsePrSchema>;
 
 /** A part of the tree, and how much of the window's work landed in it. */
 export const PulseAreaSchema = z.object({
-  /** A directory, or "" for files at the top of the repo. */
+  /** A directory, or "" for the top of the repo. */
   path: z.string(),
-  /** Some of this directory's own subdirectories are areas of their own, so this is the remainder. */
+  /**
+   * Some of this directory's own subdirectories are areas of their own, so this is the
+   * remainder. Of the top: whether directories too small for an area are in it, and not
+   * only the files there.
+   */
   rest: z.boolean(),
   additions: z.number().int(),
   deletions: z.number().int(),

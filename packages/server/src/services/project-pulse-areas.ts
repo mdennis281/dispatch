@@ -66,7 +66,7 @@ export function pulseAreas(files: readonly TouchedFile[]): PulseArea[] {
   const moved = files.filter((f) => f.additions + f.deletions > 0);
   const total = linesOf(moved);
   if (total === 0) return [];
-  // What is at the top and in no directory is files, not the remainder of anything.
+  // Nothing but files at the top: there is no directory to split.
   let parts = split({ path: "", files: moved, lines: total, rest: false }, total) ?? [
     { path: "", files: moved, lines: total, rest: true },
   ];
@@ -85,7 +85,8 @@ export function pulseAreas(files: readonly TouchedFile[]): PulseArea[] {
     .sort((a, b) => b.lines - a.lines || a.path.localeCompare(b.path))
     .map(({ path, files: own, rest, lines }) => ({
       path,
-      rest,
+      // At the top, the files there and the directories too small to name are different things to be told.
+      rest: path ? rest : own.some((f) => f.path.includes("/")),
       additions: own.reduce((n, f) => n + f.additions, 0),
       deletions: own.reduce((n, f) => n + f.deletions, 0),
       commits: new Set(own.map((f) => f.sha)).size,

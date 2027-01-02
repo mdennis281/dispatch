@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arrive, AWAY_MS, leave, useLastVisit } from "./lastVisit.js";
+import { useProjects } from "./projects.js";
 
 const NOW = 1_800_000_000_000;
 const since = (id: string) => useLastVisit.getState().since[id];
@@ -46,10 +47,41 @@ describe("with another window open", () => {
   it("keeps and uses what that one wrote", () => {
     leave("x", NOW);
     // The other window was in x since.
-    stored.set("dispatch:project-seen", JSON.stringify({ x: NOW + AWAY_MS }));
+    stored.set("dispatch:project-seen", JSON.stringify({ x: { left: NOW + AWAY_MS } }));
     leave("y", NOW + AWAY_MS + 1);
-    expect(JSON.parse(stored.get("dispatch:project-seen")!)).toMatchObject({ x: NOW + AWAY_MS, y: NOW + AWAY_MS + 1 });
+    expect(JSON.parse(stored.get("dispatch:project-seen")!)).toMatchObject({ x: { left: NOW + AWAY_MS }, y: { left: NOW + AWAY_MS + 1 } });
     arrive("x", NOW + 3 * AWAY_MS);
     expect(since("x")).toBe(NOW + AWAY_MS);
+  });
+
+  it("outlives a reload, which is a short absence too", async () => {
+    leave("z", NOW);
+    arrive("z", NOW + AWAY_MS);
+    leave("z", NOW + AWAY_MS + 5000);
+    vi.resetModules();
+    const reloaded = await import("./lastVisit.js");
+    reloaded.arrive("z", NOW + AWAY_MS + 6000);
+    expect(reloaded.useLastVisit.getState().since.z).toBe(NOW);
+  });
+});
+
+describe("a window nobody is looking at", () => {
+  it("does not count a reconnect that passes through another project", async () => {
+    const page = { visibilityState: "visible", addEventListener: () => {} };
+    vi.stubGlobal("document", page);
+    vi.useFakeTimers({ now: NOW });
+    try {
+      useProjects.setState({ activeProjectId: "h" });
+      leave("h", NOW + 5000);
+      page.visibilityState = "hidden";
+      vi.setSystemTime(NOW + AWAY_MS);
+      useProjects.setState({ activeProjectId: "i" });
+      useProjects.setState({ activeProjectId: "h" });
+      arrive("h", NOW + 2 * AWAY_MS);
+      expect(since("h")).toBe(NOW + 5000);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

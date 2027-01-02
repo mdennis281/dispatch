@@ -14,10 +14,10 @@ const HEIGHT = 204;
 /** The longest of its names that fits whole, since a cut-off one is a guess. `src` alone names nothing in a monorepo. */
 function nameIn(a: PulseArea, width: number): string | undefined {
   const parts = a.path.split("/");
-  const names = a.path ? [parts.slice(-2).join("/"), parts.at(-1)!] : ["top level"];
+  const names = a.path ? [parts.slice(-2).join("/"), parts.at(-1)!] : [a.rest ? "other" : "top level"];
   return names.find((n) => n.length * 5.9 + 16 < width);
 }
-const fullName = (a: PulseArea) => (a.path ? (a.rest ? `the rest of ${a.path}` : a.path) : "files at the top level");
+const fullName = (a: PulseArea) => (a.path ? (a.rest ? `the rest of ${a.path}` : a.path) : a.rest ? "everything else" : "files at the top level");
 
 export function Footprint({ areas }: { areas: readonly PulseArea[] }) {
   const [ref, width] = useWidth<HTMLDivElement>();

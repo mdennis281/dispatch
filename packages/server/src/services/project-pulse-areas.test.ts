@@ -29,11 +29,16 @@ describe("pulseAreas", () => {
 
   it("loses nothing: what is too small to name is its parent's remainder", () => {
     const files = [touched("src/ui/a.ts", 90), touched("src/b.ts", 8), touched("src/tiny/c.ts", 1), touched("README.md", 1)];
-    expect(show(files)).toEqual(["src/ui 90", "src/* 9", "(top)/* 1"]);
+    expect(show(files)).toEqual(["src/ui 90", "src/* 9", "(top) 1"]);
   });
 
   it("names a file at the top of the repo as the top", () => {
-    expect(show([touched("main.py", 10)])).toEqual(["(top)/* 10"]);
+    expect(show([touched("main.py", 10)])).toEqual(["(top) 10"]);
+  });
+
+  it("does not pass small directories off as files at the top", () => {
+    expect(show([touched("packages/a.ts", 980), touched("docs/guide/x.md", 20)])).toEqual(["packages 980", "(top)/* 20"]);
+    expect(show(Array.from({ length: 8 }, (_, i) => touched(`d${i}/a.ts`, 100)))[0]).toBe("(top)/* 300");
   });
 
   it("stops at a number of parts that can still be read", () => {
