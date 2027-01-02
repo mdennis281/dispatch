@@ -209,11 +209,13 @@ export class ChatProcessService {
     for (const row of ownedIn(snap, chatIds)) if (!spared.has(row.pid)) captured.set(row.pid, row);
 
     const killTreeFor: KillTreeFor = (root) => {
+      // Without a fresh table only the root is known to still be itself: it is
+      // held by handle. Nor can the old table say nothing under it has opened a
+      // window since, so never the whole tree. The rest waits for the read below.
+      if (!reread) return () => this.killEach([root]);
       const tree = [...descendantsOf([root], snap.children)];
       if (!tree.some((pid) => spared.has(pid))) return undefined;
-      // Without a fresh table only the root is known to still be itself: it is
-      // held by handle. The rest waits for the read below.
-      return () => this.killEach(reread ? killable(tree, snap, spared) : [root]);
+      return () => this.killEach(killable(tree, snap, spared));
     };
     // Settled, not all: one chat failing to stop must not abandon the rest.
     await Promise.allSettled(
@@ -227,6 +229,7 @@ export class ChatProcessService {
     );
 
     let orphans = 0;
+    const condemned = new Set(captured.keys());
     if ([...captured.keys()].some((pid) => this.alive(pid))) {
       const fresh = await this.tracker.sweep();
       // A failed read hands back the old snapshot, which proves nothing about
@@ -242,11 +245,13 @@ export class ChatProcessService {
         });
         const pids = killable(targets.map((r) => r.pid), fresh, keep);
         orphans = pids.length;
+        // Some started while this ran, and the read that found them is the one on show.
+        for (const pid of pids) condemned.add(pid);
         if (pids.length > 0) await this.killEach(pids);
       }
     }
 
-    const gone = [...captured.keys()].filter((pid) => !this.alive(pid));
+    const gone = [...condemned].filter((pid) => !this.alive(pid));
     this.tracker.forget(gone);
     return { freed: gone.length, orphans, spared: [...spared].filter((pid) => this.alive(pid)).length };
   }

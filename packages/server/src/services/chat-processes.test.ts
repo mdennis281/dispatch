@@ -296,6 +296,8 @@ describe("release: everything", () => {
     );
     expect(m.left()).not.toContain(70);
     expect(m.left()).toContain(80);
+    // Gone from what the next count reads, too.
+    expect(m.tracker.owned("a").map((r) => r.pid)).not.toContain(70);
   });
 
   it("leaves a leftover alone where windows cannot be seen", async () => {
@@ -313,6 +315,17 @@ describe("release: everything", () => {
     // The shell, by handle; its dev server and the leftover wait for a good read.
     expect(m.left()).toEqual(expect.arrayContaining([11, 22, 23, 40, 50]));
     expect(m.left()).not.toContain(20);
+  });
+
+  it("does not take a whole tree down on an old reading, which cannot know of a window opened since", async () => {
+    const m = everything({ 23: { windowed: false } });
+    await m.tracker.sweep();
+    m.failReads();
+    m.add({ pid: 25, ppid: 20, name: "notepad.exe", startedAt: 25_000, windowed: true });
+    await m.svc.release(["a"], m.stop, "everything");
+    expect(m.left()).toContain(25);
+    expect(m.left()).not.toContain(20);
+    expect(m.left()).not.toContain(30);
   });
 });
 

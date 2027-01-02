@@ -142,6 +142,22 @@ describe("what is never a chat's", () => {
     expect(of(32).chatId).toBeUndefined();
   });
 
+  it("follows an npm-installed Codex down to the binary that starts the servers", () => {
+    const of = run([
+      row(SERVER, 0),
+      row(30, SERVER, { name: "node", commandLine: "node /usr/lib/node_modules/@openai/codex/bin/codex.js app-server" }),
+      // A tag here must not hand one chat the process every chat depends on.
+      row(31, 30, { name: "codex", commandLine: "/usr/lib/node_modules/@openai/codex/vendor/codex app-server", owner: mine("a") }),
+      row(32, 31, { owner: mine("a", "mcp:ssh") }),
+      row(33, 31),
+      row(34, 33, { owner: mine("b", "mcp:ssh") }),
+    ]);
+    expect(of(31)).toEqual({ role: "runtime" });
+    expect(of(32)).toMatchObject({ chatId: "a", heldBy: "session" });
+    expect(of(33).chatId).toBeUndefined();
+    expect(of(34)).toMatchObject({ chatId: "b", heldBy: "session" });
+  });
+
   it("stops at an installed Dispatch that an update started from a chat", () => {
     const of = run(
       [

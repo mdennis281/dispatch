@@ -62,6 +62,8 @@ export interface AttributionInput {
 const SERVER: Attribution = { role: "dispatch" };
 const HELPER: Attribution = { role: "dispatch" };
 const NOBODY: Attribution = { role: "other" };
+/** The runtime chats share. Nobody's, but what it starts for a chat is that chat's session. */
+const SHARED: Attribution = { role: "runtime" };
 
 export function attribute(input: AttributionInput): Map<number, Attribution> {
   const { rows, byPid, instanceId } = input;
@@ -73,6 +75,8 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
   for (const pid of input.infraPids) if (pid !== undefined) ours.set(pid, HELPER);
 
   const out = new Map<number, Attribution>();
+  // The shared runtime and everything under it that is no chat's.
+  const underShared = new Set<number>();
   const visit = (row: ProcRow): Attribution => {
     const done = out.get(row.pid);
     if (done) return done;
@@ -81,6 +85,9 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
     const parent = parentOf(row, byPid);
     const answer = decide(row, parent?.pid, parent ? visit(parent) : NOBODY);
     out.set(row.pid, answer);
+    if (answer === SHARED || (parent && answer.chatId === undefined && underShared.has(parent.pid))) {
+      underShared.add(row.pid);
+    }
     return answer;
   };
 
@@ -90,8 +97,9 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
     if (isLauncher(row)) return NOBODY;
     const root = roots.get(row.pid);
     // Held by Dispatch directly, which is what tells the shared one from a
-    // `codex app-server` somebody ran in a terminal.
-    if (!root && parentPid === input.serverPid && isSharedRuntime(row)) return { role: "runtime" };
+    // `codex app-server` somebody ran in a terminal. An npm install is several
+    // processes deep (a shell, `codex.js`, the real binary), all of them it.
+    if (!root && (parentPid === input.serverPid || up === SHARED) && isSharedRuntime(row)) return SHARED;
 
     const tag = row.owner && instanceId && row.owner.instanceId === instanceId ? row.owner : undefined;
     const origin = tag ? parseOrigin(tag.origin) : undefined;
@@ -109,7 +117,7 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
       // Codex starts each chat's MCP servers under the app-server they all share,
       // which is nobody's. Left unheld they would pass for leftovers, and an
       // automatic release would never stop them.
-      const fromShared = up.role === "runtime" && up.chatId === undefined;
+      const fromShared = parentPid !== undefined && underShared.has(parentPid);
       const heldBy = up.chatId === tag.chatId ? up.heldBy : fromShared || marker === tag.chatId ? "session" : undefined;
       // Terminals and sub-apps always say so; the runtime's own tag has no origin.
       const bySession = heldBy ? heldBy === "session" : !origin || origin.role === "mcp-server";
