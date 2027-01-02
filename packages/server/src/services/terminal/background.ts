@@ -4,7 +4,12 @@
  */
 import type { RunOutput } from "../run-output.js";
 import { terminalKey, type RunEnd, type Terminal } from "./state.js";
-import { BACKGROUND_TAIL_LINES, type BackgroundEnd } from "./types.js";
+import { BACKGROUND_TAIL_LINES, type BackgroundEnd, type StoppedProcess } from "./types.js";
+
+/** How long a command has to end after a stop for the stop to be why. Its wrappers go one after another. */
+export const STOP_SETTLE_MS = 5_000;
+/** POSIX start times are whole seconds, and the command is written just before `since`. */
+const START_SLACK_MS = 2_000;
 
 export class BackgroundEnds {
   constructor(
@@ -67,6 +72,34 @@ export class BackgroundEnds {
     return bg ? { command: bg.command, since: bg.since } : undefined;
   }
 
+  /**
+   * These are about to be stopped on purpose, so a `background` command that ends
+   * of it is `stopped`. Without this, whoever stopped a dev server woke its idle
+   * chat to hear "exited 1", which cost a turn and could bring the server back.
+   *
+   * Call the result with the pids that are gone once the kill is over. A command
+   * that outlives the stop by more than {@link STOP_SETTLE_MS} ends for reasons
+   * of its own, and so does one whose process would not stop. So does one that
+   * exits 0 after losing a mere helper: stopping a hung worker let it finish, and
+   * its chat is waiting to hear that.
+   */
+  stopping(processes: readonly StoppedProcess[]): (gone: ReadonlySet<number>) => void {
+    const marked = processes.flatMap(({ chatId, terminal, pid, ppid, startedAt }) => {
+      const term = this.terminals.get(terminalKey(chatId, terminal));
+      const bg = term?.background;
+      // Older than the command is a leftover of an earlier one in the same shell.
+      const older = startedAt !== undefined && bg !== undefined && startedAt < bg.since - START_SLACK_MS;
+      const shell = term?.proc.pid;
+      if (!bg || (older && pid !== shell)) return [];
+      const stop = { itself: shell !== undefined && (pid === shell || ppid === shell), until: Infinity };
+      (bg.stops ??= []).push(stop);
+      return [{ pid, stop }];
+    });
+    return (gone) => {
+      for (const { pid, stop } of marked) stop.until = gone.has(pid) ? this.now() + STOP_SETTLE_MS : -Infinity;
+    };
+  }
+
   backgroundEnded(
     term: Terminal,
     bg: NonNullable<Terminal["background"]>,
@@ -78,6 +111,7 @@ export class BackgroundEnds {
     // that would announce something the person did themselves, to a chat that
     // may be being deleted.
     const closed = this.terminals.get(term.id) !== term;
+    const stopped = bg.stops?.some((s) => this.now() <= s.until && (s.itself || end.result.exitCode !== 0));
     const waiters = this.backgroundWaiters.get(term);
     this.backgroundWaiters.delete(term);
     const event: BackgroundEnd = {
@@ -86,7 +120,7 @@ export class BackgroundEnds {
       name: term.name,
       command: bg.command,
       exitCode: end.result.exitCode,
-      outcome: closed ? "closed" : end.outcome === "shell-exited" ? "shell-exited" : "finished",
+      outcome: closed ? "closed" : stopped ? "stopped" : end.outcome === "shell-exited" ? "shell-exited" : "finished",
       durationMs: this.now() - bg.since,
       tail: output.last(BACKGROUND_TAIL_LINES).join("\n"),
       notify: bg.notify,

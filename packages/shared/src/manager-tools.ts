@@ -210,6 +210,9 @@ export const MANAGER_TOOL_CATEGORY = {
   terminal: "workspace",
   terminal_output: "workspace",
   run_subapp: "workspace",
+  /* …and what all of it costs the machine, and stopping some of it. */
+  resource_usage: "workspace",
+  stop_processes: "workspace",
 
   /* mcp — reading and editing the project's own MCP configuration. */
   mcp_list: "mcp",
@@ -364,6 +367,8 @@ export const MANAGER_TOOL_EXTERNAL: Record<ManagerToolName, boolean> = {
   terminal: false,
   terminal_output: false,
   run_subapp: false,
+  resource_usage: false,
+  stop_processes: false,
 
   /* mcp — editors of the project's own config. */
   mcp_list: false,

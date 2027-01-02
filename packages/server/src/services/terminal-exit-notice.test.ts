@@ -85,11 +85,12 @@ describe("TerminalExitNotices", () => {
     expect(c1.parts[0].text).toContain("- `bake-b` exited 1");
   });
 
-  it("stays quiet for an opt-out, a claimed end, and a terminal closed on purpose", async () => {
+  it("stays quiet for an opt-out, a claimed end, and a terminal closed or stopped on purpose", async () => {
     const h = harness();
     h.emit(end({ notify: false }));
     h.emit(end({ claimed: true }));
     h.emit(end({ outcome: "closed", exitCode: null }));
+    h.emit(end({ outcome: "stopped", exitCode: 1 }));
     await h.tick();
     expect(h.timers).toHaveLength(0);
     expect(h.sent).toHaveLength(0);

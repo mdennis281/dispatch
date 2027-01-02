@@ -121,6 +121,8 @@ export const MANAGER_TOOL_LABEL: Record<ManagerToolName, string> = {
   worktree: "Manage worktrees",
   terminal: "Run a command (Dispatch terminal)",
   terminal_output: "Read terminal output",
+  resource_usage: "See CPU and memory use",
+  stop_processes: "Stop its own processes",
   run_subapp: "Start or stop an app",
   mcp_list: "List MCP servers",
   mcp_add: "Add an MCP server",

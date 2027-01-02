@@ -69,7 +69,16 @@ export interface Terminal {
   /** Stops waiting on an in-flight `beforeRun` when the shell goes away under it. */
   hookStop?: () => void;
   /** Set while a `background` command holds this shell (see `run`). */
-  background?: { command: string; since: number; notify: boolean };
+  background?: {
+    command: string;
+    since: number;
+    notify: boolean;
+    /**
+     * What of it was stopped on purpose, and until when its end is put down to that.
+     * `itself`: the command's own process, not something it started. See `BackgroundEnds.stopping`.
+     */
+    stops?: { itself: boolean; until: number }[];
+  };
   /**
    * The id of the run this shell took last, while it holds it. The record
    * itself lives in `RunsInFlight`, because a run can outlive its

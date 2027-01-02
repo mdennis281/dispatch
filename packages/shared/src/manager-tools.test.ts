@@ -265,7 +265,7 @@ describe("the external verdicts", () => {
     // would let a bearer token open a shell or merge a PR with no chat to answer for it.
     for (const name of [
       "wait", "context_usage", "compact_context",
-      "terminal", "terminal_output", "worktree", "run_subapp",
+      "terminal", "terminal_output", "worktree", "run_subapp", "resource_usage", "stop_processes",
       "ask_user", "request_exemption", "request_human_review", "secret_request",
       "create_pr", "approve_pr", "watch_pr", "post_review", "request_review", "resolve_thread",
       "config_write", "config_delete", "mode_write", "mode_delete", "mcp_add", "mcp_remove",

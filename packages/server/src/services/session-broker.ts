@@ -277,6 +277,7 @@ export class SessionBroker {
   readonly messenger?: SessionBrokerAttachments["messenger"];
   readonly wakes?: SessionBrokerAttachments["wakes"];
   readonly schedules?: SessionBrokerAttachments["schedules"];
+  readonly resources?: SessionBrokerAttachments["resources"];
   readonly plugins?: SessionBrokerAttachments["plugins"];
   readonly browserPreviewStatus?: SessionBrokerAttachments["browserPreviewStatus"];
   private readonly genId: () => string;

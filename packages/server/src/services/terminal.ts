@@ -110,7 +110,7 @@ import { ConnectingShell, terminalKey, type Terminal } from "./terminal/state.js
 import { endedPhrase, labelOf, seconds, truncate, unstalled } from "./terminal/text.js";
 import { DEFAULT_RETENTION_MS, Transcripts } from "./terminal/transcripts.js";
 import type {
-  BackgroundEnd, RunTerminalArgs, RunTerminalResult, TerminalBackendSource, TerminalLine, TerminalServiceOptions,
+  BackgroundEnd, RunTerminalArgs, RunTerminalResult, StoppedProcess, TerminalBackendSource, TerminalLine, TerminalServiceOptions,
 } from "./terminal/types.js";
 
 export { DEFAULT_STALL_PAUSE_MAX_MS } from "./terminal/commands.js";
@@ -121,7 +121,7 @@ export {
 export { DEFAULT_RETENTION_MS } from "./terminal/transcripts.js";
 export {
   BACKGROUND_TAIL_LINES, DEFAULT_BACKEND_SPAWN_TIMEOUT_MS,
-  type BackgroundEnd, type RunTerminalArgs, type RunTerminalResult, type TerminalBackendResolution, type TerminalBackendSource,
+  type BackgroundEnd, type RunTerminalArgs, type RunTerminalResult, type StoppedProcess, type TerminalBackendResolution, type TerminalBackendSource,
   type TerminalLine, type TerminalRanOn, type TerminalServiceDeps, type TerminalServiceOptions,
 } from "./terminal/types.js";
 
@@ -934,6 +934,10 @@ export class TerminalService {
    */
   waitForBackground(chatId: string, name: string, signal?: AbortSignal): Promise<BackgroundEnd | null> {
     return this.background.waitForBackground(chatId, name, signal);
+  }
+  /** See {@link BackgroundEnds.stopping}. */
+  stopping(processes: readonly StoppedProcess[]): (gone: ReadonlySet<number>) => void {
+    return this.background.stopping(processes);
   }
   /** The `background` command a chat's terminal holds right now, if any. */
   backgroundOf(chatId: string, name: string): { command: string; since: number } | undefined {

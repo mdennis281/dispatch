@@ -73,6 +73,7 @@ export const DEFAULT_AUTO_ALLOW_TOOLS: readonly string[] = [
   "mcp__dispatch-session__wait",
   "mcp__dispatch-session__context_usage",
   "mcp__dispatch-workspace__terminal_output",
+  "mcp__dispatch-workspace__resource_usage",
   "mcp__dispatch-github__watch_pr",
   "mcp__dispatch-issues__issue_list",
   "mcp__dispatch-issues__issue_read",
@@ -125,6 +126,7 @@ export const PLAN_MODE_WRITE_TOOLS: readonly string[] = [
   "MultiEdit",
   "NotebookEdit",
   "mcp__dispatch-workspace__terminal",
+  "mcp__dispatch-workspace__stop_processes",
 ];
 
 /**

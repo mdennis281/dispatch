@@ -28,7 +28,7 @@ const StartBody = z.object({
 
 export function registerRunnerRoutes(app: FastifyInstance): void {
   const { store } = app.cm;
-  const { runner, processes, projectConfig, worktrees } = app.services;
+  const { runner, processes, chatProcesses, projectConfig, worktrees } = app.services;
 
   app.get("/api/runners", async () => (await runner.list()).map(runnerRow));
 
@@ -40,7 +40,10 @@ export function registerRunnerRoutes(app: FastifyInstance): void {
   );
 
   // Bulk kill by pid (tree-kill). Reaps orphans the runner records lost.
-  app.post("/api/projects/:id/processes/kill", async (req) => processes.killPids(parseBody(req, KillBody).pids));
+  app.post("/api/projects/:id/processes/kill", async (req) => {
+    const { pids } = parseBody(req, KillBody);
+    return chatProcesses.onPurpose(pids, () => processes.killPids(pids));
+  });
 
   app.post("/api/runners", async (req, reply) => {
     const { subAppId, worktreePath, branch, projectId, chatId } = parseBody(req, StartBody);

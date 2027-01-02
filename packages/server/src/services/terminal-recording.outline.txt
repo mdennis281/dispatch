@@ -266,6 +266,12 @@ background commands: its shell dies under it
   shell1 exits: ended <exited> ended:shell-exited:claimed <exited> append = {…} save
   dispose(): clear kill = undefined
 
+background commands: what it runs is stopped
+  run "serve" {"background":true}: spawn save <live> started <live busy> interval:1000000000 unref $ command probe <live busy bg> = exit null backgrounded
+  stopping([{"chatId":"c1","terminal":"main","pid":4242}]):
+  shell1 finishes with 1: ended <live> ended:stopped
+  dispose(): clear append tree-kill = undefined kill <exited> save
+
 background commands: its terminal is closed
   run "bake" {"background":true}: spawn save <live> started <live busy> interval:1000000000 unref $ command probe <live busy bg> = exit null backgrounded
   waitForBackground("c1", "main"):

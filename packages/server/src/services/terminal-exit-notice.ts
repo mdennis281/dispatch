@@ -30,6 +30,9 @@
  *     the result; a wake as well would say it twice, the second time late.
  *   - `closed` — the terminal was closed on purpose (the human, the chat's
  *     teardown). The person did that; a chat being deleted needs no wake.
+ *   - `stopped` — a process it ran was stopped on purpose, from the Resources page
+ *     or by the chat's own agent. Whoever did it knows, and a wake would pay for a
+ *     turn that may well start it again.
  *
  * Exits close together (a grid of bakes started at once) are COALESCED per
  * chat into one message, so five parallel jobs cost one turn, not five.
@@ -92,7 +95,7 @@ export class TerminalExitNotices {
   }
 
   private onEnd(e: BackgroundEnd): void {
-    if (!e.notify || e.claimed || e.outcome === "closed") return;
+    if (!e.notify || e.claimed || e.outcome === "closed" || e.outcome === "stopped") return;
     const held = this.pending.get(e.chatId);
     if (held) {
       held.ends.push(e);
@@ -125,6 +128,7 @@ export class TerminalExitNotices {
 /** One line per ended command — what the transcript shows and the model reads first. */
 export function exitNoticeLine(e: BackgroundEnd): string {
   const after = `after ${formatDuration(e.durationMs)}`;
+  if (e.outcome === "stopped") return `\`${e.name}\` was stopped on purpose ${after}.`;
   if (e.outcome === "shell-exited") {
     return `\`${e.name}\` ended ${after} — its shell died under it, so there is no exit code.`;
   }

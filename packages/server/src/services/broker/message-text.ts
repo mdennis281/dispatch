@@ -54,7 +54,7 @@ export function buildManagerToolsDirective(caps: {
   ];
   if (caps.github) lines.push("- `dispatch-github` — create, review, watch, and land pull requests.");
   if (caps.terminals || caps.worktrees || caps.runner) {
-    lines.push("- `dispatch-workspace` — managed terminals, worktrees, and live app previews.");
+    lines.push("- `dispatch-workspace` — managed terminals, worktrees, live app previews, and what chats use of this machine.");
   }
   if (caps.memory) lines.push("- `dispatch-memory` — durable project facts and memory curation.");
   if (caps.secrets) {
