@@ -17,7 +17,9 @@
  * CommandLine is at +0x70, Environment at +0x80, EnvironmentSize at +0x3F0.
  *
  * WINDOWS. A process has one when Windows shows it: visible, not cloaked, and
- * bigger than the tiny ones background programs keep to receive messages.
+ * bigger than the tiny ones background programs keep to receive messages. Cloak
+ * bit 2 does not count as hidden: the shell sets it on every window of a virtual
+ * desktop you are not looking at, and a kill must not take an editor parked there.
  * Headless Chrome creates windows and never shows them, so it has none.
  *
  * WHAT IT CANNOT READ. Elevated and system processes refuse to open (about 200
@@ -149,7 +151,7 @@ public static class DispatchProcTable {
       int cloaked = 0;
       DwmGetWindowAttribute(w, 14, out cloaked, 4);
       Rect r;
-      if (cloaked != 0 || !GetWindowRect(w, out r)) return true;
+      if ((cloaked & ~2) != 0 || !GetWindowRect(w, out r)) return true;
       if (r.Right - r.Left <= 16 || r.Bottom - r.Top <= 16) return true;
       int pid;
       GetWindowThreadProcessId(w, out pid);
