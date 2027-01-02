@@ -125,6 +125,13 @@ describe("resource_usage", () => {
     expect(await t.call("resourceUsage", { scope: "project", id: "nope" })).toMatchObject({ isError: true });
   });
 
+  it("gives the id of every process of a chat, for stop_processes", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => proc(1_000 + i, { memBytes: (100 - i) * MB, cpuPct: 0 }));
+    const { text } = await setup({ owned: many }).call("resourceUsage", {});
+    expect(text).toContain("- 18 more: 0.00 cores, ");
+    for (const { id } of many) expect(text).toContain(`${id} node.exe [other]`);
+  });
+
   it("stays short on a busy machine", async () => {
     const many = Array.from({ length: 400 }, (_, i) => proc(1_000 + i, { chatId: i % 2 ? "me" : "other" }));
     const t = setup({ owned: many, groups: () => Array.from({ length: 200 }, (_, i) => group(`g${i}`, 1)) });

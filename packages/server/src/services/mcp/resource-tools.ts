@@ -35,6 +35,8 @@ type Scope = (typeof SCOPES)[number];
 const MAX_HOURS = 180 * 24;
 const MAX_GROUPS = 8;
 const MAX_PROCESSES = 12;
+/** Of one chat, by id alone: what it would want to stop is often small and idle, so last. */
+const MAX_IDS = 200;
 const HOUR = 3_600_000;
 
 const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -167,7 +169,10 @@ async function nowText(resources: ManagerMcpResources, target: Target): Promise<
     lines.push(`- ${p.id} ${what(p.role, p.name, p.label)}: ${cores(p.cpuPct)}, ${bytes(p.memBytes)}${age}${chat}`);
   }
   const rest = sorted.slice(MAX_PROCESSES);
-  if (rest.length) lines.push(`- ${rest.length} more: ${sumText(sumOf(rest), false)}`);
+  if (rest.length) {
+    const ids = target.scope === "chat" ? rest.slice(0, MAX_IDS).map((p) => `${p.id} ${what(p.role, p.name, p.label)}`) : [];
+    lines.push(`- ${rest.length} more: ${sumText(sumOf(rest), false)}${ids.length ? `: ${ids.join(", ")}` : ""}`);
+  }
   return lines.join("\n");
 }
 

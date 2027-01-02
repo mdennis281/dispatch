@@ -328,7 +328,10 @@ export class ChatProcessService {
       return [{ chatId, terminal: label, pid, startedAt: snap!.byPid.get(pid)?.startedAt }];
     }));
     try {
-      return await kill();
+      const result = await kill();
+      // On POSIX a kill is over once the signal is sent, before the process is gone.
+      if (done) await waitGone(pids, this.alive);
+      return result;
     } finally {
       done?.(new Set(pids.filter((pid) => !this.alive(pid))));
     }
@@ -396,7 +399,7 @@ async function killEachPid(pids: number[], alive: (pid: number) => boolean): Pro
   }
 }
 
-async function waitGone(pids: number[], alive: (pid: number) => boolean): Promise<void> {
+async function waitGone(pids: readonly number[], alive: (pid: number) => boolean): Promise<void> {
   for (const until = Date.now() + KILL_WAIT_MS; Date.now() < until && pids.some(alive); ) {
     await new Promise((r) => setTimeout(r, 25));
   }

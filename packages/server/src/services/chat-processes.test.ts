@@ -257,6 +257,7 @@ function everything(over: Partial<Record<number, Partial<ProcRow>>> = {}) {
     tracker,
     svc,
     told,
+    kill,
     stop,
     left: () => table.map((r) => r.pid),
     failReads: () => (failing = true),
@@ -476,6 +477,13 @@ describe("stopProcesses", () => {
     await m.tracker.sweep();
     await expect(m.svc.onPurpose([22], async () => Promise.reject(new Error("no")))).rejects.toThrow("no");
     expect(m.told).toEqual([[{ chatId: "a", terminal: "web", pid: 22, startedAt: 22_000 }], []]);
+  });
+
+  it("waits for what was signalled to go before saying what is gone", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    await m.svc.onPurpose([22], async () => void setTimeout(() => m.kill([22]), 60));
+    expect(m.told.at(-1)).toEqual([22]);
   });
 
   it("does not let an agent stop the runtime it is asking from", async () => {
