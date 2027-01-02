@@ -465,8 +465,8 @@ describe("stopProcesses", () => {
     await m.svc.stopProcesses(["22:22000", "40:40000", "11:11000", "31:31000"]);
     expect(m.told).toEqual([
       [
-        { chatId: "a", terminal: "web", pid: 22, startedAt: 22_000 },
-        { chatId: "a", terminal: "web", pid: 40, startedAt: 40_000 },
+        { chatId: "a", terminal: "web", pid: 22, ppid: 20, startedAt: 22_000 },
+        { chatId: "a", terminal: "web", pid: 40, ppid: 999, startedAt: 40_000 },
       ],
       [22, 40, 11, 31],
     ]);
@@ -476,7 +476,7 @@ describe("stopProcesses", () => {
     const m = everything();
     await m.tracker.sweep();
     await expect(m.svc.onPurpose([22], async () => Promise.reject(new Error("no")))).rejects.toThrow("no");
-    expect(m.told).toEqual([[{ chatId: "a", terminal: "web", pid: 22, startedAt: 22_000 }], []]);
+    expect(m.told).toEqual([[{ chatId: "a", terminal: "web", pid: 22, ppid: 20, startedAt: 22_000 }], []]);
   });
 
   it("waits for what was signalled to go before saying what is gone", async () => {

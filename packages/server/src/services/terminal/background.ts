@@ -79,22 +79,24 @@ export class BackgroundEnds {
    *
    * Call the result with the pids that are gone once the kill is over. A command
    * that outlives the stop by more than {@link STOP_SETTLE_MS} ends for reasons
-   * of its own, and so does one whose process would not stop.
+   * of its own, and so does one whose process would not stop. So does one that
+   * exits 0 after losing a mere helper: stopping a hung worker let it finish, and
+   * its chat is waiting to hear that.
    */
   stopping(processes: readonly StoppedProcess[]): (gone: ReadonlySet<number>) => void {
-    const marked = processes.flatMap(({ chatId, terminal, pid, startedAt }) => {
+    const marked = processes.flatMap(({ chatId, terminal, pid, ppid, startedAt }) => {
       const term = this.terminals.get(terminalKey(chatId, terminal));
       const bg = term?.background;
       // Older than the command is a leftover of an earlier one in the same shell.
       const older = startedAt !== undefined && bg !== undefined && startedAt < bg.since - START_SLACK_MS;
-      return bg && (!older || pid === term.proc.pid) ? [{ pid, bg }] : [];
+      const shell = term?.proc.pid;
+      if (!bg || (older && pid !== shell)) return [];
+      const stop = { itself: shell !== undefined && (pid === shell || ppid === shell), until: Infinity };
+      (bg.stops ??= []).push(stop);
+      return [{ pid, stop }];
     });
-    for (const { bg } of marked) bg.stops = (bg.stops ?? 0) + 1;
     return (gone) => {
-      for (const { pid, bg } of marked) {
-        bg.stops!--;
-        if (gone.has(pid)) bg.stoppedUntil = this.now() + STOP_SETTLE_MS;
-      }
+      for (const { pid, stop } of marked) stop.until = gone.has(pid) ? this.now() + STOP_SETTLE_MS : -Infinity;
     };
   }
 
@@ -109,7 +111,7 @@ export class BackgroundEnds {
     // that would announce something the person did themselves, to a chat that
     // may be being deleted.
     const closed = this.terminals.get(term.id) !== term;
-    const stopped = Boolean(bg.stops) || this.now() <= (bg.stoppedUntil ?? -Infinity);
+    const stopped = bg.stops?.some((s) => this.now() <= s.until && (s.itself || end.result.exitCode !== 0));
     const waiters = this.backgroundWaiters.get(term);
     this.backgroundWaiters.delete(term);
     const event: BackgroundEnd = {

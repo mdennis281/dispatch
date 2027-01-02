@@ -325,7 +325,8 @@ export class ChatProcessService {
     const done = this.stopping?.(pids.flatMap((pid) => {
       const { chatId, role, label, heldBy } = snap?.attributions.get(pid) ?? {};
       if (chatId === undefined || label === undefined || (heldBy !== "terminal" && role !== "terminal")) return [];
-      return [{ chatId, terminal: label, pid, startedAt: snap!.byPid.get(pid)?.startedAt }];
+      const { ppid, startedAt } = snap!.byPid.get(pid)!;
+      return [{ chatId, terminal: label, pid, ppid, startedAt }];
     }));
     try {
       const result = await kill();

@@ -677,9 +677,10 @@ describe("TerminalService — a background command ending", () => {
       const heard: BackgroundEnd[] = [];
       svc.onBackgroundEnd((e) => heard.push(e));
       const end = await startServe(svc, shells);
-      const stop = (over: { terminal?: string; startedAt?: number } = {}) =>
+      const stop = (over: { terminal?: string; startedAt?: number; ppid?: number } = {}) =>
         svc.stopping([{ chatId: "c1", terminal: "bake", pid: 77, startedAt: 100_200, ...over }]);
-      return { end, stop, pass: (ms: number) => (clock += ms), outcome: () => heard.map((e) => e.outcome) };
+      Object.assign(shells[0], { pid: 70 });
+      return { end, stop, shell: 70, pass: (ms: number) => (clock += ms), outcome: () => heard.map((e) => e.outcome) };
     }
 
     it("is stopped, whether it ends during the kill or just after", async () => {
@@ -708,6 +709,20 @@ describe("TerminalService — a background command ending", () => {
       t.stop()(new Set());
       await t.end(1);
       expect(t.outcome()).toEqual(["finished"]);
+    });
+
+    it("is not, when it lost a helper and then finished well", async () => {
+      const t = await baking();
+      t.stop()(new Set([77]));
+      await t.end(0);
+      expect(t.outcome()).toEqual(["finished"]);
+    });
+
+    it("is, when its own process was asked to quit and did so cleanly", async () => {
+      const t = await baking();
+      t.stop({ ppid: t.shell })(new Set([77]));
+      await t.end(0);
+      expect(t.outcome()).toEqual(["stopped"]);
     });
 
     it("is not, when what was stopped was another terminal's, or left by an earlier command", async () => {

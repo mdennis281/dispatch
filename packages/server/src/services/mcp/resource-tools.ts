@@ -84,6 +84,7 @@ export function createResourceTools(ctx: ManagerMcpContext) {
         const { stopped, failed } = await ctx.resources.stop(args.ids.map((id) => id.trim()));
         const lines = [
           ...(stopped.length ? [`Stopped ${stopped.join(", ")}.`] : []),
+          ...(stopped.length ? ["If a background terminal command fails because of this, no message follows; terminal_output shows how it ended."] : []),
           ...failed.map(({ id, error }) => `Not stopped: ${id}. ${error}`),
         ];
         return textResult(lines.join("\n"), stopped.length === 0);

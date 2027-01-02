@@ -73,9 +73,11 @@ export interface Terminal {
     command: string;
     since: number;
     notify: boolean;
-    /** Stops under way of something it runs, and until when an end is still put down to one. See `BackgroundEnds.stopping`. */
-    stops?: number;
-    stoppedUntil?: number;
+    /**
+     * What of it was stopped on purpose, and until when its end is put down to that.
+     * `itself`: the command's own process, not something it started. See `BackgroundEnds.stopping`.
+     */
+    stops?: { itself: boolean; until: number }[];
   };
   /**
    * The id of the run this shell took last, while it holds it. The record

@@ -145,9 +145,9 @@ describe("resource_usage", () => {
 describe("stop_processes", () => {
   it("says what stopped and why the rest did not", async () => {
     const t = setup();
-    expect(await t.call("stopProcesses", { ids: [" 11:1", "30:1"] })).toEqual({
-      isError: false, text: "Stopped 11:1.\nNot stopped: 30:1. It does not belong to this chat.",
-    });
+    const { isError, text } = await t.call("stopProcesses", { ids: [" 11:1", "30:1"] });
+    expect(isError).toBe(false);
+    expect(text).toMatch(/^Stopped 11:1\.\n.*no message follows.*\nNot stopped: 30:1\. It does not belong to this chat\.$/);
     expect(t.stopped).toEqual([["11:1", "30:1"]]);
   });
 

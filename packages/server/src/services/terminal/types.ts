@@ -155,6 +155,7 @@ export interface StoppedProcess {
   chatId: string;
   terminal: string;
   pid: number;
+  ppid?: number;
   startedAt?: number;
 }
 
