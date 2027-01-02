@@ -15,12 +15,23 @@ const STATUS: Record<PluginStatus, { tone: DotTone; label: string }> = {
 };
 
 /**
- * An enabled plugin the host has not loaded yet (installed or switched on
- * since boot) reports `disabled`; "Off" beside a switch that is ON read as a
- * contradiction, so the row names what is actually pending.
+ * An enabled plugin that an unfinished uninstall stopped reports `disabled`; "Off"
+ * beside a switch that is ON read as a contradiction, so the row says what starts it.
  */
 export function statusOf(plugin: PluginInfo): { tone: DotTone; label: string } {
   return plugin.needsRestart && plugin.enabled && plugin.status === "disabled"
     ? { tone: "warn", label: "Restart to load" }
     : STATUS[plugin.status];
+}
+
+/** What became of plugins that were just installed or updated, as the sentence after "Installed X." */
+export function afterInstall(rows: ReadonlyArray<PluginInfo | undefined>): string {
+  const plugins = rows.filter((p) => p !== undefined);
+  const them = plugins.length === 1 ? "it" : "them";
+  const down = plugins.find((p) => p.enabled && (p.status === "error" || p.status === "blocked"));
+  if (down) return `${down.name} did not start${down.error ? `: ${down.error}` : "."}`;
+  if (plugins.some((p) => p.needsRestart)) return `Switch ${them} off and on to load the new version.`;
+  // A page loads plugins' browser halves once, when it opens.
+  if (plugins.some((p) => p.status === "active" && p.clientUrl)) return `Reload this page to see what ${plugins.length === 1 ? "it adds" : "they add"} to it.`;
+  return "";
 }

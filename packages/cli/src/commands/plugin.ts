@@ -61,7 +61,7 @@ function configDirOf(args: ParsedArgs): string {
   return resolve(dir);
 }
 
-const RESTART_NOTE = "  Restart Dispatch to apply (plugins are read at boot; nothing is hot-reloaded).\n";
+const RESTART_NOTE = "  Restart Dispatch to apply, or install from Settings → Plugins, which needs no restart.\n";
 
 /** Revoke a plugin's SSH key grants, or refuse the command. `what` begins the refusal, up to what could not be revoked. */
 async function revokeOrRefuse(configDir: string, id: string, what: string): Promise<number> {

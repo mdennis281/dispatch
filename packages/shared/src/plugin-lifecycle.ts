@@ -480,8 +480,8 @@ export const PluginUpdateResultSchema = z.object({
   fromSha: z.string(),
   sha: z.string(),
   ref: z.string(),
-  /** Always true: the new files load on the next start. */
-  needsRestart: z.literal(true),
+  /** It was running, and its old code runs until a restart. */
+  needsRestart: z.boolean(),
   plugin: PluginInfoSchema.optional(),
 });
 export type PluginUpdateResult = z.infer<typeof PluginUpdateResultSchema>;

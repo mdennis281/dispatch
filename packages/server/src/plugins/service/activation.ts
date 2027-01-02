@@ -13,6 +13,7 @@ import { buildPluginContext, newOwnedResources } from "../context.js";
 import type { PluginProcessHost } from "../processes.js";
 import type { PluginServiceOptions } from "../service.js";
 import { withBudget } from "./budget.js";
+import type { ImportPluginModule } from "./code.js";
 import type { PluginLinks } from "./links.js";
 import type { PluginRecord } from "./record.js";
 import type { PluginStopper } from "./stopping.js";
@@ -46,7 +47,7 @@ export interface PluginActivatorDeps {
   stopper: Pick<PluginStopper, "teardown" | "stopProcesses">;
   cleanups: PluginCleanupQueue | undefined;
   liveChats: () => Promise<PluginLiveChat[]>;
-  importModule: (url: string) => Promise<unknown>;
+  importModule: ImportPluginModule;
   activateBudgetMs: number;
   reconcileBudgetMs: number;
   /** The host is going away. Asked again after every wait. */
@@ -82,7 +83,7 @@ export class PluginActivator {
     rec.shutDown = false;
     try {
       const url = pathToFileURL(this.serverEntry(rec, manifest.server)).href;
-      const ns = await withBudget(this.deps.importModule(url), this.deps.activateBudgetMs, "import");
+      const ns = await withBudget(this.deps.importModule(url, rec), this.deps.activateBudgetMs, "import");
       const mod = moduleOf(ns);
       if (!mod) throw new Error(`${manifest.server} does not export activate()`);
       rec.module = mod;

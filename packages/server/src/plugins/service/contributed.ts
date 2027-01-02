@@ -100,8 +100,8 @@ export class PluginsContributed {
     const rec = this.records.get(id);
     const client = rec?.manifest?.client;
     if (!rec || !client || !rec.enabled || rec.incompatible) return undefined;
-    // Installed (or toggled on) since boot and never activated: its server
-    // half is not running, so its client half has nothing to talk to.
+    // Stopped by an uninstall that did not finish: its server half is not
+    // running, so its client half has nothing to talk to.
     if (rec.needsRestart && rec.phase !== "active") return undefined;
     if (rec.phase === "blocked") return undefined;
     if (rec.filesReplaced) return undefined;

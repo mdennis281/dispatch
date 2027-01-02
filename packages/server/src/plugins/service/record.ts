@@ -15,7 +15,7 @@ import type { DiscoveredPlugin } from "../manifest.js";
 
 /** Where a plugin is in its life, as the host tracks it. */
 export type Phase =
-  /** Valid and enabled, not yet activated this process (boot, or toggled on). */
+  /** Valid and enabled, and about to be activated. */
   | "pending"
   | "activating"
   | "active"
@@ -41,7 +41,10 @@ export interface PluginRecord extends DiscoveredPlugin {
   activationError?: string;
   /** Why it is `blocked` — the dependency that is not there to use. */
   blockedReason?: string;
-  /** Toggled on in this process: the pane says "restart to apply". */
+  /**
+   * What is on disk is not what runs, and only a restart changes that: its files
+   * were replaced while it ran, or an uninstall stopped it and could not delete them.
+   */
   needsRestart: boolean;
   /**
    * An uninstall failed half way, and can be run again. The plugin is down.
@@ -96,6 +99,11 @@ export interface PluginRecord extends DiscoveredPlugin {
   lostListeners?: Map<string, Set<() => unknown>>;
 }
 
+/** Nothing of it runs, and nothing is about to: it can be started, or started anew. */
+export function isDown(rec: PluginRecord): boolean {
+  return rec.phase === "inactive" || rec.phase === "error" || rec.phase === "blocked";
+}
+
 export function statusOf(rec: PluginRecord): PluginStatus {
   if (!rec.manifest) return "invalid";
   if (rec.incompatible) return "incompatible";
@@ -103,8 +111,8 @@ export function statusOf(rec: PluginRecord): PluginStatus {
   if (rec.phase === "error") return "error";
   if (rec.phase === "blocked") return "blocked";
   if (rec.phase === "active") return "active";
-  // `pending` at boot is a window of milliseconds; `pending` after a toggle
-  // is the restart-required state, and `needsRestart` says which.
+  // `pending` is a window of milliseconds at boot. Down with its switch on is
+  // what a failed uninstall leaves, and `needsRestart` says so.
   return rec.needsRestart ? "disabled" : "active";
 }
 

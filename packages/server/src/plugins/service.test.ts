@@ -265,7 +265,7 @@ describe("enablement", () => {
     expect((await instance.inject({ url: "/api/plugins/hello-server/hello" })).statusCode).toBe(404);
   });
 
-  it("toggling off deactivates now and drops the plugin's bus listener; toggling on says restart", async () => {
+  it("toggling off deactivates now and drops the plugin's bus listener; toggling on starts it again", async () => {
     const r = await root();
     await installHello(r.configDir);
     const { instance, plugins, bus } = await app(r);
@@ -283,19 +283,15 @@ describe("enablement", () => {
     await flush();
 
     const on = await instance.inject({ method: "PUT", url: "/api/plugins/hello-server/enabled", payload: { enabled: true } });
-    expect(on.json()).toMatchObject({ status: "disabled", enabled: true, needsRestart: true });
+    expect(on.json()).toMatchObject({ status: "active", enabled: true });
     expect((await instance.inject({ url: "/api/settings" })).json().plugins).toEqual({ "hello-server": { enabled: true } });
 
-    // The count did not move while off: the listener was really gone. Proven
-    // on a fresh service over the same store, since the route is off too.
-    const svc = new PluginService({ configDir: r.configDir, store: instance.cm.store, context: stubContext(), log: () => {} });
-    await svc.load();
-    await svc.activateAll();
-    const req = { method: "GET" } as never;
-    const reply = fakeReply();
-    const body = (await svc.handle("hello-server", "hello", req, reply)) as { seen: number };
-    expect(body.seen).toBe(1);
-    await svc.dispose();
+    // The count did not move while off: the listener was really gone. And there is
+    // one again, not two.
+    expect(await seen()).toBe(1);
+    bus.publish(msg("c3"));
+    await flush();
+    expect(await seen()).toBe(2);
   });
 
   it("404s a toggle for a plugin that does not exist", async () => {
@@ -419,21 +415,4 @@ function stubContext(): ConstructorParameters<typeof PluginService>[0]["context"
     messenger: { send: never, ask: never, reply: never, state: never, targetOf: () => undefined } as never,
     broker: { answerQuestion: () => false, declineQuestion: () => false },
   };
-}
-
-function fakeReply() {
-  const reply = {
-    statusCode: 200,
-    code(n: number) {
-      reply.statusCode = n;
-      return reply;
-    },
-    header() {
-      return reply;
-    },
-    send(body: unknown) {
-      return body;
-    },
-  };
-  return reply as never;
 }

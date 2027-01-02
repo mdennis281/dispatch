@@ -111,7 +111,7 @@ describe("PluginUpdateWatcher", () => {
     expect(s.applied.safe).toMatchObject({ fromSha: SHA_A, sha: SHA_B, fromVersion: "1.0.0", version: "1.1.0" });
     expect(Object.keys(s.checks).sort()).toEqual(["asks", "told"]);
     expect(h.notices).toEqual([
-      "Updated plugin SAFE to v1.1.0. Restart Dispatch to load it.",
+      "Updated plugin SAFE to v1.1.0. Switch it off and on in Settings → Plugins to load it.",
       "Plugin updates available: ASKS, TOLD — some ask for more access. Review in Settings → Plugins.",
     ]);
   });

@@ -359,7 +359,7 @@ describe("check for updates + update", () => {
     db.prepare("INSERT INTO plugin_kv (plugin, key, value, updated_at) VALUES (?, ?, ?, ?)").run("hello", "seen", "3", 1);
     db.prepare(
       "INSERT INTO plugin_oauth_token (plugin, name, access_token, scopes, updated_at) VALUES (?, ?, ?, ?, ?)",
-    ).run("hello", "github", "tok", "repo", 1);
+    ).run("hello", "github", "tok", '["repo"]', 1);
     await instance.services.secrets.set({ scope: "global", name: "API_KEY" }, "k");
 
     const moved = await json<{ error: string }>("POST", "/api/plugins/hello/update", { sha: SHA_BETA });
@@ -368,7 +368,7 @@ describe("check for updates + update", () => {
 
     const upd = await json<{ fromSha: string; sha: string; plugin: PluginInfo }>("POST", "/api/plugins/hello/update", { sha: SHA_NEW });
     expect(upd.status).toBe(200);
-    expect(upd.body).toMatchObject({ fromSha: SHA_OLD, sha: SHA_NEW, needsRestart: true, plugin: { enabled: false, source: { sha: SHA_NEW } } });
+    expect(upd.body).toMatchObject({ fromSha: SHA_OLD, sha: SHA_NEW, needsRestart: false, plugin: { version: "0.2.0", enabled: false, source: { sha: SHA_NEW } } });
     expect(await readFile(join(configDir, "plugins", "hello", "plugin.yaml"), "utf8")).toMatch(/version: 0\.2\.0/);
     expect((await config()).plugins?.hello).toMatchObject({ enabled: false, settings: { greeting: "yo" }, source: { sha: SHA_NEW } });
     expect(db.prepare("SELECT value FROM plugin_kv WHERE plugin = 'hello' AND key = 'seen'").get()).toEqual({ value: "3" });
@@ -550,7 +550,7 @@ describe("uninstall", () => {
     await json("PUT", "/api/plugins/hello/settings", { settings: { a: 1 } });
     const db = instance.services.store.stateDb;
     db.prepare("INSERT INTO plugin_kv (plugin, key, value, updated_at) VALUES ('hello', 'k', '1', 1)").run();
-    db.prepare("INSERT INTO plugin_oauth_token (plugin, name, access_token, scopes, updated_at) VALUES ('hello', 'github', 't', '', 1)").run();
+    db.prepare("INSERT INTO plugin_oauth_token (plugin, name, access_token, scopes, updated_at) VALUES ('hello', 'github', 't', '[]', 1)").run();
     await instance.services.secrets.set({ scope: "global", name: "API_KEY" }, "k");
     await instance.services.secrets.set({ scope: "global", name: "SHARED" }, "s");
 

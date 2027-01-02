@@ -35,6 +35,8 @@
  *   consults the plugin's own find-my-way table (`OwnedResources.routes`),
  *   which deactivate empties. See `routes/plugins.ts` for the wildcard.
  */
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   errorMessage,
@@ -71,6 +73,7 @@ import {
   discoverPlugins,
   discoverPluginsAt,
   pluginsRoot,
+  type DiscoveredPlugin,
 } from "./manifest.js";
 import { pluginOAuthManifestView, type PluginOAuthManifestView } from "./oauth.js";
 import {
@@ -82,11 +85,12 @@ import { PluginProcessHost, type PluginProcessRunner } from "./processes.js";
 import type { PluginCleanupQueue } from "./cleanup.js";
 import { logger } from "../log.js";
 import { PluginActivator } from "./service/activation.js";
+import { PluginCode, type ImportPluginModule } from "./service/code.js";
 import { PluginsContributed } from "./service/contributed.js";
 import { PluginDependencies } from "./service/dependencies.js";
 import { PluginLifecycleError, PluginNotFound } from "./service/errors.js";
 import { PluginLinks } from "./service/links.js";
-import { type PluginRecord } from "./service/record.js";
+import { isDown, type PluginRecord } from "./service/record.js";
 import { PluginRows } from "./service/rows.js";
 import { PluginSettingsFile } from "./service/settings.js";
 import { PluginStopper } from "./service/stopping.js";
@@ -112,6 +116,11 @@ export interface PluginServiceOptions {
    */
   shippedRoot?: string;
   store: Store;
+  /**
+   * Where a plugin is copied to when it is started a second time (`service/code.ts`).
+   * This process's alone, and emptied by it. A temporary folder when absent.
+   */
+  codeDir?: string;
   /** Everything the context adapts over, minus what the service supplies itself. */
   context: Omit<PluginContextDeps, "log" | "settings" | "store" | "processes" | "runner">;
   /**
@@ -142,7 +151,7 @@ export interface PluginServiceOptions {
    */
   liveChats?: () => Promise<PluginLiveChat[]>;
   /** Injected for tests so a module can be faked without a file on disk. */
-  importModule?: (url: string) => Promise<unknown>;
+  importModule?: ImportPluginModule;
   fault?: (kind: string, err: unknown) => void;
   log?: (line: string) => void;
 }
@@ -152,6 +161,7 @@ export class PluginService implements PluginContributionSource {
   private readonly dependencies = new PluginDependencies(this.records);
   private readonly links: PluginLinks;
   private readonly activator: PluginActivator;
+  private readonly code: PluginCode;
   private readonly stopper: PluginStopper;
   private readonly settingsFile: PluginSettingsFile;
   private readonly rows: PluginRows;
@@ -243,6 +253,7 @@ export class PluginService implements PluginContributionSource {
       log: (line) => this.log(line),
       fault: (kind, err) => this.fault(kind, err),
     });
+    this.code = new PluginCode(opts.codeDir ?? join(tmpdir(), `dispatch-plugin-code-${process.pid}`));
     this.activator = new PluginActivator({
       ctxDeps: this.ctxDeps,
       store: this.store,
@@ -260,7 +271,7 @@ export class PluginService implements PluginContributionSource {
             projectId: c.projectId,
             ...(c.archived ? { archived: true } : {}),
           }))),
-      importModule: opts.importModule ?? ((url) => import(url)),
+      importModule: opts.importModule ?? this.code.import,
       activateBudgetMs: opts.activateBudgetMs ?? ACTIVATE_BUDGET_MS,
       reconcileBudgetMs: opts.reconcileBudgetMs ?? PLUGIN_RECONCILE_BUDGET_MS,
       disposed: () => this.disposed,
@@ -323,34 +334,7 @@ export class PluginService implements PluginContributionSource {
       ...shipped.map((p) => [true, p] as const),
       ...installed.map((p) => [false, p] as const),
     ]) {
-      const entry = settings?.plugins?.[found.id];
-      // On by default, but not when the switch is unreadable: that ran plugins the owner had turned off.
-      const enabled = entry?.enabled ?? (builtin || settings !== null);
-      const eligible = !!found.manifest && !found.incompatible && enabled;
-      // Contributions are read for every VALID plugin, enabled or not: a
-      // disabled plugin's MCP servers still appear in the catalog (switched
-      // off, with the reason) so the layered toggles have something to point
-      // at. Everything else a disabled plugin contributes is filtered out at
-      // the query methods below.
-      const contributions =
-        found.manifest && !found.incompatible
-          ? await readPluginContributions(found.id, found.dir, found.manifest).catch(() => EMPTY_CONTRIBUTIONS)
-          : EMPTY_CONTRIBUTIONS;
-      this.records.set(found.id, {
-        ...found,
-        builtin,
-        enabled,
-        phase: eligible ? "pending" : "inactive",
-        needsRestart: false,
-        settings: entry?.settings ?? {},
-        ...(found.settingsSchema !== undefined ? { settingsCheck: compilePluginSettingsSchema(found.settingsSchema) } : {}),
-        ...(entry?.source ? { source: entry.source } : {}),
-        ...(entry?.autoUpdate ? { autoUpdate: entry.autoUpdate } : {}),
-        contributions,
-      });
-      if (contributions.processes.length) {
-        this.processHost?.register(found.id, found.dir, contributions.processes);
-      }
+      this.records.set(found.id, await this.recordOf(found, builtin, settings));
     }
     this.dependencies.resolve();
     // A plugin whose required dependency is not there is decided before
@@ -362,6 +346,39 @@ export class PluginService implements PluginContributionSource {
       rec.blockedReason = reason;
     }
     this.loaded = true;
+  }
+
+  /** A plugin found on disk, before anything of it runs. */
+  private async recordOf(found: DiscoveredPlugin, builtin: boolean, settings: Awaited<ReturnType<Store["settingsOrNull"]>>): Promise<PluginRecord> {
+    const entry = settings?.plugins?.[found.id];
+    // On by default, but not when the switch is unreadable: that ran plugins the owner had turned off.
+    const enabled = entry?.enabled ?? (builtin || settings !== null);
+    const eligible = !!found.manifest && !found.incompatible && enabled;
+    // Contributions are read for every VALID plugin, enabled or not: a
+    // disabled plugin's MCP servers still appear in the catalog (switched
+    // off, with the reason) so the layered toggles have something to point
+    // at. Everything else a disabled plugin contributes is filtered out at
+    // the query methods below.
+    const contributions =
+      found.manifest && !found.incompatible
+        ? await readPluginContributions(found.id, found.dir, found.manifest).catch(() => EMPTY_CONTRIBUTIONS)
+        : EMPTY_CONTRIBUTIONS;
+    const rec: PluginRecord = {
+      ...found,
+      builtin,
+      enabled,
+      phase: eligible ? "pending" : "inactive",
+      needsRestart: false,
+      settings: entry?.settings ?? {},
+      ...(found.settingsSchema !== undefined ? { settingsCheck: compilePluginSettingsSchema(found.settingsSchema) } : {}),
+      ...(entry?.source ? { source: entry.source } : {}),
+      ...(entry?.autoUpdate ? { autoUpdate: entry.autoUpdate } : {}),
+      contributions,
+    };
+    if (contributions.processes.length) {
+      this.processHost?.register(found.id, found.dir, contributions.processes);
+    }
+    return rec;
   }
 
   /** See `PluginDependencies.dependencyNodes`. */
@@ -430,16 +447,7 @@ export class PluginService implements PluginContributionSource {
         for (const rec of this.dependencies.ordered()) {
           if (this.disposed) return;
           if (rec.phase !== "pending") continue;
-          // Judged NOW, not from the boot-time resolution: a provider that
-          // threw, overran its budget or was switched off a moment ago is not
-          // there to use, and a consumer started against it would find nothing.
-          const unmet = this.dependencies.unmetDependency(rec);
-          if (unmet) {
-            this.dependencies.block(rec, unmet);
-            this.log(`[dispatch] plugin "${rec.id}" is blocked: ${rec.blockedReason}`);
-          } else {
-            await this.activator.activateOne(rec);
-          }
+          await this.startUnlessBlocked(rec);
           // Chats waiting on a terminal backend or a provider need only the
           // plugins that can register one — not everything installed after them.
           this.settleProvidersIfNoneWaiting();
@@ -520,6 +528,7 @@ export class PluginService implements PluginContributionSource {
     for (const rec of recs) {
       if (rec.phase === "active" || rec.phase === "error") await this.stopper.deactivateOne(rec);
     }
+    await this.code.dispose();
   }
 
   /* ------------------------------------------------------------- queries */
@@ -591,9 +600,9 @@ export class PluginService implements PluginContributionSource {
   /* ----------------------------------------------------------- mutations */
 
   /**
-   * Flip the toggle. Off deactivates now; on only records the wish — hot
-   * reload is out of scope, and a plugin whose module was already imported
-   * once in this process cannot be re-imported fresh anyway.
+   * Flip the toggle, now. Off takes down what needs it too, and on brings those
+   * back. On reads the plugin's folder again: it may hold an update, or a linked
+   * working tree that was edited, and it is the files there that start.
    */
   async setEnabled(id: string, enabled: boolean): Promise<PluginInfo> {
     // Before the lock, which keeps every id it is given.
@@ -636,11 +645,55 @@ export class PluginService implements PluginContributionSource {
       }
       if (rec.phase === "blocked") rec.phase = "inactive";
       rec.needsRestart = false;
-    } else if (rec.manifest && !rec.incompatible && rec.phase !== "active") {
-      rec.needsRestart = true;
+    } else if (isDown(rec)) {
+      const fresh = rec.builtin ? rec : ((await this.reread(id)) ?? rec);
+      this.dependencies.resolve();
+      await this.startNow(fresh);
+      return this.info(fresh);
     }
     this.dependencies.resolve();
     return this.info(rec);
+  }
+
+  /** The plugin as it is on disk now, in place of its record. Only for one that is down. */
+  private async reread(id: string): Promise<PluginRecord | undefined> {
+    const found = (await discoverPlugins(this.configDir)).find((p) => p.id === id);
+    if (!found) return undefined;
+    const rec = await this.recordOf(found, false, await this.store.settingsOrNull());
+    this.records.set(id, rec);
+    return rec;
+  }
+
+  /**
+   * Start a plugin that was switched on or installed while the server runs, and
+   * then every plugin that was blocked for want of it. Its dependencies have to be
+   * resolved by now.
+   */
+  private async startNow(rec: PluginRecord): Promise<void> {
+    if (!rec.enabled || !rec.manifest || rec.incompatible) return;
+    rec.needsRestart = false;
+    rec.phase = "pending";
+    // Before `warm()`: `activateAll` is still to come, and takes every pending one.
+    if (!this.activating) return;
+    // One plugin at a time, and not in among those of the boot.
+    await this.activating;
+    if (this.disposed || rec.phase !== "pending") return;
+    await this.startUnlessBlocked(rec);
+    const mayGoOn = () => rec.phase === "active" && !this.disposed;
+    for (const dep of this.dependencies.requiredDependentsOf(rec.id).reverse()) {
+      if (!mayGoOn()) return;
+      if (dep.phase === "blocked" && dep.enabled) await this.startUnlessBlocked(dep);
+    }
+  }
+
+  private startUnlessBlocked(rec: PluginRecord): Promise<void> | void {
+    // Judged NOW, not from the boot-time resolution: a provider that
+    // threw, overran its budget or was switched off a moment ago is not
+    // there to use, and a consumer started against it would find nothing.
+    const unmet = this.dependencies.unmetDependency(rec);
+    if (!unmet) return this.activator.activateOne(rec);
+    this.dependencies.block(rec, unmet);
+    this.log(`[dispatch] plugin "${rec.id}" is blocked: ${rec.blockedReason}`);
   }
 
   /** What the background update check does with it — see `PluginAutoUpdateSchema`. */
@@ -720,49 +773,32 @@ export class PluginService implements PluginContributionSource {
 
   /**
    * A plugin directory was written under the root while this process runs
-   * (the Install button). Nothing is loaded — hot reload is out of scope, and
-   * a plugin already imported once cannot be re-imported fresh — so the row
-   * only learns `needsRestart`, the same flag a toggle-on sets:
-   *
-   *   - a NEW id gets a record that is listed but inert (phase `inactive`, no
-   *     contributions, no processes) until the next boot discovers it for real;
-   *   - an EXISTING id keeps running the code it already loaded; its row is
-   *     flagged so the pane says the new files take effect on restart.
+   * (the Install button). One that is not running, new or not, starts from the
+   * files that are there now. One that is keeps running the code it loaded, and
+   * its row says that the new files take effect on a restart.
    */
   async noteInstalled(id: string): Promise<PluginInfo | undefined> {
+    return this.switching.run(id, () => this.adoptInstalled(id));
+  }
+
+  private async adoptInstalled(id: string): Promise<PluginInfo | undefined> {
     const existing = this.records.get(id);
-    const settings = await this.store.settingsOrNull();
-    const entry = settings?.plugins?.[id];
-    if (existing) {
-      existing.filesReplaced = true;
-      // The files an uninstall could not delete have been replaced.
-      existing.uninstallFailed = undefined;
-      const onDisk = (await discoverPlugins(this.configDir)).find((p) => p.id === id);
-      existing.installedManifest = onDisk?.manifest;
-      // An install replaces a link with a copy, and records where it came from.
-      existing.linked = false;
-      existing.source = entry?.source;
-      // A switched-off plugin will not load on restart either; `setEnabled`
-      // keeps `needsRestart` false for it, and so does this.
-      if (existing.enabled) existing.needsRestart = true;
-      return this.info(existing);
+    if (!existing || isDown(existing)) {
+      const rec = await this.reread(id);
+      if (!rec) return existing && this.info(existing);
+      this.dependencies.resolve();
+      await this.startNow(rec);
+      return this.info(rec);
     }
-    const found = (await discoverPlugins(this.configDir)).find((p) => p.id === id);
-    if (!found) return undefined;
-    const rec: PluginRecord = {
-      ...found,
-      builtin: false,
-      enabled: entry?.enabled ?? true,
-      phase: "inactive",
-      needsRestart: true,
-      settings: entry?.settings ?? {},
-      ...(entry?.source ? { source: entry.source } : {}),
-      ...(entry?.autoUpdate ? { autoUpdate: entry.autoUpdate } : {}),
-      contributions: EMPTY_CONTRIBUTIONS,
-    };
-    this.records.set(id, rec);
-    this.dependencies.resolve();
-    return this.info(rec);
+    const settings = await this.store.settingsOrNull();
+    existing.filesReplaced = true;
+    const onDisk = (await discoverPlugins(this.configDir)).find((p) => p.id === id);
+    existing.installedManifest = onDisk?.manifest;
+    // An install replaces a link with a copy, and records where it came from.
+    existing.linked = false;
+    existing.source = settings?.plugins?.[id]?.source;
+    existing.needsRestart = true;
+    return this.info(existing);
   }
 
   /**
@@ -786,8 +822,12 @@ export class PluginService implements PluginContributionSource {
     return this.uninstaller.uninstallPreview(id);
   }
 
-  uninstall(id: string, opts: { purge?: boolean } = {}): Promise<PluginUninstallResult> {
-    return this.uninstaller.uninstall(id, opts);
+  async uninstall(id: string, opts: { purge?: boolean } = {}): Promise<PluginUninstallResult> {
+    // Before the lock, which keeps every id it is given.
+    if (!this.get(id)) throw new PluginNotFound(id);
+    // In turn with the switch: switched on while its folder was being deleted, it
+    // would start from what was left of it.
+    return this.switching.run(id, () => this.uninstaller.uninstall(id, opts));
   }
 
   /* ------------------------------------------------------------- routing */

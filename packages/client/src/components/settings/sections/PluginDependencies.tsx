@@ -266,8 +266,7 @@ export function DisableDependentsDialog({
             </ul>
           </div>
         )}
-        {/* Enabling is not live (the host activates at boot), so neither is their return. */}
-        <p className="text-2xs text-muted">Switching {plugin.name} back on brings them back on the next restart.</p>
+        <p className="text-2xs text-muted">Switching {plugin.name} back on starts them again.</p>
       </div>
     </Modal>
   );

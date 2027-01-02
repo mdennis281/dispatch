@@ -542,7 +542,7 @@ export type PluginGitSource = z.infer<typeof PluginGitSourceSchema>;
  *   off     — never checked in the background (Check for updates still works)
  *   notify  — checked; an available update is announced, nothing installed (the default)
  *   auto    — checked; an update that asks for NOTHING new is installed and
- *             waits for the next restart. One that adds a capability, a
+ *             loads when the plugin next starts. One that adds a capability, a
  *             secret, an OAuth client or scope, an MCP server or a process is
  *             only announced: consent is not something an update gets to skip.
  */
@@ -648,8 +648,9 @@ export const PluginInfoSchema = z.object({
   /** The stored toggle (default true). Distinct from `status`: an enabled plugin may be `error`. */
   enabled: z.boolean(),
   /**
-   * The toggle was flipped on in this process and the plugin has not been
-   * activated — hot reload is out of scope, so the pane says "restart to apply".
+   * What is on disk is not what runs: it was updated while it ran, or an
+   * uninstall stopped it and could not delete it. A restart loads what is on disk,
+   * and so does switching it off and on.
    */
   needsRestart: z.boolean().optional(),
   /** Every capability GRANTED — `optionalCapabilities` this host knows included. */

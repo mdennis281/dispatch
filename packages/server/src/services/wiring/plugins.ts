@@ -112,6 +112,7 @@ export function wirePlugins(
       // builds its own `PluginService` override never loads them by accident.
       shippedRoot: findShippedPluginsRoot(),
       store,
+      ...(config.dataDir ? { codeDir: join(config.dataDir, "plugin-code") } : {}),
       context: {
         bus,
         secrets,

@@ -247,7 +247,7 @@ describe("onShutdown", () => {
 });
 
 describe("reconcile", () => {
-  it("runs after activation with every live chat, and again on the first boot after a re-enable", async () => {
+  it("runs after activation with every live chat, and again after a re-enable", async () => {
     const base = await paths();
     await writePlugin(base.configDir, "one");
     const chats: PluginLiveChat[] = [
@@ -261,16 +261,15 @@ describe("reconcile", () => {
     expect(first.reconciles[0]!.chats).toEqual(chats);
     expect(first.reconciles[0]!.signal.aborted).toBe(false);
 
-    // Off, then on: on is "restart to apply", so nothing reconciles yet…
     await h1.svc.setEnabled("one", false);
     await h1.svc.setEnabled("one", true);
-    expect(h1.svc.get("one")).toMatchObject({ needsRestart: true });
-    expect(first.reconciles).toHaveLength(1);
+    await h1.svc.whenReconciled("one");
+    expect(first.reconciles).toHaveLength(2);
     await h1.svc.dispose();
     h1.store.close();
     stores.splice(stores.indexOf(h1.store), 1);
 
-    // …and the next process, which activates it, does.
+    // So does the next process.
     const second = recorder();
     const h2 = await host({ base, modules: { one: second.mod }, liveChats: chats.slice(0, 1) });
     await h2.svc.whenReconciled("one");
@@ -366,8 +365,8 @@ describe("an uninstall that cannot delete the folder", () => {
     await expect(h.svc.uninstall("one")).rejects.toMatchObject({ status: 500 });
     await h.svc.noteInstalled("one");
     const row = h.svc.get("one")!;
-    expect(row).toMatchObject({ status: "disabled", needsRestart: true });
-    expect(row.error).toBeUndefined();
+    expect(row).toMatchObject({ status: "active" });
+    expect(row.needsRestart ?? row.error).toBeUndefined();
     await h.svc.dispose();
   });
 });
@@ -539,7 +538,7 @@ describe("an uninstall that fails once the folder is gone", () => {
     await h.svc.noteInstalled("one");
     const [row, ...others] = h.svc.list();
     expect(others).toEqual([]);
-    expect(row).toMatchObject({ status: "disabled", enabled: true, needsRestart: true, settings: { a: 1 } });
+    expect(row).toMatchObject({ status: "active", enabled: true, settings: { a: 1 } });
     expect(row!.error).toBeUndefined();
     await h.svc.uninstall("one", { purge: true });
     expect(existsSync(h.dir)).toBe(false);
@@ -549,7 +548,7 @@ describe("an uninstall that fails once the folder is gone", () => {
 });
 
 describe("switched on again while it is still going down", () => {
-  /** `one` stays in `deactivate` until `down()`. */
+  /** `one` stays in its first `deactivate` until `down()`. */
   async function goingDown() {
     const base = await paths();
     for (const id of ["one", "two"]) await writePlugin(base.configDir, id);
@@ -557,7 +556,7 @@ describe("switched on again while it is still going down", () => {
     const one = recorder((calls) => ({
       deactivate: () => {
         calls.push("deactivate");
-        return new Promise<void>((r) => (down = r));
+        return down ? undefined : new Promise<void>((r) => (down = r));
       },
     }));
     const h = await host({ base, modules: { one: one.mod, two: recorder().mod } });
@@ -566,17 +565,17 @@ describe("switched on again while it is still going down", () => {
     return { h, one, off, down: () => down!() };
   }
 
-  it("ends up on and not loaded, and neither answer says that it is running", async () => {
+  it("starts once it is down, and each answer says how it is then", async () => {
     const { h, one, off, down } = await goingDown();
     const on = h.svc.setEnabled("one", true);
     await tick(20);
     down();
     expect(await off).toMatchObject({ status: "disabled", enabled: false });
-    const wanted = { status: "disabled", enabled: true, needsRestart: true };
+    const wanted = { status: "active", enabled: true };
     expect(await on).toMatchObject(wanted);
     expect(h.svc.get("one")).toMatchObject(wanted);
     expect((await h.store.getSettings()).plugins?.one?.enabled).toBe(true);
-    expect(one.calls.filter((c) => c === "deactivate")).toHaveLength(1);
+    expect(one.calls.filter((c) => /activate$/.test(c))).toEqual(["activate", "deactivate", "activate"]);
     await h.svc.dispose();
   });
 
@@ -589,7 +588,7 @@ describe("switched on again while it is still going down", () => {
     expect(h.svc.get("one")).toMatchObject({ status: "disabled", enabled: false });
     expect(h.svc.get("one")!.needsRestart).toBeUndefined();
     expect((await h.store.getSettings()).plugins?.one?.enabled).toBe(false);
-    expect(one.calls.filter((c) => c === "deactivate")).toHaveLength(1);
+    expect(one.calls.filter((c) => /activate$/.test(c))).toEqual(["activate", "deactivate", "activate", "deactivate"]);
     await h.svc.dispose();
   });
 

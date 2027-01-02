@@ -676,8 +676,9 @@ export function PluginCard({
       )}
       {plugin.needsRestart && (
         <p className="text-xs text-warn">
-          {plugin.status === "active" ? "Updated" : "Not loaded yet"} — restart Dispatch to load it. Plugins are not
-          hot-reloaded.
+          {plugin.status === "active"
+            ? "Updated, but the old version is still running. Switch it off and on to load the new one."
+            : "Not running. Restart Dispatch to load it."}
         </p>
       )}
       <InlineError message={error} />
@@ -714,7 +715,7 @@ export function PluginCard({
         {canManage && plugin.origin === "url" && plugin.autoUpdate && (
           <span
             className="contents"
-            title="Background checks: Notify tells you about an update and installs nothing. Auto-update installs one that asks for nothing new (it loads on the next restart) and tells you about the rest. Off leaves it to Check for updates."
+            title="Background checks: Notify tells you about an update and installs nothing. Auto-update installs one that asks for nothing new (a running plugin keeps its old version until it is switched off and on) and tells you about the rest. Off leaves it to Check for updates."
           >
           <Select
             label="Updates"
