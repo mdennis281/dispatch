@@ -535,6 +535,7 @@ const PROBES: Record<string, unknown[][]> = {
   "worktrees.create": [[{ branch: "b", base: "main", label: "L" }]],
   "worktrees.list": [[{}], [{ scope: "all", q: "x" }]],
   "worktrees.remove": [[{ path: "/wt/b", force: true }]],
+  "worktrees.terminalsElsewhere": [["/wt/b"]],
   "issues.tracker": [[]],
   "artifacts.create": [[{ title: "A" }]],
   "artifacts.update": [["a1", { title: "B" }]],

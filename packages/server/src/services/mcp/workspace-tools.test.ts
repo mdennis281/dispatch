@@ -44,7 +44,7 @@ describe("how to run something in a new worktree", () => {
 
   it("is a new terminal, and no cd, where they run on another", async () => {
     // `cd '<Windows path>' && build` on a Mac ran nothing at all.
-    const text = await advice("rh/mac", ["c:/trees/fix-a"]);
+    const text = await advice("rh/mac", [`${TREE}/`]);
     expect(text).not.toContain("cd '");
     expect(text).toContain("garage-mac");
     expect(text).toContain("starts in the copy of this worktree");
