@@ -147,6 +147,15 @@ describe("ProjectPulseService", () => {
     expect((await service.read(project())).prs.map((p) => p.number)).toEqual([4, 2, 7, 3]);
   });
 
+  it("leaves out what merged into another branch than the trunk, but not what is open on one", async () => {
+    await commit("one", { "a.ts": "1\n" }, 3);
+    const at = new Date(NOW - DAY).toISOString();
+    const pr = (number: number, baseBranch: string, mergedAt?: string) =>
+      ({ key: `o/r#${number}`, number, title: "T", url: "u", state: mergedAt ? "merged" as const : "open" as const, createdAt: at, mergedAt, baseBranch });
+    prs = [pr(1, "main", at), pr(2, "feat/a", at), pr(3, "", at), pr(4, "feat/a")];
+    expect((await service.read(project())).prs.map((p) => p.number)).toEqual([1, 3, 4]);
+  });
+
   it("shares one walk between two that ask at once", async () => {
     await commit("one", { "a.ts": "1\n" }, 1);
     const [a, b] = await Promise.all([service.read(project()), service.read(project())]);

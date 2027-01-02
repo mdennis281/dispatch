@@ -19,7 +19,7 @@ import {
   dismissLeftDrawer,
   type Pane,
 } from "../../stores/layout.js";
-import { useView, toggleAppSettings, togglePage } from "../../stores/view.js";
+import { openPage, useView, toggleAppSettings } from "../../stores/view.js";
 import { useAttention } from "../../stores/attention.js";
 import { useViewport } from "../../stores/viewport.js";
 import { currentSlot, chatsAction } from "./navState.js";
@@ -425,7 +425,8 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
             so without this the list refuses to shrink under the sheet's
             `max-h` and scrolls the page instead of itself. */}
         <div className="cm-scroll min-h-0 overflow-y-auto p-1.5 pb-[calc(var(--dp-bottom-nav-space)+0.375rem)]">
-          {hasHome && <SheetRow icon={<LayoutDashboard />} label="Home" onClick={() => togglePage("project-home")} />}
+          {/* Opened and not toggled: a switch lands on it with no chat to go back to. */}
+          {hasHome && <SheetRow icon={<LayoutDashboard />} label="Home" onClick={() => openPage("project-home")} />}
           {groups.map((group) => (
             <Fragment key={group.id}>
               {/* One group is the whole sheet, and naming it would say nothing. */}

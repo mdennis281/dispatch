@@ -86,7 +86,8 @@ export class ProjectPulseService {
   private async compute(project: Project): Promise<ProjectPulse> {
     const now = this.deps.now?.() ?? Date.now();
     const from = now - WINDOW_MS;
-    const [tip, prs] = await Promise.all([this.tip(project), this.pullRequests(project.id, from)]);
+    const tip = await this.tip(project);
+    const prs = await this.pullRequests(project.id, tip?.name, from);
     const walk = tip ? await this.walk(project, tip.sha, from) : undefined;
     const files = walk?.files ?? [];
     return {
@@ -197,7 +198,8 @@ export class ProjectPulseService {
     return readLog(log);
   }
 
-  private async pullRequests(projectId: string, from: number): Promise<PulsePr[]> {
+  /** The open ones, and those that merged into the trunk: a stacked one that merged into another branch landed nothing. */
+  private async pullRequests(projectId: string, trunk: string | undefined, from: number): Promise<PulsePr[]> {
     const records = await this.deps.prs.list({ scope: "project", projectId });
     return records
       .flatMap((r) => {
@@ -205,6 +207,8 @@ export class ProjectPulseService {
         if (Number.isNaN(openedAt)) return [];
         const pr: PulsePr = { key: r.key, number: r.number, title: r.title, url: r.url, openedAt, chatId: r.chatId };
         if (r.state === "open") return [pr];
+        // Rows from before the base was recorded have none, and nearly all of those went to the trunk.
+        if (r.baseBranch && trunk && r.baseBranch !== trunk) return [];
         const mergedAt = Date.parse(r.mergedAt ?? "");
         return r.state === "merged" && mergedAt >= from ? [{ ...pr, mergedAt }] : [];
       })

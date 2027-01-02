@@ -128,13 +128,13 @@ function Overview({ project }: { project: Project }) {
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex max-w-5xl flex-col gap-3 p-3 sm:p-4">
           <Headline digest={told} window={window} failed={!!error} />
-          <Now projectId={id} open={open} />
+          <Now project={project} open={open} />
           <ErrorBanner error={error ? `Could not read the project's history: ${error}` : null} />
 
           <Card title={pulse?.ref ? `What landed on ${pulse.ref}` : "What landed"} icon={<Waypoints />}>
             {!pulse ? (
               <Waiting height={213} failed={!!error} />
-            ) : inWindow.length === 0 && prs.length === 0 ? (
+            ) : inWindow.length === 0 && !prs.some((p) => p.mergedAt === undefined || p.mergedAt >= span.from) ? (
               <Nothing>{pulse.ref ? "Nothing landed in this window." : "No commits yet."}</Nothing>
             ) : (
               <Timeline key={window} prs={prs} commits={commits} span={span} window={window} />
@@ -209,12 +209,15 @@ function Headline({ digest: d, window, failed }: { digest: Digest | undefined; w
 }
 
 /** What is going on, and a way to each. Live, and never fetched. */
-function Now({ projectId, open }: { projectId: string; open: readonly PrRosterRow[] }) {
-  const chats = useProjectChatTree(projectId).flatMap((b) => [b.chat, ...b.descendants]);
+function Now({ project, open }: { project: Project; open: readonly PrRosterRow[] }) {
+  const chats = useProjectChatTree(project.id).flatMap((b) => [b.chat, ...b.descendants]);
   const asking = useAttention((s) => s.visible);
   const changes = useGitChangeCount();
-  // The store may still be on the project this one was switched from.
-  const clean = useGit((s) => s.status !== null);
+  // The store may still be on the project this one was switched from, or on a worktree
+  // somebody picked in Source Control. Those files are not this checkout's.
+  const ready = useGit((s) => s.repoPath === project.repoPath && s.status !== null);
+  const setRepoPath = useGit((s) => s.setRepoPath);
+  useEffect(() => setRepoPath(project.repoPath), [project.repoPath, setRepoPath]);
   const waiting = chats.filter(
     (c) => c.status === "awaiting-input" || asking.some((i) => i.chatId === c.id && (i.kind === "permission" || i.kind === "question")),
   );
@@ -224,7 +227,7 @@ function Now({ projectId, open }: { projectId: string; open: readonly PrRosterRo
       <Count n={waiting.length} label="waiting for you" tone="warn" onClick={waiting[0] && (() => openChat(waiting[0]!.id))} />
       <Count n={working.length} label="working" tone="working" onClick={working[0] && (() => openChat(working[0]!.id))} />
       <Count n={open.length} label={open.length === 1 ? "open pull request" : "open pull requests"} onClick={() => openPage("workspace")} />
-      <Count n={clean ? changes : undefined} label={changes === 1 ? "uncommitted file" : "uncommitted files"} onClick={() => openPage("git")} />
+      <Count n={ready ? changes : undefined} label={changes === 1 ? "uncommitted file" : "uncommitted files"} onClick={() => openPage("git")} />
     </div>
   );
 }
