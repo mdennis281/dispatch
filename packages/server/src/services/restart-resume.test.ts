@@ -297,7 +297,7 @@ describe("RestartResumeService", () => {
     expect(sent[0]!.text).toBe("actually, use the other branch");
     // No `brief` — attributing the human's own words to Dispatch would put them
     // in the wrong speech bubble.
-    expect(sent[0]!.opts).toBeUndefined();
+    expect(sent[0]!.opts).toEqual({});
   });
 
   it("does NOT resume a chat that was blocked on a human, and raises attention", async () => {
@@ -500,6 +500,20 @@ describe("RestartResumeService", () => {
     // captured `chat_ask` could never be answered.
     expect(sent).toHaveLength(1);
     expect(sent[0]!.opts?.peer).toEqual({ chatId: "b", title: "Chat b", askId: "k1" });
+  });
+
+  it("replays a message the app composed WITH its parts, not as the human's own words", async () => {
+    await store.saveChat(chat("a"));
+    const parts = [{ kind: "brief" as const, label: "Queued wake — from this chat", text: "check the PR" }];
+    await makeService().capture([
+      { chatId: "a", status: "queued", pending: [{ text: "check the PR", parts }, { text: "typed" }] },
+    ]);
+
+    const svc = makeService();
+    svc.restore();
+    await tick(svc);
+
+    expect(sent.map((s) => s.opts?.parts)).toEqual([parts, undefined]);
   });
 
   it("spends the ticket BEFORE the send, so a death mid-send cannot replay it", async () => {

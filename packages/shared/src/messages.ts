@@ -73,6 +73,19 @@ export const MessagePartSchema = z.object({
 });
 export type MessagePart = z.infer<typeof MessagePartSchema>;
 
+/** Label of the part carrying a schedule's saved prompt. Stored on rows: renaming it orphans old ones. */
+export const SCHEDULED_PROMPT_LABEL = "Scheduled prompt";
+
+/**
+ * Is this part a schedule's saved prompt? A human wrote it once, so it stays
+ * `instructions` (titles and summaries read it as the ask), but the app sent it
+ * with nobody there, so the transcript must not show it as something just typed.
+ * Told by label rather than a new field so rows written before this read right too.
+ */
+export function isScheduledPrompt(part: MessagePart): boolean {
+  return part.kind === "instructions" && part.label === SCHEDULED_PROMPT_LABEL;
+}
+
 /**
  * The prompt text a set of parts composes: what a caller sends as the message
  * when it builds one out of parts. An `instructions` part gets its label as a

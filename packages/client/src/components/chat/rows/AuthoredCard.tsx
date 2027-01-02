@@ -27,7 +27,13 @@
  */
 import { useState, type ReactNode } from "react";
 import { Bot, Check, ChevronDown, ChevronRight, Copy, Plug, Send } from "lucide-react";
-import type { ChannelSender, HarnessKind, MessagePart, PeerSender } from "@dispatch/shared";
+import {
+  isScheduledPrompt,
+  type ChannelSender,
+  type HarnessKind,
+  type MessagePart,
+  type PeerSender,
+} from "@dispatch/shared";
 import { Markdown } from "../Markdown.js";
 import { cn } from "../../../lib/cn.js";
 import { useChats } from "../../../stores/chats.js";
@@ -104,6 +110,7 @@ export function AuthoredCard({
   text,
   copyTitle,
   defaultOpen = true,
+  verbatim = false,
 }: {
   voice: AuthoredVoice;
   icon: ReactNode;
@@ -116,6 +123,8 @@ export function AuthoredCard({
   text: string;
   copyTitle: string;
   defaultOpen?: boolean;
+  /** Keep the text's own line breaks: a person wrote it in a plain box, not as markdown. */
+  verbatim?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const v = VOICE[voice];
@@ -152,7 +161,11 @@ export function AuthoredCard({
         </div>
         {open && (
           <div className={cn("border-t bg-panel-2/50 px-3 py-2", v.rule)}>
-            <Markdown className="!text-sm !text-secondary">{text}</Markdown>
+            {verbatim ? (
+              <div className="whitespace-pre-wrap break-words text-sm text-secondary">{text}</div>
+            ) : (
+              <Markdown className="!text-sm !text-secondary">{text}</Markdown>
+            )}
           </div>
         )}
       </div>
@@ -178,6 +191,7 @@ export function BriefCard({ part, provider }: { part: MessagePart; provider: str
       label={part.label ?? "Instructions sent for you"}
       text={part.text}
       copyTitle="Copy the text Dispatch sent"
+      verbatim={isScheduledPrompt(part)}
     />
   );
 }

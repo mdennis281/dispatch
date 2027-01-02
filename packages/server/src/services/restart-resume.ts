@@ -517,10 +517,9 @@ export class RestartResumeService {
         : what + " — continuing this chat automatically.",
     );
 
-    // A message the human already typed but the runtime never received is a
-    // better continuation than anything we could compose, so replay it verbatim
-    // and as THEIRS. Sending it as a `brief` would file their own words under
-    // Dispatch's name in the transcript.
+    // A message already sent but never received is a better continuation than
+    // anything we could compose, so replay it verbatim and as its AUTHOR's: the
+    // human's stays bare text, and one the app composed keeps its `parts`.
     if (record.pending.length > 0) {
       for (const item of record.pending) {
         // `peer` carried through, not dropped. Without it a `chat_send` from
@@ -528,12 +527,12 @@ export class RestartResumeService {
         // model with no `<system-reminder>` naming the sender — and a captured
         // `chat_ask` loses the `askId`, so the resumed agent cannot reply even
         // if the asker is still waiting. Same misattribution the `brief` below
-        // exists to avoid, in the other direction.
-        await this.send(
-          chat.id,
-          item.text,
-          item.peer ? { peer: item.peer } : item.channel ? { channel: item.channel } : undefined,
-        );
+        // exists to avoid, in the other direction. `parts` likewise: a wake or
+        // a scheduled run replayed without them read as typed by the human.
+        await this.send(chat.id, item.text, {
+          ...(item.peer ? { peer: item.peer } : item.channel ? { channel: item.channel } : {}),
+          ...(item.parts ? { parts: item.parts } : {}),
+        });
       }
       return;
     }
