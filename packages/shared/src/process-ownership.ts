@@ -21,7 +21,8 @@ export type ProcessRole = "runtime" | "mcp-server" | "terminal" | "subapp" | "br
  * How a process was matched to its chat, strongest first.
  *
  * - `handle`: Dispatch started it and holds it.
- * - `tag`: its environment names the chat (`DISPATCH_OWNER_CHAT`).
+ * - `tag`: its environment names the chat (`DISPATCH_OWNER_CHAT`), or names
+ *   another Dispatch that the chat is running.
  * - `ancestor`: its nearest owned ancestor belongs to the chat.
  * - `remembered`: an earlier reading matched this same process, and what it was
  *   matched by has since exited.
@@ -59,6 +60,17 @@ export interface OwnedProcess extends TrackedProcess {
    * chat counts as its session's.
    */
   heldBy?: ProcessHolder;
+}
+
+/**
+ * A stdio MCP server an agent runtime loaded from its own settings, and how it
+ * starts it. Only for telling which process that server is: `args` can hold a
+ * token, so this stays in the server and never goes to a client or a log.
+ */
+export interface McpCommand {
+  name: string;
+  command: string;
+  args: readonly string[];
 }
 
 /** One attributed reading. */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { McpCommand } from "@dispatch/shared";
 import { attribute, isUpdater, type Attribution, type ProcessRoot } from "./process-ownership.js";
 import type { ProcRow } from "./processes.js";
 
@@ -15,7 +16,7 @@ const theirs = (chatId: string) => ({ chatId, instanceId: "someone-else" });
 
 function run(
   rows: ProcRow[],
-  opts: { roots?: ProcessRoot[]; infra?: number[]; before?: Record<number, Attribution> } = {},
+  opts: { roots?: ProcessRoot[]; infra?: number[]; before?: Record<number, Attribution>; mcp?: McpCommand[] } = {},
 ) {
   const out = attribute({
     rows,
@@ -25,6 +26,7 @@ function run(
     serverPid: SERVER,
     infraPids: opts.infra ?? [],
     ownsChat: (id) => id === "a",
+    mcpCommands: (id) => (id === "a" ? (opts.mcp ?? []) : []),
     remembered: (r) => opts.before?.[r.pid],
   });
   return (pid: number) => out.get(pid)!;
@@ -65,6 +67,43 @@ describe("who owns a process", () => {
     const rows = [row(SERVER, 0), row(20, SERVER), row(21, 20), row(22, 21, { owner: theirs("dev-chat") })];
     expect(run(rows, { roots: [terminal] })(22)).toMatchObject({ chatId: "a", match: "ancestor" });
     expect(run([row(SERVER, 0), row(50, 9999, { owner: theirs("dev-chat") })])(50).chatId).toBeUndefined();
+  });
+
+  it("credits what a Dispatch run inside a chat left behind, while that Dispatch runs", () => {
+    const server = [row(SERVER, 0), row(20, SERVER), row(21, 20)];
+    const inner = [row(22, 21, { owner: theirs("dev-chat") }), row(23, 22, { owner: theirs("dev-chat") })];
+    const leftover = row(50, 9999, { owner: theirs("dev-chat") });
+    const older = row(19, 9999, { owner: theirs("dev-chat") });
+    const of = run([...server, ...inner, leftover, row(51, 50), older], { roots: [terminal] });
+    expect(of(50)).toMatchObject({ chatId: "a", match: "tag", role: "terminal", label: "web" });
+    // Detached, so only a person's Kill reaches it.
+    expect(of(50).heldBy).toBeUndefined();
+    expect(of(51)).toMatchObject({ chatId: "a", match: "ancestor" });
+    // From before that server started: an earlier run, which may have been anybody's.
+    expect(of(19).chatId).toBeUndefined();
+    // Started by hand, outside every chat.
+    expect(run([...inner, leftover])(50).chatId).toBeUndefined();
+  });
+
+  it("names an MCP server the runtime loaded by itself, and what that started", () => {
+    const rows = [
+      row(SERVER, 0),
+      row(10, SERVER, { name: "claude.exe" }),
+      row(11, 10, { owner: mine("a"), commandLine: "node /srv/notes.mjs --token s3cret" }),
+      row(12, 11, { name: "conhost.exe", owner: mine("a") }),
+      row(13, 10, { owner: mine("a"), commandLine: "npx -y ssh-mcp --password=hunter2" }),
+      row(14, 10, { name: "bash.exe", owner: mine("a"), commandLine: 'bash -c "pnpm test"' }),
+      row(15, 14, { owner: mine("a"), commandLine: "node x-mcp.js" }),
+      row(16, 10, { name: "conhost.exe", owner: mine("a"), commandLine: "conhost.exe 0x4" }),
+    ];
+    const mcp = [{ name: "team-notes", command: "node", args: ["/srv/notes.mjs", "--token", "s3cret"] }];
+    const of = run(rows, { roots: [{ pid: 10, chatId: "a", kind: "session" }], mcp });
+    const server = { role: "mcp-server", chatId: "a", heldBy: "session", bySession: true };
+    expect(of(11)).toMatchObject({ ...server, label: "team-notes" });
+    expect(of(12)).toMatchObject({ ...server, label: "team-notes" });
+    expect(of(13)).toMatchObject({ ...server, label: "ssh-mcp" });
+    // A command the agent ran, and what it ran: never guessed at.
+    for (const pid of [14, 15, 16]) expect(of(pid)).toMatchObject({ role: "other" });
   });
 
   it("does not take a younger process for a parent", () => {

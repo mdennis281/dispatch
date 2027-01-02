@@ -34,6 +34,7 @@
  * against a fresh row first. See `ChatProcessService.release`.
  */
 import os from "node:os";
+import type { McpCommand } from "@dispatch/shared";
 import { attribute, couldBeParent, type Attribution, type ProcessRoot } from "./process-ownership.js";
 import type { ProcRow, ProcTableFn, TerminalRoots } from "./processes.js";
 import { logger } from "../log.js";
@@ -114,6 +115,8 @@ export interface TrackerDeps {
   read: ProcTableFn;
   /** Live session roots, as `chatId → pid`. Usually `broker.sessionPids()`. */
   sessionPids: () => Map<string, number>;
+  /** MCP servers a chat's runtime loaded itself, to name their processes by. */
+  mcpCommands?: (chatId: string) => readonly McpCommand[];
   /** Live shells and who owns them. */
   terminals?: TerminalRoots;
   /** Live sub-apps, and the chat each was started for, if any. */
@@ -183,6 +186,7 @@ const START_TOLERANCE_MS = 2_000;
 export class ProcessTracker {
   private readonly readTable: ProcTableFn;
   private readonly sessionPids: () => Map<string, number>;
+  private readonly mcpCommands: (chatId: string) => readonly McpCommand[];
   private readonly terminals?: TerminalRoots;
   private readonly subApps: TrackerDeps["subApps"];
   private readonly instanceId: () => string | undefined;
@@ -219,6 +223,7 @@ export class ProcessTracker {
   constructor(deps: TrackerDeps) {
     this.readTable = deps.read;
     this.sessionPids = deps.sessionPids;
+    this.mcpCommands = deps.mcpCommands ?? (() => []);
     this.terminals = deps.terminals;
     this.subApps = deps.subApps;
     this.instanceId = deps.instanceId ?? (() => undefined);
@@ -545,6 +550,7 @@ export class ProcessTracker {
       serverPid: this.serverPid,
       infraPids: this.infraPids(),
       ownsChat: this.ownsChat,
+      mcpCommands: (chatId) => safely(() => this.mcpCommands(chatId), []),
       // The previous reading is enough: each one carries its answers into the
       // next for as long as the process lives. A start time is required, because
       // without one a recycled pid would inherit its predecessor's chat.

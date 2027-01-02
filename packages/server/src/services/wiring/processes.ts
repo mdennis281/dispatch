@@ -48,6 +48,7 @@ export function wireProcesses(
     new ProcessTracker({
       read: procTableReader.read,
       sessionPids: () => broker.sessionPids(),
+      mcpCommands: (chatId) => broker.mcpCommands(chatId),
       terminals,
       subApps: runner,
       instanceId,
