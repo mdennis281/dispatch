@@ -1,0 +1,85 @@
+/** Stopping a chat's processes, or single ones, and saying what that did. */
+import { useState, type ReactNode } from "react";
+import { CircleStop } from "lucide-react";
+import { api } from "../../../lib/api.js";
+import { useChatProcesses } from "../../../stores/chatProcesses.js";
+import { useNotices } from "../../../stores/notices.js";
+import { useResources } from "../../../stores/resources.js";
+import { Button } from "../../ui/Button.js";
+import { IconButton } from "../../ui/IconButton.js";
+
+export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "es"}`;
+
+/** What a kill did, in words. Spared programs are the surprise, so they are said. */
+export function killSummary({ freed, spared }: { freed: number; spared: number }): {
+  text: string;
+  detail?: string;
+} {
+  return {
+    text: freed ? `Stopped ${plural(freed, "process")}` : "Nothing was stopped",
+    ...(spared
+      ? {
+          detail: `Left ${plural(spared, "process")} running because ${spared === 1 ? "it has" : "they have"} a window open. Close the window, or stop ${spared === 1 ? "it" : "them"} from the chat's process list.`,
+        }
+      : {}),
+  };
+}
+
+async function reread(): Promise<void> {
+  const { refreshSnapshot, refreshProcesses } = useResources.getState();
+  await Promise.all([refreshSnapshot(), refreshProcesses()]);
+}
+
+export async function stopChat(chatId: string): Promise<void> {
+  const res = await useChatProcesses.getState().kill([chatId]);
+  const push = useNotices.getState().push;
+  if (!res) push({ level: "error", text: "Couldn't stop this chat's processes" });
+  else push({ level: res.spared ? "warn" : "info", ...killSummary(res) });
+  await reread();
+}
+
+export async function stopProcesses(ids: string[]): Promise<void> {
+  const push = useNotices.getState().push;
+  try {
+    await api.resources.stop(ids);
+    push({ level: "info", text: `Asked ${plural(ids.length, "process")} to stop` });
+  } catch (err) {
+    push({
+      level: "error",
+      text: ids.length === 1 ? "Couldn't stop the process" : "Couldn't stop the processes",
+      detail: err instanceof Error ? err.message : undefined,
+    });
+  }
+  await reread();
+}
+
+function useStop(run: () => Promise<void>) {
+  const [busy, setBusy] = useState(false);
+  return {
+    disabled: busy,
+    onClick: () => {
+      setBusy(true);
+      void run().finally(() => setBusy(false));
+    },
+  };
+}
+
+export function StopButton({ run, children }: { run: () => Promise<void>; children: ReactNode }) {
+  return (
+    <Button variant="danger" leftIcon={<CircleStop />} {...useStop(run)}>
+      {children}
+    </Button>
+  );
+}
+
+export function StopIcon({ run, tip }: { run: () => Promise<void>; tip: string }) {
+  return (
+    <IconButton
+      tip={tip}
+      className="shrink-0 hover:!bg-danger/15 hover:!text-danger"
+      {...useStop(run)}
+    >
+      <CircleStop />
+    </IconButton>
+  );
+}

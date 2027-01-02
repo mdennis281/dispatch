@@ -7,7 +7,7 @@ vi.mock("../lib/api.js", () => ({
     resources: {
       snapshot: (fresh: boolean) => snapshot(fresh),
       system: () => system(),
-      chatDetail: vi.fn(),
+      processes: vi.fn(),
     },
   },
 }));

@@ -37,6 +37,7 @@ import { useSpanMetrics } from "../../stores/metrics-spans.js";
 import { useTokenMetrics } from "../../stores/metrics-tokens.js";
 import { useLimitMetrics } from "../../stores/metrics-limits.js";
 import { useResources } from "../../stores/resources.js";
+import { useResourceUsage } from "../../stores/resource-usage.js";
 import { useGrowth } from "../../stores/growth.js";
 import { usePrFlow } from "../../stores/metrics-pr-flow.js";
 import { useView, type MetricsSection } from "../../stores/view.js";
@@ -76,6 +77,7 @@ export function MetricsView() {
   const resourceChats = useResources((s) => s.snapshot?.chats.length ?? 0);
   const resourceBusy = useResources((s) => s.refetching);
   const rescan = useResources((s) => s.refreshSnapshot);
+  const rereadUsage = useResourceUsage((s) => s.load);
 
   // Growth is a WALK of the project's git history rather than a query, so its
   // "rows" is commits on the trunk and its reload walks again from scratch —
@@ -130,7 +132,7 @@ export function MetricsView() {
     : growth
     ? rewalk
     : resources
-      ? () => rescan(true)
+      ? () => Promise.all([rescan(true), rereadUsage()])
       : runtime
         ? reloadSpans
         : tokens

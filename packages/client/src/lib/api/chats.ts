@@ -243,7 +243,7 @@ export const chats = {
    * survive; each chat simply starts a fresh subprocess on its next message.
    */
   killProcesses: (chatIds: string[]) =>
-    post<{ chatIds: string[]; freed: number }>("/api/chats/processes/kill", { chatIds }),
+    post<{ chatIds: string[]; freed: number; spared: number }>("/api/chats/processes/kill", { chatIds }),
   checkpoints: (id: string) => get<Checkpoint[]>(route`/api/chats/${id}/checkpoints`, CheckpointSchema.array()),
   /**
    * Human-approved guard lifts live on this chat's session. Live-session
