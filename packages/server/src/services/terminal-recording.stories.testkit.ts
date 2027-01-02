@@ -63,6 +63,8 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.out("printed after the end\n");
       await r.err("ing\n");
       await r.run("next", { cwd: undefined });
+      await r.err("CMTERMSENTINEL_id3|std");
+      await r.err("err\n");
       await r.out("CMTERMSENTINEL_");
       await r.out("id3|7|Fal");
       await r.out("se|/split\n");

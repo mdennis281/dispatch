@@ -10,6 +10,7 @@ import {
   commandWrite,
   defaultSpawnShell,
   probeLine,
+  stderrEnd,
   type ShellFlavour,
   type ShellProcess,
   type SpawnShell,
@@ -107,6 +108,23 @@ afterAll(() => removeTemp(root));
 describe.each(shells)("a command that reads stdin, under $label", (shell) => {
   const service = () =>
     new TerminalService({ bus: new EventBus(), deps: { spawn: shell.spawn, flavour: shell.flavour } });
+
+  it("has everything it wrote to stderr in its result", async () => {
+    const t = service();
+    try {
+      // Much on stderr after the last of stdout, so its end arrives well after the shell's stdout does.
+      const command = `node -e "console.log('OUT');console.error('E'.repeat(99)+'\\n'.repeat(1)+('x'.repeat(99)+';').repeat(3000)+'LAST');process.exitCode=3"`;
+      const r = await t.run({ chatId: "c", name: "t", command, cwd: root, timeoutMs: 15_000 });
+      expect(r.exitCode).toBe(3);
+      expect(r.output).toContain("OUT");
+      expect(r.output.endsWith("LAST")).toBe(true);
+      expect(r.output).not.toContain("CMTERMSENTINEL");
+    } finally {
+      await t.reap();
+      t.dispose();
+    }
+  }, 30_000);
+
   // Short: the unfixed shell waits the full deadline, and that wait IS the bug.
   const timeoutMs = 10_000;
 
@@ -304,7 +322,9 @@ class RecordingShell extends EventEmitter implements ShellProcess {
     write: (chunk: string): void => {
       this.writes.push(chunk);
       const marker = chunk.match(/CMTERMSENTINEL_[A-Za-z0-9_-]+/);
-      if (marker) this.stdout.emit("data", Buffer.from(`${marker[0]}|0|True|/w\n`));
+      if (!marker) return;
+      this.stderr.emit("data", Buffer.from(`${stderrEnd(marker[0])}\n`));
+      this.stdout.emit("data", Buffer.from(`${marker[0]}|0|True|/w\n`));
     },
   };
   kill(): void {

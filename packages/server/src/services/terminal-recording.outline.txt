@@ -24,10 +24,12 @@ commands: output that arrives in pieces
   shell1 prints "piling\r\nlink": $out
   shell1 prints to stderr "half a warn":
   shell1 prints "ing\nno newline before the probe:": $out
-  shell1 finishes with 0: $out clear ended <live> = exit 0
+  shell1 finishes with 0: $err $out clear ended <live> = exit 0
   shell1 prints "printed after the end\n": $out
   shell1 prints to stderr "ing\n": $err
   run "next" {}: started <live busy> $ timer:600000 command probe
+  shell1 prints to stderr "CMTERMSENTINEL_id3|std":
+  shell1 prints to stderr "err\n":
   shell1 prints "CMTERMSENTINEL_":
   shell1 prints "id3|7|Fal":
   shell1 prints "se|/split\n": clear ended <live> = exit 7

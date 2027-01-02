@@ -20,7 +20,7 @@ import { buildApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
-import { TerminalService, type ShellProcess, type SpawnShell } from "../services/terminal.js";
+import { stderrEnd, TerminalService, type ShellProcess, type SpawnShell } from "../services/terminal.js";
 import { unwrapCommandWrite } from "../services/terminal.testkit.js";
 import { GLOBAL_PROJECT_ID } from "@dispatch/shared";
 import { seedDefaultProvider } from "../harness/registry.testkit.js";
@@ -41,6 +41,7 @@ class FakeShell extends EventEmitter implements ShellProcess {
         for (const line of unwrapCommandWrite(chunk).split("\n")) {
           const marker = line.match(/CMTERM[A-Za-z0-9_-]+/);
           if (marker) {
+            this.stderr.emit("data", Buffer.from(`${stderrEnd(marker[0])}\n`));
             this.stdout.emit("data", Buffer.from(`${marker[0]}|0|True|${this.cwd}\n`));
           } else if (line.trim()) {
             this.stdout.emit("data", Buffer.from(`ran: ${line.trim()}\n`));

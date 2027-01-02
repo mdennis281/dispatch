@@ -5,7 +5,7 @@
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod";
-import { terminalHostText, type RegistryScope, type TerminalInfo, type WorktreeInfo } from "@dispatch/shared";
+import { LOCAL_TERMINAL_BACKEND, terminalHostText, type RegistryScope, type TerminalInfo, type WorktreeInfo } from "@dispatch/shared";
 import type { BackgroundEnd } from "../terminal.js";
 import { textResult } from "./tool-result.js";
 import { tool, extraSignal } from "./tool-kit.js";
@@ -122,6 +122,33 @@ export interface ManagerMcpWorktrees {
   /** Defaults to this chat's worktrees; widen with `scope`. */
   list(args: { scope?: RegistryScope; q?: string }): Promise<WorktreeInfo[]>;
   remove(args: { path: string; force?: boolean }): Promise<void>;
+  /**
+   * The other machine this chat's new terminals start on, and the worktree they
+   * start in there (`path` when that is this one). Undefined when they run here.
+   */
+  terminalsElsewhere?(path: string): Promise<{ label: string; startsIn?: string } | undefined>;
+}
+
+/**
+ * How to run something in a worktree that was just cut. On another machine the
+ * path is the Dispatch host's: `cd` to it failed there, and took every command
+ * chained after it along.
+ */
+function howToRunIn(path: string, away: { label: string; startsIn?: string } | undefined, canPickLocal: boolean): string {
+  if (!away) return `Run commands there with terminal({ name: "…", command: "cd '${path}' && …" }).`;
+  const lead = `This chat's terminals run on ${away.label}, which has its own copy of the files, so do not \`cd\` to that path in one. `;
+  if (away.startsIn !== path) {
+    return (
+      lead +
+      `A new terminal there starts in ${away.startsIn ? `the copy of ${away.startsIn}` : "the project's own checkout"}, NOT in this worktree` +
+      (canPickLocal ? `; to run commands in this one, open a terminal with \`location: "local"\`.` : ".")
+    );
+  }
+  return (
+    lead +
+    `Use a terminal name you have not used yet: terminal({ name: "…", command: "…" }) starts in the copy of this worktree. ` +
+    `One that is already open stays in the folder it is in. The result's \`cwd=\` says where it ran.`
+  );
 }
 
 /** A launched subApp runner, as surfaced to the agent. */
@@ -180,7 +207,7 @@ export function createWorkspaceTools(ctx: ManagerMcpContext) {
     "Run a shell command in a NAMED, PERSISTENT terminal whose working directory " +
       "and environment SURVIVE between calls (unlike Bash, which resets each time). " +
       "Reuse the same `name` to keep a cwd (e.g. `cd` once, then run builds from " +
-      "there) or an env var across commands. Returns the command output, its exit " +
+      "there) or an env var across commands. Returns what the command printed (stdout and stderr together), its exit " +
       "code, and the terminal's current working directory. " +
       "Stdin is closed: a command that prompts reads EOF, so pass answers as flags or pipe them in. " +
       "For anything long-running pass `background: true` and give it its own `name`: " +
@@ -410,10 +437,11 @@ export function createWorkspaceTools(ctx: ManagerMcpContext) {
             base: args.base,
             label: args.label,
           });
+          const away = await ctx.worktrees.terminalsElsewhere?.(info.path);
           return textResult(
             `Created worktree for ${info.branch} at ${info.path} (base ${info.base ?? "default"}). ` +
-              `It is recorded against this chat. Run commands there with ` +
-              `terminal({ name: "…", command: "cd '${info.path}' && …" }).`,
+              `It is recorded against this chat. ` +
+              howToRunIn(info.path, away, Boolean(locationChoices?.some((l) => l.id === LOCAL_TERMINAL_BACKEND))),
           );
         }
         if (action === "remove") {

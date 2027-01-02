@@ -35,6 +35,13 @@ export const DEFAULT_STALL_PAUSE_MAX_MS = 600_000;
 /** Default per-command timeout (10 min) — a runaway build shouldn't wedge a run. */
 const DEFAULT_TIMEOUT_MS = 600_000;
 
+/**
+ * How long a finished command waits for the end of its stderr. Both streams
+ * come down the same connection, so it only runs out for a shell whose stderr
+ * goes elsewhere (`exec 2>err.log`), which never says it has ended.
+ */
+const STDERR_GRACE_MS = 1_000;
+
 /** How a run hook ended, as {@link CommandRunner.callHook} reports it. */
 type HookOutcome<T> =
   | { kind: "done"; value: T }
@@ -343,6 +350,31 @@ export class CommandRunner {
     });
   }
 
+  /** Report a command that is over, or whose shell ended under it. */
+  private settleRun(
+    term: Terminal,
+    { exitCode, cwd, exited }: { exitCode: number | null; cwd: string; exited?: boolean },
+    output: RunOutput,
+    finish: (res: RunTerminalResult, outcome: RunEnd["outcome"]) => void,
+  ): void {
+    term.cwd = cwd || term.cwd;
+    term.adrift = false;
+    // A shell that ended under the command, with the reason its backend
+    // gave. Without one this is what it always was — no exit code, no
+    // error — because a local shell that ran `exit` is not a failure.
+    const reason = exited ? term.exitReason : undefined;
+    finish(
+      {
+        output: output.text(),
+        exitCode,
+        cwd: term.cwd,
+        ...(reason ? { shellExit: reason } : {}),
+        ...(reason && reason.kind !== "exited" ? { error: lostRunText(term, reason) } : {}),
+      },
+      exited ? "shell-exited" : "finished",
+    );
+  }
+
   /**
    * Write one command + its sentinel probe, and settle when the marker lands
    * (or the deadline, a cancel, or the shell's exit says to stop waiting).
@@ -408,26 +440,21 @@ export class CommandRunner {
       };
 
       const output = args.background ? RunOutput.background(BACKGROUND_TAIL_LINES) : RunOutput.foreground();
+      // Set once the command is over and only the end of its stderr is missing.
+      let settleEnded: (() => void) | undefined;
       term.pending = {
         marker,
         output,
-        resolve: ({ exitCode, cwd, exited }) => {
-          term.cwd = cwd || term.cwd;
-          term.adrift = false;
-          // A shell that ended under the command, with the reason its backend
-          // gave. Without one this is what it always was — no exit code, no
-          // error — because a local shell that ran `exit` is not a failure.
-          const reason = exited ? term.exitReason : undefined;
-          finish(
-            {
-              output: output.text(),
-              exitCode,
-              cwd: term.cwd,
-              ...(reason ? { shellExit: reason } : {}),
-              ...(reason && reason.kind !== "exited" ? { error: lostRunText(term, reason) } : {}),
-            },
-            exited ? "shell-exited" : "finished",
-          );
+        stderrEnded: () => settleEnded?.(),
+        resolve: (end) => {
+          // The shell died while this waited: the command had finished by then.
+          if (settleEnded) return settleEnded();
+          const settle = (): void => this.settleRun(term, end, output, finish);
+          if (end.exited || !term.stderrDue.has(marker)) return settle();
+          settleEnded = settle;
+          disarm();
+          const grace = setTimeout(settle, STDERR_GRACE_MS);
+          cleanups.push(() => clearTimeout(grace));
         },
         pause: () => {
           if (stalledFrom !== undefined || settled || capped) return;
@@ -469,7 +496,7 @@ export class CommandRunner {
       let armedAt = 0;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const arm = (): void => {
-        if (args.background || timer || settled) return;
+        if (args.background || timer || settled || settleEnded) return;
         armedAt = Date.now();
         timer = setTimeout(() => {
           timer = undefined;
@@ -512,7 +539,7 @@ export class CommandRunner {
           finish(cancelled(), "not-written");
           return;
         }
-        const onAbort = (): void => finish(cancelled(), "cancelled");
+        const onAbort = (): void => (settleEnded ? settleEnded() : finish(cancelled(), "cancelled"));
         sig.addEventListener("abort", onAbort);
         cleanups.push(() => sig.removeEventListener("abort", onAbort));
       }
@@ -526,6 +553,7 @@ export class CommandRunner {
         term.wroteCommand = true;
         // Not before: a run cancelled or lost by here has moved the shell nowhere.
         term.adrift = true;
+        term.stderrDue.add(marker);
         term.proc.stdin.write(probe + "\n");
       } catch (err) {
         finish(

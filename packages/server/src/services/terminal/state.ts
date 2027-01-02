@@ -37,6 +37,8 @@ export interface Terminal {
   /** Output lines written but not yet flushed to the transcript. */
   unflushed: TerminalLineRecord[];
   proc: ShellProcess;
+  /** Markers of commands whose {@link stderrEnd} line has yet to arrive: one that timed out still prints it. */
+  stderrDue: Set<string>;
   /** Partial line buffers per stream (chunks split mid-line). */
   stdoutBuf: string;
   stderrBuf: string;
@@ -47,6 +49,8 @@ export interface Terminal {
   pending?: {
     marker: string;
     resolve: (r: { exitCode: number | null; cwd: string; exited?: boolean }) => void;
+    /** Everything the command wrote to stderr has arrived. */
+    stderrEnded: () => void;
     output: RunOutput;
     /** Stop / restart the command's deadline while the transport is stalled. */
     pause?: () => void;
