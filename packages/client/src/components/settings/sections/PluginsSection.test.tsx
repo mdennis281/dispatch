@@ -55,6 +55,16 @@ describe("PluginCard", () => {
     }
   });
 
+  it("offers the owner an installed update, and says what became of one that did not start", () => {
+    const ready = { updateReady: { version: "2.0.0" }, needsRestart: true };
+    expect(card(true, ready)).toMatch(/v2\.0\.0 is installed\..*v1\.2\.0 keeps running until you apply it\..*Apply now/);
+    expect(card(true, { ...ready, autoUpdate: "auto" })).toContain("or until nothing is using the plugin");
+    expect(card(true, ready)).not.toContain("Switch it off and on");
+    expect(card(false, ready)).toContain("v2.0.0 is installed.");
+    expect(card(false, ready)).not.toContain("Apply now");
+    expect(card(true, { updateError: "boom" })).toContain("The update did not start: boom. v1.2.0 is running again.");
+  });
+
   it("offers only Uninstall for one whose files are gone", () => {
     const error = "Uninstalled, but not everything it left behind was removed";
     const html = card(true, {

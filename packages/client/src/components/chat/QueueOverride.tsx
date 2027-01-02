@@ -25,6 +25,16 @@ export function QueueOverride({ chatId }: { chatId: string }) {
   const queued = useDisplayStatus(chatId, projectId, status) === "paused";
   const [pending, setPending] = useState(false);
   if (!snapshot) return null;
+  // Goes on by itself, and a Resume would find the plugin gone.
+  const updating = snapshot.chatPauses?.[chatId]?.update;
+  if (updating) {
+    return (
+      <>
+        <span className="text-faint">·</span>
+        <span className="text-paused">updating {updating.plugin}</span>
+      </>
+    );
+  }
   // Paused on its own: say so, and offer the way out, right where its status shows.
   if (snapshot.chatPauses?.[chatId] && !snapshot.paused) {
     return (

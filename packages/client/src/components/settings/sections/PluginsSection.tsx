@@ -26,6 +26,7 @@ import { useCopyId } from "../../../lib/useCopyId.js";
 import { useNotices } from "../../../stores/notices.js";
 import { useOwnerAccess } from "../../../stores/ownerAccess.js";
 import { PluginSettingsForm } from "./PluginSettingsFields.js";
+import { PluginUpdateReady } from "./PluginApply.js";
 import { PluginInspectPanel } from "./PluginInspectPanel.js";
 import { PluginSourceLine, PluginUninstallDialog, PluginUpdatePanel, type CheckState } from "./PluginLifecycle.js";
 import { CatalogManager, CatalogPluginReport, catalogMemberFor, catalogStateLine } from "./PluginCatalogs.js";
@@ -452,6 +453,7 @@ function InstalledRow({
           </span>
           {check === "checking" && <Spinner size={10} />}
           {update && <Chip tone="accent">{update}</Chip>}
+          {p.updateReady && <Chip tone="accent">update ready</Chip>}
           {p.pendingCleanups && <Chip tone="warn">cleanups stuck</Chip>}
         </div>
         {(p.status === "blocked" || p.status === "uninstalled") && p.error ? (
@@ -679,7 +681,8 @@ export function PluginCard({
       {plugin.pendingCleanups && (
         <PluginCleanupNotice plugin={plugin} pending={plugin.pendingCleanups} canManage={canManage} onChange={onChange} />
       )}
-      {plugin.needsRestart && (
+      <PluginUpdateReady plugin={plugin} canManage={canManage} onApplied={changed} />
+      {plugin.needsRestart && !plugin.updateReady && (
         <p className="text-xs text-warn">
           {plugin.status === "active"
             ? "Updated, but the old version is still running. Switch it off and on to load the new one."

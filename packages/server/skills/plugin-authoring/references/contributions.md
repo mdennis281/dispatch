@@ -2,8 +2,8 @@
 
 A plugin can change what every session gets **with no code at all**, by pointing
 `contributes:` at directories and files Dispatch already understands. Reference:
-`examples/plugins/contributions` (one of each). Contributions are read once, at load;
-changing them needs a restart like everything else.
+`examples/plugins/contributions` (one of each). Contributions are read when the
+plugin starts; after changing them, switch it off and on.
 
 ```yaml
 capabilities: [mcp, process]     # mcpServers needs `mcp`, processes needs `process`; otherwise a row warning and nothing runs

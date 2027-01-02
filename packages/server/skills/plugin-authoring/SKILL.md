@@ -11,8 +11,9 @@ Dispatch server process (`activate(ctx)`) and a **client module** the SPA import
 browser (`activate(host)`). It may also **contribute** files Dispatch already understands
 (modes, skills, instructions, personas, MCP servers, long-running processes) with no code
 at all. Plugins are global: the stable and dev instances share the config root, so one
-install is seen by both and survives every upgrade. Nothing hot-reloads — **changing a
-plugin means restarting Dispatch.**
+install is seen by both and survives every upgrade. Installing, updating and
+switching one on or off need no restart of Dispatch; **edited files load when the plugin
+next starts**, so switch it off and on.
 
 ## First decide what you are building
 
@@ -38,7 +39,7 @@ pnpm install                           # the SDK is link:ed from the checkout th
 pnpm build                             # src/server.ts → server/index.js, src/client.tsx → client/index.js
 pnpm test                              # activate() under @dispatch/plugin-sdk/testing, no server
 dispatch plugin add . --config-dir <dir>     # validates, copies in; or `dispatch plugin link .` while developing
-# restart Dispatch → Settings → Plugins
+# Settings → Plugins: switch it on (or off and on, after a change)
 ```
 
 `dispatch` is `node packages/cli/dist/index.js` in a checkout (`pnpm dispatch …`). In an installed

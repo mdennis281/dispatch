@@ -135,8 +135,8 @@ describe("PluginUpdateWatcher", () => {
     expect(h.notices.slice(1)).toEqual(["Updated plugin P to v1.1.0."]);
   });
 
-  it("does not start by itself what the owner installed", async () => {
-    const rows = [{ ...row("p", "auto"), updateReady: {} }];
+  it("does not start by itself what the owner updates by hand", async () => {
+    const rows = [{ ...row("p"), updateReady: {} }];
     const h = harness(rows, {}, { idle: () => ({}) });
     await h.watcher.applyWaiting();
     expect(h.notices).toEqual([]);

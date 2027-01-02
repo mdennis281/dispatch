@@ -12,7 +12,11 @@ import { useScheduler } from "../../stores/scheduler.js";
  */
 export function PauseChatMenuItem({ chatId, onDone }: { chatId: string; onDone: () => void }) {
   const known = useScheduler((s) => s.snapshot !== null);
-  const paused = useScheduler((s) => s.snapshot?.chatPauses?.[chatId] !== undefined);
+  // Halted for a plugin update, it goes on by itself. Pausing it then keeps it paused.
+  const paused = useScheduler((s) => {
+    const pause = s.snapshot?.chatPauses?.[chatId];
+    return pause !== undefined && !pause.update;
+  });
   const busy = useScheduler((s) => s.scopedBusy[`chat:${chatId}`] === true);
   // No snapshot means a server without the scheduler routes: an item that can
   // only fail is worse than none.

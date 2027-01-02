@@ -171,12 +171,12 @@ export class PluginUpdateWatcher {
   }
 
   private async applyWaitingNow(): Promise<void> {
-    // Only what was installed here unasked. After pressing Update, the owner has Apply now in front of them.
-    const waiting = this.opts.list().filter((p) => p.updateReady && p.autoUpdate === "auto" && this.applied[p.id]);
+    const waiting = this.opts.list().filter((p) => p.updateReady && p.autoUpdate === "auto");
     for (const p of providersFirst(waiting)) {
       if (this.stopped) return;
       const now = await this.opts.applyWhenIdle(p.id);
-      if (now) this.sayStarted(now, this.applied[p.id]!);
+      // `source` is already that of the update.
+      if (now) this.sayStarted(now, { sha: p.source?.type === "git" ? p.source.sha : "", version: p.updateReady?.version });
     }
   }
 
