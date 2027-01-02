@@ -157,7 +157,7 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
     if (it.chatId === undefined || it.role !== "other" || !it.bySession || CONSOLE_HOST.test(row.name ?? "")) return it;
     const direct = up.role === "runtime" && up.chatId === it.chatId;
     const label =
-      configuredMcpName(row.commandLine, input.mcpCommands?.(it.chatId) ?? [], direct) ??
+      configuredMcpName(row.commandLine, input.mcpCommands?.(it.chatId) ?? []) ??
       (direct ? guessedMcpName(row.commandLine) : undefined);
     return label === undefined ? it : { ...it, role: "mcp-server", label };
   };
@@ -185,9 +185,10 @@ interface NestedInstance {
 
 /**
  * The Dispatches now running inside a chat, by instance id. Found through what
- * they started and still hold: a process naming another instance, reached from
- * something live in the chat. The first thing above it that does not name that
- * instance is its server.
+ * they started and still hold: a process naming another instance, somewhere under
+ * the chat. The first thing above it that does not name that instance is its
+ * server, which has to be there and be the chat's. A leftover has none, and what
+ * hangs off one says nothing about where that instance runs now.
  */
 function nestedInstances(
   rows: readonly ProcRow[],
@@ -201,10 +202,11 @@ function nestedInstances(
     const id = row.owner?.instanceId;
     if (id === undefined || id === instanceId || found.has(id)) continue;
     const part = known.get(row.pid);
-    if (part?.chatId === undefined || part.match !== "ancestor" || part.heldBy === undefined) continue;
+    if (part?.chatId === undefined || part.match !== "ancestor") continue;
     let server = parentOf(row, byPid);
     while (server?.owner?.instanceId === id) server = parentOf(server, byPid);
-    if (server?.startedAt !== undefined) found.set(id, { chatId: part.chatId, part, since: server.startedAt });
+    if (server?.startedAt === undefined || known.get(server.pid)?.chatId !== part.chatId) continue;
+    found.set(id, { chatId: part.chatId, part, since: server.startedAt });
   }
   return found;
 }

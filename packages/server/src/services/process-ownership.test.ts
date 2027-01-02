@@ -81,6 +81,12 @@ describe("who owns a process", () => {
     expect(of(51)).toMatchObject({ chatId: "a", match: "ancestor" });
     // From before that server started: an earlier run, which may have been anybody's.
     expect(of(19).chatId).toBeUndefined();
+    // Started detached: the server's own parent is gone, and its tag says whose it is.
+    const detached = [row(SERVER, 0), row(21, 9998, { owner: mine("a", "terminal:web") }), ...inner, leftover];
+    expect(run(detached)(50)).toMatchObject({ chatId: "a", match: "tag" });
+    // A leftover from a server that is gone does not vouch for the next one.
+    const before = { 22: { chatId: "a", match: "ancestor", role: "terminal" } } as const;
+    expect(run([row(SERVER, 0), row(22, 9997, { owner: theirs("dev-chat") }), inner[1]!, leftover], { before })(50).chatId).toBeUndefined();
     // Started by hand, outside every chat.
     expect(run([...inner, leftover])(50).chatId).toBeUndefined();
   });
