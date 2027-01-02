@@ -204,6 +204,38 @@ describe("RunnerService — docker path (mocked)", () => {
     expect((await store.getRunner(runner.id))?.status).toBe("stopped");
   });
 
+  it("leaves a compose stack up for another chat when one chat's sub-apps stop", async () => {
+    const downs: string[] = [];
+    service = new RunnerService({
+      store,
+      bus,
+      spawn: () => new MockChild(),
+      runOnce: async (_file, args) => {
+        if (args.includes("down")) downs.push(args.join(" "));
+        return { exitCode: 0 };
+      },
+      getPort: async (preferred) => preferred ?? 9999,
+      killTree: async () => {},
+    });
+    const stack: SubApp = { id: "db", name: "DB", path: ".", dockerCompose: "docker-compose.yml" };
+    const a = await service.start(WT, stack, { chatId: "a" });
+    const b = await service.start(WT, stack, { chatId: "b" });
+
+    await service.stopChat("a");
+    expect(downs).toEqual([]);
+    expect((await store.getRunner(a.id))?.status).toBe("stopped");
+    expect(service.isLive(b.id)).toBe(true);
+
+    await service.stopChat("b");
+    expect(downs).toHaveLength(1);
+
+    // Both going at once still brings it down.
+    await service.start(WT, stack, { chatId: "a" });
+    await service.start(WT, stack, { chatId: "b" });
+    await Promise.all([service.stopChat("a"), service.stopChat("b")]);
+    expect(downs.length).toBeGreaterThan(1);
+  });
+
   it("tears docker down with the same port overlay it was brought up with", async () => {
     // Review found `down` receiving only the scrubbed parent env while `up` got
     // the overlay too. A compose file interpolating `${PORT}` or `${SERVER_PORT}`

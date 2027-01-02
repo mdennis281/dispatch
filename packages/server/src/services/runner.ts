@@ -580,8 +580,12 @@ export class RunnerService {
   /**
    * Stop a runner: tree-kill its process, `docker compose down` if it used
    * docker. `killTreeFor` swaps the tree-kill, as in `TerminalService.killChat`.
+   * `keepSharedStack` skips the `down` while another sub-app runs on the same one.
    */
-  async stop(instanceId: string, killTreeFor?: KillTreeFor): Promise<void> {
+  async stop(
+    instanceId: string,
+    { killTreeFor, keepSharedStack = false }: { killTreeFor?: KillTreeFor; keepSharedStack?: boolean } = {},
+  ): Promise<void> {
     const live = this.live.get(instanceId);
     const runner = await this.store.getRunner(instanceId);
     if (!runner) return;
@@ -603,13 +607,12 @@ export class RunnerService {
     // Tear docker down from the PERSISTED record so this still works when the live
     // map was pruned (process already exited) or lost (server restart).
     const usedDocker = runner.usedDocker ?? live?.usedDocker ?? false;
-    if (usedDocker) {
-      await this.dockerDown(
-        instanceId,
-        runner.composeDir ?? live?.composeDir,
-        runner.composeFile ?? live?.composeFile,
-        runner,
-      );
+    const composeDir = runner.composeDir ?? live?.composeDir;
+    const composeFile = runner.composeFile ?? live?.composeFile;
+    if (usedDocker && keepSharedStack && this.stackInUse(instanceId, composeDir, composeFile)) {
+      this.pushLog(instanceId, "stdout", "left the compose stack up: another running sub-app uses it");
+    } else if (usedDocker) {
+      await this.dockerDown(instanceId, composeDir, composeFile, runner);
     }
 
     // Finalize when there is no live child to emit an 'exit' (docker-only, or the
@@ -650,11 +653,23 @@ export class RunnerService {
     return !!live && !live.stopping;
   }
 
-  /** Stop every sub-app running for one chat. */
+  /** Is another sub-app, one not being stopped, on this same compose file? */
+  private stackInUse(except: string, composeDir?: string, composeFile?: string): boolean {
+    return [...this.live].some(
+      ([id, l]) =>
+        id !== except && !l.stopping && l.composeDir !== undefined && l.composeDir === composeDir && l.composeFile === composeFile,
+    );
+  }
+
+  /**
+   * Stop every sub-app running for one chat. Two chats on the same checkout
+   * share one compose stack, and stopping this one must not take the other's
+   * containers away. The last of them to stop brings it down.
+   */
   async stopChat(chatId: string, killTreeFor?: KillTreeFor): Promise<void> {
     const ids = [...this.live].filter(([, l]) => l.launch?.ctx.chatId === chatId).map(([id]) => id);
     await Promise.all(
-      ids.map((id) => this.stop(id, killTreeFor).catch(log.swallow("sub-app did not stop", { runnerId: id }))),
+      ids.map((id) => this.stop(id, { killTreeFor, keepSharedStack: true }).catch(log.swallow("sub-app did not stop", { runnerId: id }))),
     );
   }
 
