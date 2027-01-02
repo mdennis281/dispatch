@@ -25,12 +25,13 @@
  *   • `powershell -NoLogo -NoProfile -Command -` reads stdin line-by-line and
  *     executes INCREMENTALLY (verified) — not buffered-until-EOF.
  *   • Piped stdin → NO prompt string, NO command echo: stdout is just the
- *     command's real output; errors land on stderr. cwd (`Set-Location`) and
+ *     command's real output; errors land on stderr, which goes into the result
+ *     with it. cwd (`Set-Location`) and
  *     env (`$env:X=…`) persist between writes because it's one live process.
  *
  * Per command we append a unique SENTINEL probe line that prints the exit code,
  * `$?`, and `$PWD.Path`; when we see that marker on stdout the command is done
- * and we can report `{ output, exitCode, cwd }`. Runs on one terminal are
+ * and we can report `{ output, exitCode, cwd }`, once stderr's own marker is in too. Runs on one terminal are
  * serialized so output attribution stays clean. The command itself runs with
  * its stdin cut off from that pipe (`commandWrite`), or a command that reads
  * stdin would eat the probe.
@@ -103,7 +104,7 @@ import { CommandRunner, DEFAULT_STALL_PAUSE_MAX_MS, type CommandDeps } from "./t
 import { ShellConnector } from "./terminal/connect.js";
 import { RunsInFlight } from "./terminal/runs.js";
 import {
-  defaultKillTree, defaultSpawnShell, shellFlavour,
+  defaultKillTree, defaultSpawnShell, shellFlavour, STDERR_END,
   type KillTreeFn, type ShellFlavour, type ShellProcess, type SpawnShell,
 } from "./terminal/shell.js";
 import { ConnectingShell, terminalKey, type Terminal } from "./terminal/state.js";
@@ -115,7 +116,7 @@ import type {
 
 export { DEFAULT_STALL_PAUSE_MAX_MS } from "./terminal/commands.js";
 export {
-  commandWrite, defaultSpawnShell, probeLine, shellFlavour,
+  commandWrite, defaultSpawnShell, probeLine, shellFlavour, stderrEnd,
   type KillTreeFn, type ShellFlavour, type ShellProcess, type ShellReadable, type ShellStdin, type SpawnShell,
 } from "./terminal/shell.js";
 export { DEFAULT_RETENTION_MS } from "./terminal/transcripts.js";
@@ -448,6 +449,7 @@ export class TerminalService {
       proc,
       stdoutBuf: "",
       stderrBuf: "",
+      stderrDue: new Set(),
       scrollback: [],
       queue: Promise.resolve(),
       flavour: this.flavour,
@@ -500,8 +502,16 @@ export class TerminalService {
 
   private onLine(term: Terminal, stream: "stdout" | "stderr", line: string, ended = true): void {
     const pending = term.pending;
-    if (pending && stream === "stdout") {
-      const at = line.indexOf(pending.marker);
+    // On either stream: a shell may have been told `exec 2>&1`.
+    const end = STDERR_END.exec(line);
+    if (end && term.stderrDue.delete(end[1]!)) {
+      // What precedes it is an error whose own line never ended.
+      if (end.index) this.onLine(term, stream, line.slice(0, end.index));
+      if (pending && pending.marker === end[1]) pending.stderrEnded();
+      return;
+    }
+    if (pending) {
+      const at = stream === "stdout" ? line.indexOf(pending.marker) : -1;
       if (at >= 0) {
         // Everything before the marker on this line is still real output.
         const pre = line.slice(0, at);

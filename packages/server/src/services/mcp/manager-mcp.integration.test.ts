@@ -31,7 +31,7 @@ import { EventBus } from "../../bus.js";
 import { Store } from "../../store/index.js";
 import { SessionBroker } from "../session-broker.js";
 import type { QueryFn } from "@dispatch/plugin-claude/harness";
-import { TerminalService, type ShellProcess, type SpawnShell } from "../terminal.js";
+import { stderrEnd, TerminalService, type ShellProcess, type SpawnShell } from "../terminal.js";
 import { unwrapCommandWrite } from "../terminal.testkit.js";
 import { MemoryService } from "../memory.js";
 import { GitHubService, type ExecResult } from "../github.js";
@@ -266,6 +266,7 @@ class FakeShell extends EventEmitter implements ShellProcess {
       }
       const marker = line.match(/CMTERM[A-Za-z0-9_-]+/);
       if (marker) {
+        this.stderr.emit("data", Buffer.from(`${stderrEnd(marker[0])}\n`));
         this.stdout.emit("data", Buffer.from(`${marker[0]}|0|True|${this.cwd}\n`));
       }
     }

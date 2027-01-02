@@ -115,9 +115,23 @@ function posixShell(): string {
 }
 
 /**
+ * What the probe prints on stderr, before its line on stdout. The two streams
+ * arrive separately, so a command's last error could land after its stdout
+ * marker and be missing from its result. Not a digit after the `|`, so that no
+ * reader takes it for the marker line itself where a shell merges the streams.
+ */
+export function stderrEnd(marker: string): string {
+  return `${marker}|stderr`;
+}
+
+/** Finds a {@link stderrEnd} line; its first group is the marker. */
+export const STDERR_END = /(CMTERMSENTINEL_[A-Za-z0-9_-]+)\|stderr$/;
+
+/**
  * The probe line for one flavour: prints `<marker>|<exit>|<ok>|<cwd>` on
- * stdout right after the command, so `onLine` can resolve the run. Exported
- * for the unit tests, which drive a fake shell and only need the text.
+ * stdout right after the command, so `onLine` can resolve the run, and before
+ * it {@link stderrEnd} on stderr. Exported for the unit tests, which drive a
+ * fake shell and only need the text.
  */
 export function probeLine(marker: string, flavour: ShellFlavour = shellFlavour): string {
   if (flavour === "powershell") {
@@ -127,6 +141,7 @@ export function probeLine(marker: string, flavour: ShellFlavour = shellFlavour):
     // flushes per line.
     return (
       `$__cm_ok = $?; $__cm_ec = $LASTEXITCODE; ${PS_STDIN_RESTORE}; ` +
+      `try { [Console]::Error.WriteLine("${stderrEnd(marker)}") } catch { }; ` +
       `Write-Output ("${marker}|" + $(if ($null -ne $__cm_ec) { $__cm_ec } ` +
       `elseif ($__cm_ok) { 0 } else { 1 }) + "|" + $__cm_ok + "|" + $PWD.Path)`
     );
@@ -134,7 +149,7 @@ export function probeLine(marker: string, flavour: ShellFlavour = shellFlavour):
   // `$?` first, on the same line, before any other command can overwrite it.
   // `True`/`False` to match PowerShell's `$?` spelling, so the parser is one.
   return (
-    `__cm_ec=$?; printf '%s|%s|%s|%s\\n' '${marker}' "$__cm_ec" ` +
+    `__cm_ec=$?; printf '%s\\n' '${stderrEnd(marker)}' >&2; printf '%s|%s|%s|%s\\n' '${marker}' "$__cm_ec" ` +
     `"$([ "$__cm_ec" -eq 0 ] && echo True || echo False)" "$PWD"`
   );
 }

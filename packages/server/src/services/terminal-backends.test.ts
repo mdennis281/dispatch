@@ -22,7 +22,7 @@ import type {
 import { createPluginMembrane } from "@dispatch/shared";
 import { EventBus } from "../bus.js";
 import { StateDb } from "../store/db.js";
-import { TerminalService, type ShellProcess } from "./terminal.js";
+import { stderrEnd, TerminalService, type ShellProcess } from "./terminal.js";
 import { unwrapCommandWrite } from "./terminal.testkit.js";
 import {
   TerminalBackendRegistry,
@@ -56,7 +56,10 @@ class FakeShell extends EventEmitter implements ShellProcess {
         if (line === "hang") this.hanging = true;
         const marker = line.match(/CMTERMSENTINEL_[A-Za-z0-9_-]+/);
         if (marker && this.hanging) this.hanging = false;
-        else if (marker) this.stdout.emit("data", Buffer.from(`${marker[0]}|0|True|${this.cwd}\n`));
+        else if (marker) {
+          this.stderr.emit("data", Buffer.from(`${stderrEnd(marker[0])}\n`));
+          this.stdout.emit("data", Buffer.from(`${marker[0]}|0|True|${this.cwd}\n`));
+        }
       }
     },
   };
@@ -1538,6 +1541,7 @@ describe("per-run hooks (beforeRun / afterRun)", () => {
     // The dev server exits: its marker finally lands.
     const shell = backend.spawned[0]!;
     const marker = shell.writes.join("").match(/CMTERMSENTINEL_[A-Za-z0-9_-]+/)![0];
+    shell.stderr.emit("data", Buffer.from(`${stderrEnd(marker)}\n`));
     shell.stdout.emit("data", Buffer.from(`${marker}|3|False|/srv/repo\n`));
     await vi.waitFor(() => expect(after).toHaveLength(1));
     expect(after[0]).toMatchObject({ background: true, outcome: "finished", exitCode: 3 });
@@ -1561,6 +1565,7 @@ describe("per-run hooks (beforeRun / afterRun)", () => {
     await h.svc.run({ chatId: "c1", name: "build", command: "say two", cwd: "/w" });
     const dev = backend.spawned[0]!;
     const marker = dev.writes.join("").match(/CMTERMSENTINEL_[A-Za-z0-9_-]+/)![0];
+    dev.stderr.emit("data", Buffer.from(`${stderrEnd(marker)}\n`));
     dev.stdout.emit("data", Buffer.from(`${marker}|0|True|/srv/repo\n`));
     await vi.waitFor(() => expect(after).toHaveLength(3));
 
@@ -1768,6 +1773,7 @@ describe("stalled / resumed transports", () => {
     expect(info.location).not.toHaveProperty("stalled");
 
     const marker = shell.writes.join("").match(/CMTERMSENTINEL_[A-Za-z0-9_-]+/g)!.at(-1)!;
+    shell.stderr.emit("data", Buffer.from(`${stderrEnd(marker)}\n`));
     shell.stdout.emit("data", Buffer.from(`done\n${marker}|0|True|/srv/repo\n`));
     const res = await running;
     expect(res.timedOut).toBeUndefined();
@@ -1810,6 +1816,7 @@ describe("stalled / resumed transports", () => {
     await new Promise((r) => setTimeout(r, 250));
     const marker = shell.writes.join("").match(/CMTERMSENTINEL_[A-Za-z0-9_-]+/g)!.at(-1)!;
     shell.emit("resumed");
+    shell.stderr.emit("data", Buffer.from(`${stderrEnd(marker)}\n`));
     shell.stdout.emit("data", Buffer.from(`${marker}|0|True|/srv/repo\n`));
     const res = await running;
     expect(res.timedOut).toBeUndefined();
@@ -2292,6 +2299,7 @@ describe("runs in flight, for a lock that spans shells (E28)", () => {
     // The command exits: its marker lands, and the run is over.
     const shell = h.local[0]!;
     const marker = shell.writes.join("").match(/CMTERMSENTINEL_[A-Za-z0-9_-]+/)![0];
+    shell.stderr.emit("data", Buffer.from(`${stderrEnd(marker)}\n`));
     shell.stdout.emit("data", Buffer.from(`${marker}|0|True|/w\n`));
     await vi.waitFor(() => expect(h.svc.runs()).toEqual([]));
     expect(log.map((e) => e.kind)).toEqual(["started", "started", "ended", "ended"]);
@@ -2338,6 +2346,7 @@ describe("runs in flight, for a lock that spans shells (E28)", () => {
     const [bg] = h.svc.runs();
     const shell = backend.spawned[0]!;
     const marker = shell.writes.join("").match(/CMTERMSENTINEL_[A-Za-z0-9_-]+/)![0];
+    shell.stderr.emit("data", Buffer.from(`${stderrEnd(marker)}\n`));
     shell.stdout.emit("data", Buffer.from(`${marker}|0|True|/srv/repo
 `));
     await vi.waitFor(() => expect(afterCalls).toEqual(["hang"]));

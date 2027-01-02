@@ -12,6 +12,7 @@ import {
   TerminalService,
   type ShellProcess,
   type SpawnShell,
+  stderrEnd,
 } from "./terminal.js";
 import type { RunOutput } from "./run-output.js";
 import { unwrapCommandWrite } from "./terminal.testkit.js";
@@ -128,6 +129,7 @@ class FakeShell extends EventEmitter implements ShellProcess {
         const ok = this.pendingOk;
         this.pendingExit = null;
         this.pendingOk = "True";
+        this.stderr.emit("data", Buffer.from(`${stderrEnd(marker[0])}\n`));
         this.stdout.emit(
           "data",
           Buffer.from(`${marker[0]}|${exit}|${ok}|${this.cwd}\n`),
@@ -547,6 +549,7 @@ describe("TerminalService — background commands", () => {
     });
     // The real marker lands late — when the server is stopped. Replay it.
     const marker = shells[0].lastMarker();
+    shells[0].stderr.emit("data", Buffer.from(`${stderrEnd(marker)}\n`));
     shells[0].stdout.emit("data", Buffer.from(`${marker}|0|True|C:\\repo\n`));
     await new Promise((r) => setImmediate(r));
 
@@ -582,6 +585,7 @@ describe("TerminalService — background commands", () => {
       .terminals.values().next().value!.pending;
     for (let i = 0; i < 5_000; i++) shells[0].stdout.emit("data", Buffer.from(`req ${i}\n`));
     expect(pending.output.last(Infinity)).toHaveLength(12);
+    shells[0].stderr.emit("data", Buffer.from(`${stderrEnd(shells[0].lastMarker())}\n`));
     shells[0].stdout.emit("data", Buffer.from(`${shells[0].lastMarker()}|0|True|C:\\repo\n`));
     expect(ended).toHaveLength(1);
     expect(ended[0].tail.split("\n")).toEqual(Array.from({ length: 12 }, (_, i) => `req ${4_988 + i}`));
@@ -593,6 +597,7 @@ describe("TerminalService — background commands", () => {
     await vi.waitFor(() => expect(shells[0]?.lastMarker()).toBeTruthy());
     const chunk = Array.from({ length: 1_000 }, () => "z".repeat(99)).join("\n") + "\n";
     for (let i = 0; i < 30; i++) shells[0].stdout.emit("data", Buffer.from(chunk));
+    shells[0].stderr.emit("data", Buffer.from(`${stderrEnd(shells[0].lastMarker())}\n`));
     shells[0].stdout.emit("data", Buffer.from(`the end\n${shells[0].lastMarker()}|0|True|C:\\repo\n`));
     const res = await run;
     expect(res.exitCode).toBe(0);
@@ -616,6 +621,7 @@ describe("TerminalService — a background command ending", () => {
     const shell = shells[shells.length - 1];
     return (exit: number, lines: string[] = []): Promise<void> => {
       for (const l of lines) shell.stdout.emit("data", Buffer.from(`${l}\n`));
+      shell.stderr.emit("data", Buffer.from(`${stderrEnd(shell.lastMarker())}\n`));
       shell.stdout.emit("data", Buffer.from(`${shell.lastMarker()}|${exit}|${exit ? "False" : "True"}|C:\\repo\n`));
       return new Promise((r) => setImmediate(r));
     };
@@ -1365,5 +1371,62 @@ describe("TerminalService — durable roster and transcripts", () => {
     svc.kill("c1::build");
     await svc.flush();
     expect(svc.killMatching({ scope: "all" })).toEqual({ killed: 0, ids: [] });
+  });
+});
+
+describe("TerminalService — what a command wrote to stderr", () => {
+  const start = async (command: string, over: { background?: boolean; timeoutMs?: number } = {}) => {
+    const made = makeService();
+    const run = made.svc.run({ chatId: "c1", name: "main", command, cwd: "C:\\repo", ...over });
+    await vi.waitFor(() => expect(made.shells[0]?.lastMarker()).toBeTruthy());
+    const shell = made.shells[0]!;
+    const marker = shell.lastMarker();
+    return {
+      ...made,
+      run,
+      shell,
+      out: (text: string) => shell.stdout.emit("data", Buffer.from(text)),
+      err: (text: string) => shell.stderr.emit("data", Buffer.from(text)),
+      over: `${marker}|1|False|C:\\repo\n`,
+      errOver: `${stderrEnd(marker)}\n`,
+    };
+  };
+
+  it("is in the result, though it arrives after the command is known to be over", async () => {
+    // A program that crashed at once came back as an empty result.
+    const c = await start("hang");
+    c.out(`starting\n${c.over}`);
+    c.err("dyld: Library not loaded\nlast words");
+    c.err(c.errOver);
+    expect(await c.run).toMatchObject({ exitCode: 1, output: "starting\ndyld: Library not loaded\nlast words" });
+    expect(JSON.stringify(outputEvents())).not.toContain("|stderr");
+  });
+
+  it("is not waited for long when the shell sends its stderr elsewhere", async () => {
+    const c = await start("hang", { timeoutMs: 500 });
+    c.out(c.over);
+    const res = await c.run;
+    expect(res).toMatchObject({ exitCode: 1, output: "" });
+    expect(res.timedOut).toBeUndefined();
+  });
+
+  it("does not leave the end of a command that timed out in the next one's result", async () => {
+    const c = await start("hang", { timeoutMs: 20 });
+    expect((await c.run).timedOut).toBe(true);
+    const next = c.svc.run({ chatId: "c1", name: "main", command: "hang", cwd: "C:\\repo" });
+    await vi.waitFor(() => expect(`${c.shell.lastMarker()}|`).not.toBe(c.errOver.slice(0, -7)));
+    c.err(c.errOver);
+    c.err(`${stderrEnd(c.shell.lastMarker())}\n`);
+    c.out(`${c.shell.lastMarker()}|0|True|C:\\repo\n`);
+    expect((await next).output).toBe("");
+  });
+
+  it("is in the last lines of a background command", async () => {
+    const c = await start("serve up", { background: true });
+    const ended: BackgroundEnd[] = [];
+    c.svc.onBackgroundEnd((e) => ended.push(e));
+    c.err(`EADDRINUSE\n${c.errOver}`);
+    c.out(c.over);
+    expect(ended[0]?.tail).toBe("up\nEADDRINUSE");
   });
 });

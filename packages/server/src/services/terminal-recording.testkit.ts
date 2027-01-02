@@ -488,6 +488,7 @@ export class Rig {
     return this.onShell(opts.shell, `finishes with ${show(exit)}`, (s) => {
       const marker = s.markers[(opts.nth ?? s.markers.length) - 1];
       if (!marker) return note("(no probe to answer)");
+      s.emit("stderr data", Buffer.from(`${marker}|stderr\n`));
       s.emit("stdout data", Buffer.from(`${opts.before ?? ""}${marker}|${exit}|${exit === 0 ? "True" : "False"}|${opts.cwd ?? "/work"}\n`));
     });
   }

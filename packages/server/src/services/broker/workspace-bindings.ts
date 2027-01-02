@@ -2,10 +2,15 @@
  * What a session's tools can do to its machine: terminals, worktrees, sub-apps
  * and the artifact pane, each bound to one chat so the agent only names things.
  */
+import { LOCAL_TERMINAL_BACKEND } from "@dispatch/shared";
+import { logger } from "../../log.js";
 import type { ManagerMcpContext } from "../mcp/manager-mcp.js";
+import { samePath } from "../path-key.js";
 import type { LiveSession } from "./live-session.js";
 import type { ManagerContextInput } from "./manager-context.js";
 import type { SessionServices } from "./options.js";
+
+const log = logger("workspace-bindings");
 
 /** What `TerminalBackendRegistry.locations` answers for one chat. */
 export type TerminalChoices = Awaited<ReturnType<typeof terminalChoicesFor>>;
@@ -83,7 +88,7 @@ export function terminalsFor(input: ManagerContextInput): ManagerMcpContext["ter
  */
 export function worktreesFor(input: ManagerContextInput): ManagerMcpContext["worktrees"] {
   const { session, project, services } = input;
-  const { worktrees } = services;
+  const { worktrees, terminalBackends } = services;
   if (!worktrees || !project) return undefined;
   return {
     create: (a) =>
@@ -109,6 +114,20 @@ export function worktreesFor(input: ManagerContextInput): ManagerMcpContext["wor
         force: a.force,
         chatId: session.chatId,
       }),
+    terminalsElsewhere: async (path) => {
+      try {
+        const at = await terminalBackends?.chatLocation?.({ chatId: session.chatId, projectId: session.projectId });
+        if (!at || at.current === LOCAL_TERMINAL_BACKEND) return undefined;
+        const label = at.options.find((o) => o.id === at.current)?.label ?? at.current;
+        // The first one is what a backend is given to start a shell in (`wiring/terminals.ts`).
+        const first = (await services.store.getChat(session.chatId))?.worktrees[0];
+        return { label, ...(first ? { startsIn: samePath(first, path) ? path : first } : {}) };
+      } catch (err) {
+        // The worktree is there either way, and this only words the advice about it.
+        log.warn("could not tell where a new worktree's terminals run", { chatId: session.chatId, err });
+        return undefined;
+      }
+    },
   };
 }
 
