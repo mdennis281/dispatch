@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { AuthAccountActivity } from "@dispatch/shared";
 import { relTime } from "../../lib/format.js";
+import { RowButton } from "../ui/RowButton.js";
 import { SessionDetail, SessionRow } from "./SessionList.js";
 
 /** "Last connected 2h ago · 2 active sessions · 10.0.0.5, 203.0.113.9" */
@@ -31,8 +32,7 @@ export function AccountActivity({ activity, username, onRevoke }: {
 
   if (!activity.lastSeenAt) return <p className="mt-1 text-2xs text-faint">{activityLine(activity)}</p>;
   return <div className="mt-1">
-    <button
-      type="button"
+    <RowButton
       aria-expanded={expanded}
       aria-label={`Sessions of @${username}: ${activityLine(activity)}`}
       className="flex max-w-full items-center gap-1 text-left text-2xs text-muted hover:text-secondary"
@@ -40,7 +40,7 @@ export function AccountActivity({ activity, username, onRevoke }: {
     >
       <ChevronRight className={`size-3 shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`} />
       <span className="min-w-0 break-words">{activityLine(activity)}</span>
-    </button>
+    </RowButton>
     {expanded && <div className="mt-1 space-y-0.5 border-l border-line pl-2">
       {sessions.map((session) => <SessionRow
         key={session.id}
