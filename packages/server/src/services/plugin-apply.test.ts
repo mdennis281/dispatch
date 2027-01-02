@@ -148,6 +148,46 @@ describe("applying an update", () => {
     expect(t.events.filter((e) => e.type === "attention-add")).toEqual([]);
   });
 
+  it("holds what a chat at rest is sent meanwhile, and gives it a new runtime", async () => {
+    const { apply } = await setup({
+      providers: ["codex"],
+      reload: async () => {
+        expect(t.specs[0]!.abortSignal!.aborted).toBe(true);
+        await t.broker.sendMessage("c1", "while you were out");
+        expect(status()).toBe("queued");
+        return plugin({ updateReady: undefined });
+      },
+    });
+    await answering();
+    await t.finish("c1");
+    const attention = t.events.filter((e) => e.type === "attention-add").length;
+    expect(await apply.whenIdle("mac")).toMatchObject({ halted: [], notResumed: [] });
+    await expect.poll(() => t.specs.length).toBe(2);
+    // Nothing of its own was cut short, so there is nothing to tell it.
+    await expect.poll(sent).toEqual(["while you were out"]);
+    expect(t.events.filter((e) => e.type === "attention-add")).toHaveLength(attention);
+    expect(t.broker.chatPauseStates).toEqual({});
+  });
+
+  it("leaves a chat at rest as it was when nothing is sent", async () => {
+    const { apply } = await setup({ providers: ["codex"] });
+    await answering();
+    await t.finish("c1");
+    await apply.apply("mac");
+    expect(status()).toBe("idle");
+    expect(t.specs).toHaveLength(1);
+  });
+
+  it("gives a chat at rest with its MCP server a new runtime", async () => {
+    const { apply, deps } = await setup({ servers: ["mac-mcp"] });
+    await answering();
+    await t.finish("c1");
+    const { sessions } = deps;
+    deps.sessions = () => sessions().map((s) => ({ ...s, mcpServers: ["mac-mcp"] }));
+    await apply.whenIdle("mac");
+    expect(t.specs[0]!.abortSignal!.aborted).toBe(true);
+  });
+
   it("halts nobody when there is no update to apply", async () => {
     const reload = vi.fn(async () => plugin());
     const { apply } = await setup({ providers: ["codex"], ready: false, reload });

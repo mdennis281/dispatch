@@ -16,7 +16,7 @@ afterEach(async () => {
   for (const fn of cleanups.splice(0).reverse()) await fn();
 });
 
-async function host({ boot = true }: { boot?: boolean } = {}) {
+async function host({ boot = true, tools }: { boot?: boolean; tools?: object } = {}) {
   const base = await mkdtemp(join(tmpdir(), "dispatch-live-"));
   cleanups.push(() => removeTemp(base));
   const configDir = join(base, "config");
@@ -27,7 +27,7 @@ async function host({ boot = true }: { boot?: boolean } = {}) {
   const bus = new EventBus();
   const said: unknown[] = [];
   bus.on("plugin-event", (e) => said.push(e.payload));
-  const svc = new PluginService({ configDir, store, context: { bus } as never, runner: { list: async () => [] } as never, log: () => {}, fault: () => {} });
+  const svc = new PluginService({ configDir, store, context: { bus, tools } as never, runner: { list: async () => [] } as never, log: () => {}, fault: () => {} });
   cleanups.push(() => svc.dispose());
   await svc.load();
   if (boot) await svc.activateAll();
@@ -105,8 +105,8 @@ describe("an update of a running plugin", () => {
   const source = { type: "local", path: "/x", installedAt: 1 } as const;
   const newer = { type: "local", path: "/x", installedAt: 2 } as const;
 
-  async function updated(write2: (dir: string) => Promise<unknown>) {
-    const h = await host();
+  async function updated(write2: (dir: string) => Promise<unknown>, tools?: object) {
+    const h = await host({ tools });
     const dir = join(h.configDir, "plugins", "one");
     await write(dir, "one", "1.0.0", "provides:\n  x: [1]\n");
     await h.svc.recordSource("one", source);
@@ -128,6 +128,14 @@ describe("an update of a running plugin", () => {
     expect(row.updateReady ?? row.needsRestart ?? row.updateError).toBeUndefined();
     expect(h.svc.get("user")!.status).toBe("active");
     expect(h.said).toEqual([said("one", "2.0.0"), said("user", "1.0.0")]);
+  });
+
+  it("says of the tools of everything that restarts that they are coming back", async () => {
+    const away: string[] = [];
+    const tools = { unregisterAll: () => {}, list: () => [], setRestarting: (id: string, on: boolean) => void away.push(`${id} ${on}`) };
+    const h = await updated((dir) => write(dir, "one", "2.0.0", "provides:\n  x: [1]\n"), tools);
+    await h.svc.reload("one");
+    expect(away).toEqual(["one true", "user true", "one false", "user false"]);
   });
 
   it("is taken back when it does not start", async () => {

@@ -127,46 +127,51 @@ export class PluginApply {
       // before anything is halted, which for a built-in plugin would be for nothing.
       const row = this.deps.plugins.get(id);
       if (!row) throw new PluginNotFound(id);
-      if (!row.updateReady) throw new PluginLifecycleError(`"${id}" has no update waiting. ${row.version ? `v${row.version} is` : "It is"} the version on disk.`, 409);
-      return this.halting(id);
+      const result = row.updateReady && (await this.applyNow(id, () => true));
+      if (!result) throw new PluginLifecycleError(`"${id}" has no update waiting. ${row.version ? `v${row.version} is` : "It is"} the version on disk.`, 409);
+      return result;
     });
   }
 
-  /** The same, if nobody would notice: it halts nothing. Undefined when somebody would, or there is nothing to apply. */
+  /** The same, if nobody would notice: it cuts no turn short. Undefined when somebody would, or there is nothing to apply. */
   whenIdle(id: string): Promise<PluginApplyResult | undefined> {
-    return this.turn.run("apply", async () => {
-      if (!this.deps.plugins.get(id)?.updateReady || !pluginIdle(await this.usage(id))) return undefined;
-      return this.outcome(id, this.groupOf(id), await this.deps.plugins.reload(id), [], []);
-    });
+    return this.turn.run("apply", async () => (this.deps.plugins.get(id)?.updateReady ? this.applyNow(id, pluginIdle) : undefined));
   }
 
-  private groupOf(id: string): string[] {
-    return this.deps.plugins.restartsWith(id).map((p) => p.id);
-  }
-
-  private async halting(id: string): Promise<PluginApplyResult> {
+  /** Undefined, with nothing done, as soon as `mayGoOn` says no to how things are. */
+  private async applyNow(id: string, mayGoOn: (now: PluginUsage) => boolean): Promise<PluginApplyResult | undefined> {
     const { plugins, pause } = this.deps;
-    const group = this.groupOf(id);
-    const halted = new Set<string>();
+    const group = plugins.restartsWith(id).map((p) => p.id);
+    const looked = new Set<string>();
+    /** Those to let go on, and those of them that had a turn to cut short. */
+    const held: string[] = [];
+    const halted: string[] = [];
     let plugin: PluginInfo | undefined;
     let notResumed: string[] = [];
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
-        const busy = (await this.usage(id)).chats.filter((c) => c.working && !halted.has(c.id));
-        if (!busy.length) break;
-        await Promise.all(busy.map(async (c) => {
-          if (await pause.haltForUpdate(c.id, id)) halted.add(c.id);
+        const now = await this.usage(id);
+        if (!mayGoOn(now)) return undefined;
+        // At rest, a chat on its provider would lose a message it is sent while the plugin
+        // is away, and one with its MCP server would keep the old one.
+        const next = now.chats.filter((c) => !looked.has(c.id) && (c.working || c.uses.includes("provider") || c.uses.includes("mcp")));
+        if (!next.length) break;
+        await Promise.all(next.map(async (c) => {
+          looked.add(c.id);
+          if (!(await pause.haltForUpdate(c.id, id))) return;
+          held.push(c.id);
+          if (c.working) halted.push(c.id);
         }));
       }
       plugin = await plugins.reload(id);
     } finally {
       // Going down with the server, they stay halted: the next start lets them go (`resumeLeftHalted`).
       if (!plugins.goingDown) {
-        notResumed = await pause.resumeAfterUpdate([...halted], !plugin || !!plugin.updateError || plugin.status !== "active");
+        notResumed = await pause.resumeAfterUpdate(held, !plugin || !!plugin.updateError || plugin.status !== "active");
       }
     }
     for (const chatId of notResumed) log.warn("chat halted for a plugin update not resumed", { plugin: id, chatId });
-    return this.outcome(id, group, plugin, [...halted], notResumed);
+    return this.outcome(id, group, plugin, halted, notResumed);
   }
 
   /** `group` is what restarted, by id. Any of them can have had an update of its own waiting. */

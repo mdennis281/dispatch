@@ -785,14 +785,15 @@ export class PluginService implements PluginContributionSource {
       const rec = this.records.get(id);
       if (!rec) throw new PluginNotFound(id);
       if (rec.builtin) throw new PluginLifecycleError(`"${id}" is built into Dispatch and updates with it`, 409);
-      const busy = [rec, ...this.dependencies.allDependentsOf(id)].find((r) => this.starting(r));
+      const group = [rec, ...this.dependencies.allDependentsOf(id)];
+      const busy = group.find((r) => this.starting(r));
       if (busy) throw new PluginLifecycleError(`"${busy.id}" is still starting — try again in a moment`, 409);
       if (rec.phase !== "active") throw new PluginLifecycleError(`"${id}" is not running`, 409);
-      this.ctxDeps.tools?.setRestarting?.(id, true);
+      for (const r of group) this.ctxDeps.tools?.setRestarting?.(r.id, true);
       try {
         return this.info(await this.reloader.reload(rec));
       } finally {
-        this.ctxDeps.tools?.setRestarting?.(id, false);
+        for (const r of group) this.ctxDeps.tools?.setRestarting?.(r.id, false);
       }
     });
     this.reloading.add(run);

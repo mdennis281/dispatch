@@ -1218,8 +1218,8 @@ export class SessionBroker {
     if (!session) return;
     const held = session.outbox.splice(0); // Out of `stop`'s sight, which would carry out a "Clear context" ahead of it.
     const wasQueued = session.status === "queued" || this.slots.isQueuedToStart(chatId);
-    const stays = session.started && !!this.slots.pauseFor(session) && (wasQueued || this.slots.isTurnLive(session));
-    if (stays) session.switching = session.staysQueued = true;
+    if (session.started && this.slots.pauseFor(session)) session.switching = true;
+    const stays = session.staysQueued = !!session.switching && (wasQueued || this.slots.isTurnLive(session));
     await this.stop(chatId).finally(() => (session.staysQueued = false));
     if (held.length === 0 && !wasQueued && !stays) return;
     session.outbox = [...held, ...session.outbox];
@@ -1602,7 +1602,7 @@ export class SessionBroker {
   /** A provider's plugin was switched off: end its chats' runtimes. See {@link providerSwitchedOff}. */
   providerSwitchedOff(kind: HarnessKind): Promise<void> {
     return providerSwitchedOff(kind, {
-      sessions: this.sessions, slots: this.slots, harnesses: this.harnesses,
+      sessions: this.sessions, slots: this.slots, harnesses: this.harnesses, restarting: !!this.plugins?.restartingProvider?.(kind),
       stop: (chatId) => this.stop(chatId), stopKeepingQueued: (chatId) => this.stopKeepingQueued(chatId),
     });
   }

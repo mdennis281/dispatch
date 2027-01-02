@@ -117,14 +117,14 @@ export class PauseService {
   }
 
   /**
-   * Halt a working chat while a plugin it uses is updated, and let go of its runtime:
-   * the next one is started with the tools and servers of the new version. Answers
-   * whether it was halted; one that somebody paused already is theirs.
+   * Halt a chat while a plugin it uses is updated, and let go of its runtime: the next
+   * one is started with the tools and servers of the new version. One at rest has no turn
+   * to cut short, and only holds what it is sent. Answers whether it is now ours to let
+   * go on; one that somebody paused already is theirs.
    */
   async haltForUpdate(chatId: string, plugin: string): Promise<boolean> {
     const { broker } = this.deps;
     const state = await broker.pauseChat(chatId, () => this.persist(), { plugin });
-    if (state.update?.plugin !== plugin) return false;
     // The interrupt is accepted before the turn has ended. Ending the runtime in
     // between would end the chat as `done` instead of leaving it parked.
     const { haltWaitMs = 5_000 } = this.deps;
@@ -132,7 +132,7 @@ export class PauseService {
       await new Promise<void>((resolve) => setTimeout(resolve, HALT_POLL_MS));
     }
     await broker.stopKeepingQueued(chatId).catch(log.swallow("runtime of a halted chat not stopped", { chatId }));
-    return true;
+    return state.update?.plugin === plugin;
   }
 
   /** Let the chats halted for an update go on, telling each what happened. Answers those that could not be told. */

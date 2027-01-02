@@ -153,6 +153,28 @@ describe("a chat whose provider is switched off", () => {
     expect(await errors()).toEqual([]);
   });
 
+  it("waits for a plugin that is only being updated, when it was sent its message as that began", async () => {
+    let back!: () => void;
+    const updated = new Promise<void>((resolve) => (back = resolve));
+    // It begins between the look a send takes and the one its start does: a message that waited its turn.
+    let looks = 0;
+    t = await scriptedBroker();
+    Object.assign(t.broker, { plugins: { restartingProvider: () => ++looks > 1, activationSettled: () => updated, modes: () => [], mcpServers: () => [] } });
+    t.broker.create(await t.store.saveChat({
+      id: "c1", projectId: "p1", title: "T", modeId: "auto", effort: "medium", model: "m", harness: "codex", worktrees: [], prs: [], createdAt: 1,
+    } as unknown as Chat));
+    await t.broker.sendMessage("c1", "one");
+    await expect.poll(status).toBe("running");
+    const register = await switchOff();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(status()).toBe("running");
+    register();
+    back();
+    await expect.poll(() => t.specs.length).toBe(1);
+    await expect.poll(sent).toEqual(["one"]);
+    expect(await errors()).toEqual([]);
+  });
+
   it("is left alone when it was another provider", async () => {
     await answering();
     await switchOff("goose");

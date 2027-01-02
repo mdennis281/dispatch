@@ -1039,6 +1039,8 @@ for Apply now.
 
 1. Every working chat that uses it is paused, as Pause chat does it, and its runtime is
    ended so that the next one has the new tools. Messages sent meanwhile are kept.
+   A chat at rest on its provider, or with one of its MCP servers, gets a new runtime too,
+   and holds what it is sent until the plugin is back.
 2. The plugins that depend on it go down (`onShutdown("restart")`, `deactivate`), then it
    does. The new version starts, then they do.
 3. **If the new version does not start, the one before it is put back** and started, with

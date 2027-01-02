@@ -33,6 +33,8 @@ export interface SwitchedOffDeps {
   sessions: ReadonlyMap<string, LiveSession>;
   slots: Pick<SlotRules, "isTurnLive">;
   harnesses: Pick<HarnessRegistry, "resolve"> | undefined;
+  /** Its plugin is being updated, and brings it back in a moment. */
+  restarting?: boolean;
   stop: (chatId: string) => Promise<void>;
   stopKeepingQueued: (chatId: string) => Promise<void>;
 }
@@ -49,7 +51,9 @@ export async function providerSwitchedOff(kind: HarnessKind, deps: SwitchedOffDe
   const resolved = deps.harnesses?.resolve(kind);
   if (!resolved || resolved.ok) return;
   const why = new ProviderUnavailableError(resolved.unavailable);
-  const onIt = [...deps.sessions.values()].filter((s) => s.harnessKind === kind && s.started);
+  // A start with no runtime yet is waiting for the provider to be back: ended here, its message would be lost.
+  const waits = (s: LiveSession): boolean => !!deps.restarting && !s.harnessSession;
+  const onIt = [...deps.sessions.values()].filter((s) => s.harnessKind === kind && s.started && !waits(s));
   await Promise.all(onIt.map((session) => {
     const { chatId } = session;
     const working = deps.slots.isTurnLive(session);
