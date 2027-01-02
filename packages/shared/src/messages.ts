@@ -70,6 +70,12 @@ export const MessagePartSchema = z.object({
   /** Short heading ("What I want", "3 memories surfaced"). */
   label: z.string().optional(),
   text: z.string(),
+  /**
+   * On a `brief`: it reports something the human just did on a card, often
+   * quoting what they typed there. The words are still the app's, but the turn
+   * is theirs, and only this tells it from a wake nobody was there for.
+   */
+  humanAction: z.boolean().optional(),
 });
 export type MessagePart = z.infer<typeof MessagePartSchema>;
 

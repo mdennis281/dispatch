@@ -37,6 +37,7 @@ import { selectChat } from "../../../stores/navigation.js";
  * A turn DISPATCH sent with nothing typed in it (a wake, a scheduled run, a
  * resume notice) has no `origin`; its `parts` say so. Its header names Dispatch:
  * a card under "You" and the human's initial still read as their message.
+ * A card answer (`humanAction`) is a brief too, but the human did act: "You".
  *
  * Which is why a peer turn gets the CARD, not the bubble (see AuthoredCard).
  * Chips and a swapped avatar were the whole treatment once, and they lost: the
@@ -63,7 +64,7 @@ export const UserRow = memo(function UserRow({
     !fromPeer &&
     !fromChannel &&
     !!composed?.some((p) => p.kind === "brief") &&
-    !composed.some((p) => p.kind === "text" || (p.kind === "instructions" && !isScheduledPrompt(p)));
+    !composed.some((p) => p.humanAction || p.kind === "text" || (p.kind === "instructions" && !isScheduledPrompt(p)));
   return (
     <RowShell
       tint="user"

@@ -35,6 +35,14 @@ describe("user row app authorship", () => {
     expect(html).toContain("one\ntwo");
   });
 
+  it("stays the human's when the brief reports their answer on a card", () => {
+    const html = render([
+      { kind: "brief", label: "Revised review", text: "- **Comment:** still misaligned", humanAction: true },
+    ]);
+    expect(saysYou(html)).toBe(true);
+    expect(html).not.toContain(SPEECH_BUBBLE);
+  });
+
   it("stays the human's when they typed part of it", () => {
     const html = render([brief, { kind: "instructions", label: "What I want", text: "fix it" }]);
     expect(saysYou(html)).toBe(true);
