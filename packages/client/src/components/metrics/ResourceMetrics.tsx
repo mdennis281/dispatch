@@ -19,6 +19,7 @@ import { useResources } from "../../stores/resources.js";
 import {
   CHART_GROUPS,
   USAGE_RANGES,
+  splitAt,
   useResourceUsage,
   type UsagePath,
   type UsageSplit,
@@ -65,10 +66,10 @@ const SPLITS: { value: UsageSplit; label: string }[] = [
 const isUnowned = (g: UsageGroup) => !g.projectId && !g.chatId;
 
 export function ResourceMetrics() {
-  const { rangeId, split, path, reports, loading, refetching, error, setRange, setSplit, go } = useResourceUsage(
+  const { rangeId, picked, path, reports, loading, refetching, error, setRange, setSplit, go } = useResourceUsage(
     useShallow((s) => ({
       rangeId: s.rangeId,
-      split: s.split,
+      picked: s.split,
       path: s.path,
       reports: s.reports,
       loading: s.loading,
@@ -79,6 +80,7 @@ export function ResourceMetrics() {
       go: s.go,
     })),
   );
+  const split = splitAt(path, picked);
   const snapshot = useResources((s) => s.snapshot);
   const raw = useResources((s) => s.processes);
   const reading = useMemo(() => raw && correctedReading(raw), [raw]);
@@ -110,7 +112,7 @@ export function ResourceMetrics() {
   }, [reports]);
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? labels.get(id) ?? id;
   const chatName = (id: string) =>
-    chats[id] ? stripTitleMarks(chats[id].title) : (labels.get(id) ?? `Chat ${id.slice(0, 8)}`);
+    chats[id] ? stripTitleMarks(chats[id].title) : stripTitleMarks(labels.get(id) ?? `Chat ${id.slice(0, 8)}`);
   const groupName = (g: UsageGroup) =>
     isUnowned(g)
       ? "Not part of any chat"

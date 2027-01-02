@@ -9,7 +9,7 @@ import { create } from "zustand";
 import { latestLoad } from "../lib/latestLoad.js";
 import { api } from "../lib/api.js";
 import type { UsageQuery, UsageReport } from "@dispatch/shared";
-import { drawable } from "../components/metrics/resources/usage-shape.js";
+import { UNOWNED_KEY, drawable } from "../components/metrics/resources/usage-shape.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -46,6 +46,15 @@ export interface UsagePath {
   projectId?: string;
   chatId?: string;
   processId?: string;
+}
+
+/**
+ * The split a level can show: inside one project there is nothing to split by
+ * project. Worked out rather than stored, so the reader's own pick is still there
+ * on the way back up.
+ */
+export function splitAt(path: UsagePath, picked: UsageSplit): UsageSplit {
+  return path.projectId && picked === "project" ? "chat" : picked;
 }
 
 export interface UsageReports {
@@ -91,6 +100,7 @@ export function usageQueries(
 
 interface UsageStore {
   rangeId: UsageRangeId;
+  /** What the reader picked; {@link splitAt} says what a level shows. */
   split: UsageSplit;
   path: UsagePath;
   reports: UsageReports;
@@ -114,7 +124,8 @@ export const useResourceUsage = create<UsageStore>((set, get) => {
   let rangeSettled = false;
 
   const loader = latestLoad(async ({ signal, current }) => {
-    const { rangeId, split, path } = get();
+    const { rangeId, path, split: picked } = get();
+    const split = splitAt(path, picked);
     const to = Date.now();
     const range = USAGE_RANGES.find((r) => r.id === rangeId)!;
     const window = { from: to - range.ms, to };
@@ -138,7 +149,11 @@ export const useResourceUsage = create<UsageStore>((set, get) => {
           .slice(0, CHART_GROUPS)
           .map((g) => g.chatId!);
         if (chatIds.length) {
-          reports.topChats = await read({ ...window, chatIds, groupBy: "chat", buckets: CHART_POINTS });
+          const top = await read({ ...window, chatIds, groupBy: "chat", buckets: CHART_POINTS });
+          // Asked for by chat, so what no chat owns is not in it. The project
+          // report has that, at the same steps.
+          const own = reports.project?.groups.find((g) => g.key === UNOWNED_KEY);
+          reports.topChats = own ? { ...top, groups: [...top.groups, own] } : top;
         }
       }
       if (current()) set({ reports, loading: false, refetching: false, error: null });
@@ -185,14 +200,7 @@ export const useResourceUsage = create<UsageStore>((set, get) => {
       const from = get().path;
       // A process is a closer look at its chat's report, which is already here.
       if (path.chatId && path.chatId === from.chatId) return set({ path });
-      const split = path.projectId && get().split === "project" ? "chat" : get().split;
-      change({
-        path,
-        // Back at the top, chats were only the split because a project was open.
-        split: !path.projectId && !path.chatId && from.projectId ? "project" : split,
-        reports: {},
-        loading: true,
-      });
+      change({ path, reports: {}, loading: true });
     },
     load: () => {
       set({ refetching: true });

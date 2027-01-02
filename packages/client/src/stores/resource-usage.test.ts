@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openingRange, usageQueries } from "./resource-usage.js";
+import { openingRange, splitAt, usageQueries } from "./resource-usage.js";
 
 const window = { from: 0, to: 100 };
 
@@ -16,6 +16,14 @@ describe("openingRange", () => {
   it("opens on a day once there is one, and when there is nothing", () => {
     expect(openingRange(now - 20 * 24 * 60 * MIN, now)).toBe("24h");
     expect(openingRange(null, now)).toBe("24h");
+  });
+});
+
+describe("splitAt", () => {
+  it("shows chats inside a project without forgetting what was picked", () => {
+    expect(splitAt({ projectId: "p" }, "project")).toBe("chat");
+    expect(splitAt({}, "project")).toBe("project");
+    expect(splitAt({ projectId: "p" }, "role")).toBe("role");
   });
 });
 

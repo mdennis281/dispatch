@@ -77,7 +77,9 @@ export function ProcessUsage({
         <UsageCharts report={only} groups={groups} />
       ) : (
         <p className="rounded-lg border border-line bg-panel px-3 py-8 text-center text-xs text-muted">
-          Nothing recorded for this process yet. Its graph starts with the next reading.
+          {report.omitted
+            ? "This range has too many processes to graph them all, and this one used too little to be included. Try a shorter range."
+            : "Nothing recorded for this process yet. Its graph starts with the next reading."}
         </p>
       )}
       <Card title="About this process">
