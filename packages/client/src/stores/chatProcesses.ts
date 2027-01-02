@@ -50,7 +50,7 @@ interface ChatProcessStore {
   at: number;
   refresh: () => Promise<void>;
   /** Reap a branch's processes, then re-read so the row settles on the truth. Null when it failed. */
-  kill: (chatIds: string[]) => Promise<KillOutcome | null>;
+  kill: (chatIds: string[], keepQueued?: boolean) => Promise<KillOutcome | null>;
 }
 
 export const useChatProcesses = create<ChatProcessStore>((set, get) => ({
@@ -64,8 +64,8 @@ export const useChatProcesses = create<ChatProcessStore>((set, get) => ({
     const res = await api.chats.processes().catch(() => null);
     if (res) set({ byChat: res.byChat, at: res.at });
   },
-  kill: async (chatIds) => {
-    const res = await api.chats.killProcesses(chatIds).catch(() => null);
+  kill: async (chatIds, keepQueued) => {
+    const res = await api.chats.killProcesses(chatIds, keepQueued).catch(() => null);
     // Re-read rather than subtracting locally: `stop()` tears down a tree whose
     // exact size we only learn by looking again, and a chat that failed to stop
     // must go back to showing its real number rather than an optimistic zero.

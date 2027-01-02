@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { CircleStop } from "lucide-react";
 import { api } from "../../../lib/api.js";
 import { useChatProcesses } from "../../../stores/chatProcesses.js";
+import { useChats } from "../../../stores/chats.js";
 import { useNotices } from "../../../stores/notices.js";
 import { useResources } from "../../../stores/resources.js";
 import { Button } from "../../ui/Button.js";
@@ -33,7 +34,10 @@ async function reread(): Promise<void> {
 }
 
 export async function stopChat(chatId: string): Promise<void> {
-  const res = await useChatProcesses.getState().kill([chatId]);
+  // A queued chat is listed for what its last turn left behind. Clearing that must
+  // not also throw away the message it is waiting to run.
+  const queued = useChats.getState().byId[chatId]?.status === "queued";
+  const res = await useChatProcesses.getState().kill([chatId], queued);
   const push = useNotices.getState().push;
   if (!res) push({ level: "error", text: "Couldn't stop this chat's processes" });
   else push({ level: res.spared ? "warn" : "info", ...killSummary(res) });

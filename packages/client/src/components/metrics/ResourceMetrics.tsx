@@ -155,7 +155,7 @@ export function ResourceMetrics() {
 
   /* ---------------------------------------------------------- the trail */
 
-  // The chat's own record first: a group for a chat seconds old has no project yet.
+  // The report as well, because only each project's newest chats are loaded.
   const projectOf = (chatId: string) =>
     chats[chatId]?.projectId ?? reports.chat?.groups.find((g) => g.chatId === chatId)?.projectId;
   const crumbs: { label: string; path: UsagePath }[] = [{ label: "Everything", path: {} }];
@@ -242,7 +242,7 @@ export function ResourceMetrics() {
       );
     }
   } else {
-    const inScope = (chatId: string) => !path.projectId || chats[chatId]?.projectId === path.projectId;
+    const inScope = (chatId: string) => !path.projectId || projectOf(chatId) === path.projectId;
     const parked: ParkedChat[] = [...live]
       .filter(([id, use]) => inScope(id) && isParked(chats[id]?.status) && (use.cpuPct ?? 0) >= PARKED_NOTABLE_PCT)
       .sort(([, a], [, b]) => (b.cpuPct ?? 0) - (a.cpuPct ?? 0))
@@ -251,7 +251,7 @@ export function ResourceMetrics() {
         use,
         title: chatName(chatId),
         status: chats[chatId]?.status,
-        project: path.projectId ? undefined : chats[chatId] && projectName(chats[chatId].projectId),
+        project: path.projectId ? undefined : projectOf(chatId) && projectName(projectOf(chatId)!),
       }));
     const averages = chatAverages(reports.chat?.groups ?? []);
     const total = reports.project ?? reports.role;
@@ -260,7 +260,7 @@ export function ResourceMetrics() {
     const rankReport = showProjects ? reports.project : reports.chat;
     const liveProjects = new Map<string, { cpuPct: number | null; memBytes: number }>();
     for (const [id, use] of live) {
-      const pid = chats[id]?.projectId;
+      const pid = projectOf(id);
       if (!pid) continue;
       const sum = liveProjects.get(pid) ?? { cpuPct: null, memBytes: 0 };
       if (use.cpuPct !== null) sum.cpuPct = (sum.cpuPct ?? 0) + use.cpuPct;
@@ -308,16 +308,18 @@ export function ResourceMetrics() {
                 hint={`${formatDuration(averages.parkedCoreMs)} of ${formatDuration(averages.coreMs)} core time`}
               />
               <StatTile
-                label="Busiest moment"
+                // A point on the chart is an average, so this is not the Peak below,
+                // which is a single minute.
+                label={total ? `Busiest ${formatDuration(total.bucketMs)}` : "Busiest"}
                 value={top ? `${formatCores(top.value)} cores` : "—"}
                 hint={
                   top
-                    ? new Date(top.t).toLocaleString(undefined, {
+                    ? `on average, from ${new Date(top.t).toLocaleString(undefined, {
                         month: "short",
                         day: "numeric",
                         hour: "numeric",
                         minute: "2-digit",
-                      })
+                      })}`
                     : undefined
                 }
               />

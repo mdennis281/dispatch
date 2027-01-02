@@ -85,7 +85,7 @@ const HydrateQuery = z.object({
     .refine((ids) => ids.length <= MAX_HYDRATE_IDS, { error: `must name at most ${MAX_HYDRATE_IDS} messages` }),
 });
 
-const KillBody = z.object({ chatIds: z.array(requiredText).min(1) });
+const KillBody = z.object({ chatIds: z.array(requiredText).min(1), keepQueued: z.boolean().default(false) });
 
 type OneChat = { Params: { id: string } };
 
@@ -313,12 +313,18 @@ export function registerChatRoutes(app: FastifyInstance): void {
    * keeps the chat record so the session simply starts again on the next
    * message. A tree-kill would leave the broker believing it still had a live
    * subprocess. Shells are separate roots and are killed as such.
+   *
+   * `keepQueued` is for clearing what an earlier turn left behind a chat that is
+   * waiting to start: `stop()` empties its outbox, so the message it is queued to
+   * run would never be delivered.
    */
   app.post("/api/chats/processes/kill", async (req) => {
-    const ids = [...new Set(parseBody(req, KillBody).chatIds)];
+    const { chatIds, keepQueued } = parseBody(req, KillBody);
+    const ids = [...new Set(chatIds)];
+    const stop = (id: string) => (keepQueued ? broker.stopKeepingQueued(id) : broker.stop(id));
     // See `ChatProcessService.release`. The dead pids leave the tracker's
     // snapshot before this returns, so the client's re-read shows the reap.
-    const { freed, orphans, spared } = await chatProcesses.release(ids, (id) => broker.stop(id), "everything");
+    const { freed, orphans, spared } = await chatProcesses.release(ids, stop, "everything");
     return { chatIds: ids, freed, orphans, spared };
   });
 }
