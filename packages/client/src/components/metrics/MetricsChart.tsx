@@ -298,7 +298,16 @@ const TimeChart = memo(function TimeChart({
       {/* Horizontal only, hairline, solid. Vertical rules would fight the
           crosshair for the same job. */}
       <CartesianGrid stroke={palette.grid} strokeWidth={1} vertical={false} />
-      <XAxis dataKey="ts" type="number" domain={["dataMin", "dataMax"]} tickFormatter={tick} {...axis} />
+      {/* A bar is centred on its bucket, so without half a bar of room the first
+          one is drawn over the value axis's "0". */}
+      <XAxis
+        dataKey="ts"
+        type="number"
+        domain={["dataMin", "dataMax"]}
+        padding={bars ? { left: MAX_BAR / 2, right: MAX_BAR / 2 } : undefined}
+        tickFormatter={tick}
+        {...axis}
+      />
       {/* 52px of gutter rather than 44: a duration tick ("990ms") is wider than
           a count tick, and a clipped axis label costs more than the 8px does. */}
       {/* With a ticker the tick VALUES are chosen for the measure, and the top
@@ -338,7 +347,12 @@ const TimeChart = memo(function TimeChart({
               // ≥8px, and ringed in the surface colour so it stays legible where
               // it crosses another line. The ring is part of the hit target too.
               activeDot: { r: 4, fill: hue, stroke: palette.surface, strokeWidth: GAP },
-              dot: false as const,
+              // A lone value has no neighbour to draw a segment to, so without a
+              // dot the chart looks empty while its legend shows a number.
+              dot:
+                s.values.filter((v) => v !== null).length === 1
+                  ? { r: 4, fill: hue, stroke: palette.surface, strokeWidth: GAP }
+                  : (false as const),
             };
             return filled ? (
               <Area
