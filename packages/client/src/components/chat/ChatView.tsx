@@ -659,6 +659,9 @@ export function ChatView({ chat }: { chat: Chat }) {
               the turn IS doing; the composer is where you act on it. */}
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <ChatHeaderBadges
+              // A PR's modal links to its reviewer's chat. Without the key it
+              // would still be open over that chat.
+              key={chat.id}
               compact={compact}
               worktrees={headerWorktrees}
               prs={headerPrs}

@@ -239,9 +239,8 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
 }));
 
 /**
- * Open the Workspace page on a specific catalog — how the chat header's PR and
- * worktree badges get there. There is one PR list, and it is a tab of the one
- * place long-lived resources are listed.
+ * Open the Workspace page on a specific catalog — how the chat header's
+ * worktree rows get there. Its PR rows open that one PR instead (`PrDetailModal`).
  */
 export function openWorkspace(kind: WorkspaceKind): void {
   useWorkspace.getState().setKind(kind);

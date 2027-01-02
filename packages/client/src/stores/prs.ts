@@ -251,6 +251,26 @@ export function findPr(
 }
 
 /**
+ * {@link findPr} as a hook, which also asks for a row that is not here. `waiting` is
+ * set until the server has answered: no row before then does not mean there is none.
+ */
+export function useFoundPr(
+  target: { number: number; repo?: string } | null,
+  chatId: string,
+  projectId: string | undefined,
+): { record?: PrRosterRow; waiting?: PrLoad } {
+  const record = usePrs((s) => (target ? findPr(s, target, chatId, projectId) : undefined));
+  const question =
+    !target || record
+      ? null
+      : target.repo
+        ? prRecordKey(target.repo, target.number)
+        : projectId && numberedPrs(projectId, target.number);
+  const { open, ...load } = usePrQuestions(question ? [question] : []);
+  return { record, waiting: open.length > 0 ? load : undefined };
+}
+
+/**
  * The reviewer state for ONE pull request, from the registry row behind it.
  *
  * Exists because the per-chat PRs panel renders `PRInfo` — a live `gh` read that

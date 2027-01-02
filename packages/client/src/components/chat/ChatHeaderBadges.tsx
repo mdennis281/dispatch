@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { GitBranch, GitMerge, GitPullRequest, ShieldOff } from "lucide-react";
 import type { PRRef, WorkflowExemption } from "@dispatch/shared";
 import { describeExemptionScope } from "@dispatch/shared";
@@ -15,6 +15,7 @@ import { chatRefOf } from "../../plugins/host.js";
 import { PluginSlot } from "../../plugins/PluginSlot.js";
 import { useChats } from "../../stores/chats.js";
 import { BrowserBadge } from "../browser/BrowserBadge.js";
+import { PrDetailModal } from "../pr/PrDetailModal.js";
 
 /**
  * Badges plugins registered through `host.slots.chatBadge`, for the chat in
@@ -210,7 +211,7 @@ function worktreeHint(w: ChatWorktreeRef): string | undefined {
 }
 
 /** One PR row — the same row whether it hangs off a branch or stands alone. */
-function PrRow({ pr, close }: { pr: PRRef; close: () => void }) {
+function PrRow({ pr, onOpen }: { pr: PRRef; onOpen: (pr: PRRef) => void }) {
   const state = pr.state ?? "open";
   return (
     <MenuItem
@@ -224,10 +225,7 @@ function PrRow({ pr, close }: { pr: PRRef; close: () => void }) {
           <GitPullRequest className={PR_INK[state]} />
         )
       }
-      onClick={() => {
-        openWorkspace("prs");
-        close();
-      }}
+      onClick={() => onOpen(pr)}
     >
       <span className="cm-mono !text-xs">#{pr.number}</span>
       {pr.title && <span className="ml-2 text-xs text-muted">{pr.title}</span>}
@@ -255,10 +253,12 @@ function Roster({
   worktrees,
   prs,
   close,
+  onOpenPr,
 }: {
   worktrees: ChatWorktreeRef[];
   prs: PRRef[];
   close: () => void;
+  onOpenPr: (pr: PRRef) => void;
 }) {
   const { rows, orphans } = rosterRows(worktrees, prs);
   return (
@@ -298,7 +298,7 @@ function Roster({
                     // Keyed by repo too: PR numbers restart at 1 per
                     // repository, so the bare number is not unique on a chat
                     // that has shipped to more than one of them.
-                    <PrRow key={`${pr.repo ?? ""}#${pr.number}`} pr={pr} close={close} />
+                    <PrRow key={`${pr.repo ?? ""}#${pr.number}`} pr={pr} onOpen={onOpenPr} />
                   ))}
                 </div>
               )}
@@ -313,7 +313,7 @@ function Roster({
             count={orphans.length}
           />
           {orphans.map((pr) => (
-            <PrRow key={`${pr.repo ?? ""}#${pr.number}`} pr={pr} close={close} />
+            <PrRow key={`${pr.repo ?? ""}#${pr.number}`} pr={pr} onOpen={onOpenPr} />
           ))}
         </>
       )}
@@ -331,8 +331,7 @@ export interface ChatHeaderBadgesProps {
   /** Human-approved guard lifts live on this chat (usually none). */
   exemptions: WorkflowExemption[];
   onRevokeExemption: (id: string) => void;
-  /** The chat, for plugin badges (`host.slots.chatBadge`). Omit to render none. */
-  chatId?: string;
+  chatId: string;
 }
 
 /**
@@ -361,6 +360,8 @@ export function ChatHeaderBadges({
   onRevokeExemption,
   chatId,
 }: ChatHeaderBadgesProps) {
+  // Here and not in the popover, which unmounts its content when it closes.
+  const [shownPr, setShownPr] = useState<PRRef | null>(null);
   // The exemption badge survives the early return the others share: a chat can
   // be running with a guard lifted and no worktree or PR yet — which is exactly
   // the state a `commit-on-trunk` or `pr-create-by-hand` lift leaves it in.
@@ -368,10 +369,10 @@ export function ChatHeaderBadges({
   // to decide and need not wait for a worktree.
   const exempt = (
     <>
-      {chatId && <PluginChatBadges chatId={chatId} />}
+      <PluginChatBadges chatId={chatId} />
       {/* First of the lot: it is the only one here that is about what the
           agent is doing RIGHT NOW, and it disappears when that stops. */}
-      {chatId && <BrowserBadge chatId={chatId} compact={compact} />}
+      <BrowserBadge chatId={chatId} compact={compact} />
       <ExemptionBadge exemptions={exemptions} onRevoke={onRevokeExemption} />
     </>
   );
@@ -481,8 +482,19 @@ export function ChatHeaderBadges({
           )
         }
       >
-        {(close) => <Roster worktrees={worktrees} prs={prs} close={close} />}
+        {(close) => (
+          <Roster
+            worktrees={worktrees}
+            prs={prs}
+            close={close}
+            onOpenPr={(pr) => {
+              close();
+              setShownPr(pr);
+            }}
+          />
+        )}
       </Popover>
+      {shownPr && <PrDetailModal pr={shownPr} chatId={chatId} onClose={() => setShownPr(null)} />}
     </>
   );
 }

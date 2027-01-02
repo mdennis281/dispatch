@@ -24,7 +24,6 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 import { Eye, GitPullRequest } from "lucide-react";
 import {
   decodePrToolPayload,
-  prRecordKey,
   WATCH_PR_DEFAULT_TIMEOUT_SECONDS,
   WATCH_PR_POLL_INTERVAL_MS,
   WATCH_PR_TIMEOUT_CAP_SECONDS,
@@ -45,7 +44,7 @@ import { cn } from "../../../lib/cn.js";
 import { dur, parseMcpName, relTime, untilShort } from "../../../lib/format.js";
 import { hydrateToolCall } from "../../../stores/index.js";
 import { useNowTick } from "../../../stores/agentRun.js";
-import { findPr, numberedPrs, usePrChecks, usePrQuestions, usePrs, type PrLoad } from "../../../stores/prs.js";
+import { useFoundPr, usePrChecks, type PrLoad } from "../../../stores/prs.js";
 import { useChats } from "../../../stores/chats.js";
 import { displayResultText } from "../../../lib/toolPresentations.js";
 import { toolCallState } from "../../../lib/toolState.js";
@@ -104,18 +103,9 @@ function useCardPr(
         ? { number: frozen.number, repo: frozen.repo }
         : watchTarget(entry.use.input);
   const projectId = useChats((s) => s.byId[entry.use.chatId]?.projectId);
-  const record = usePrs((s) =>
-    target ? findPr(s, target, entry.use.chatId, projectId) : undefined,
-  );
-  const question =
-    !target || record
-      ? null
-      : target.repo
-        ? prRecordKey(target.repo, target.number)
-        : projectId && numberedPrs(projectId, target.number);
-  const { open, ...load } = usePrQuestions(question ? [question] : []);
+  const { record, waiting } = useFoundPr(target, entry.use.chatId, projectId);
   if (record) return { pr: record, record, live: true };
-  if (target && !frozen && open.length > 0) return { pr: null, live: false, waiting: { ...load, number: target.number } };
+  if (target && !frozen && waiting) return { pr: null, live: false, waiting: { ...waiting, number: target.number } };
   return { pr: frozen, live: false };
 }
 
