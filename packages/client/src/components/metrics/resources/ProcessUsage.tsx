@@ -44,7 +44,7 @@ export function ProcessUsage({
       ? ([
           ["Why it's this chat's", matchReason(live)],
           ["Process ID", `${live.pid}, started by ${live.ppid}`],
-          ...(live.windowed ? [["Window", "It has a window open, so stopping the whole chat leaves it running."]] : []),
+          ...(live.windowed ? [["Window", "It has a window open, so Dispatch won't stop it. Close the window instead."]] : []),
         ] as [string, ReactNode][])
       : []),
   ];
@@ -54,7 +54,7 @@ export function ProcessUsage({
       <div className="flex items-center gap-2">
         <span className="text-xs text-muted">{live ? "Running" : "No longer running"}</span>
         <div className="flex-1" />
-        {live && <StopButton run={() => stopProcesses([row.id])}>Stop process</StopButton>}
+        {live && !live.windowed && <StopButton run={() => stopProcesses([row.id])}>Stop process</StopButton>}
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         <StatTile

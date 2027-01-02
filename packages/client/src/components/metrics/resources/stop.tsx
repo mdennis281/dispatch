@@ -19,7 +19,7 @@ export function killSummary({ freed, spared }: { freed: number; spared: number }
     text: freed ? `Stopped ${plural(freed, "process")}` : "Nothing was stopped",
     ...(spared
       ? {
-          detail: `Left ${plural(spared, "process")} running because ${spared === 1 ? "it has" : "they have"} a window open. Close the window, or stop ${spared === 1 ? "it" : "them"} from the chat's process list.`,
+          detail: `Left ${plural(spared, "process")} running because ${spared === 1 ? "it has" : "they have"} a window open. Close the window to stop ${spared === 1 ? "it" : "them"}.`,
         }
       : {}),
   };

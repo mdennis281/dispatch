@@ -229,7 +229,14 @@ function ProcessLine({
         </span>
         <ChevronRight className="size-3.5 shrink-0 text-faint" />
       </RowButton>
-      {live && <StopIcon tip={`Stop ${row.name}`} run={() => stopProcesses([row.id])} />}
+      {/* The server refuses one with a window open, so it isn't offered. The
+          gap keeps the figures in line. */}
+      {live &&
+        (live.windowed ? (
+          <span className="w-6 shrink-0" />
+        ) : (
+          <StopIcon tip={`Stop ${row.name}`} run={() => stopProcesses([row.id])} />
+        ))}
     </div>
   );
 }
