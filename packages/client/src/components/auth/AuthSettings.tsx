@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Copy, KeyRound, LogOut, Plus, Shield, Trash2 } from "lucide-react";
 import { startRegistration } from "@simplewebauthn/browser";
-import type { AuthSecurityOverview, AuthSessionResponse, AuthSetupCode, AuthTotpSetup, AuthUserSummary, UserRole } from "@dispatch/shared";
+import type { AuthAccountActivity, AuthSecurityOverview, AuthSessionResponse, AuthSetupCode, AuthTotpSetup, AuthUserSummary, UserRole } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
 import { Select, type SelectOption } from "../ui/Select.js";
 import { Field, InlineError, TextInput } from "../sidebar/Modal.js";
 import { SectionLabel } from "../ui/Panel.js";
+import { AccountActivity } from "./AccountActivity.js";
 import { SessionList } from "./SessionList.js";
 import { TotpQr } from "./TotpQr.js";
 import { authDelete, authPost, authPut, sessionFetch, useAuth } from "../../stores/auth.js";
@@ -66,6 +67,7 @@ export function AuthSettings() {
   const user = useAuth((s) => s.user);
   const [security, setSecurity] = useState<AuthSecurityOverview | null>(null);
   const [users, setUsers] = useState<AuthUserSummary[]>([]);
+  const [activity, setActivity] = useState<AuthAccountActivity[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [setupLink, setSetupLink] = useState<AuthSetupCode | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -94,8 +96,13 @@ export function AuthSettings() {
     if (!status?.enabled || !user) return;
     const next = await get<AuthSecurityOverview>("/api/auth/security");
     setSecurity(next);
-    if (user.owner) setUsers(await get<AuthUserSummary[]>("/api/auth/users"));
+    if (!user.owner) return;
+    setUsers(await get<AuthUserSummary[]>("/api/auth/users"));
+    // After the accounts, not with them: this one may wait on an IP lookup for
+    // every address nobody has asked about yet.
+    setActivity(await get<AuthAccountActivity[]>("/api/auth/users/activity"));
   };
+  const revokeSession = guard(async (id: string) => { await authDelete(`/api/auth/sessions/${id}`); await reload(); });
   useEffect(() => { void guard(reload)(); }, [status?.enabled, user?.id]);
   useEffect(() => {
     setCanonicalUrl(status?.canonicalUrl ?? location.origin);
@@ -172,7 +179,7 @@ export function AuthSettings() {
       {security && <SessionList
         security={security}
         admin={user?.owner === true}
-        onRevoke={guard(async (id: string) => { await authDelete(`/api/auth/sessions/${id}`); await reload(); })}
+        onRevoke={revokeSession}
         onToggleLookup={guard(async (enabled: boolean) => { await authPut("/api/auth/ip-lookup", { enabled }); await reload(); })}
         onSaveTrustProxy={guard(async (value: string) => { await authPut("/api/auth/trusted-proxies", { value }); await reload(); })}
       />}
@@ -194,7 +201,9 @@ export function AuthSettings() {
         </div>}
         <div className="mt-2 space-y-1">{users.map((account) => {
           const self = account.id === user.id;
-          return <div key={account.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-inset px-2 py-1.5 text-xs">
+          const seen = activity.find((a) => a.userId === account.id);
+          return <div key={account.id} className="rounded bg-inset px-2 py-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="min-w-0 truncate">{account.displayName} <span className="text-faint">@{account.username}{self ? " · you" : ""}</span></span>
             <span className="flex items-center gap-1">
               {/* The server refuses demoting or deleting the LAST owner and
@@ -214,6 +223,8 @@ export function AuthSettings() {
                 <Button variant="danger" leftIcon={<Trash2 />} onClick={guard(async () => { if (!confirm(`Delete @${account.username}? Their active sessions will be revoked.`)) return; await authDelete(`/api/auth/users/${account.id}`); await reload(); })}>Delete</Button>
               </>}
             </span>
+            </div>
+            {seen && <AccountActivity activity={seen} username={account.username} onRevoke={revokeSession} />}
           </div>;
         })}</div>
         {resetTarget && <form className="mt-2 rounded bg-inset p-2" onSubmit={(event) => {

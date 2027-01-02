@@ -71,6 +71,13 @@ export interface SessionNetwork {
   error?: string;
 }
 
+/** An address a session was used from, and the first and last refresh that came from it. */
+export interface SessionAddress {
+  ip: string;
+  firstSeenAt: number;
+  lastSeenAt: number;
+}
+
 export interface AuthSessionSummary {
   id: string;
   current: boolean;
@@ -87,8 +94,28 @@ export interface AuthSessionSummary {
   userAgent: string;
   /** Parsed from `userAgent` server-side so both surfaces agree on the label. */
   client: SessionClient;
+  /** Where it is now. `network` describes this one. */
   ip?: string;
+  /** Everywhere it has been, `ip` first, then most recent first. Capped by the server. */
+  addresses: SessionAddress[];
   network: SessionNetwork;
+}
+
+export interface AuthEndedSession extends AuthSessionSummary {
+  /** Absent when a credential change ended it, which records no time. */
+  endedAt?: number;
+}
+
+/** One account's connections to this Dispatch, as an owner sees them. */
+export interface AuthAccountActivity {
+  userId: string;
+  /** Last authenticated request from any of its sessions, ended ones included. Absent if it never had one here. */
+  lastSeenAt?: number;
+  /** Signed in now. Most recently seen first, as is `ended`. */
+  sessions: AuthSessionSummary[];
+  /** The latest few that are over; `endedCount` is all of them. */
+  ended: AuthEndedSession[];
+  endedCount: number;
 }
 
 export interface AuthStatus {

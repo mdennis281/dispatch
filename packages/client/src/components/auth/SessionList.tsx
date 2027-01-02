@@ -8,7 +8,7 @@
  */
 import { useState } from "react";
 import { Bot, Globe, Laptop, MapPin, Smartphone, Tablet, Trash2 } from "lucide-react";
-import { describeSessionClient, type AuthSecurityOverview, type AuthSessionSummary, type SessionNetwork } from "@dispatch/shared";
+import { describeSessionClient, type AuthEndedSession, type AuthSecurityOverview, type AuthSessionSummary, type SessionNetwork } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
 import { Switch } from "../ui/Switch.js";
 import { Modal, TextInput } from "../sidebar/Modal.js";
@@ -60,20 +60,52 @@ function when(ts: number): string {
   return `${relTime(ts)} · ${new Date(ts).toLocaleString()}`;
 }
 
-function SessionDetail({ session, onClose, onRevoke }: {
-  session: AuthSessionSummary;
+/** A session's row: what it is, when it was last seen and where. Opens the detail. */
+export function SessionRow({ session, ended, onOpen, onRevoke }: {
+  session: AuthEndedSession;
+  /** Over: it says when it ended, and there is nothing left to revoke. */
+  ended?: boolean;
+  onOpen: () => void;
+  onRevoke?: () => void;
+}) {
+  return <div className="flex items-center gap-2 rounded bg-inset px-2 py-1.5">
+    <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onOpen}>
+      <DeviceIcon session={session} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-1.5 text-xs">
+          <span className={`truncate ${ended ? "text-muted" : "text-secondary"}`}>{describeSessionClient(session.client)}</span>
+          {session.current && <span className="shrink-0 text-2xs text-accent">This device</span>}
+          {ended && <span className="shrink-0 text-2xs text-faint">Ended{session.endedAt ? ` ${relTime(session.endedAt)}` : ""}</span>}
+        </span>
+        <span className="mt-px flex items-center gap-1 truncate text-2xs text-faint">
+          {session.network.scope === "public" ? <Globe className="size-2.5 shrink-0" /> : <MapPin className="size-2.5 shrink-0" />}
+          <span className="truncate">{relTime(session.lastSeenAt)} · {networkLine(session)}</span>
+        </span>
+      </span>
+    </button>
+    {onRevoke && <Button variant="danger" disabled={session.current} onClick={onRevoke}>Revoke</Button>}
+  </div>;
+}
+
+export function SessionDetail({ session, account, ended, onClose, onRevoke }: {
+  session: AuthEndedSession;
+  /** Whose it is, when that is not simply the reader's. */
+  account?: string;
+  ended?: boolean;
   onClose: () => void;
-  onRevoke: () => void;
+  onRevoke?: () => void;
 }) {
   const { client, network } = session;
+  const earlier = session.addresses.filter((a) => a.ip !== session.ip);
   return <Modal
     open
     onClose={onClose}
     width={520}
     icon={<DeviceIcon session={session} />}
     title={describeSessionClient(client)}
-    description={session.current ? "This device — the session you are reading this in" : "Signed in elsewhere"}
-    footer={<Button
+    description={session.current ? "This device — the session you are reading this in"
+      : `${ended ? "Ended session" : "Signed in"}${account ? ` · ${account}` : ended ? "" : " elsewhere"}`}
+    footer={onRevoke && <Button
       variant="danger"
       leftIcon={<Trash2 />}
       disabled={session.current}
@@ -101,6 +133,9 @@ function SessionDetail({ session, onClose, onRevoke }: {
         <Row label="Location" value={place(network)} />
         <Row label="Timezone" value={network.timezone} />
         {network.scope === "public" && !network.lookedUpAt && <Row label="Lookup" value="Off — enable IP lookup to resolve ISP and location." />}
+        {earlier.length > 0 && <Row label="Earlier addresses" value={<ul className="space-y-0.5">
+          {earlier.map((a) => <li key={a.ip}><span className="cm-mono">{a.ip}</span> <span className="text-faint">· until {when(a.lastSeenAt)}</span></li>)}
+        </ul>} />}
         {network.error && <Row label="Lookup" value={<span className="text-warning">Failed: {network.error}</span>} />}
         {network.scope !== "public" && network.scope !== "unknown" && <Row label="Lookup" value="Not applicable — private addresses are never sent off this machine." />}
       </section>
@@ -110,8 +145,12 @@ function SessionDetail({ session, onClose, onRevoke }: {
         <Row label="Last seen" value={when(session.lastSeenAt)} />
         <Row label="Last sign-in refresh" value={when(session.lastUsedAt)} />
         <Row label="Signed in" value={when(session.createdAt)} />
-        <Row label="Idle expiry" value={`in ${untilShort(session.expiresAt)} · ${new Date(session.expiresAt).toLocaleString()}`} />
-        <Row label="Hard expiry" value={`in ${untilShort(session.absoluteExpiresAt)} · ${new Date(session.absoluteExpiresAt).toLocaleString()}`} />
+        {ended
+          ? <Row label="Ended" value={session.endedAt ? when(session.endedAt) : "When the account's credentials or sign-in changed"} />
+          : <>
+            <Row label="Idle expiry" value={`in ${untilShort(session.expiresAt)} · ${new Date(session.expiresAt).toLocaleString()}`} />
+            <Row label="Hard expiry" value={`in ${untilShort(session.absoluteExpiresAt)} · ${new Date(session.absoluteExpiresAt).toLocaleString()}`} />
+          </>}
       </section>
     </div>
   </Modal>;
@@ -198,26 +237,12 @@ export function SessionList({ security, admin, onRevoke, onToggleLookup, onSaveT
       proxy&rsquo;s IP, not each device&rsquo;s — name it under Trusted proxies below.
     </p>}
     <div className="space-y-1">
-      {security.sessions.map((session) => <div key={session.id} className="flex items-center gap-2 rounded bg-inset px-2 py-1.5">
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-          onClick={() => setOpenId(session.id)}
-        >
-          <DeviceIcon session={session} />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-baseline gap-1.5 text-xs">
-              <span className="truncate text-secondary">{describeSessionClient(session.client)}</span>
-              {session.current && <span className="shrink-0 text-2xs text-accent">This device</span>}
-            </span>
-            <span className="mt-px flex items-center gap-1 truncate text-2xs text-faint">
-              {session.network.scope === "public" ? <Globe className="size-2.5 shrink-0" /> : <MapPin className="size-2.5 shrink-0" />}
-              <span className="truncate">{relTime(session.lastSeenAt)} · {networkLine(session)}</span>
-            </span>
-          </span>
-        </button>
-        <Button variant="danger" disabled={session.current} onClick={() => void onRevoke(session.id)}>Revoke</Button>
-      </div>)}
+      {security.sessions.map((session) => <SessionRow
+        key={session.id}
+        session={session}
+        onOpen={() => setOpenId(session.id)}
+        onRevoke={() => void onRevoke(session.id)}
+      />)}
     </div>
 
     {admin && <><div className="mt-2.5 cm-hairline-t pt-2.5">
@@ -228,7 +253,7 @@ export function SessionList({ security, admin, onRevoke, onToggleLookup, onSaveT
       />
       <p className="mt-1 text-2xs leading-relaxed text-faint">
         Sends only public session IPs to ipwho.is. Loopback and local-network addresses are never sent.
-        {!anyPublic && " No session is currently on a public address."}
+        {!anyPublic && " None of your own sessions is on a public address."}
       </p>
     </div>
 

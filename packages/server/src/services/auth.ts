@@ -14,19 +14,19 @@ import {
   type AuthenticatorTransportFuture,
 } from "@simplewebauthn/server";
 import type {
+  AuthAccountActivity,
   AuthSecurityOverview,
   AuthSessionResponse,
-  AuthSessionSummary,
   AuthSetupCode,
   AuthTotpSetup,
   AuthStatus,
   AuthTrustProxy,
   AuthUserSummary,
-  SessionNetwork,
   UserRole,
 } from "@dispatch/shared";
-import { HttpError, describeUserAgent, isUserRole } from "@dispatch/shared";
+import { HttpError, isUserRole } from "@dispatch/shared";
 import { IpGeo } from "./ip-geo.js";
+import { accountActivity, isLive, noteAddress, sessionSummary, type RefreshFamily } from "./account-sessions.js";
 import { describeTrustProxy, trustProxyError } from "../trust-proxy.js";
 import type { Store } from "../store/index.js";
 import { readJson, writeJsonAtomic } from "../store/fsq.js";
@@ -103,45 +103,6 @@ interface StoredUser {
   /** Provider links resolve to this stable user id; authorization never depends on provider shape. */
   externalIdentities?: Array<{ provider: string; subject: string; linkedAt: number }>;
   securityVersion?: number;
-}
-interface RefreshFamily {
-  id: string;
-  userId: string;
-  securityVersion?: number;
-  authEpoch?: number;
-  currentHash: string;
-  /**
-   * The last token the browser is KNOWN to hold, because it sent it. Its
-   * successor is only known to have been sent.
-   *
-   * So this one coming back is not a replay until a successor has been seen: an
-   * answer that never arrived (a laptop going back to sleep, a page reloaded
-   * over a stalled server) leaves the browser with this cookie and no way to
-   * say so. It used to end the session. On the installed app that had ended
-   * nearly every session there was.
-   *
-   * Theft is still caught. A copied cookie gets its holder a successor of their
-   * own, the first successor to come back drops the others, and the other
-   * holder's next refresh then ends the session for both.
-   */
-  previousHash?: string;
-  /** The other successors of `previousHash`: given out before `currentHash`, not seen since. */
-  unseenHashes?: string[];
-  rotatedAt?: number;
-  uaBinding: string;
-  userAgent: string;
-  ip?: string;
-  createdAt: number;
-  lastUsedAt: number;
-  /**
-   * Last authenticated request. Optional because sessions written before this
-   * field existed have none — they fall back to `lastUsedAt`, which is the same
-   * value they would have had anyway.
-   */
-  lastSeenAt?: number;
-  expiresAt: number;
-  absoluteExpiresAt: number;
-  revokedAt?: number;
 }
 interface SetupCodeRow {
   id: string;
@@ -274,22 +235,6 @@ function securityVersion(user: StoredUser): number {
 
 function authEpoch(data: AuthData): number {
   return data.sessionEpoch ?? 0;
-}
-
-function sessionSummary(row: RefreshFamily, network: SessionNetwork, currentId?: string): AuthSessionSummary {
-  return {
-    id: row.id,
-    current: row.id === currentId,
-    createdAt: row.createdAt,
-    lastUsedAt: row.lastUsedAt,
-    lastSeenAt: row.lastSeenAt ?? row.lastUsedAt,
-    expiresAt: row.expiresAt,
-    absoluteExpiresAt: row.absoluteExpiresAt,
-    userAgent: row.userAgent,
-    client: describeUserAgent(row.userAgent),
-    ip: row.ip,
-    network,
-  };
 }
 
 function parseBase32(value: string): Buffer {
@@ -880,6 +825,7 @@ export class AuthService {
     const epoch = authEpoch(data);
     this.sessionData!.sessions.push({ id, userId: user.id, securityVersion: version, authEpoch: epoch, currentHash: digest(raw),
       uaBinding: normalizeUserAgent(meta.ua), userAgent: meta.ua.slice(0, 300), ip: meta.ip,
+      ...(meta.ip ? { addresses: [{ ip: meta.ip, firstSeenAt: now, lastSeenAt: now }] } : {}),
       createdAt: now, lastUsedAt: now, lastSeenAt: now, expiresAt: now + REFRESH_SLIDING_MS,
       absoluteExpiresAt: now + REFRESH_ABSOLUTE_MS });
     await this.persistSessions();
@@ -946,7 +892,6 @@ export class AuthService {
     family.uaBinding = browser;
     family.userAgent = meta.ua.slice(0, 300);
     family.rotatedAt = now;
-    family.lastUsedAt = now;
     // Where the session is NOW, not where it signed in. The address was only
     // ever written at login, so a session list is a 90-day-old snapshot: a
     // laptop that moved networks kept its old address, and turning on
@@ -954,7 +899,8 @@ export class AuthService {
     // on the proxy's 10.0.0.1 until its owner happened to sign in again.
     // Written after the concurrent-refresh check above, which compares
     // against the address the PREVIOUS rotation came from.
-    if (meta.ip) family.ip = meta.ip;
+    noteAddress(family, meta.ip, now);
+    family.lastUsedAt = now;
     family.expiresAt = Math.min(now + REFRESH_SLIDING_MS, family.absoluteExpiresAt);
     await this.persistSessions();
     const nowSec = Math.floor(now / 1000);
@@ -1022,7 +968,7 @@ export class AuthService {
   async security(identity: RequestIdentity): Promise<AuthSecurityOverview> {
     const data = await this.load();
     const user = data.users.find((u) => u.id === identity.user.id)!;
-    const rows = this.sessionData!.sessions.filter((s) => s.userId === user.id && !s.revokedAt && s.absoluteExpiresAt > Date.now());
+    const rows = this.sessionData!.sessions.filter((s) => s.userId === user.id && isLive(s, securityVersion(user), authEpoch(data)));
     // Lookups are cached and coalesced per address, and a failing provider
     // resolves to a scope-only description rather than rejecting — so awaiting
     // them here costs one round trip the first time a public IP is seen.
@@ -1039,6 +985,17 @@ export class AuthService {
   async listUsers(identity: RequestIdentity): Promise<AuthUserSummary[]> {
     if (!identity.user.owner) throw new AuthFailure(403, "Owner access required.");
     return (await this.load()).users.map(userSummary);
+  }
+
+  /** Who has been connecting, from where: every account's sessions, for owners. */
+  async listAccountActivity(identity: RequestIdentity): Promise<AuthAccountActivity[]> {
+    if (!identity.user.owner) throw new AuthFailure(403, "Owner access required.");
+    const data = await this.load();
+    const lookup = await this.ipLookupEnabled();
+    return Promise.all(data.users.map((user) => accountActivity({
+      userId: user.id, rows: this.sessionData!.sessions, version: securityVersion(user), epoch: authEpoch(data),
+      currentId: identity.sessionId, describe: (ip) => this.geo.describe(ip, lookup),
+    })));
   }
 
   async updateWebAuthnSettings(identity: RequestIdentity, input: { canonicalUrl: string; rpId?: string }): Promise<{ canonicalUrl: string; rpId: string }> {
@@ -1234,7 +1191,9 @@ export class AuthService {
 
   private async revokeSessionUnsafe(identity: RequestIdentity, id: string): Promise<void> {
     await this.load();
-    const row = this.sessionData!.sessions.find((s) => s.id === id && s.userId === identity.user.id);
+    // An owner may end anyone's: they can already reset or delete the account,
+    // and this is the one that does not cost its person a password.
+    const row = this.sessionData!.sessions.find((s) => s.id === id && (s.userId === identity.user.id || identity.user.owner));
     if (!row) throw new AuthFailure(404, "Session not found.");
     row.revokedAt = Date.now();
     await this.persistSessions();

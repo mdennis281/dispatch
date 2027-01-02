@@ -161,6 +161,7 @@ export function registerAuthRoutes(app: FastifyInstance): void {
   app.post("/api/auth/ws-ticket", async (req) => ({ ticket: await auth.wsTicket(identity(req)) }));
   app.get("/api/auth/security", async (req) => auth.security(identity(req)));
   app.get("/api/auth/users", async (req) => auth.listUsers(identity(req)));
+  app.get("/api/auth/users/activity", async (req) => auth.listAccountActivity(identity(req)));
   app.put("/api/auth/webauthn", async (req) =>
     auth.updateWebAuthnSettings(identity(req), parseBody(req, WebAuthnBody)));
   app.put("/api/auth/ip-lookup", async (req) =>
