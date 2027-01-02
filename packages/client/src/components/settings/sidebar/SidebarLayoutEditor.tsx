@@ -14,7 +14,11 @@ import {
   APPS_GROUP,
   CHATS_GROUP,
   CONTROLS_GROUP,
+  HOME_GROUP,
+  canHideSidebarGroup,
+  hasHomePage,
   holdsControls,
+  landsOnHome,
   isBuiltinSidebarGroup,
   type SidebarGroup,
   type SidebarLayout,
@@ -32,6 +36,7 @@ const LABEL_MAX = 40;
 const TOUCH = "pointer-coarse:size-9";
 
 const NOTE: Record<string, string> = {
+  [HOME_GROUP]: "The overview of a project, as a page.",
   [CHATS_GROUP]: "Your chats. Always shown.",
   [APPS_GROUP]: "The project's apps.",
   [CONTROLS_GROUP]: "Also gets anything that is in no group, such as a page a plugin adds.",
@@ -121,7 +126,25 @@ export function SidebarLayoutEditor({
 
           <label className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
             <span className="min-w-0">
-              <span className="block text-sm font-medium text-primary">Open at the start</span>
+              <span className="block text-sm font-medium text-primary">On switching project, show</span>
+              <span className="block text-xs text-muted">
+                {hasHomePage(layout) ? "Beside the sidebar. A chat you open yourself always wins." : "Home is hidden below, so there is no page to show."}
+              </span>
+            </span>
+            <select
+              value={landsOnHome(layout) ? "home" : "chat"}
+              disabled={!hasHomePage(layout)}
+              onChange={(e) => apply(edit.setLanding(layout, e.target.value === "home"), "")}
+              className="h-8 max-w-full rounded-md border border-line bg-inset px-2 text-sm text-primary outline-none hover:border-line-strong focus:border-accent-line disabled:opacity-50 pointer-coarse:h-10"
+            >
+              <option value="home">Its Home page</option>
+              <option value="chat">No page, so you pick a chat</option>
+            </select>
+          </label>
+
+          <label className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-primary">Group open at the start</span>
               <span className="block text-xs text-muted">On load, and on switching project.</span>
               {emptyStart && <span className="block text-xs text-warn">{emptyStart.label} is empty, so Chats opens instead.</span>}
             </span>
@@ -150,7 +173,7 @@ export function SidebarLayoutEditor({
                       <span className="block truncate py-1 text-sm font-medium text-primary">{group.label}</span>
                     )}
                     {NOTE[group.id] && (
-                      <span className="block text-2xs leading-snug text-faint">{group.hidden ? "Hidden." : NOTE[group.id]}</span>
+                      <span className="block text-2xs leading-snug text-faint">{!group.hidden ? NOTE[group.id] : group.id === HOME_GROUP ? "Off: no page, and nothing opens it." : "Hidden."}</span>
                     )}
                   </div>
                   <IconButton data-edit={`group ${group.id}:up`} className={TOUCH} tip={`Move ${group.label} up`} disabled={i === 0} onClick={() => moveGroup(group, -1)}>
@@ -159,12 +182,12 @@ export function SidebarLayoutEditor({
                   <IconButton data-edit={`group ${group.id}:down`} className={TOUCH} tip={`Move ${group.label} down`} disabled={i === layout.groups.length - 1} onClick={() => moveGroup(group, 1)}>
                     <ArrowDown />
                   </IconButton>
-                  {group.id === APPS_GROUP && (
+                  {canHideSidebarGroup(group.id) && (
                     <IconButton
-                      data-edit="apps:hide"
+                      data-edit={`group ${group.id}:hide`}
                       className={TOUCH}
-                      tip={group.hidden ? "Show Apps" : "Hide Apps"}
-                      onClick={() => apply(edit.setAppsHidden(layout, !group.hidden), group.hidden ? "Apps shown" : "Apps hidden", "apps:hide")}
+                      tip={`${group.hidden ? "Show" : "Hide"} ${group.label}`}
+                      onClick={() => apply(edit.setGroupHidden(layout, group.id, !group.hidden), `${group.label} ${group.hidden ? "shown" : "hidden"}`, `group ${group.id}:hide`)}
                     >
                       {group.hidden ? <Eye /> : <EyeOff />}
                     </IconButton>

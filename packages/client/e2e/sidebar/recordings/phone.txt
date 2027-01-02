@@ -32,6 +32,8 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
+      - heading "Home" [level=2]:
+        - button "Home"
       - heading "Controls" [level=2]:
         - button "Controls"
       - heading "Apps 4" [level=2]:
@@ -300,17 +302,13 @@
     +   - heading "Chats 23 2 waiting for your answer" [level=2]:
     +     - button "Chats 23 2 waiting for your answer"
 
-## from a view, the bar's Chats goes back to the chat first
+## from a view with no chat open, the bar's Chats goes to the list
+  drawer:
+    open
   selected:
     (nothing)
-
-## start a chat
-  ws {"type":"create-chat","projectId":"proj"}
-  selected:
-    New chat…
   rows:
     - (none)
-    + pending-chat "New chat…" muted, "Starting" faint | 10px | loader-circle accent live
     + chat "India unstarted" secondary, "New" faint, "17h" muted | 10px | ring faint, messages-square faint, square-terminal faint
     + chat "Echo question" secondary, "Awaiting input" warn, "13h" muted | 10px | dot warn live, messages-square faint, square-terminal faint | at the end: dot warn live
     + chat "Foxtrot failed" secondary, "Failed" danger, "14h" muted | 10px | dot danger, messages-square faint, square-terminal faint
@@ -343,12 +341,9 @@
     +     - button "Controls"
     -   - heading "Chats 23 2 waiting for your answer" [level=2]:
     -     - button "Chats 23 2 waiting for your answer"
-    -   - button "New chat"
     +   - heading "Chats 23" [level=2]:
     +     - button "Chats 23" [disabled] [expanded]
     +   - text: New
-    +   - status "Creating chat":
-    +     - text: New chat… Starting
     +   - button "India unstarted New · 17h"
     +   - button "Chat options"
     +   - text: Needs input
@@ -391,4 +386,17 @@
     +   - button "Lima unknown purpose Done · 1w"
     +   - button "Chat options"
     +   - button "3 older chats"
+
+## start a chat
+  ws {"type":"create-chat","projectId":"proj"}
+  drawer:
+    shut
+  selected:
+    New chat…
+  rows:
+    + pending-chat "New chat…" muted, "Starting" faint | 10px | loader-circle accent live
+  screen:
+    +   - status "Creating chat":
+    +     - text: New chat… Starting
+    -   - button "New chat"
     +   - button "New chat" [disabled]

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { ProjectActivitySchema } from "@dispatch/shared";
 import { buildApp } from "../app.js";
 import { EventBus } from "../bus.js";
 import { Store } from "../store/index.js";
@@ -157,6 +158,17 @@ describe("viewer: writes are refused at the gate", () => {
       const res = await instance.inject({ url, headers: bearer(viewer.token) });
       expect(res.statusCode, url).toBe(403);
     }
+  });
+
+  it("lets a viewer have a project's Home page, which is where switching to one goes", async () => {
+    const { instance, store, viewer, dir } = await ownerAndViewer();
+    await store.saveProject({ id: "p1", name: "P", repoPath: dir, worktreeRoot: "wt", subApps: [], createdAt: 1 });
+    const get = (url: string) => instance.inject({ url, headers: bearer(viewer.token) });
+    const res = await get("/api/projects/p1/activity?window=7d");
+    expect(res.statusCode).toBe(200);
+    expect(ProjectActivitySchema.parse(res.json()).series.total).toBe(0);
+    expect((await get("/api/projects/p1/activity?window=1y")).statusCode).toBe(400);
+    expect((await get("/api/projects/nope/activity?window=7d")).statusCode).toBe(404);
   });
 
   it("lets a viewer read: projects, chats, attention, status — and settings with secrets removed", async () => {

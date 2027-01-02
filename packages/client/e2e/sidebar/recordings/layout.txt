@@ -32,6 +32,8 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
+      - heading "Home" [level=2]:
+        - button "Home"
       - heading "Chats 23" [level=2]:
         - button "Chats 23" [disabled] [expanded]
       - text: New
@@ -180,13 +182,17 @@
 ## another project has the same groups
   GET /api/git/status?repoPath=C%3A%2Fwork%2Fother-repo -> 200
   GET /api/branches?projectId=other -> 200
+  in the main area:
+    Home
+  selected:
+    Home
   focus:
     nothing
   screen:
     -   - button "Sidebar fixture C:/work/sidebar-fixture"
+    +   - button "Other repo C:/work/other-repo"
     -   - heading "Chats 23 2 waiting for your answer" [level=2]:
     -     - button "Chats 23 2 waiting for your answer"
-    +   - button "Other repo C:/work/other-repo"
     +   - heading "Chats 2" [level=2]:
     +     - button "Chats 2"
     -   - button "Memory 2"
@@ -197,7 +203,7 @@
     +     - button "Apps 0"
 
 ## headers shown
-  Chats (open), Repo, Everything else, Apps
-Chats232 waiting for your answer, Repo (open), Everything else, Apps
-Chats232 waiting for your answer, Repo, Everything else (open), Apps
-Chats, Repo, Everything else (open), Apps
+  Home, Chats (open), Repo, Everything else, Apps
+Home, Chats232 waiting for your answer, Repo (open), Everything else, Apps
+Home, Chats232 waiting for your answer, Repo, Everything else (open), Apps
+Home, Chats, Repo, Everything else (open), Apps

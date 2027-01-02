@@ -19,13 +19,15 @@ export const CHATS_GROUP = "chats";
 export const APPS_GROUP = "apps";
 /** Holds the controls nobody has placed, so it is always in a layout. */
 export const CONTROLS_GROUP = "controls";
+/** The project's overview page. Opening the group opens the page. May be hidden, which turns the page off. */
+export const HOME_GROUP = "home";
 
 export interface SidebarGroup {
   id: string;
   label: string;
-  /** Control ids, in order. Empty for Chats and Apps, which hold rows of their own. */
+  /** Control ids, in order. Empty for Home, Chats and Apps, which hold rows of their own. */
   controls: string[];
-  /** Apps only. */
+  /** Home and Apps only. */
   hidden?: true;
 }
 
@@ -35,9 +37,18 @@ export interface SidebarLayout {
   hidden: string[];
   /** The group open on load and on switching project. Absent: the last one opened. */
   defaultOpen?: string;
+  /**
+   * What switching project shows. Absent: its Home page, where there is one. "chat": no
+   * page, which is how it was before there was a Home.
+   *
+   * Apart from `defaultOpen`, because that is about the sidebar and this is about what
+   * is beside it: the chat list next to the overview is what most people want to land on.
+   */
+  landing?: "chat";
 }
 
 const BUILTIN_LABEL: Record<string, string> = {
+  [HOME_GROUP]: "Home",
   [CONTROLS_GROUP]: "Controls",
   [APPS_GROUP]: "Apps",
   [CHATS_GROUP]: "Chats",
@@ -46,13 +57,15 @@ const BUILTIN_LABEL: Record<string, string> = {
 /** A group that every layout has, and that nobody can delete. */
 export const isBuiltinSidebarGroup = (id: string): boolean => Object.hasOwn(BUILTIN_LABEL, id);
 /** A group that controls can be put in. */
-export const holdsControls = (id: string): boolean => id !== CHATS_GROUP && id !== APPS_GROUP;
+export const holdsControls = (id: string): boolean => id !== CHATS_GROUP && !canHideSidebarGroup(id);
+/** A group that is taken out by hiding it. The others are always there, or are deleted. */
+export const canHideSidebarGroup = (id: string): boolean => id === HOME_GROUP || id === APPS_GROUP;
 
 const builtin = (id: string): SidebarGroup => ({ id, label: BUILTIN_LABEL[id]!, controls: [] });
 
 /** What a sidebar looks like when nobody has arranged one. Never written to a file as such. */
 export const BUILTIN_SIDEBAR_LAYOUT: SidebarLayout = {
-  groups: [CONTROLS_GROUP, APPS_GROUP, CHATS_GROUP].map(builtin),
+  groups: [HOME_GROUP, CONTROLS_GROUP, APPS_GROUP, CHATS_GROUP].map(builtin),
   hidden: [],
 };
 
@@ -72,9 +85,10 @@ const texts = (v: unknown): string[] => (Array.isArray(v) ? v.map(text).filter(B
  */
 export function readSidebarLayout(raw: unknown): SidebarLayout | undefined {
   if (!isRecord(raw)) return undefined;
+  const landing = text(raw.landing) === "chat";
   // `{}`, or a misspelt `grops:`. Read as a layout it would be the built-in one, and
   // a project would replace the app's with that because of a typo.
-  if (!Array.isArray(raw.groups) && !Array.isArray(raw.hidden) && !text(raw.defaultOpen)) return undefined;
+  if (!Array.isArray(raw.groups) && !Array.isArray(raw.hidden) && !text(raw.defaultOpen) && !landing) return undefined;
 
   const hidden = [...new Set(texts(raw.hidden))];
   // Each control is in one place. Hidden wins over placed, and the first group wins over the next.
@@ -87,11 +101,11 @@ export function readSidebarLayout(raw: unknown): SidebarLayout | undefined {
     if (!id) return;
     let group = groups.get(id);
     if (!group) {
-      // Only Chats and Apps are named by what they hold; the others by whoever arranged them.
+      // Home, Chats and Apps are named by what they hold; the others by whoever arranged them.
       const label = holdsControls(id) ? text(from.label) : "";
       group = isBuiltinSidebarGroup(id) ? builtin(id) : { id, label: id, controls: [] };
       if (label) group.label = label;
-      if (id === APPS_GROUP && from.hidden === true) group.hidden = true;
+      if (canHideSidebarGroup(id) && from.hidden === true) group.hidden = true;
       groups.set(id, group);
     }
     if (!holdsControls(id)) return;
@@ -104,6 +118,8 @@ export function readSidebarLayout(raw: unknown): SidebarLayout | undefined {
 
   const ordered = [...groups.values()];
   if (!groups.has(CONTROLS_GROUP)) ordered.unshift(builtin(CONTROLS_GROUP));
+  // First, which is also how it reaches somebody whose layout is from before there was one.
+  if (!groups.has(HOME_GROUP)) ordered.unshift(builtin(HOME_GROUP));
   for (const id of [APPS_GROUP, CHATS_GROUP]) if (!groups.has(id)) ordered.push(builtin(id));
 
   const defaultOpen = text(raw.defaultOpen);
@@ -111,6 +127,7 @@ export function readSidebarLayout(raw: unknown): SidebarLayout | undefined {
     groups: ordered,
     hidden,
     ...(ordered.some((g) => g.id === defaultOpen) ? { defaultOpen } : {}),
+    ...(landing ? { landing: "chat" as const } : {}),
   };
 }
 
@@ -131,19 +148,19 @@ export interface DrawnSidebarGroup<C> {
  * The groups to draw, in order.
  *
  * @param controls every control there is right now, in the registry's order.
- * @param hasApps false for the global project, which has no repo to run apps from.
+ * @param hasRepo false for the global project, which has no code to run or to give an overview of.
  */
 export function drawSidebarGroups<C extends { id: string }>(
   layout: SidebarLayout | undefined,
   controls: readonly C[],
-  hasApps: boolean,
+  hasRepo: boolean,
 ): DrawnSidebarGroup<C>[] {
   const { groups, hidden } = layout ?? BUILTIN_SIDEBAR_LAYOUT;
   const byId = new Map(controls.map((c) => [c.id, c]));
   const mentioned = new Set([...hidden, ...groups.flatMap((g) => g.controls)]);
   const unplaced = controls.filter((c) => !mentioned.has(c.id));
   return groups
-    .filter((g) => g.id !== APPS_GROUP || (hasApps && !g.hidden))
+    .filter((g) => !canHideSidebarGroup(g.id) || (hasRepo && !g.hidden))
     .map((g) => ({
       id: g.id,
       label: g.label,
@@ -154,3 +171,11 @@ export function drawSidebarGroups<C extends { id: string }>(
     }))
     .filter((g) => !holdsControls(g.id) || g.controls.length > 0);
 }
+
+/** Whether a project with this layout has a Home page at all. Only with its group in the sidebar: that is the way back to it. */
+export const hasHomePage = (layout: SidebarLayout = BUILTIN_SIDEBAR_LAYOUT): boolean =>
+  layout.groups.some((g) => g.id === HOME_GROUP && !g.hidden);
+
+/** Whether switching to such a project opens it. */
+export const landsOnHome = (layout: SidebarLayout | undefined): boolean =>
+  hasHomePage(layout) && layout?.landing !== "chat";

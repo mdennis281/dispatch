@@ -27,6 +27,7 @@
  * that asks which rows were told to slide. Everything else runs with motion reduced.
  */
 import { expect, test } from "@playwright/test";
+import { readSidebarLayout } from "@dispatch/shared";
 import * as fx from "./fixture.js";
 import { SidebarRig, TOAST_CLOSE, type RigOptions } from "./rig.js";
 
@@ -525,7 +526,7 @@ scenario("project-layout", "a project's layout, in place of the app's", { layout
   });
   await rig.step("the layout changes: Chats moves, stays open, and the branch is still unfolded", () => {
     const groups = [PROJECT_LAYOUT.groups[2], PROJECT_LAYOUT.groups[3], PROJECT_LAYOUT.groups[0], PROJECT_LAYOUT.groups[1]];
-    const project = { ...rig.projects.find((p) => p.id === fx.PROJECT_ID)!, sidebar: { ...PROJECT_LAYOUT, groups } };
+    const project = { ...rig.projects.find((p) => p.id === fx.PROJECT_ID)!, sidebar: readSidebarLayout({ ...PROJECT_LAYOUT, groups }) };
     rig.emit({ type: "project-update", project });
   });
   await rig.step("a project without one: the app's, on the group that names", () => rig.pickProject("Other repo"));
@@ -585,7 +586,7 @@ scenario("layout-editor", "a project gets a layout of its own, by keyboard", { l
   await page.evaluate(() => void (Math.random = () => 0.123456789)); // A new group's id is random, and is in the request.
   await press("Add group");
   await page.keyboard.type("Later");
-  const start = page.getByLabel(/^Open at the start/);
+  const start = page.getByLabel(/^Group open at the start/);
   await expect(start.getByRole("option", { name: "Later (empty)" })).toHaveAttribute("disabled");
   await press("Move CI/CD to another group");
   await page.getByRole("group", { name: "Move CI/CD to" }).getByRole("button", { name: "Later" }).press("Enter");
@@ -659,6 +660,8 @@ const PLUGIN_LAYOUT = {
   groups: [{ id: "g-demo", label: "Mine", controls: ["demo:notes"] }, ...APP_LAYOUT.groups],
   hidden: [],
   defaultOpen: "g-demo",
+  // With no Home to land on, a switch keeps the page that is open: the case recorded below.
+  landing: "chat",
 };
 
 scenario("plugin-page", "a plugin's page, from arriving late to going away", { plugin: true, layouts: { app: PLUGIN_LAYOUT } }, async (rig) => {
@@ -717,7 +720,7 @@ scenario("layout-viewer", "somebody who may only look at a layout", { auth: fx.V
   await expect(page.getByText("One project has its own layout")).toBeVisible();
   await expect(editor.getByRole("button", { name: "Hide Metrics" })).toBeVisible();
   await expect(live).toHaveCount(0);
-  await expect(page.getByLabel(/^Open at the start/)).toBeDisabled();
+  await expect(page.getByLabel(/^Group open at the start/)).toBeDisabled();
   await expect(page.getByRole("note").filter({ hasText: "Read-only access" })).toBeVisible();
   // A link only goes somewhere, so it works for them too.
   await page.getByText("One project has its own layout").getByRole("button").click();
@@ -748,7 +751,7 @@ scenario("phone", "on a phone", PHONE, async (rig) => {
     await page.keyboard.press("Enter");
   });
   await rig.step("open a view", () => rig.control(/^Memory/));
-  await rig.step("from a view, the bar's Chats goes back to the chat first", () => picker.tap());
+  await rig.step("from a view with no chat open, the bar's Chats goes to the list", () => picker.tap());
   await rig.step("start a chat", async () => {
     await picker.tap();
     await rig.nav("New chat").tap();

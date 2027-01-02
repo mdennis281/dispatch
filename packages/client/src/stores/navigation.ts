@@ -12,6 +12,7 @@
  * Route selection through these three functions instead of poking
  * `setActiveProject` / `setActiveChat` directly:
  *   - {@link selectProject} — switch focus; the open chat goes with it.
+ *   - {@link switchProject} — the same, for somebody who picked it: lands on its Home.
  *   - {@link selectChat}    — open a chat, bringing its project along.
  *   - {@link reconcileActiveChat} — re-establish the invariant after a hydrate.
  *   - {@link openPicker}   — show the phone's chat list, which closes the chat.
@@ -23,11 +24,12 @@ import { GLOBAL_PROJECT_ID } from "@dispatch/shared";
 import type { Chat } from "@dispatch/shared";
 import { useChats, chatsForProject } from "./chats.js";
 import { useProjects } from "./projects.js";
-import { useView } from "./view.js";
+import { openPage, useView } from "./view.js";
 import { useLayout } from "./layout.js";
 import { useSidebarGroups } from "./sidebarGroups.js";
 import { ensureChatLoaded } from "../lib/actions.js";
-import { sidebarLayout } from "../lib/sidebarLayout.js";
+import { isFullWindow } from "../lib/fullWindow.js";
+import { opensProjectHome, sidebarLayout } from "../lib/sidebarLayout.js";
 
 /**
  * Focus a project. Switching AWAY closes the open chat: it belongs to the
@@ -41,6 +43,24 @@ export function selectProject(projectId: string): void {
   if (projects.activeProjectId === projectId) return;
   projects.setActiveProject(projectId);
   useChats.getState().setActiveChat(null);
+}
+
+/**
+ * Switch to a project somebody picked from a list: {@link selectProject}, and then its
+ * Home page, unless the layout in force says to open none.
+ *
+ * Not in `selectProject` itself, which is also how a chat, a settings link and the
+ * global chat bring their project along. Those know where they are going.
+ */
+export function switchProject(projectId: string): void {
+  const switching = useProjects.getState().activeProjectId !== projectId;
+  selectProject(projectId);
+  const { view, setView } = useView.getState();
+  if (switching && opensProjectHome()) openPage("project-home");
+  // The overview of every project and the app settings do not show which one is active,
+  // so picking one under them looks like it did nothing, the active one included.
+  // Nor is the Home page of the project left behind a way to land on this one's.
+  else if (isFullWindow(view) || (switching && view === "project-home")) setView("chat");
 }
 
 /**
@@ -81,6 +101,24 @@ export function openChatList(): void {
   if (useLayout.getState().mode !== "sm") return;
   openPicker();
   useSidebarGroups.getState().openGroup("chats");
+}
+
+/**
+ * To the chat from any other screen, or to the list of them where none is open.
+ *
+ * A phone has no list beside the empty state. Switching project closes the chat and
+ * shows the project's Home page, and settings can be opened from the list, so without
+ * this the press that asks for the chats answers "pick a chat from the sidebar".
+ *
+ * From the overview it is the SAME return the brand lockup performs: to the project and
+ * chat you left, and not to whatever happens to be selected now.
+ */
+export function backToChat(): void {
+  const { view, setView } = useView.getState();
+  if (view === "home") leaveHome();
+  else if (view !== "chat") setView("chat");
+  useLayout.getState().setPane("chat");
+  if (!useChats.getState().activeChatId) openChatList();
 }
 
 /**
@@ -349,6 +387,9 @@ export function leaveHome(): void {
 /**
  * Enter a project from the overview's grid.
  *
+ * Its Home page is where it takes you, unless that is off or is not where a switch
+ * lands. What follows is what it does then.
+ *
  * Opens its most recent chat when it has one, rather than `selectProject`'s bare
  * focus-switch. The difference matters here and nowhere else: the sidebar's
  * picker leaves you looking at the rail you just used, so the empty state beside
@@ -373,9 +414,16 @@ export function leaveHome(): void {
  */
 export function openProject(projectId: string): void {
   useLayout.getState().setPane("chat");
+  // Asked of the layout of the project it is going to, so that is selected first. The
+  // chat goes either way: a page beside somebody else's chat is what it may not leave.
+  const before = useProjects.getState().activeProjectId;
+  selectProject(projectId);
+  if (opensProjectHome()) {
+    openPage("project-home");
+    return;
+  }
   if (useLayout.getState().mode === "sm") {
-    const switching = useProjects.getState().activeProjectId !== projectId;
-    selectProject(projectId);
+    const switching = before !== projectId;
     useView.getState().setView("chat");
     // The list means the chats, unless the layout says which group a project starts on.
     if (switching && sidebarLayout()?.defaultOpen) openPicker();
@@ -384,10 +432,7 @@ export function openProject(projectId: string): void {
   }
   const recent = chatsForProject(useChats.getState(), projectId)[0];
   if (recent) selectChat(recent.id);
-  else {
-    selectProject(projectId);
-    useView.getState().setView("chat");
-  }
+  else useView.getState().setView("chat");
 }
 
 /**

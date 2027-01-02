@@ -37,7 +37,7 @@ import { useActiveProject, useRealProjects } from "../../stores/projects.js";
 import { useChats, useProjectAgentCounts, type ProjectAgentCounts } from "../../stores/chats.js";
 import { useScheduler } from "../../stores/scheduler.js";
 import { useLayoutMode } from "../../stores/layout.js";
-import { goHome, selectGlobalChat, selectProject } from "../../stores/navigation.js";
+import { goHome, selectGlobalChat, switchProject } from "../../stores/navigation.js";
 import { cn } from "../../lib/cn.js";
 import { midTruncate, relTimeShort } from "../../lib/format.js";
 import {
@@ -286,11 +286,11 @@ function SwitcherMenu({
   }, [hi]);
 
   const pick = (id: string) => {
-    selectProject(id);
+    switchProject(id);
     close();
-    // Deliberately NOT dismissLeftDrawer(): unlike the sidebar's nav items,
-    // switching project navigates you INTO the sidebar, not out of it.
-    // `selectProject` clears the open chat, so closing the drawer here left a
+    // Deliberately NOT dismissLeftDrawer(): where a switch opens no Home page (which
+    // closes the drawer itself), it navigates you INTO the sidebar, not out of it.
+    // It clears the open chat, so closing the drawer here left a
     // phone staring at the empty state with the chat list it needs to pick
     // from hidden behind a second tap.
   };

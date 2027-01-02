@@ -20,6 +20,7 @@ import { CiView } from "./components/ci/CiView.js";
 import { FilesView } from "./components/files/FilesView.js";
 import { MetricsView } from "./components/metrics/MetricsView.js";
 import { HomeView } from "./components/home/HomeView.js";
+import { ProjectHomeView } from "./components/project-home/ProjectHomeView.js";
 import { FilePickerHost } from "./components/files/FilePickerModal.js";
 import { AppSettingsView } from "./components/settings/AppSettingsView.js";
 import { ManageConfigDialog } from "./components/sidebar/ManageConfigDialog.js";
@@ -38,7 +39,7 @@ const HYDRATE_FAILURES_BEFORE_EXPLAINING = 3;
 import { useChats } from "./stores/chats.js";
 import { useProjects, useActiveProject } from "./stores/projects.js";
 import { visibleChat } from "./stores/navigation.js";
-import { isPluginView, useView } from "./stores/view.js";
+import { isPluginView, setView, useView } from "./stores/view.js";
 import { PluginPage } from "./plugins/PluginPage.js";
 import { useLayout } from "./stores/layout.js";
 import { useEdgeSwipe } from "./lib/useEdgeSwipe.js";
@@ -55,6 +56,7 @@ import { ShellEntranceMark } from "./components/layout/ShellEntranceMark.js";
 import { startViewportTracking } from "./stores/viewport.js";
 import { cn } from "./lib/cn.js";
 import { isFullWindow } from "./lib/fullWindow.js";
+import { useHasProjectHome } from "./lib/sidebarLayout.js";
 import { RegionErrorBoundary } from "./components/ErrorBoundary.js";
 import { ArtifactPaneHost } from "./components/artifacts/ArtifactPaneHost.js";
 import { BrowserPaneHost } from "./components/browser/BrowserPane.js";
@@ -88,7 +90,15 @@ export default function App() {
   // (another project's chat, an id that hasn't hydrated) falls through to the
   // empty state.
   const chat = useChats((s) => visibleChat(s, activeProjectId));
-  const view = useView((s) => s.view);
+  const wanted = useView((s) => s.view);
+  // Turned off, or moved to the global project, with the page on screen: the chat is
+  // what is under it. The store follows, or the sidebar would go on marking a page that
+  // is not there.
+  const noHome = !useHasProjectHome() && wanted === "project-home";
+  const view = noHome ? "chat" : wanted;
+  useEffect(() => {
+    if (noHome) setView("chat");
+  }, [noHome]);
   // The surfaces that aren't ABOUT the active project take the whole window
   // under the top bar: see lib/fullWindow for which, and why.
   const fullWindow = isFullWindow(view);
@@ -406,6 +416,9 @@ export default function App() {
             <FilesView />
           ) : view === "metrics" ? (
             <MetricsView />
+          ) : view === "project-home" ? (
+            // Keyed: nothing on it, the scroll position included, is about another project.
+            <ProjectHomeView key={activeProjectId} />
           ) : view === "workspace" ? (
             <WorkspaceView />
           ) : view === "mcp" ? (

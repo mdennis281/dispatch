@@ -55,8 +55,8 @@ export const sidebarSettings = (): SectionSettings => ({
       custom({
         id: "sidebar.layout",
         label: "Sidebar layout",
-        description: "Which groups the sidebar has, what is in each, and which one is open at the start.",
-        keywords: "group groups controls apps chats order reorder move hide show rename default open last opened customize more sheet phone navigation menu",
+        description: "Which groups the sidebar has, what is in each, which one is open at the start, and whether switching project shows its Home page.",
+        keywords: "home page overview landing switch project turn off group groups controls apps chats order reorder move hide show rename default open last opened customize more sheet phone navigation menu",
         layout: "bare",
         // For the links to the projects: the editor locks itself for a viewer, and the page says why.
         viewerEditable: true,

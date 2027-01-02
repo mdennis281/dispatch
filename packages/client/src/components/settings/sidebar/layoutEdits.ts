@@ -6,7 +6,6 @@
  * out of where it was, the hidden list included.
  */
 import {
-  APPS_GROUP,
   BUILTIN_SIDEBAR_LAYOUT,
   CONTROLS_GROUP,
   type SidebarGroup,
@@ -75,9 +74,10 @@ export function removeGroup(layout: SidebarLayout, id: string): SidebarLayout {
   return forgetDefault(mapGroup(rest, CONTROLS_GROUP, (g) => ({ ...g, controls: [...g.controls, ...orphans] })), id);
 }
 
-export function setAppsHidden(layout: SidebarLayout, hidden: boolean): SidebarLayout {
-  const next = mapGroup(layout, APPS_GROUP, ({ hidden: _, ...g }) => (hidden ? { ...g, hidden: true } : g));
-  return hidden ? forgetDefault(next, APPS_GROUP) : next;
+/** @param id Home or Apps: see `canHideSidebarGroup`. */
+export function setGroupHidden(layout: SidebarLayout, id: string, hidden: boolean): SidebarLayout {
+  const next = mapGroup(layout, id, ({ hidden: _, ...g }) => (hidden ? { ...g, hidden: true } : g));
+  return hidden ? forgetDefault(next, id) : next;
 }
 
 /** Put a control at the end of a group, wherever it is now. */
@@ -96,9 +96,14 @@ export function hideControl(layout: SidebarLayout, control: string): SidebarLayo
 }
 
 /** @param group undefined for the last one opened. */
-export function setDefaultOpen({ defaultOpen: _, ...layout }: SidebarLayout, group: string | undefined): SidebarLayout {
-  return group ? { ...layout, defaultOpen: group } : layout;
+export function setDefaultOpen({ defaultOpen: _, landing, ...layout }: SidebarLayout, group: string | undefined): SidebarLayout {
+  // In the order they are read back in: `settle` compares the two as text.
+  return { ...layout, ...(group ? { defaultOpen: group } : {}), ...(landing ? { landing } : {}) };
 }
+
+/** @param home whether switching project shows its Home page. */
+export const setLanding = ({ landing: _, ...layout }: SidebarLayout, home: boolean): SidebarLayout =>
+  home ? layout : { ...layout, landing: "chat" };
 
 const forgetDefault = (layout: SidebarLayout, group: string): SidebarLayout =>
   layout.defaultOpen === group ? setDefaultOpen(layout, undefined) : layout;

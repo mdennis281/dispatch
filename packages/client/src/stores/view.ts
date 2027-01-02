@@ -13,6 +13,7 @@ import type { ConfigSection } from "@dispatch/shared";
  *  which tool, and when) and runtime (where the wall clock went);
  *  "workspace" = every worktree, shell and PR, at chat, project or app scope;
  *  "mcp" = every MCP server and tool the project's agents can call;
+ *  "project-home" = the overview of ONE project, where switching to it lands;
  *  "new-project" = the full-window project setup page;
  *  "project-settings" / "app-settings" = the two settings pages.
  *
@@ -33,6 +34,7 @@ export type BuiltinView =
   | "metrics"
   | "workspace"
   | "mcp"
+  | "project-home"
   | "new-project"
   | "project-settings"
   | "app-settings";

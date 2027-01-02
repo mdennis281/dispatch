@@ -1,8 +1,16 @@
 ## the editor
   - list "Groups, in order":
   - listitem:
+    - text: Home The overview of a project, as a page.
+    - button "Move Home up" [disabled]:
+      - img
+    - button "Move Home down":
+      - img
+    - button "Hide Home":
+      - img
+  - listitem:
     - text: Chats Your chats. Always shown.
-    - button "Move Chats up" [disabled]:
+    - button "Move Chats up":
       - img
     - button "Move Chats down":
       - img
@@ -111,7 +119,7 @@
       - img
 
 ## save: the sidebar follows
-  PUT /api/projects/proj/config/sidebar {"groups":[{"id":"chats","label":"Chats","controls":[]},{"id":"controls","label":"Everything else","controls":["workspace","project-settings","mcp","git","ci","files","acme:board"]},{"id":"g-4fzzzx","label":"Later","controls":[]},{"id":"apps","label":"Apps","controls":[]}],"hidden":["metrics","memory"],"defaultOpen":"controls"} -> 200
+  PUT /api/projects/proj/config/sidebar {"groups":[{"id":"home","label":"Home","controls":[]},{"id":"chats","label":"Chats","controls":[]},{"id":"controls","label":"Everything else","controls":["workspace","project-settings","mcp","git","ci","files","acme:board"]},{"id":"g-4fzzzx","label":"Later","controls":[]},{"id":"apps","label":"Apps","controls":[]}],"hidden":["metrics","memory"],"defaultOpen":"controls"} -> 200
   in the main area:
     (no chat open)
   drawer:
@@ -131,6 +139,8 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
+      - heading "Home" [level=2]:
+        - button "Home"
       - heading "Chats 23 2 waiting for your answer" [level=2]:
         - button "Chats 23 2 waiting for your answer"
       - heading "Everything else" [level=2]:

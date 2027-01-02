@@ -6,7 +6,10 @@ import type {
   Chat,
   WorktreeInfo,
   ProjectRetention,
+  ProjectActivity,
   ProjectConfigResult,
+  ProjectPulse,
+  HomeWindow,
   ProjectConfigLocation,
   WorkflowConfig,
   LaunchAgentTaskInput,
@@ -18,7 +21,9 @@ import type {
   IssueConfig,
 } from "@dispatch/shared";
 import {
+  ProjectActivitySchema,
   ProjectConfigResultSchema,
+  ProjectPulseSchema,
   ProjectSchema,
   SchedulesResponseSchema,
   WorktreeInfoSchema,
@@ -48,6 +53,11 @@ export interface ProjectDefaultsPatch {
 export const projects = {
   list: () => get<Project[]>("/api/projects", ProjectSchema.array()),
   get: (id: string) => get<Project>(route`/api/projects/${id}`, ProjectSchema),
+  /** The last month of its trunk, for its Home page. Slow the first time after a start: git diffs every commit. */
+  pulse: (id: string) => get<ProjectPulse>(route`/api/projects/${id}/pulse`, ProjectPulseSchema),
+  /** Which of its chats were active when. A GET, so that a viewer's Home page has it too. */
+  activity: (id: string, window: HomeWindow) =>
+    get<ProjectActivity>(route`/api/projects/${id}/activity?window=${window}`, ProjectActivitySchema),
   /**
    * Create a project. `initRepo` additionally creates the directory and
    * `git init`s it — for the case where the human is STARTING a project
