@@ -23,5 +23,5 @@ export async function invite(instance: FastifyInstance, ownerToken: string, user
     payload: { code: (code.json() as { code: string }).code, username, password } });
   expect(redeemed.statusCode).toBe(200);
   const body = redeemed.json() as { accessToken: string; user: { id: string; role: string; owner: boolean } };
-  return { token: body.accessToken, user: body.user };
+  return { token: body.accessToken, user: body.user, cookie: String(redeemed.headers["set-cookie"]).split(";")[0]! };
 }
