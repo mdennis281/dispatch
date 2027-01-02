@@ -135,7 +135,7 @@ describe("an update of a running plugin", () => {
     const tools = { unregisterAll: () => {}, list: () => [], setRestarting: (id: string, on: boolean) => void away.push(`${id} ${on}`) };
     const h = await updated((dir) => write(dir, "one", "2.0.0", "provides:\n  x: [1]\n"), tools);
     await h.svc.reload("one");
-    expect(away).toEqual(["one true", "user true", "one false", "user false"]);
+    expect(away).toEqual(["user true", "one true", "user false", "one false"]);
   });
 
   it("is taken back when it does not start", async () => {
@@ -180,6 +180,32 @@ describe("an update of a running plugin", () => {
     await h.svc.noteInstalled("user");
     expect(await h.svc.reload("one")).toMatchObject({ status: "active", version: "2.0.0" });
     expect(h.svc.get("user")).toMatchObject({ status: "active", version: "1.0.0", updateError: expect.stringContaining("no such luck") });
+  });
+
+  /** And then `user`, whose 2.0.0 does not do with the 1.0.0 of `one` that still runs. */
+  async function bothUpdated(writeOne: (dir: string) => Promise<unknown>) {
+    const h = await updated(writeOne);
+    await h.svc.prepareInstall("user", true);
+    await write(join(h.configDir, "plugins", "user"), "user", "2.0.0", "dependencies:\n  one:\n    version: '>=2'\n    uses: [x@1]\n");
+    await h.svc.noteInstalled("user");
+    return h;
+  }
+
+  it("takes along the waiting update of a plugin it needs", async () => {
+    const h = await bothUpdated((dir) => write(dir, "one", "2.0.0", serves));
+    // Said before anything is halted: the chats of both are in it.
+    expect(h.svc.restartsWith("user").map((p) => p.id)).toEqual(["user", "one"]);
+    const row = await h.svc.reload("user");
+    expect(row).toMatchObject({ id: "user", status: "active", version: "2.0.0" });
+    expect(row.updateError).toBeUndefined();
+    expect(h.svc.get("one")).toMatchObject({ status: "active", version: "2.0.0" });
+    expect(h.said).toEqual([said("one", "2.0.0"), said("user", "2.0.0")]);
+  });
+
+  it("is taken back with the one it needs, when that does not start", async () => {
+    const h = await bothUpdated((dir) => broken(dir, "one", "2.0.0", serves));
+    expect(await h.svc.reload("user")).toMatchObject({ status: "active", version: "1.0.0", updateError: expect.any(String) });
+    expect(h.svc.get("one")).toMatchObject({ status: "active", version: "1.0.0", updateError: expect.stringContaining("no such luck") });
   });
 });
 

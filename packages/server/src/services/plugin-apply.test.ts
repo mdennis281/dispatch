@@ -169,6 +169,21 @@ describe("applying an update", () => {
     expect(t.broker.chatPauseStates).toEqual({});
   });
 
+  it("answers what a chat at rest is sent while its runtime is being ended", async () => {
+    const { apply } = await setup({ providers: ["codex"] });
+    await answering();
+    await t.finish("c1");
+    const runtime = t.runtime();
+    const dispose = runtime.dispose.bind(runtime);
+    runtime.dispose = async () => {
+      await t.broker.sendMessage("c1", "one more thing");
+      await dispose();
+    };
+    await apply.apply("mac");
+    await expect.poll(() => t.specs.length).toBe(2);
+    await expect.poll(sent).toEqual(["one more thing"]);
+  });
+
   it("leaves a chat at rest as it was when nothing is sent", async () => {
     const { apply } = await setup({ providers: ["codex"] });
     await answering();

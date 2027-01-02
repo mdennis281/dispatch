@@ -739,10 +739,10 @@ export class PluginService implements PluginContributionSource {
 
   /* ------------------------------------------------------------- updates */
 
-  /** The running plugins that restart when `id` does, itself last. Empty when it is not running. */
+  /** The running plugins that restart when `id` does, itself among them. Empty when it is not running. */
   restartsWith(id: string): PluginInfo[] {
     const rec = this.records.get(id);
-    return rec?.phase === "active" ? [...this.reloader.runningWith(rec), rec].map((r) => this.info(r)) : [];
+    return rec?.phase === "active" ? this.reloader.group(rec).map((r) => this.info(r)) : [];
   }
 
   /** A provider whose plugin is being restarted: still there, and about to go for a moment. */
@@ -780,18 +780,20 @@ export class PluginService implements PluginContributionSource {
    * reason as `updateError`. Ends nothing of the chats that use it; `PluginApply` does.
    */
   async reload(id: string): Promise<PluginInfo> {
-    if (!this.records.has(id)) throw new PluginNotFound(id);
-    const run = this.switching.run(id, async () => {
+    const known = this.records.get(id);
+    if (!known) throw new PluginNotFound(id);
+    const run = this.switching.run(this.reloader.leadOf(known).id, async () => {
       const rec = this.records.get(id);
       if (!rec) throw new PluginNotFound(id);
       if (rec.builtin) throw new PluginLifecycleError(`"${id}" is built into Dispatch and updates with it`, 409);
-      const group = [rec, ...this.dependencies.allDependentsOf(id)];
-      const busy = group.find((r) => this.starting(r));
+      const group = new Set(this.reloader.group(rec).flatMap((r) => [r, ...this.dependencies.allDependentsOf(r.id)]));
+      const busy = [...group].find((r) => this.starting(r));
       if (busy) throw new PluginLifecycleError(`"${busy.id}" is still starting — try again in a moment`, 409);
       if (rec.phase !== "active") throw new PluginLifecycleError(`"${id}" is not running`, 409);
       for (const r of group) this.ctxDeps.tools?.setRestarting?.(r.id, true);
       try {
-        return this.info(await this.reloader.reload(rec));
+        await this.reloader.reload(rec);
+        return this.info(this.records.get(id) ?? rec);
       } finally {
         for (const r of group) this.ctxDeps.tools?.setRestarting?.(r.id, false);
       }

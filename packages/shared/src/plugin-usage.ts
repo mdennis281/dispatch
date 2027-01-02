@@ -28,7 +28,7 @@ export const PluginUsageSchema = z.object({
   other: z.array(z.string()),
   /** Plugins with code running that do not say what they are doing (`inUse`), by name. */
   silent: z.array(z.string()),
-  /** Plugins that depend on it and restart with it, by name. */
+  /** Plugins that restart with it, by name: those that depend on it, and those whose waiting update it needs. */
   restarts: z.array(z.string()),
 });
 export type PluginUsage = z.infer<typeof PluginUsageSchema>;

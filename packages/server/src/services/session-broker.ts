@@ -1221,7 +1221,7 @@ export class SessionBroker {
     if (session.started && this.slots.pauseFor(session)) session.switching = true;
     const stays = session.staysQueued = !!session.switching && (wasQueued || this.slots.isTurnLive(session));
     await this.stop(chatId).finally(() => (session.staysQueued = false));
-    if (held.length === 0 && !wasQueued && !stays) return;
+    if (!held.length && !wasQueued && !stays && !(session.outbox.length && this.slots.pauseFor(session))) return; // The last: sent while it stopped.
     session.outbox = [...held, ...session.outbox];
     if (this.slots.pauseFor(session)) this.parkForPause(session);
     else this.schedule(session);

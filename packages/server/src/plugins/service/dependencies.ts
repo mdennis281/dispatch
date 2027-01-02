@@ -57,6 +57,25 @@ export class PluginDependencies {
     return [...this.records.values()].map((r) => this.nodeOf(r, r.installedManifest ?? r.manifest));
   }
 
+  /** Ids in the order the next boot starts them in: {@link ordered}, for the files on disk. */
+  installedOrder(): string[] {
+    return resolvePluginDependencies(this.dependencyNodes()).order;
+  }
+
+  /**
+   * Running providers with an update on disk that the update of `rec` needs: it requires
+   * them, and the version that runs will not do. Installing both is allowed, because an
+   * install is judged against the files ({@link dependencyNodes}).
+   */
+  waitingUpdatesFor(rec: PluginRecord): PluginRecord[] {
+    if (!rec.filesReplaced || !rec.installedManifest) return [];
+    const nodes = [...this.records.values()].map((r) => this.nodeOf(r, r === rec ? r.installedManifest : r.manifest));
+    return (resolvePluginDependencies(nodes).dependencies.get(rec.id) ?? []).flatMap((d) => {
+      const provider = this.records.get(d.id);
+      return !d.optional && d.state !== "ok" && provider?.phase === "active" && provider.filesReplaced ? [provider] : [];
+    });
+  }
+
   /**
    * Records in activation order: each after everything it depends on,
    * required or optional (ties by id), from the resolution. A record the

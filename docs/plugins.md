@@ -1045,7 +1045,8 @@ for Apply now.
    A chat at rest on its provider, or with one of its MCP servers, gets a new runtime too,
    and holds what it is sent until the plugin is back.
 2. The plugins that depend on it go down (`onShutdown("restart")`, `deactivate`), then it
-   does. The new version starts, then they do.
+   does. The new version starts, then they do. If the new version needs an update of another
+   plugin that is also waiting, that one is applied along with it, and its chats are halted too.
 3. **If the new version does not start, the one before it is put back** and started, with
    its recorded source, and the row has the reason (`updateError`).
 4. Every halted chat is told what happened and goes on. One that somebody paused in the
