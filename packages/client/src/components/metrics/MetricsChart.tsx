@@ -207,6 +207,7 @@ interface TimeProps {
   formatTick: ChartFormatter;
   ticker?: ChartTicker;
   color: ChartColorer;
+  faded?: ReadonlySet<number>;
 }
 
 /**
@@ -225,6 +226,7 @@ const TimeChart = memo(function TimeChart({
   formatTick,
   ticker,
   color,
+  faded,
 }: TimeProps) {
   const rows = useMemo(() => toRows(data), [data]);
   const tick = useMemo(() => tickFor(data.bucket), [data.bucket]);
@@ -384,7 +386,10 @@ const TimeChart = memo(function TimeChart({
             // Rounded data-end, square at the baseline. Only the topmost segment
             // of a stack has a free end to round.
             radius={stacked && i < keys.length - 1 ? 0 : [4, 4, 0, 0]}
-          />
+          >
+            {faded &&
+              data.buckets.map((ts) => <Cell key={ts} fillOpacity={faded.has(ts) ? 0.4 : 1} />)}
+          </Bar>
         ))}
       </BarChart>
     </ResponsiveContainer>
@@ -562,6 +567,7 @@ export const MetricsChart = memo(function MetricsChart({
   formatTick = format,
   ticker,
   color,
+  faded,
   height = 280,
 }: {
   kind: ChartKind;
@@ -574,6 +580,9 @@ export const MetricsChart = memo(function MetricsChart({
   formatTick?: ChartFormatter;
   ticker?: ChartTicker;
   color: ChartColorer;
+  /** Buckets a bar form draws faint, because their number is not the whole
+   *  bucket's. The caller says why in its caption. */
+  faded?: ReadonlySet<number>;
   height?: number;
 }) {
   const palette = useChartPalette();
@@ -599,6 +608,7 @@ export const MetricsChart = memo(function MetricsChart({
           formatTick={formatTick}
           ticker={ticker}
           color={color}
+          faded={faded}
         />
       ) : (
         <ShareChart

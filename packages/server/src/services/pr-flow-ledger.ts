@@ -158,8 +158,13 @@ export class PrFlowLedger {
       if (group) group.push(r);
       else byBucket.set(b, [r]);
     }
-    const starts = [...byBucket.keys()];
-    const buckets = starts.length ? fillBuckets(Math.min(...starts), Math.max(...starts), bucket) : [];
+    // Filled over the WINDOW, not from the first merge to the last: a fortnight in
+    // which nothing landed has to show as empty weeks, and ending the axis at the
+    // last merge hid exactly that.
+    const covered = Math.min(Math.max(from, ledger.lo ?? from), to);
+    const buckets = current.length
+      ? fillBuckets(bucketStart(covered, bucket), bucketStart(to - 1, bucket), bucket)
+      : [];
     const perBucket = (pick: (r: Measured) => number | null) =>
       buckets.map((b) => summarise((byBucket.get(b) ?? []).map(pick))[q.stat satisfies PrFlowStat]);
 
@@ -175,6 +180,8 @@ export class PrFlowLedger {
 
     return {
       bucket,
+      from: covered,
+      to,
       buckets,
       stages: PR_STAGES.map((stage: PrStage) => ({ stage, values: perBucket((r) => r.stages[stage]) })),
       totals: perBucket(total),

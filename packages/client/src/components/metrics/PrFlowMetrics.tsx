@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { GitPullRequest, Hourglass } from "lucide-react";
+import { GitMerge, GitPullRequest, Hourglass } from "lucide-react";
 import {
   PR_FLOW_STAT_LABELS,
   PR_STAGES,
@@ -67,6 +67,103 @@ export function trend(
     slower: diff > 0,
     notable,
   };
+}
+
+const DAY = 86_400_000;
+
+/**
+ * PRs merged per week, or per day when the window is too short to hold weeks.
+ *
+ * Divided by the time covered rather than averaged over the bars: the first and
+ * last bars are usually part-weeks, and averaging them in reads as a slowdown.
+ */
+export function throughput(
+  r: Pick<PrFlowReport, "from" | "to" | "oldest"> & {
+    summary: Pick<PrFlowReport["summary"], "merged" | "previousMerged">;
+  },
+): { unit: "day" | "week"; rate: number; change: number | null } {
+  // At least a day, or one PR an hour into a new ledger is "168 a week".
+  const span = Math.max(r.to - r.from, DAY);
+  const unit = span >= 14 * DAY ? "week" : "day";
+  const { merged, previousMerged } = r.summary;
+  // The period before must be measured end to end, or history that simply was
+  // not recorded shows up as growth.
+  const comparable =
+    r.oldest !== null &&
+    r.oldest <= r.from - (r.to - r.from) &&
+    merged >= MIN_FOR_TREND &&
+    previousMerged >= MIN_FOR_TREND;
+  return {
+    unit,
+    rate: merged / (span / (unit === "week" ? 7 * DAY : DAY)),
+    change: comparable ? merged / previousMerged - 1 : null,
+  };
+}
+
+/** The bars that hold only part of their bucket: cut by the window, or not over yet. */
+export function partialBuckets(
+  r: Pick<PrFlowReport, "bucket" | "buckets" | "from" | "to">,
+): Set<number> {
+  const out = new Set<number>();
+  const first = r.buckets[0];
+  const last = r.buckets[r.buckets.length - 1];
+  if (first === undefined || last === undefined) return out;
+  if (first < r.from) out.add(first);
+  const d = new Date(last);
+  const end =
+    r.bucket === "month"
+      ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)
+      : last + { hour: DAY / 24, day: DAY, week: 7 * DAY }[r.bucket];
+  if (end > r.to) out.add(last);
+  return out;
+}
+
+const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
+const MERGED_KEY = "merged";
+const mergedLabel = () => "PRs merged";
+
+function ThroughputCard({ report, color }: { report: PrFlowReport; color: string }) {
+  const time = useMemo(
+    () =>
+      report.buckets.length
+        ? {
+            buckets: report.buckets,
+            bucket: report.bucket,
+            series: [
+              { key: MERGED_KEY, label: mergedLabel(), total: report.summary.merged, values: report.merged },
+            ],
+          }
+        : null,
+    [report],
+  );
+  const faded = useMemo(() => partialBuckets(report), [report]);
+  const colorer = useMemo(() => () => color, [color]);
+  return (
+    <Card
+      title={`Pull requests merged per ${report.bucket}`}
+      icon={<GitMerge />}
+      note="Same buckets as the chart above"
+    >
+      <div className="p-3">
+        <MetricsChart
+          kind="grouped-bar"
+          time={time}
+          share={null}
+          label={mergedLabel}
+          format={count}
+          color={colorer}
+          faded={faded}
+          height={200}
+        />
+        {faded.size > 0 && (
+          <p className="mt-2 text-2xs text-faint">
+            Faint bars cover only part of their {report.bucket}.
+          </p>
+        )}
+      </div>
+    </Card>
+  );
 }
 
 function Trend({ current, previous }: { current: PrFlowSummary; previous: PrFlowSummary }) {
@@ -287,6 +384,7 @@ export function PrFlowMetrics() {
 
   const sum = report?.summary;
   const totalTrend = sum ? trend(sum.total, sum.previousTotal) : null;
+  const pace = report ? throughput(report) : null;
   const openTrend = sum ? trend(sum.toOpen, sum.previousToOpen) : null;
   const versus = (t: ReturnType<typeof trend>) =>
     t ? (t.notable ? `${t.text} than the period before` : "About the same as the period before") : undefined;
@@ -339,6 +437,17 @@ export function PrFlowMetrics() {
           label="PRs merged"
           value={count(sum?.merged ?? 0)}
           hint={sum?.previousMerged ? `${count(sum.previousMerged)} in the period before` : undefined}
+        />
+        <StatTile
+          label={`Merged per ${pace?.unit ?? "week"}`}
+          value={pace ? oneDecimal.format(pace.rate) : "—"}
+          hint={
+            pace?.change == null
+              ? undefined
+              : Math.abs(pace.change) < 0.05
+                ? "About the same as the period before"
+                : `${percent.format(Math.abs(pace.change))} ${pace.change > 0 ? "more" : "fewer"} than the period before`
+          }
         />
       </div>
 
@@ -405,6 +514,7 @@ export function PrFlowMetrics() {
 
       {report && (
         <>
+          <ThroughputCard report={report} color={palette.series[0]!} />
           <Card title="Where the time goes" icon={<Hourglass />}>
             <div className="p-1">
               <StageTable report={report} color={color} />
