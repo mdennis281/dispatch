@@ -364,7 +364,7 @@ export function ChatView({ chat }: { chat: Chat }) {
     [chat.id, pushToast],
   );
 
-  const meta = statusMeta(useDisplayStatus(chat.id, chat.status), prSettled);
+  const meta = statusMeta(useDisplayStatus(chat.id, chat.projectId, chat.status), prSettled);
   const running = chat.status === "running" || chat.status === "waiting";
   // The header's roster: every worktree this chat has cut and every PR it has
   // opened, not just the live ones. See `chatHeaderRefs` for the ordering.

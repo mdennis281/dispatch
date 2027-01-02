@@ -80,6 +80,7 @@
   --p-info-hi: #99ccff;
   --p-info-ghost: rgba(123, 188, 255, 0.15);
   --p-info-line: rgba(123, 188, 255, 0.38);
+  --p-paused: #ecbcf8;
 
   /* interaction and elevation */
   --p-hover: rgba(255, 255, 255, 0.055);

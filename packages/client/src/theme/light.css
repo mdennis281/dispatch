@@ -165,6 +165,10 @@
   --p-info-ghost: rgba(11, 105, 199, 0.1);
   --p-info-line: rgba(11, 105, 199, 0.28);
 
+  /* Held by a pause — orchid. Its own hue because every other one already names
+   * a chat's state, and a dot has nothing but its colour to tell them apart. */
+  --p-paused: #a21caf;
+
   /* ── interaction states ──────────────────────────────────────────────────
    * Mixed from slate and DARKENING the surface. The dark theme lightens; doing
    * the same here would push a hovered row toward the white it already is. */

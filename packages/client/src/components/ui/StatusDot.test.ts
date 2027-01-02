@@ -8,6 +8,14 @@ describe("statusMeta", () => {
     expect(statusMeta("error")).toMatchObject({ tone: "danger", label: "Error" });
   });
 
+  it("gives Paused a colour no other status has", () => {
+    const { tone, label } = statusMeta("paused");
+    expect(label).toBe("Paused");
+    for (const s of ["running", "waiting", "awaiting-input", "queued", "done", "failed", "error", "idle"] as const) {
+      expect(statusMeta(s).tone, s).not.toBe(tone);
+    }
+  });
+
   // A chat that has never run shares idle's grey, so fill is the whole signal:
   // the row that dragged a branch into "New" is the hollow one.
   it("draws a never-run chat hollow, and an idle one filled", () => {

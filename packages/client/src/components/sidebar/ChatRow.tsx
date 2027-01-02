@@ -60,7 +60,7 @@ export function ChatRow({
   onClick: () => void;
 }) {
   const prSettled = useChats((s) => s.prSettled[chat.id] ?? false);
-  const meta = statusMeta(useDisplayStatus(chat.id, chat.status), prSettled, isUnstartedChat(chat));
+  const meta = statusMeta(useDisplayStatus(chat.id, chat.projectId, chat.status), prSettled, isUnstartedChat(chat));
 
   const tray = useRowTray();
   const { press } = tray;

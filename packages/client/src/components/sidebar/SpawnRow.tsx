@@ -26,7 +26,7 @@ import { ChildRowShell } from "./ChildRowShell.js";
  */
 export function SpawnRow(row: ChildRowProps) {
   const { chat, active } = row;
-  const meta = statusMeta(useDisplayStatus(chat.id, chat.status), false, isUnstartedChat(chat));
+  const meta = statusMeta(useDisplayStatus(chat.id, chat.projectId, chat.status), false, isUnstartedChat(chat));
 
   return (
     <ChildRowShell

@@ -21,6 +21,8 @@ export interface ChatFacade {
   deleteCheckpoints(chatId: string): Promise<void>;
 }
 
+export type ChatPatch = Partial<Chat> | ((current: Chat) => Partial<Chat>);
+
 export class ChatRecords {
   constructor(
     private readonly paths: StorePaths,
@@ -190,14 +192,16 @@ export class ChatRecords {
   /**
    * Merge a partial record while holding the chat file's lock. Status changes
    * race with title/session metadata during a live turn; a get-then-save pair
-   * outside this lock can let either whole-file rewrite erase the other.
+   * outside this lock can let either whole-file rewrite erase the other. Pass a
+   * function when what to write depends on what is there.
    */
-  async patchChat(id: string, patch: Partial<Chat>): Promise<Chat | null> {
+  async patchChat(id: string, patch: ChatPatch): Promise<Chat | null> {
     assertEntityId("chat", id); // before the lock — see deleteProject
     return this.mutex.run(`chat:${id}`, async () => {
       const current = await this.readChatRecord(id);
       if (!current) return null;
-      const validated = ChatSchema.parse({ ...current, ...patch, id });
+      const fields = typeof patch === "function" ? patch(current) : patch;
+      const validated = ChatSchema.parse({ ...current, ...fields, id });
       await writeJsonAtomic(this.paths.chatFile(id), validated);
       this.cacheChat(validated);
       return validated;

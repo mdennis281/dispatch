@@ -171,6 +171,7 @@ import { announceGuardBlock } from "./broker/guard-notice.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
+import { HeldMessages, clearWaits, hasOpenTicket, heldMessages, outboxItems } from "./broker/held-messages.js";
 import { outboxText } from "./broker/message-text.js";
 import {
   statusForTool,
@@ -308,6 +309,7 @@ export class SessionBroker {
   private queue: QueueEntry[] = [];
   /** Every pause in force. While one covers a chat, nothing starts a turn in it: `schedule` parks it as if the cap were full. */
   private readonly pauses: PauseGate;
+  private readonly held: HeldMessages;
   /** Debounce for the `scheduler` broadcast — see {@link publishScheduler}. */
   private schedulerTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -401,6 +403,7 @@ export class SessionBroker {
       raiseCard: (session, toolName, input, o) => this.cards.handlePermission(session, toolName, input, o),
       requestApproval: (chatId, o) => this.requests.requestApproval(chatId, o),
     });
+    this.held = new HeldMessages({ store: this.store, now: this.now });
     this.posture = new PostureLookup({
       store: this.store,
       projectConfig: this.projectConfig,
@@ -522,6 +525,13 @@ export class SessionBroker {
   create(chat: Chat, project?: Project | null, worktreeCwd?: string): SessionView {
     let session = this.sessions.get(chat.id);
     if (!session) {
+      // Live on disk with no process behind it. Not a chat that is only waiting:
+      // no turn of its was cut off, and the boot pass or the pause picks it up.
+      const waiting =
+        chat.status === "queued" &&
+        (hasOpenTicket(chat) || this.cutOffByPause({ chatId: chat.id, projectId: chat.projectId }));
+      const orphaned =
+        !waiting && ["running", "waiting", "queued", "awaiting-input"].includes(chat.status ?? "idle");
       session = {
         chatId: chat.id,
         projectId: chat.projectId,
@@ -550,13 +560,7 @@ export class SessionBroker {
         usageBaseline: restoreUsageBaseline(chat),
         model: chat.model,
         modelOverride: chat.model,
-        status:
-          chat.status === "running" ||
-          chat.status === "waiting" ||
-          chat.status === "queued" ||
-          chat.status === "awaiting-input"
-            ? "error"
-            : (chat.status ?? "idle"),
+        status: orphaned ? "error" : (chat.status ?? "idle"),
         // Rebuilt from the record, not carried over: a session created after a
         // restart has no memory of the merge that settled this chat, and without
         // this the green "PR done" dot silently downgraded to plain idle.
@@ -579,12 +583,7 @@ export class SessionBroker {
         activity: new ActivityTracker(this.usage.activitySink(chat.id)),
       };
       this.sessions.set(chat.id, session);
-      if (
-        chat.status === "running" ||
-        chat.status === "waiting" ||
-        chat.status === "queued" ||
-        chat.status === "awaiting-input"
-      ) {
+      if (orphaned) {
         // There is no live process after a restart. Persist the reconciliation,
         // not just the in-memory view, or the next list read keeps resurrecting
         // the stale running state until some unrelated status change occurs.
@@ -615,6 +614,16 @@ export class SessionBroker {
   /** Send a user message: start a turn, steer the running one, or wait for it. See {@link IncomingMessages.sendMessage}. */
   sendMessage(chatId: string, text: string, opts: SendOptions | MessagePriority = {}): Promise<void> {
     return this.messages.sendMessage(chatId, text, opts);
+  }
+
+  /**
+   * Put back messages a restart found still waiting, ahead of any sent since. Their
+   * transcript rows exist, so unlike {@link sendMessage} this writes none.
+   */
+  requeue(chatId: string, held: Parameters<typeof outboxItems>[0]): void {
+    const session = this.mustGet(chatId);
+    session.outbox.unshift(...outboxItems(held));
+    this.schedule(session);
   }
 
   /**
@@ -784,6 +793,7 @@ export class SessionBroker {
     session.resumeSessionId = session.sessionId;
     session.startToken = undefined;
     dropOutbox(session, this.coldStart(session));
+    this.held.sync(session); // Not every path below sets a status, and a dropped message must not return at boot.
     // Already terminal — nothing to tear down. Never re-run onDone (that would
     // emit a duplicate "Session ended" attention item, e.g. from dispose()).
     if ((session.status === "done" || session.status === "error") && !session.started) {
@@ -999,21 +1009,8 @@ export class SessionBroker {
       out.push({
         chatId: session.chatId,
         status: session.status,
-        pending: session.outbox
-          // `control` items are the broker's own `/compact` and `/clear`.
-          // Replaying one is never right, and replaying `/clear` actively
-          // destroys what the resume restored. Filtered HERE because only the
-          // broker knows which outbox entries it authored.
-          .filter((item) => !item.control && item.text.trim().length > 0)
-          // Text and authorship only. Images live as asset refs on rows already in
-          // the transcript, and re-resolving them at boot would mean re-inlining
-          // base64 from disk for a message the model may not even need.
-          .map((item) => ({
-            text: item.text,
-            ...(item.peer ? { peer: item.peer } : {}),
-            ...(item.channel ? { channel: item.channel } : {}),
-            ...(item.parts ? { parts: item.parts } : {}),
-          })),
+        pending: heldMessages(session.outbox),
+        ...(clearWaits(session.outbox) ? { clearContext: true } : {}),
       });
     }
     return out;
@@ -1070,6 +1067,14 @@ export class SessionBroker {
   /** Per-chat pauses in force, keyed by chat id. */
   get chatPauseStates(): Record<string, PauseState> {
     return Object.fromEntries(this.pauses.chats);
+  }
+  /** Does any pause hold this chat? */
+  isPaused(chat: PausableChat): boolean {
+    return this.slots.pauseFor(chat) !== undefined;
+  }
+  /** Did a pause still in force cut this chat off? Lifting it sends the chat a note. */
+  cutOffByPause(chat: PausableChat): boolean {
+    return this.slots.interruptedByPause(chat);
   }
   /** Called when a pause in force cuts off another chat, so it can be saved. See {@link PauseGate.cutOff}. */
   onPauseChanged(save: () => Promise<void>): void {
@@ -1136,6 +1141,7 @@ export class SessionBroker {
       const entry = this.queue.find((e) => e.chatId === id && e.kind === "start");
       if (entry) entry.since = oldest - first.length + i;
     });
+    for (const session of this.sessions.values()) this.held.sync(session, true);
     this.pump();
     this.publishScheduler();
   }
@@ -1370,6 +1376,7 @@ export class SessionBroker {
 
   /** Tear down every session (process teardown). */
   async dispose(): Promise<void> {
+    this.held.close();
     if (this.idleSweep) {
       clearInterval(this.idleSweep);
       this.idleSweep = undefined;
@@ -2569,6 +2576,7 @@ export class SessionBroker {
           }
         });
     }
+    this.held.sync(session);
     this.bus.publish({
       type: "chat-status",
       chatId: session.chatId,

@@ -17,6 +17,11 @@
  * no record, and {@link restore} then finds nothing to do — those chats keep
  * today's behaviour and come back red. No uptime heuristic and no crash counter.
  *
+ * The exception is a chat that was only WAITING, behind a pause or the cap. The
+ * broker writes its messages down as they arrive (`broker/held-messages.ts`),
+ * because a Windows reboot runs no shutdown either, and resending to a chat whose
+ * turn never started repeats nothing.
+ *
  * That alone does NOT rule out a replay loop, and it is worth being exact about
  * why. It rules out a crash MINTING a ticket. It does not rule out a crash while
  * we are SPENDING tickets a graceful shutdown already wrote — an OOM partway
@@ -48,6 +53,7 @@ import {
 } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
+import { hasOpenTicket, type HeldMessage } from "./broker/held-messages.js";
 import { readInstalledRelease } from "./release.js";
 import { logger } from "../log.js";
 
@@ -127,6 +133,10 @@ export interface RestartResumeOpts {
     text: string,
     opts?: { parts?: MessagePart[]; peer?: PeerSender; channel?: ChannelSender },
   ) => Promise<void>;
+  /** Put messages that already have a transcript row back in the chat's outbox. */
+  requeue: (chatId: string, held: (HeldMessage & { id: string })[]) => Promise<void>;
+  /** Does a pause hold this chat? */
+  isPaused: (chat: Pick<Chat, "id" | "projectId">) => boolean;
   /** Stop a resumed turn without tearing the session down (the undo button). */
   interrupt: (chatId: string) => Promise<void>;
   deps?: RestartResumeDeps;
@@ -147,6 +157,8 @@ export class RestartResumeService {
   private readonly bus: EventBus;
   private readonly send: RestartResumeOpts["send"];
   private readonly interrupt: RestartResumeOpts["interrupt"];
+  private readonly requeue: RestartResumeOpts["requeue"];
+  private readonly isPaused: RestartResumeOpts["isPaused"];
   private readonly now: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -186,12 +198,16 @@ export class RestartResumeService {
    * capture retract an earlier one; see {@link capture}.
    */
   private readonly captured = new Map<string, number>();
+  /** The records the last process left, by chat id. See {@link prime}. */
+  private primed?: Map<string, ChatInterruption>;
 
   constructor(opts: RestartResumeOpts) {
     this.store = opts.store;
     this.bus = opts.bus;
     this.send = opts.send;
     this.interrupt = opts.interrupt;
+    this.requeue = opts.requeue;
+    this.isPaused = opts.isPaused;
     this.now = opts.deps?.now ?? (() => Date.now());
     this.setTimer =
       opts.deps?.setTimer ??
@@ -250,9 +266,22 @@ export class RestartResumeService {
       chatId: string;
       status: string;
       pending: NonNullable<ChatInterruption["pending"]>;
+      clearContext?: boolean;
     }>,
   ): Promise<number> {
-    if (this.captureSkipped) return 0;
+    if (this.captureSkipped) {
+      // The queued chats' records are on disk already, and would resume them.
+      for (const { chatId } of live) {
+        await this.store
+          .patchChat(chatId, (chat) =>
+            chat.interruption?.held && hasOpenTicket(chat)
+              ? { interruption: { ...chat.interruption, settledAt: this.now(), settledAs: "skipped" } }
+              : {},
+          )
+          .catch(log.swallow("held messages not dropped, chat will resume", { chatId }));
+      }
+      return 0;
+    }
     const sha = safely(() => this.readSha());
     const at = this.now();
     let written = 0;
@@ -272,6 +301,7 @@ export class RestartResumeService {
           at,
           status,
           pending: entry.pending,
+          ...(entry.clearContext ? { clearContext: true } : {}),
           ...(sha ? { sha } : {}),
         };
         // `patchChat`, never a get-then-save of the whole record: this runs
@@ -310,6 +340,22 @@ export class RestartResumeService {
   }
 
   /* ----------------------------------------------------------------- boot */
+
+  /**
+   * Read what the last process left, before anything can send. A scheduled wake
+   * landing ahead of the boot pass queues its chat, and that writes the chat's
+   * record afresh, over the messages the pass had yet to put back.
+   */
+  async prime(): Promise<void> {
+    const chats = await this.store.listReadableChats();
+    this.primed = new Map(chats.filter(hasOpenTicket).map((c) => [c.id, c.interruption!]));
+    for (const [chatId, record] of this.primed) {
+      if (!record.clearContext) continue;
+      await this.store
+        .patchChat(chatId, { sessionId: undefined, costBaselineUsd: undefined, tokenBaseline: undefined })
+        .catch(log.swallow("cleared context not forgotten, chat resumes it", { chatId }));
+    }
+  }
 
   /**
    * Arm the boot pass. Returns immediately — the work happens on a short timer
@@ -395,7 +441,10 @@ export class RestartResumeService {
     const chats = await this.store
       .listReadableChats()
       .catch(log.fallback([] as Chat[], "no chats could be listed, nothing resumed"));
-    const pending = chats.filter((c) => c.interruption && !c.interruption.settledAt);
+    const primed = this.primed;
+    const pending = primed
+      ? chats.filter((c) => primed.has(c.id)).map((c) => ({ ...c, interruption: primed.get(c.id) }))
+      : chats.filter(hasOpenTicket);
     if (pending.length === 0) return;
 
     // Derived once, from any record: they all come from the same shutdown, so
@@ -419,7 +468,8 @@ export class RestartResumeService {
   private async settle(chat: Chat): Promise<void> {
     const record = chat.interruption;
     if (!record) return;
-    const outcome = this.classify(chat, record);
+    const paused = this.isPaused(chat);
+    const outcome = this.classify(chat, record, paused);
 
     if (outcome === "needs-input") {
       await this.mark(chat.id, record, "needs-input");
@@ -453,6 +503,7 @@ export class RestartResumeService {
 
     if (outcome === "skipped") {
       await this.mark(chat.id, record, "skipped");
+      await this.unqueue(chat);
       return;
     }
 
@@ -465,10 +516,16 @@ export class RestartResumeService {
     // their original `at`. The next boot would find the same records, still
     // inside RESUME_MAX_AGE_MS, and resume every one of them again — including
     // the chat whose turn had already started — once per boot for 24h.
-    await this.mark(chat.id, record, "resumed");
+    //
+    // Except behind a pause, where no turn starts. Stamping it there is what lost
+    // messages: an update resent them into the pause, a reboot a second later
+    // found every ticket spent, and the only other copy was in memory. Parking
+    // the chat rewrites the record instead.
+    if (!paused) await this.mark(chat.id, record, "resumed");
     try {
-      await this.resume(chat, record);
-      this.remember(chat, record, "resumed");
+      await this.resume(chat, record, paused);
+      // Nothing is running, so the banner has nothing to report or to stop.
+      if (!paused) this.remember(chat, record, "resumed");
     } catch (err) {
       await this.mark(chat.id, record, "failed");
       await this.notice(
@@ -478,16 +535,30 @@ export class RestartResumeService {
         }`,
         "error",
       );
+      await this.unqueue(chat);
     }
+  }
+
+  /** A chat left `queued` for this pass, which is not going to run after all. */
+  private async unqueue(chat: Chat): Promise<void> {
+    if (chat.status !== "queued") return;
+    // Nothing was lost if all it held was a "Clear context", which is already done.
+    const status = chat.interruption?.held && chat.interruption.pending.length === 0 ? "idle" : "error";
+    const saved = await this.store
+      .patchChat(chat.id, { status })
+      .catch(log.fallback(null, "chat still reads as queued", { chatId: chat.id }));
+    if (saved) this.bus.publish({ type: "chat-update", chat: saved });
   }
 
   private classify(
     chat: Chat,
     record: ChatInterruption,
+    paused: boolean,
   ): "resumed" | "needs-input" | "skipped" {
     // Archived since the shutdown — somebody has already decided this is over.
     if (chat.archived) return "skipped";
-    if (this.now() - record.at > this.maxAgeMs) return "skipped";
+    // A pause is how long the human meant it to wait, however long that is.
+    if (!paused && this.now() - record.at > this.maxAgeMs) return "skipped";
     // Blocked on a human. The permission prompt / question it was waiting on
     // died with the process, so "continue" would mean answering a question that
     // no longer exists — and the agent could re-take an action it believed had
@@ -499,9 +570,23 @@ export class RestartResumeService {
     return "resumed";
   }
 
-  private async resume(chat: Chat, record: ChatInterruption): Promise<void> {
+  private async resume(chat: Chat, record: ChatInterruption, paused: boolean): Promise<void> {
     const cause = this.cause;
     const what = cause === "update" ? "Dispatch updated and restarted" : "Dispatch restarted";
+    const rows = record.pending.filter((m): m is HeldMessage & { id: string } => m.id !== undefined);
+    if (rows.length > 0 && rows.length === record.pending.length) {
+      // Silent behind a pause: nothing has changed for this chat, and every
+      // restart during it would add another line saying so.
+      if (!paused) {
+        await this.notice(
+          chat.id,
+          `${what} before the agent got the ${rows.length === 1 ? "message" : "messages"} above — continuing with ${rows.length === 1 ? "it" : "them"} now.`,
+        );
+      }
+      await this.requeue(chat.id, rows);
+      return;
+    }
+    // From here on: no messages, or ones recorded before rows were noted.
     // A replayed message is ALREADY in the transcript: `sendMessage` emits the
     // `user` row BEFORE pushing to the outbox (which is why a `queued` session
     // has a populated outbox at all), so the replay appends a second, identical

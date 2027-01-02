@@ -24,7 +24,7 @@ export function ReviewRow(row: ChildRowProps) {
   // `unstarted` here too, though a reviewer is spawned mid-turn and almost never
   // sits unstarted: when one does, this row's text column is the only place that
   // can say so — the PR glyph has no dashed twin to swap in.
-  const meta = statusMeta(useDisplayStatus(chat.id, chat.status), false, isUnstartedChat(chat));
+  const meta = statusMeta(useDisplayStatus(chat.id, chat.projectId, chat.status), false, isUnstartedChat(chat));
   const number = record?.number ?? (key ? parsePrRecordKey(key)?.number : undefined);
   const round = reviewRound(chat, record);
   const posted = reviewSummary(round);

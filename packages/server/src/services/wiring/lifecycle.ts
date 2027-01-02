@@ -6,10 +6,13 @@
  * empty, a sweep armed before its setting is read runs on the wrong one. Each
  * says why where it stands, and container-wiring.test.ts pins those pairs.
  */
+import type { Chat, ChatStatus } from "@dispatch/shared";
 import { logger } from "../../log.js";
 import type { Store } from "../../store/index.js";
 import type { PluginCleanupQueue } from "../../plugins/cleanup.js";
 import type { PluginSharedStore } from "../../plugins/shared-state.js";
+import { hasOpenTicket } from "../broker/held-messages.js";
+import type { PausableChat } from "../broker/pause-gate.js";
 import type { Services } from "../container.js";
 import type { McpPlacementService } from "../mcp/placement.js";
 import type { TokenBackfill } from "../metrics-tokens-backfill.js";
@@ -49,19 +52,29 @@ export type LifecycleDeps = Pick<
  * A hard process exit cannot run broker.dispose(), so any persisted live state
  * on the next boot represents an interrupted agent. Preserve completed/idle
  * colors, but turn orphaned running/waiting/queued records red.
+ *
+ * Red means a turn was cut off, so not a chat that was only waiting: one with
+ * messages the boot pass will put back, or one a pause stopped (`cutOffByPause`)
+ * and will brief when it lifts. A graceful stop left the latter `done`, which read
+ * as finished.
  */
-export async function recoverInterruptedChatStatuses(store: Store): Promise<void> {
+export async function recoverInterruptedChatStatuses(
+  store: Store,
+  cutOffByPause: (chat: PausableChat) => boolean = () => false,
+): Promise<void> {
   const chats = (await store.listChats()) ?? [];
+  const next = (chat: Chat): ChatStatus | undefined => {
+    const live = ["running", "waiting", "queued", "awaiting-input"].includes(chat.status ?? "idle");
+    if (!live && chat.status !== "done") return chat.status;
+    if (!chat.archived && cutOffByPause({ chatId: chat.id, projectId: chat.projectId })) return "queued";
+    if (!live || (chat.status === "queued" && hasOpenTicket(chat))) return chat.status;
+    return "error";
+  };
   await Promise.all(
-    chats
-      .filter(
-        (chat) =>
-          chat.status === "running" ||
-          chat.status === "waiting" ||
-          chat.status === "queued" ||
-          chat.status === "awaiting-input",
-      )
-      .map((chat) => store.patchChat(chat.id, { status: "error" })),
+    chats.flatMap((chat) => {
+      const status = next(chat);
+      return status === chat.status ? [] : [store.patchChat(chat.id, { status })];
+    }),
   );
 }
 
@@ -176,9 +189,21 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
   return {
     async start(): Promise<void> {
       const started = Date.now();
+      // Before any session is built: a placed server's shim attaches here.
+      // Failing to listen costs placement (every server stays local), never the boot.
+      await mcpPlacement.start().catch((err) => {
+        log.error("MCP placement relay failed to start; every MCP server stays local", { err });
+      });
+
+      // Before anything can send: `restartResume.restore()` (start.ts) and the
+      // usage-limit resumes would otherwise start turns the pause was holding.
+      // And before the statuses below, which depend on who it holds.
+      await pause.restore();
+      await restartResume.prime().catch(log.swallow("restart tickets not read before boot"));
+
       // This runs before clients hydrate. Graceful shutdowns have already
       // persisted `done`; only a killed/crashed process leaves a live status.
-      await recoverInterruptedChatStatuses(store).catch((err) => {
+      await recoverInterruptedChatStatuses(store, (chat) => broker.cutOffByPause(chat)).catch((err) => {
         log.error("chat status recovery failed (continuing)", { err });
       });
 
@@ -193,16 +218,6 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
         log.warn("not every chat's terminal location could be read", { err });
         terminalBackends.seed([], false);
       }
-      // Before any session is built: a placed server's shim attaches here.
-      // Failing to listen costs placement (every server stays local), never the boot.
-      await mcpPlacement.start().catch((err) => {
-        log.error("MCP placement relay failed to start; every MCP server stays local", { err });
-      });
-
-      // Before anything can send: `restartResume.restore()` (start.ts) and the
-      // usage-limit resumes would otherwise start turns the pause was holding.
-      await pause.restore();
-
       // The concurrency cap is an app SETTING; `config.maxActiveSessions` (the
       // env var) is only its default. Applied here rather than in the broker's
       // constructor because reading it is async and `buildServices` is not —

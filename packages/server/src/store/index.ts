@@ -77,7 +77,7 @@ import type { AppSettings } from "./app-settings.js";
 import { ApprovalAuditTable, type ApprovalAuditRow } from "./approvals.js";
 import { StoreBoot } from "./boot.js";
 import { ChatAssets } from "./chat-assets.js";
-import { ChatRecords } from "./chat-records.js";
+import { ChatRecords, type ChatPatch } from "./chat-records.js";
 import { ChatWakeTable } from "./chat-wakes.js";
 import { CheckpointTable } from "./checkpoints.js";
 import { ConfigEntities } from "./config-entities.js";
@@ -353,7 +353,7 @@ export class Store {
   }
 
   /** Merge a partial record while holding the chat file's lock. Null when there is no such chat. */
-  patchChat(id: string, patch: Partial<Chat>): Promise<Chat | null> {
+  patchChat(id: string, patch: ChatPatch): Promise<Chat | null> {
     return this.chats.patchChat(id, patch);
   }
   /**

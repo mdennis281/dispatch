@@ -102,6 +102,7 @@ export interface InterruptionSnapshot {
   chatId: string;
   status: ChatStatus;
   pending: NonNullable<ChatInterruption["pending"]>;
+  clearContext?: boolean;
 }
 
 export interface SessionView {
@@ -530,6 +531,8 @@ export interface LiveSession {
   contextWindow?: number;
   /** What the next turn's cost and tokens are measured against. `UsageLedger`'s alone. */
   usageBaseline: UsageBaseline;
+  /** The held messages last written to disk, by id. `HeldMessages`'s alone. */
+  heldKey?: string;
   /** Per-session serialized transcript write chain. */
   writeChain: Promise<void>;
   turn: number;

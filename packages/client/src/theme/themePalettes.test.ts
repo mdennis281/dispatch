@@ -49,6 +49,7 @@ describe("theme palettes", () => {
       "--p-text-faint",
       "--p-accent",
       "--p-accent-2",
+      "--p-paused",
     ]) {
       expect(contrast(hexToken(dim, token), overlay), token).toBeGreaterThanOrEqual(4.5);
     }

@@ -63,6 +63,14 @@ export interface PostureSettersDeps {
   patchChat: (chatId: string, patch: Partial<Chat>) => Promise<void>;
 }
 
+/**
+ * For a record read before the stop that dropped the chat's queued messages:
+ * saved as it was, it would hand them back to the next boot.
+ */
+function withoutHeld(chat: Chat): Chat {
+  return chat.interruption?.held ? { ...chat, interruption: undefined } : chat;
+}
+
 export class PostureSetters {
   private readonly store: PostureSettersDeps["store"];
   private readonly bus: PostureSettersDeps["bus"];
@@ -355,7 +363,7 @@ export class PostureSetters {
       status: "idle",
       updatedAt: this.now(),
     };
-    const saved = await this.store.saveChat(updated);
+    const saved = await this.store.saveChat(withoutHeld(updated));
     const project = await this.store.projectOrNull(saved.projectId);
     this.create(saved, project, saved.worktrees[0]);
     this.bus.publish({ type: "chat-update", chat: saved });
@@ -447,7 +455,7 @@ export class PostureSetters {
           status: "idle",
           updatedAt: this.now(),
         };
-    const saved = await this.store.saveChat(updated);
+    const saved = await this.store.saveChat(withoutHeld(updated));
     const project = await this.store.projectOrNull(saved.projectId);
     // `resume`, not `create`, when the session came across: `create` arms no
     // resume id, so the next turn would open a FRESH session on the new account
