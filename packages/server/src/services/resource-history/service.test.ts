@@ -177,6 +177,23 @@ describe("a known load", () => {
   });
 });
 
+it("adds up short commands in different chats as the time they took, not as if they ran at once", async () => {
+  const m = machine();
+  await m.sweep();
+  for (const [i, chatId] of ["a", "b", "c", "a", "b", "c"].entries()) {
+    m.pass(6_000);
+    m.add(100 + i, { chatId, load: 1 });
+    m.pass(4_000);
+    await m.sweep();
+    m.exit(100 + i);
+  }
+  const { totals } = find(await m.report({ groupBy: "role" }), "other");
+  const own = find(await m.report({ groupBy: "chat" }), "a").totals;
+  expect(own).toMatchObject({ coreMs: 8_000, observedMs: 8_000, peakCores: 1 });
+  // The server is `dispatch`, so these six are all there is to the role.
+  expect(totals).toMatchObject({ coreMs: 24_000, observedMs: 24_000, peakCores: 1, peakMemBytes: 100 * MB, peakProcs: 1 });
+});
+
 describe("parked time", () => {
   it("is what a chat burned with no turn running at either end of the reading", async () => {
     const m = machine();
@@ -309,6 +326,7 @@ describe("the hourly totals", () => {
   it.each([
     { groupBy: "chat" }, { groupBy: "project" }, { groupBy: "role" },
     { groupBy: "role", projectId: "p1" }, { groupBy: "chat", projectId: "p1" }, { groupBy: "role", chatIds: ["b"] },
+    { groupBy: "project", chatIds: ["a", "b"] },
   ] satisfies Partial<UsageQuery>[])("give what the minutes give: %o", async (q) => {
     const m = await threeHours();
     // Points a minute or two apart are read from minutes, an hour apart from hours.
@@ -323,6 +341,38 @@ describe("the hourly totals", () => {
         expect(ratio, `${g.key} ${name}`).toBeCloseTo(value ? 1 : 0, name.endsWith("At") ? 12 : 5);
       }
     }
+  });
+
+  /** Two chats of one project that take turns: half an hour each. */
+  async function takingTurns() {
+    const m = machine();
+    m.add(10, { chatId: "a", load: 1, mem: 1_000 * MB });
+    await m.sweep();
+    await m.run(30 * MINUTE);
+    m.exit(10);
+    m.add(20, { chatId: "b", load: 1, mem: 1_000 * MB });
+    await m.run(60 * MINUTE);
+    m.exit(20);
+    await m.run(40 * MINUTE);
+    return m;
+  }
+  const inTurn = { groupBy: "project", chatIds: ["a", "b"], from: T0, to: T0 + 2 * HOUR, buckets: 2 } satisfies UsageQuery;
+
+  it("do not make two chats out of two that took turns", async () => {
+    const m = await takingTurns();
+    const { totals } = find(await m.report(inTurn), "p1");
+    expect(totals).toMatchObject({ coreMs: 90 * MINUTE, observedMs: 90 * MINUTE, avgCores: 1, peakMemBytes: 1_000 * MB });
+    expect(totals.peakCores).toBeCloseTo(1);
+  });
+
+  it("claim no more than is certain of several chats once the minutes are gone", async () => {
+    const m = await takingTurns();
+    m.pass(FINE_RETENTION_MS + DAY);
+    await m.sweep();
+    await m.run(HOUR);
+    const { totals } = find(await m.report(inTurn), "p1");
+    expect(totals).toMatchObject({ coreMs: 90 * MINUTE, observedMs: 90 * MINUTE, avgCores: 1, peakMemBytes: 1_000 * MB });
+    expect(totals.peakCores).toBeCloseTo(1);
   });
 
   it("stay when the minutes are pruned", async () => {

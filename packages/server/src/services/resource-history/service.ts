@@ -204,7 +204,7 @@ export class ResourceHistory {
   }
 
   /** Share one reading out over the minutes it covers. */
-  private spread(key: ResourceKey, from: number, to: number, use: Omit<Use, "ms">): void {
+  private spread(key: ResourceKey, from: number, to: number, use: Omit<Use, "from" | "to">): void {
     for (let start = from; start < to; ) {
       const minute = start - (start % MINUTE);
       const end = Math.min(to, minute + MINUTE);
@@ -217,7 +217,7 @@ export class ResourceHistory {
       let held = keys.get(text);
       if (!held) keys.set(text, (held = { key: { projectId: key.projectId, chatId: key.chatId, role: key.role }, minutes: new Minutes() }));
       held.minutes.add((minute - hour) / MINUTE, {
-        ms: end - start, coreMs: use.coreMs * share, parkedMs: use.parkedMs * share, memBytes: use.memBytes, procs: use.procs,
+        from: start - minute, to: end - minute, coreMs: use.coreMs * share, parkedMs: use.parkedMs * share, memBytes: use.memBytes, procs: use.procs,
       });
       start = end;
     }

@@ -61,16 +61,37 @@ export function totalsOf(tally: Tally): UsageTotals {
   };
 }
 
+/**
+ * A minute in 2-second slots, one bit each, saying when a key had a process. Two
+ * keys' times cannot be added or compared without it: twenty chats that each ran
+ * a command for five seconds were there for anything from 5 s to 60 s.
+ */
+const SLOT = 2_000;
+
+function slotsBetween(from: number, to: number): number {
+  let bits = 0;
+  for (let i = Math.floor(from / SLOT); i * SLOT < to; i++) bits |= 1 << i;
+  return bits;
+}
+
+function slotTime(bits: number): number {
+  let n = 0;
+  for (let left = bits; left !== 0; left &= left - 1) n++;
+  return n * SLOT;
+}
+
 /** What a key used in part of one minute. */
 export interface Use {
-  ms: number;
+  /** Ms into the minute. */
+  from: number;
+  to: number;
   coreMs: number;
   parkedMs: number;
   memBytes: number;
   procs: number;
 }
 
-const COLUMNS = ["ms", "coreMs", "parkedMs", "memKb", "peakMemKb", "procs"] as const;
+const COLUMNS = ["ms", "coreMs", "parkedMs", "memKb", "peakMemKb", "procs", "slots"] as const;
 
 export class Minutes {
   private readonly ms = new Float64Array(PER_HOUR);
@@ -79,14 +100,17 @@ export class Minutes {
   private readonly memKbMs = new Float64Array(PER_HOUR);
   private readonly peakMemKb = new Float64Array(PER_HOUR);
   private readonly procs = new Float64Array(PER_HOUR);
+  private readonly slots = new Uint32Array(PER_HOUR);
 
   /** More of the same key's minute. */
   add(minute: number, use: Use): void {
     const memKb = use.memBytes / 1024;
-    this.ms[minute]! += use.ms;
+    const ms = use.to - use.from;
+    this.ms[minute]! += ms;
+    this.slots[minute]! |= slotsBetween(use.from, use.to);
     this.coreMs[minute]! += use.coreMs;
     this.parkedMs[minute]! += use.parkedMs;
-    this.memKbMs[minute]! += memKb * use.ms;
+    this.memKbMs[minute]! += memKb * ms;
     this.peakMemKb[minute] = Math.max(this.peakMemKb[minute]!, memKb);
     this.procs[minute] = Math.max(this.procs[minute]!, use.procs);
   }
@@ -94,12 +118,18 @@ export class Minutes {
   /** Another key of the same group, over the same hour. */
   join(other: Minutes): void {
     for (let i = 0; i < PER_HOUR; i++) {
-      this.ms[i] = Math.max(this.ms[i]!, other.ms[i]!);
+      const [a, b] = [this.ms[i]!, other.ms[i]!];
+      const together = (this.slots[i]! & other.slots[i]!) !== 0;
+      this.slots[i]! |= other.slots[i]!;
+      // Slots round up, and the two bounds on what they can mean are exact.
+      this.ms[i] = Math.max(a, b, Math.min(a + b, slotTime(this.slots[i]!)));
       this.coreMs[i]! += other.coreMs[i]!;
       this.parkedMs[i]! += other.parkedMs[i]!;
       this.memKbMs[i]! += other.memKbMs[i]!;
-      this.peakMemKb[i]! += other.peakMemKb[i]!;
-      this.procs[i]! += other.procs[i]!;
+      // Never there at the same time, so never that much at once.
+      const most = together ? (x: number, y: number): number => x + y : Math.max;
+      this.peakMemKb[i] = most(this.peakMemKb[i]!, other.peakMemKb[i]!);
+      this.procs[i] = most(this.procs[i]!, other.procs[i]!);
     }
   }
 
@@ -133,7 +163,7 @@ export class Minutes {
     return total;
   }
 
-  /** Column after column of 32-bit numbers, which is 1,440 bytes. */
+  /** Column after column of 32-bit numbers, which is 1,680 bytes. */
   encode(): Uint8Array {
     const out = new Uint32Array(COLUMNS.length * PER_HOUR);
     for (let i = 0; i < PER_HOUR; i++) {
@@ -145,6 +175,7 @@ export class Minutes {
       out[3 * PER_HOUR + i] = Math.round(this.memKbMs[i]! / this.ms[i]!);
       out[4 * PER_HOUR + i] = Math.round(this.peakMemKb[i]!);
       out[5 * PER_HOUR + i] = this.procs[i]!;
+      out[6 * PER_HOUR + i] = this.slots[i]!;
     }
     return new Uint8Array(out.buffer);
   }
@@ -160,6 +191,7 @@ export class Minutes {
       out.memKbMs[i] = n[3 * PER_HOUR + i]! * n[i]!;
       out.peakMemKb[i] = n[4 * PER_HOUR + i]!;
       out.procs[i] = n[5 * PER_HOUR + i]!;
+      out.slots[i] = n[6 * PER_HOUR + i]!;
     }
     return out;
   }
@@ -167,13 +199,15 @@ export class Minutes {
 
 /** Another key of the same group, over the same hour, when only its totals are left. */
 export function joinHour(a: Tally, b: Tally, hour: number): void {
-  a.ms = Math.max(a.ms, b.ms);
+  // How far they overlapped is not known any more. Apart is the most time they can
+  // have taken, which makes the averages below the least they can have been.
+  a.ms = Math.min(HOUR, a.ms + b.ms);
   a.coreMs += b.coreMs;
   a.parkedMs += b.parkedMs;
   a.memKbMs += b.memKbMs;
   a.procs += b.procs;
   // The peaks came at different minutes, so they cannot be added. What is certain
-  // is the biggest member's own peak, and the average of the sum.
+  // is the biggest member's own peak, and that least average of the sum.
   for (const [mem, at] of [[b.peakMemKb, b.peakMemAt], [a.memKbMs / a.ms, hour]] as const) {
     if (mem > a.peakMemKb) [a.peakMemKb, a.peakMemAt] = [mem, at];
   }

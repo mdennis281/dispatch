@@ -36,7 +36,7 @@ it("answers resource history from the worker, saved and still in memory alike", 
   const from = Date.UTC(2027, 0, 1, 12);
   const minute = (coreMs: number): Minutes => {
     const minutes = new Minutes();
-    minutes.add(0, { ms: 60_000, coreMs, parkedMs: 0, memBytes: 1024, procs: 1 });
+    minutes.add(0, { from: 0, to: 60_000, coreMs, parkedMs: 0, memBytes: 1024, procs: 1 });
     return minutes;
   };
   const machine = { projectId: "", chatId: "", role: "machine" as const };

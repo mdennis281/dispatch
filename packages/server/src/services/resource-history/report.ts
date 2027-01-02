@@ -4,7 +4,9 @@
  *
  * WHICH TABLE. Minutes answer everything they still cover, exactly. Hours answer
  * what is older, and the whole hours of a window whose points are an hour or more
- * apart, where they give the same totals from a fraction of the work.
+ * apart, where they give the same totals from a fraction of the work. Except when
+ * several chats are added into one group: no total was stored for that, and hours
+ * can only say how little it was.
  */
 import {
   DEFAULT_USAGE_BUCKETS,
@@ -72,7 +74,8 @@ export function usageReport(db: StateDb, { query, now, memory, held, open }: Rep
     };
     const groupOf = (key: Key, wide: boolean): string | undefined =>
       key.role === MACHINE ? MACHINE_GROUP : byProcess ? undefined : grouping(key, wide);
-    const split = splitOf(db, window, fineFrom);
+    const merged = query.groupBy !== "chat" && (query.chatIds?.length ?? 0) > 1;
+    const split = splitOf(db, window, fineFrom, merged);
     for (const [group, t, tally] of fromHours(db, keys, from, split, (k) => groupOf(k, true))) take(group, t, tally);
     for (const [hour, groups] of fromMinutes(db, keys, Math.max(from, split), query.to, open, (k) => groupOf(k, false))) {
       for (const [group, minutes] of groups) minutes.each(hour, from, query.to, (t, m) => take(group, t, m));
@@ -113,13 +116,13 @@ interface Window {
 }
 
 /** Where the window goes from being read by the hour to being read by the minute. */
-function splitOf(db: StateDb, { from, to, step }: Window, fineFrom: number): number {
+function splitOf(db: StateDb, { from, to, step }: Window, fineFrom: number, fineOnly: boolean): number {
   const last = (db.prepare("SELECT MAX(t) AS t FROM resource_hour").get() as { t: number | null }).t;
   // Hours are totalled in order, so everything before this has been.
   const totalled = last === null ? 0 : last + HOUR;
   // A last hour the window only reaches into is read by the minute while it can be.
   const whole = Math.max(hourOf(to), Math.min(to, fineFrom));
-  return Math.min(Math.max(from, step >= HOUR ? whole : fineFrom), totalled, to);
+  return Math.min(Math.max(from, step >= HOUR && !fineOnly ? whole : Math.min(fineFrom, whole)), totalled, to);
 }
 
 function* fromHours(
