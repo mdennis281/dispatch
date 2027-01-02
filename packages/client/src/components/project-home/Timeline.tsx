@@ -5,7 +5,7 @@
  * Two plots on one time axis, and no second scale: an arc's height is only how long the
  * arc is, made readable (`arcHeight`).
  */
-import { memo, useMemo, useState, type PointerEvent } from "react";
+import { memo, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { HomeWindow, PulseCommit, PulsePr } from "@dispatch/shared";
 import { compact, count } from "../metrics/chrome.js";
 import { formatDuration } from "../metrics/duration.js";
@@ -20,6 +20,8 @@ const WATER = SKY + 1;
 const HEIGHT = WATER + DEPTH + LABELS;
 
 type Hit = { arc: Arc<PulsePr> } | { bin: Bin; at: number };
+/** By name and not by shape: the axis moves every minute, and a finger's choice outlives that. */
+type Chosen = { pr: string } | { at: number };
 
 export function Timeline({
   prs,
@@ -33,21 +35,25 @@ export function Timeline({
   window: HomeWindow;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
-  const [hit, setHit] = useState<Hit | null>(null);
+  const [chosen, setChosen] = useState<Chosen | null>(null);
+  const [touched, setTouched] = useState(false);
+  /** Whether the press now under way is one that opens what it is on. */
+  const opens = useRef(false);
   const drawn = useMemo(() => arcs(prs, span, width, SKY - 8), [prs, span, width]);
   const parts = useMemo(() => bins(commits, span, window), [commits, span, window]);
 
-  const find = (e: PointerEvent<HTMLDivElement>): Hit | null => {
+  const find = (e: PointerEvent<HTMLDivElement>): Chosen | null => {
     const box = e.currentTarget.getBoundingClientRect();
     const [x, y] = [e.clientX - box.left, e.clientY - box.top];
     if (y <= SKY + 4) {
       const arc = nearestArc(drawn, x, y, SKY);
-      return arc ? { arc } : null;
+      return arc ? { pr: arc.of.key } : null;
     }
-    const at = Math.min(parts.length - 1, Math.max(0, Math.floor((x / width) * parts.length)));
-    return parts[at]!.commits > 0 ? { bin: parts[at]!, at } : null;
+    return { at: Math.min(parts.length - 1, Math.max(0, Math.floor((x / width) * parts.length))) };
   };
-  const arc = hit && "arc" in hit ? hit.arc : undefined;
+  const arc = chosen && "pr" in chosen ? drawn.find((a) => a.of.key === chosen.pr) : undefined;
+  const bin = chosen && "at" in chosen ? parts[chosen.at] : undefined;
+  const hit: Hit | null = arc ? { arc } : chosen && "at" in chosen && bin && bin.commits > 0 ? { bin, at: chosen.at } : null;
 
   return (
     <div className="px-3 pb-2 pt-3">
@@ -55,13 +61,18 @@ export function Timeline({
         ref={ref}
         className={arc ? "relative cursor-pointer" : "relative"}
         style={{ height: HEIGHT }}
-        onPointerMove={(e) => setHit(find(e))}
-        onPointerDown={(e) => setHit(find(e))}
-        onPointerLeave={() => setHit(null)}
-        // A tap shows what it is first: on a phone that is the only way to ask.
-        onClick={(e) => {
-          if (arc && (e.nativeEvent as unknown as { pointerType?: string }).pointerType !== "touch") openPr(arc.of);
+        // A finger cannot point without pressing: the first tap shows what it is, and a
+        // second on the same one opens it. It leaves when it lifts, which changes nothing.
+        onPointerMove={(e) => e.pointerType !== "touch" && setChosen(find(e))}
+        onPointerDown={(e) => {
+          const next = find(e);
+          const touch = e.pointerType === "touch";
+          opens.current = !touch || (!!arc && !!next && "pr" in next && next.pr === arc.of.key);
+          setTouched(touch);
+          setChosen(next);
         }}
+        onPointerLeave={(e) => e.pointerType !== "touch" && setChosen(null)}
+        onClick={() => arc && opens.current && openPr(arc.of)}
       >
         {width > 0 && (
           <>
@@ -70,7 +81,7 @@ export function Timeline({
               {arc && <path d={arcPath(arc, SKY)} fill="none" stroke="var(--p-text-primary)" strokeWidth={2} />}
               {hit && "bin" in hit && <rect {...bar(hit.bin, hit.at, parts, width)} fill="var(--p-text-primary)" opacity={0.35} />}
             </svg>
-            {hit && <Tip hit={hit} width={width} bins={parts.length} />}
+            {hit && <Tip hit={hit} width={width} bins={parts.length} touched={touched} />}
           </>
         )}
       </div>
@@ -135,7 +146,7 @@ const Plot = memo(function Plot({
   );
 });
 
-function Tip({ hit, width, bins: n }: { hit: Hit; width: number; bins: number }) {
+function Tip({ hit, width, bins: n, touched }: { hit: Hit; width: number; bins: number; touched: boolean }) {
   const x = "arc" in hit ? Math.min(width, Math.max(0, (hit.arc.x0 + hit.arc.x1) / 2)) : ((hit.at + 0.5) / n) * width;
   const wide = Math.min(260, width);
   return (
@@ -150,6 +161,7 @@ function Tip({ hit, width, bins: n }: { hit: Hit; width: number; bins: number })
             {formatDuration((hit.arc.of.mergedAt ?? Date.now()) - hit.arc.of.openedAt)}
           </p>
           <p className="line-clamp-2 text-muted">#{hit.arc.of.number} {hit.arc.of.title}</p>
+          {touched && <p className="text-faint">Tap it again to open</p>}
         </>
       ) : (
         <>

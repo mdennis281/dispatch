@@ -2,9 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { Chat, Project } from "@dispatch/shared";
 import { useChats } from "./chats.js";
 import { useProjects } from "./projects.js";
-import { useView } from "./view.js";
+import { openPage, useView } from "./view.js";
 import { useLayout } from "./layout.js";
 import {
+  backToChat,
   selectProject,
   selectChat,
   selectGlobalChat,
@@ -112,6 +113,22 @@ describe("landing on a project's Home page", () => {
     switchProject("p2");
     expect(view()).toBe("project-home");
     expect(useLayout.getState()).toMatchObject({ leftOpen: false, pane: "chat" });
+  });
+
+  it("leaves the phone's Chats button the list to go to, since no chat is open", () => {
+    world();
+    useLayout.setState({ mode: "sm", leftOpen: true });
+    switchProject("p2");
+    backToChat();
+    expect(view()).toBe("chat");
+    expect(useLayout.getState().leftOpen).toBe(true);
+    expect(useSidebarGroups.getState().open).toBe("chats");
+    // With one open it is still the way back to that.
+    world();
+    useLayout.setState({ mode: "sm", leftOpen: false });
+    openPage("project-home");
+    backToChat();
+    expect([activeChat(), view(), useLayout.getState().leftOpen]).toEqual(["c1", "chat", false]);
   });
 
   it("is not what picking the project you are in does", () => {

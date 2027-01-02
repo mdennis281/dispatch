@@ -23,7 +23,7 @@ import { useView, toggleAppSettings, togglePage } from "../../stores/view.js";
 import { useAttention } from "../../stores/attention.js";
 import { useViewport } from "../../stores/viewport.js";
 import { currentSlot, chatsAction } from "./navState.js";
-import { leaveHome, openChatList } from "../../stores/navigation.js";
+import { backToChat, openChatList } from "../../stores/navigation.js";
 import { pressControl, type ControlDef } from "../../lib/controls.js";
 import { useDrawnGroups, useHasProjectHome } from "../../lib/sidebarLayout.js";
 import { ControlTally } from "../sidebar/ControlTally.js";
@@ -290,16 +290,8 @@ export function BottomNav({ chat }: { chat: Chat | null }) {
         openChatList();
         break;
       case "go-chat":
-        // From the homepage this is the SAME return the brand lockup performs —
-        // back to the project and chat you were on when you left, not just
-        // whatever the selection happens to be now. One definition of "back",
-        // in stores/navigation.
-        if (view === "home") leaveHome();
-        else if (view !== "chat") setView("chat");
-        setPane("chat");
         dismissSheets();
-        // Settings opened from the list has no chat to go back to, only the list.
-        if (view === "app-settings" && !chat) openChatList();
+        backToChat();
         break;
     }
   };

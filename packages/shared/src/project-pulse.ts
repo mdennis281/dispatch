@@ -11,6 +11,7 @@
  */
 import * as z from "zod";
 import { HomeWindowSchema } from "./home.js";
+import { MetricSeriesResponseSchema } from "./metrics.js";
 
 /** One commit on the trunk, a merge counting as the one change it landed. */
 export const PulseCommitSchema = z.object({
@@ -69,3 +70,11 @@ export const ProjectPulseSchema = z.object({
   computedAt: z.number(),
 });
 export type ProjectPulse = z.infer<typeof ProjectPulseSchema>;
+
+/** Which of the project's chats were active when: recorded steps per chat and hour. */
+export const ProjectActivitySchema = z.object({
+  from: z.number(),
+  to: z.number(),
+  series: MetricSeriesResponseSchema,
+});
+export type ProjectActivity = z.infer<typeof ProjectActivitySchema>;

@@ -15,8 +15,8 @@ import type {
   Chat,
   ChatMessage,
   GitStatus,
-  MetricSeriesResponse,
   Project,
+  ProjectActivity,
   ProjectMemory,
   ProjectPulse,
   PrRosterRow,
@@ -391,10 +391,14 @@ export const pulse = (projectId: string): ProjectPulse => {
     computedAt: NOW,
   };
 };
-export const ACTIVITY: MetricSeriesResponse = {
-  buckets: [NOW - 2 * HOUR],
-  bucket: "hour",
-  series: [{ key: ALPHA, label: ALPHA, values: [3], total: 3 }],
-  total: 3,
-  truncated: 0,
+export const ACTIVITY: ProjectActivity = {
+  from: NOW - 7 * 24 * HOUR,
+  to: NOW,
+  series: {
+    buckets: [NOW - 2 * HOUR],
+    bucket: "hour",
+    series: [{ key: ALPHA, label: ALPHA, values: [3], total: 3 }],
+    total: 3,
+    truncated: 0,
+  },
 };

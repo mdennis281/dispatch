@@ -27,6 +27,7 @@
  * that asks which rows were told to slide. Everything else runs with motion reduced.
  */
 import { expect, test } from "@playwright/test";
+import { readSidebarLayout } from "@dispatch/shared";
 import * as fx from "./fixture.js";
 import { SidebarRig, TOAST_CLOSE, type RigOptions } from "./rig.js";
 
@@ -525,7 +526,7 @@ scenario("project-layout", "a project's layout, in place of the app's", { layout
   });
   await rig.step("the layout changes: Chats moves, stays open, and the branch is still unfolded", () => {
     const groups = [PROJECT_LAYOUT.groups[2], PROJECT_LAYOUT.groups[3], PROJECT_LAYOUT.groups[0], PROJECT_LAYOUT.groups[1]];
-    const project = { ...rig.projects.find((p) => p.id === fx.PROJECT_ID)!, sidebar: { ...PROJECT_LAYOUT, groups } };
+    const project = { ...rig.projects.find((p) => p.id === fx.PROJECT_ID)!, sidebar: readSidebarLayout({ ...PROJECT_LAYOUT, groups }) };
     rig.emit({ type: "project-update", project });
   });
   await rig.step("a project without one: the app's, on the group that names", () => rig.pickProject("Other repo"));

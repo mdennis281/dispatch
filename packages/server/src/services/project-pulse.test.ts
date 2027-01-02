@@ -94,6 +94,20 @@ describe("ProjectPulseService", () => {
     expect(await subjects()).toEqual(["elsewhere", "one"]);
   });
 
+  it("does not count twice what a merge brought in from origin", async () => {
+    await commit("base", { "a.ts": "1\n" }, 5);
+    await git(["checkout", "-b", "theirs"]);
+    await commit("theirs", { "b.ts": "1\n2\n" }, 3);
+    await git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    expect(await subjects()).toEqual(["theirs", "base"]);
+    await git(["checkout", "main"]);
+    await commit("mine, not pushed", { "c.ts": "1\n" }, 4);
+    await git(["merge", "--no-ff", "theirs", "-m", "pull"], 1);
+    const { commits } = await service.read(project());
+    expect(commits.map((c) => c.subject)).toEqual(["pull", "mine, not pushed", "base"]);
+    expect(commits.reduce((n, c) => n + c.additions, 0)).toBe(4);
+  });
+
   it("counts a merge as what it landed", async () => {
     await commit("one", { "a.ts": "1\n" }, 5);
     await git(["checkout", "-b", "feature"]);

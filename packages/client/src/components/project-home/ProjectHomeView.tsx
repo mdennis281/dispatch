@@ -40,7 +40,7 @@ import { StatusDot, type DotTone } from "../ui/StatusDot.js";
 import { Footprint } from "./Footprint.js";
 import { Lanes } from "./Lanes.js";
 import { openPr } from "./openPr.js";
-import { digest, lanes, type Digest } from "./shape.js";
+import { digest, isBehind, lanes, type Digest } from "./shape.js";
 import { Timeline } from "./Timeline.js";
 
 const WINDOWS = HomeWindowSchema.options.map((value) => ({ value, label: HOME_WINDOW_LABELS[value] }));
@@ -60,6 +60,7 @@ function Overview({ project }: { project: Project }) {
   const loading = useProjectHome((s) => !!s.loading[id]);
   const error = useProjectHome((s) => s.errors[id]);
   const activity = useProjectHome((s) => s.activity[activityKey(id, window)]);
+  const activityError = useProjectHome((s) => s.errors[activityKey(id, window)]);
   const loadPulse = useProjectHome((s) => s.loadPulse);
   const loadActivity = useProjectHome((s) => s.loadActivity);
   const since = useLastVisit((s) => s.since[id]);
@@ -70,6 +71,12 @@ function Overview({ project }: { project: Project }) {
 
   // The counts too: a pull request opening or merging is when there is something to read.
   useEffect(() => void loadPulse(id), [id, open.length, settled, loadPulse]);
+  // The pulse of a merge can be from before its commit was fetched.
+  useEffect(() => {
+    if (!pulse || !isBehind(pulse)) return;
+    const t = setTimeout(() => void loadPulse(id), 10_000);
+    return () => clearTimeout(t);
+  }, [id, pulse, loadPulse]);
   useEffect(() => void loadActivity(id, window), [id, window, loadActivity]);
 
   // A clock and not a poll: the axis ends at now, and every "2h ago" is from now.
@@ -95,6 +102,11 @@ function Overview({ project }: { project: Project }) {
   const areas = pulse?.areas[window] ?? [];
   const inWindow = commits.filter((c) => c.ts >= span.from);
 
+  // An answer kept from before you left cannot say what happened since. While the next one
+  // is on its way the line waits for it, and if none comes it is about the window.
+  const old = !!pulse && since !== undefined && pulse.computedAt < since;
+  const told = pulse && !(old && loading) ? digest(old ? undefined : since, span.to, window, commits, pulse.prs) : undefined;
+
   const reload = () => {
     void loadPulse(id);
     void loadActivity(id, window);
@@ -114,7 +126,7 @@ function Overview({ project }: { project: Project }) {
       </div>
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex max-w-5xl flex-col gap-3 p-3 sm:p-4">
-          <Headline digest={pulse && digest(since, span.to, window, commits, pulse.prs)} window={window} failed={!!error} />
+          <Headline digest={told} window={window} failed={!!error} />
           <Now projectId={id} open={open} />
           <ErrorBanner error={error ? `Could not read the project's history: ${error}` : null} />
 
@@ -124,7 +136,7 @@ function Overview({ project }: { project: Project }) {
             ) : inWindow.length === 0 && prs.length === 0 ? (
               <Nothing>{pulse.ref ? "Nothing landed in this window." : "No commits yet."}</Nothing>
             ) : (
-              <Timeline prs={prs} commits={commits} span={span} window={window} />
+              <Timeline key={window} prs={prs} commits={commits} span={span} window={window} />
             )}
           </Card>
 
@@ -135,7 +147,7 @@ function Overview({ project }: { project: Project }) {
               note={work && work.others > 0 ? `and ${count(work.others)} more` : undefined}
             >
               {!work ? (
-                <Waiting height={232} />
+                <Waiting height={232} failed={!!activityError} />
               ) : work.lanes.length === 0 ? (
                 <Nothing>No chat was active in this window.</Nothing>
               ) : (

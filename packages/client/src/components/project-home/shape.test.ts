@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Chat, PulseArea, PulseCommit } from "@dispatch/shared";
+import type { Chat, PulseArea, PulseCommit, PulsePr } from "@dispatch/shared";
 import type { ChatBranch } from "../../stores/chats.js";
-import { arcHeight, arcPath, arcs, bins, digest, freshness, lanes, nearestArc, ticks, treemap } from "./shape.js";
+import { arcHeight, arcPath, arcs, bins, digest, freshness, isBehind, lanes, nearestArc, ticks, treemap } from "./shape.js";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -120,6 +120,21 @@ describe("lanes", () => {
     const out = lanes(activity(rows, 4), [branch("a"), branch("b")], "24h", 1);
     expect(out.lanes.map((l) => l.branch.chat.id)).toEqual(["a"]);
     expect(out.others).toBe(6);
+  });
+});
+
+describe("isBehind", () => {
+  const pulse = (mergedAt: number | undefined, newest: number) => ({ commits: [commit(newest)], prs: [{ mergedAt } as PulsePr], computedAt: NOW });
+
+  it("is for a merge of a moment ago whose commit is missing", () => {
+    expect(isBehind(pulse(NOW - 20_000, NOW - HOUR))).toBe(true);
+    expect(isBehind({ ...pulse(NOW - 20_000, 0), commits: [] })).toBe(true);
+  });
+
+  it("is not for one that is there, an old one, or an open one", () => {
+    expect(isBehind(pulse(NOW - 20_000, NOW - 21_000))).toBe(false);
+    expect(isBehind(pulse(NOW - HOUR, NOW - DAY))).toBe(false);
+    expect(isBehind(pulse(undefined, NOW - DAY))).toBe(false);
   });
 });
 

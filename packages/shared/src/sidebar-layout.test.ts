@@ -159,6 +159,8 @@ describe("readSidebarLayout", () => {
 describe("the Home page", () => {
   it("is in every layout, a saved one from before it included, and can be moved", () => {
     expect(hasHomePage(undefined)).toBe(true);
+    // Nothing a reader makes: it adds the group. But no header would mean no way back to the page.
+    expect(hasHomePage({ groups: [], hidden: [] })).toBe(false);
     expect(read(CUSTOM).groups[0]!.id).toBe("home");
     expect(drawn(read({ groups: ["chats", "home"] }))).toBe("controls: settings workspace memory git | chats | home | apps");
   });

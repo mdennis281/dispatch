@@ -103,6 +103,24 @@ export function openChatList(): void {
 }
 
 /**
+ * To the chat from any other screen, or to the list of them where none is open.
+ *
+ * A phone has no list beside the empty state. Switching project closes the chat and
+ * shows the project's Home page, and settings can be opened from the list, so without
+ * this the press that asks for the chats answers "pick a chat from the sidebar".
+ *
+ * From the overview it is the SAME return the brand lockup performs: to the project and
+ * chat you left, and not to whatever happens to be selected now.
+ */
+export function backToChat(): void {
+  const { view, setView } = useView.getState();
+  if (view === "home") leaveHome();
+  else if (view !== "chat") setView("chat");
+  useLayout.getState().setPane("chat");
+  if (!useChats.getState().activeChatId) openChatList();
+}
+
+/**
  * Back to the picker from what was on screen. Out of a chat that means the
  * chats. Out of a page it means the group the page was opened from.
  */

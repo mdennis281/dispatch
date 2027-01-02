@@ -5,9 +5,8 @@
  * to be there in the frame it is asked for. A month of pull requests is ONE path element
  * here, whatever their number.
  */
-import { HOME_WINDOW_MS, METRIC_OTHER_KEY, type HomeWindow, type PulseArea, type PulseCommit } from "@dispatch/shared";
+import { HOME_WINDOW_MS, METRIC_OTHER_KEY, type HomeWindow, type ProjectActivity, type ProjectPulse, type PulseArea, type PulseCommit } from "@dispatch/shared";
 import type { ChatBranch } from "../../stores/chats.js";
-import type { Activity } from "../../stores/projectHome.js";
 
 /* ---------------------------------------------------------------- the timeline */
 
@@ -197,7 +196,7 @@ const CELLS: Record<HomeWindow, number> = { "24h": 24, "7d": 56, "30d": 60 };
  * @returns also how many chats had activity and no lane, drawn or not loaded.
  */
 export function lanes(
-  { from, to, series }: Activity,
+  { from, to, series }: ProjectActivity,
   branches: readonly ChatBranch[],
   window: HomeWindow,
   max = 7,
@@ -243,6 +242,19 @@ export interface Digest {
   merged: number;
   commits: number;
   lines: number;
+}
+
+/**
+ * Whether a pull request has merged whose commit is not in the history yet.
+ *
+ * The registry hears of a merge from GitHub, and only then is the trunk fetched, so the
+ * read that the merge sets off can be seconds too early. Only for a fresh one: where
+ * nothing fetches, its commit never comes.
+ */
+export function isBehind({ commits, prs, computedAt }: Pick<ProjectPulse, "commits" | "prs" | "computedAt">): boolean {
+  // GitHub commits a moment before it says that it merged.
+  const has = (commits[0]?.ts ?? 0) + 5_000;
+  return prs.some((p) => p.mergedAt !== undefined && p.mergedAt > has && computedAt - p.mergedAt < 2 * 60_000);
 }
 
 /** What to lead with. An absence longer than the history we have is not one we can sum up. */

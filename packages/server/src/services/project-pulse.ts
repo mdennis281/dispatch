@@ -145,10 +145,7 @@ export class ProjectPulseService {
     const known = before?.repoPath === repoPath ? before : undefined;
     let walk = known;
     if (known?.tip !== tip) {
-      // After a rebase or a reset the old tip is not behind the new one, and adding to
-      // what is known would keep commits that are on no branch any more.
-      const extends_ =
-        known && (await this.git(repoPath, ["merge-base", "--is-ancestor", known.tip, tip])).exitCode === 0;
+      const extends_ = known && (await this.continues(repoPath, known.tip, tip));
       const fresh = await this.log(repoPath, extends_ ? `${known.tip}..${tip}` : tip, from);
       walk = {
         repoPath,
@@ -164,6 +161,20 @@ export class ProjectPulseService {
     };
     this.walks.set(id, kept);
     return kept;
+  }
+
+  /**
+   * Whether the trunk went from `known` to `tip` by adding to it.
+   *
+   * Being an ancestor is not enough. A local trunk with a commit of its own that pulls
+   * origin's has what it pulled as the second parent of a merge: that merge's lines ARE
+   * the commits already known, and keeping those too would count them twice. After a
+   * rebase or a reset, `known` is not behind the new tip at all.
+   */
+  private async continues(repoPath: string, known: string, tip: string): Promise<boolean> {
+    const { exitCode, stdout } = await this.git(repoPath, ["rev-list", "--first-parent", "--parents", `${known}..${tip}`]);
+    const oldest = stdout.trim().split("\n").at(-1)!;
+    return exitCode === 0 && oldest.split(" ")[1] === known;
   }
 
   private async log(repoPath: string, range: string, from: number) {

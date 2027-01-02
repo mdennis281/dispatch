@@ -28,7 +28,13 @@ export function Footprint({ areas }: { areas: readonly PulseArea[] }) {
   const shown = areas.find((a) => a === at) ?? areas[0];
   return (
     <div className="p-3">
-      <div ref={ref} className="relative" style={{ height: HEIGHT }} onPointerLeave={() => setAt(null)}>
+      <div
+        ref={ref}
+        className="relative"
+        style={{ height: HEIGHT }}
+        // A finger leaves as soon as it lifts, and what it tapped has to stay to be read.
+        onPointerLeave={(e) => e.pointerType !== "touch" && setAt(null)}
+      >
         {tiles.map(({ area, x, y, w, h }) => {
           const name = h > 22 ? nameIn(area, w) : undefined;
           return (

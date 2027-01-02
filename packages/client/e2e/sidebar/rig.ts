@@ -9,7 +9,7 @@
  * clock on and fires what is due.
  */
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
-import type { Chat, Project } from "@dispatch/shared";
+import { readSidebarLayout, type Chat, type Project } from "@dispatch/shared";
 import { localBaseline } from "../recording/paths.js";
 import { clipAround, normalise, openPage, readable, RecordingRig, type Answer, type Json, type PageOptions } from "../recording/rig.js";
 import * as fx from "./fixture.js";
@@ -116,7 +116,8 @@ export class SidebarRig extends RecordingRig {
     super(page, { info, scenario, baseline: localBaseline("sidebar") });
     this.auth = opts.auth ?? fx.OWNER;
     this.plugin = !!opts.plugin;
-    const { app, project } = opts.layouts ?? {};
+    // Read as the server reads them, which is what completes one from before a group existed.
+    const [app, project] = [opts.layouts?.app, opts.layouts?.project].map(readSidebarLayout);
     this.layouts = opts.layouts !== undefined;
     this.settings = app ? { sidebar: app } : {};
     this.projects = fx.PROJECTS.map((p) => (project && p.id === fx.PROJECT_ID ? ({ ...p, sidebar: project } as unknown as Project) : p));
@@ -185,7 +186,6 @@ export class SidebarRig extends RecordingRig {
       for (const id of ids) delete this.processes[id];
       return { status: 200, json: { chatIds: ids, freed: ids.length } };
     }
-    if (request === "POST /api/metrics/series") return { status: 200, json: fx.ACTIVITY };
     const pause = /^\/api\/pause\/chats\/([^/]+)(\/resume)?$/.exec(url.pathname);
     if (pause?.[2]) delete this.scheduler.chatPauses[pause[1]!];
     else if (pause) this.scheduler.chatPauses[pause[1]!] = { since: fx.NOW, interrupted: [] };
@@ -213,6 +213,7 @@ export class SidebarRig extends RecordingRig {
     if (project) return project === fx.PROJECT_ID ? fx.MEMORIES : [];
     const home = /^\/api\/projects\/([^/]+)\/pulse$/.exec(url.pathname)?.[1];
     if (home) return fx.pulse(home);
+    if (/^\/api\/projects\/[^/]+\/activity$/.test(url.pathname)) return fx.ACTIVITY;
     // A config dir, for the scenarios that save to it.
     if (this.layouts && /^\/api\/projects\/[^/]+\/config$/.test(url.pathname)) return { sourceDir: `${fx.REPO}/.dispatch`, config: null, errors: [] };
     switch (url.pathname) {

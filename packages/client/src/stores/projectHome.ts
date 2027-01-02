@@ -8,11 +8,10 @@
  */
 import { create } from "zustand";
 import {
-  HOME_WINDOW_MS,
-  MetricSeriesResponseSchema,
+  ProjectActivitySchema,
   ProjectPulseSchema,
   type HomeWindow,
-  type MetricSeriesResponse,
+  type ProjectActivity,
   type ProjectPulse,
 } from "@dispatch/shared";
 import { api } from "../lib/api.js";
@@ -43,19 +42,13 @@ function keep(pulses: Record<string, ProjectPulse>): void {
   }
 }
 
-/** Chat activity over one window: counts per chat and hour. */
-export interface Activity {
-  from: number;
-  to: number;
-  series: MetricSeriesResponse;
-}
-
 interface ProjectHomeStore {
   window: HomeWindow;
   pulses: Record<string, ProjectPulse>;
   /** By {@link activityKey}. */
-  activity: Record<string, Activity>;
+  activity: Record<string, ProjectActivity>;
   loading: Record<string, boolean>;
+  /** Of the last read, by project for its history and by {@link activityKey} for its activity. */
   errors: Record<string, string | undefined>;
   setWindow: (window: HomeWindow) => void;
   loadPulse: (projectId: string) => Promise<void>;
@@ -66,11 +59,39 @@ export const activityKey = (projectId: string, window: HomeWindow): string => `$
 
 /** So that an older answer cannot replace a newer one. */
 const asked = new Map<string, number>();
-const ask = (what: string): (() => boolean) => {
-  const turn = (asked.get(what) ?? 0) + 1;
-  asked.set(what, turn);
-  return () => asked.get(what) === turn;
-};
+
+/**
+ * Read one of the two, and say how that went under `key`.
+ *
+ * `api` reports an answer of the wrong shape and passes it on. A project switch lands on
+ * this page and the page draws straight from the answer, so here one is a failed read.
+ */
+async function read<T>(
+  key: string,
+  request: () => Promise<T>,
+  fits: (answer: T) => boolean,
+  store: (answer: T) => void,
+): Promise<void> {
+  const turn = (asked.get(key) ?? 0) + 1;
+  asked.set(key, turn);
+  const report = (loading: boolean, error?: string) =>
+    useProjectHome.setState((s) => ({
+      loading: { ...s.loading, [key]: loading },
+      errors: { ...s.errors, [key]: loading ? s.errors[key] : error },
+    }));
+  report(true);
+  let error: string | undefined;
+  try {
+    const answer = await request();
+    if (asked.get(key) !== turn) return;
+    if (fits(answer)) store(answer);
+    else error = "the answer could not be read";
+  } catch (err) {
+    if (asked.get(key) !== turn) return;
+    error = err instanceof Error ? err.message : String(err);
+  }
+  report(false, error);
+}
 
 export const useProjectHome = create<ProjectHomeStore>((set, get) => ({
   window: "7d",
@@ -80,46 +101,24 @@ export const useProjectHome = create<ProjectHomeStore>((set, get) => ({
   errors: {},
   setWindow: (window) => set({ window }),
 
-  loadPulse: async (projectId) => {
-    const latest = ask(projectId);
-    set((s) => ({ loading: { ...s.loading, [projectId]: true } }));
-    let error: string | undefined;
-    try {
-      const pulse = await api.projects.pulse(projectId);
-      if (!latest()) return;
-      // `api` reports an answer of the wrong shape and passes it on. This is a whole page
-      // that draws from it, and it is what a project switch opens: one would take it down.
-      if (!ProjectPulseSchema.safeParse(pulse).success) throw new Error("The server's answer could not be read.");
-      set((s) => ({ pulses: { ...s.pulses, [projectId]: pulse } }));
-      keep(get().pulses);
-    } catch (err) {
-      if (!latest()) return;
-      error = err instanceof Error ? err.message : String(err);
-    }
-    set((s) => ({
-      loading: { ...s.loading, [projectId]: false },
-      errors: { ...s.errors, [projectId]: error },
-    }));
-  },
+  loadPulse: (projectId) =>
+    read(
+      projectId,
+      () => api.projects.pulse(projectId),
+      (pulse) => ProjectPulseSchema.safeParse(pulse).success,
+      (pulse) => {
+        set((s) => ({ pulses: { ...s.pulses, [projectId]: pulse } }));
+        keep(get().pulses);
+      },
+    ),
 
-  loadActivity: async (projectId, window) => {
+  loadActivity: (projectId, window) => {
     const key = activityKey(projectId, window);
-    const latest = ask(key);
-    const to = Date.now();
-    const from = to - HOME_WINDOW_MS[window];
-    try {
-      const series = await api.metrics.series({
-        from,
-        to,
-        filter: { projectId: [projectId] },
-        groupBy: "chatId",
-        bucket: "hour",
-        // More than are drawn: reviewers and spawned chats are added to the chat they belong to.
-        limit: 50,
-      });
-      if (latest() && MetricSeriesResponseSchema.safeParse(series).success) set((s) => ({ activity: { ...s.activity, [key]: { from, to, series } } }));
-    } catch {
-      // The card says nothing was recorded, or goes on showing what was.
-    }
+    return read(
+      key,
+      () => api.projects.activity(projectId, window),
+      (activity) => ProjectActivitySchema.safeParse(activity).success,
+      (activity) => set((s) => ({ activity: { ...s.activity, [key]: activity } })),
+    );
   },
 }));

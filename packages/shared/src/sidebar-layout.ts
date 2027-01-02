@@ -172,9 +172,9 @@ export function drawSidebarGroups<C extends { id: string }>(
     .filter((g) => !holdsControls(g.id) || g.controls.length > 0);
 }
 
-/** Whether a project with this layout has a Home page at all. */
-export const hasHomePage = (layout: SidebarLayout | undefined): boolean =>
-  !layout?.groups.find((g) => g.id === HOME_GROUP)?.hidden;
+/** Whether a project with this layout has a Home page at all. Only with its group in the sidebar: that is the way back to it. */
+export const hasHomePage = (layout: SidebarLayout = BUILTIN_SIDEBAR_LAYOUT): boolean =>
+  layout.groups.some((g) => g.id === HOME_GROUP && !g.hidden);
 
 /** Whether switching to such a project opens it. */
 export const landsOnHome = (layout: SidebarLayout | undefined): boolean =>
