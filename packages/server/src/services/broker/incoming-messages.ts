@@ -193,6 +193,8 @@ export class IncomingMessages {
     const fileContext = files.length
       ? await this.media.describeAttachedFiles(chatId, files)
       : undefined;
+    const moveContext = session.terminalMoved;
+    session.terminalMoved = undefined;
     const peerContext = o.peer
       ? peerReminder(o.peer)
       : o.channel
@@ -207,6 +209,7 @@ export class IncomingMessages {
         ? [{ label: o.peer ? "Sender attribution — another chat" : "Sender attribution — integration", text: peerContext }]
         : []),
       ...(fileContext ? [{ label: "Attachment paths", text: fileContext }] : []),
+      ...(moveContext ? [{ label: "Terminal location changed", text: moveContext }] : []),
     ]);
 
     await this.emit(session, {
@@ -241,6 +244,7 @@ export class IncomingMessages {
       fileContext,
       memoryContext: memory?.block,
       peerContext,
+      moveContext,
       peer: o.peer,
       channel: o.channel,
       priority: o.priority ?? "next",

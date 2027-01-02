@@ -73,6 +73,7 @@ export type ContextBroker = ManagerMcpBroker &
     | "consentToSchedule"
     | "setMode"
     | "setPersona"
+    | "setTerminalLocation"
   >;
 
 /** The broker's private methods a tool needs, handed over one by one. */
@@ -548,7 +549,7 @@ function projectsFor(input: ManagerContextInput): ManagerMcpContext["projects"] 
  * without a consent card, and an argument would make it forgeable.
  */
 function messagingFor(input: ManagerContextInput): ManagerMcpContext["messaging"] {
-  const { session, broker, own } = input;
+  const { session, broker, own, services } = input;
   if (!broker.messenger) return undefined;
   return {
     send: ({ to, message, delivery }) =>
@@ -578,5 +579,20 @@ function messagingFor(input: ManagerContextInput): ManagerMcpContext["messaging"
       await own.ensureRegistered(chatId);
       await broker.setPersona(chatId, personaId);
     },
+    ...(services.terminalBackends?.chatLocation
+      ? {
+          terminalLocation: (chatId: string) => services.terminalBackends!.chatLocation!({ chatId }),
+          setTerminalLocation: async (chatId: string, location: string | null) => {
+            await own.ensureRegistered(chatId);
+            const self = chatId === session.chatId;
+            const title = self ? undefined : (await services.store.chatOrNull(session.chatId))?.title;
+            return broker.setTerminalLocation(
+              chatId,
+              location,
+              self ? { kind: "self" } : { kind: "chat", chatId: session.chatId, ...(title ? { title } : {}) },
+            );
+          },
+        }
+      : {}),
   };
 }

@@ -5655,6 +5655,35 @@ describe("manager-mcp — mode tools and chat posture", () => {
     expect(resultText(busy)).toContain("Wait for the current turn");
   });
 
+  it("chat_set_terminal_location looks, moves, and refuses a place that is down or unknown", async () => {
+    const m = messaging();
+    const moves: unknown[] = [];
+    m.binding.terminalLocation = async () => ({
+      current: "local", inherited: "local", pinned: false,
+      options: [
+        { id: "local", label: "This computer" },
+        { id: "remote-host/mac", label: "Mac" },
+        { id: "remote-host/old", label: "Old", unavailable: "Old is offline" },
+      ],
+    });
+    m.binding.setTerminalLocation = async (chatId, location) => {
+      moves.push([chatId, location]);
+      return { id: location ?? "local", label: "Mac", changed: true, restart: chatId === "c1" ? "after-turn" : "done" };
+    };
+    const { chatSetTerminalLocation: set } = createManagerTools(ctx({ messaging: m.binding }));
+    const look = await set.handler({ location: undefined, chatId: undefined }, {});
+    expect(resultText(look)).toContain("remote-host/old — Old [unavailable: Old is offline]");
+    for (const location of ["remote-host/old", "ghost"]) {
+      const no = await set.handler({ location, chatId: undefined }, {});
+      expect(no.isError).toBe(true);
+      expect(resultText(no)).toContain("Nothing was changed");
+    }
+    expect(moves).toEqual([]);
+    expect(resultText(await set.handler({ location: "remote-host/mac", chatId: undefined }, {}))).toContain("after this turn ends");
+    expect(resultText(await set.handler({ location: "remote-host/mac", chatId: "c2" }, {}))).toContain("notice in its transcript");
+    expect(moves).toEqual([["c1", "remote-host/mac"], ["c2", "remote-host/mac"]]);
+  });
+
   it("serves the mode tools from dispatch-config and the posture tools from dispatch-chat", () => {
     const servers = createManagerMcpServers(
       ctx({ modes: fakeModes([]).binding, messaging: messaging().binding }),

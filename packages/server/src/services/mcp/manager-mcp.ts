@@ -450,7 +450,7 @@ export interface ManagerMcpContext {
 export function createManagerTools(ctx: ManagerMcpContext) {
   const { runSubapp, ...workspace } = createWorkspaceTools(ctx);
   const { prewarmMcp, ...mcpConfig } = createMcpConfigTools(ctx);
-  const { chatSetMode, chatSetPersona, ...messaging } = createMessagingTools(ctx);
+  const { chatSetMode, chatSetPersona, chatSetTerminalLocation, ...messaging } = createMessagingTools(ctx);
   const { projectInfo, projectList, ...inspect } = createInspectTools(ctx);
 
   return {
@@ -481,6 +481,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
     ...createSshKeyTools(ctx),
     chatSetMode,
     chatSetPersona,
+    chatSetTerminalLocation,
     ...createWakeTools(ctx),
     ...createScheduleTools(ctx),
     ...createResourceTools(ctx),
@@ -582,6 +583,7 @@ const TOOL_WIRE_NAME: Record<ManagerToolKey, ManagerToolName> = {
   attentionAnswer: "attention_answer",
   chatSetMode: "chat_set_mode",
   chatSetPersona: "chat_set_persona",
+  chatSetTerminalLocation: "chat_set_terminal_location",
   ...LATER_TOOL_WIRE_NAMES,
   projectInfo: "project_info",
   projectList: "project_list",
@@ -683,6 +685,7 @@ const MANAGER_TOOL_GATE: Record<ManagerToolName, ManagerToolBinding | null> = {
   attention_answer: "attention",
   chat_set_mode: "messaging",
   chat_set_persona: "messaging",
+  chat_set_terminal_location: "messaging",
   ...LATER_TOOL_GATES,
   project_info: "inspect",
   project_list: "inspect",
@@ -855,6 +858,7 @@ function boundTools(ctx: ManagerMcpContext): Record<ManagerToolName, boolean> {
     // persona is the same kind of reach into another chat as sending to it.
     chat_set_mode: Boolean(ctx.messaging),
     chat_set_persona: Boolean(ctx.messaging),
+    chat_set_terminal_location: Boolean(ctx.messaging?.setTerminalLocation),
     ...laterToolsBound(ctx),
   };
 }

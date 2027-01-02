@@ -153,6 +153,7 @@ export function splitAttachments(refs: ImageRef[] | undefined): {
 
 function outboxPrefixes(item: OutboxItem): string[] {
   const out: string[] = [];
+  if (item.moveContext) out.push(item.moveContext);
   if (item.peerContext) out.push(item.peerContext);
   if (item.memoryContext) out.push(item.memoryContext);
   return out;

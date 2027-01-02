@@ -179,7 +179,7 @@ export interface SessionBrokerOptions {
     Partial<
       Pick<
         TerminalBackendRegistry,
-        "locations" | "checkLocation" | "canHostProcesses" | "defaultBackendOf" | "labelOf"
+        "locations" | "checkLocation" | "chatLocation" | "canHostProcesses" | "defaultBackendOf" | "labelOf"
       >
     >;
   /**

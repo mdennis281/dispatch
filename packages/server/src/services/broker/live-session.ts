@@ -149,6 +149,8 @@ export interface OutboxItem {
    * pass to `chat_reply` and every ask running to its timeout.
    */
   peerContext?: string;
+  /** The chat's terminal location changed since its last message. See `LiveSession.terminalMoved`. */
+  moveContext?: string;
   /**
    * The sending chat, kept alongside `peerContext` so an item that outlives its
    * live session can be REBUILT rather than replayed as anonymous text.
@@ -542,8 +544,14 @@ export interface LiveSession {
   /** Teardown is not the chat's doing: settle as an error with this reason, and hear nothing more from the runtime. */
   endingWith?: Error;
   /**
-   * A mode switch changed the tool policy while a turn was in flight, so the
-   * runtime's tool catalogue is stale and owes a restart. Drained when the turn
+   * The chat's terminal location changed and its agent has not been told: goes
+   * out once, with the next message. The rebuilt prompt is not enough, because a
+   * move back to this machine only REMOVES the section about where terminals run.
+   */
+  terminalMoved?: string;
+  /**
+   * A mode switch changed the tool policy, or the terminal location moved,
+   * while a turn was in flight, so the runtime's tool catalogue is stale and owes a restart. Drained when the turn
    * settles — see `setMode`, which cannot do it on the spot without deadlocking
    * against its own caller.
    */

@@ -612,3 +612,72 @@ describe("setSubscription", () => {
     expect((await record()).sessionId).toBeUndefined();
   });
 });
+
+describe("setTerminalLocation", () => {
+  const MAC = "remote-host/mac";
+  /** A project whose chats run here unless pinned, and one machine. */
+  const machines = () => ({
+    size: 1, chatIdle: () => undefined, agentNote: async () => undefined, ports: () => [],
+    defaultBackendOf: (c: { terminalBackend?: string }) => c.terminalBackend ?? "local",
+    labelOf: (id: string) => (id === MAC ? "Mac" : "this computer"),
+  }) as never;
+  const notices = async () => (await t.rows("c1")).filter((r) => r.kind === "notice").map((r) => (r as { text: string }).text);
+
+  it("restarts an idle runtime, leaves a notice, and tells the agent once with its next message", async () => {
+    await traced({ terminalBackends: machines() });
+    await idleChat();
+    const by = { kind: "chat", chatId: "c9", title: "Boss" } as const;
+    expect(await t.broker.setTerminalLocation("c1", MAC, by)).toEqual({ id: MAC, label: "Mac", changed: true, restart: "done" });
+    expect((await record()).terminalBackend).toBe(MAC);
+    expect(live()).toMatchObject({ started: false, switching: false, status: "idle" });
+    expect(await notices()).toEqual(['Another chat ("Boss", c9) moved this chat\'s new terminals to Mac.']);
+    await resumesOnNextMessage();
+    await expect.poll(() => JSON.stringify(t.runtime().sent)).toContain("new terminals now open on Mac");
+    await t.broker.sendMessage("c1", "again");
+    await expect.poll(() => t.runtime().sent.length).toBe(2);
+    expect(JSON.stringify(t.runtime().sent[1])).not.toContain("new terminals now open");
+  });
+
+  it("lets the chat move itself mid-turn: the turn finishes first, and nobody is told", async () => {
+    await traced({ terminalBackends: machines() });
+    await t.start();
+    t.runtime().emit(init);
+    expect(await t.broker.setTerminalLocation("c1", MAC, { kind: "self" })).toMatchObject({ restart: "after-turn" });
+    expect(live()).toMatchObject({ started: true, pendingPolicyRestart: true });
+    await t.finish("c1");
+    await expect.poll(() => live().started).toBe(false);
+    expect(await notices()).toEqual([]);
+    expect(live().terminalMoved).toBeUndefined();
+  });
+
+  it("does not restart when the pin changes and the place does not", async () => {
+    await traced({ terminalBackends: machines() });
+    await idleChat();
+    expect(await t.broker.setTerminalLocation("c1", "local", { kind: "self" })).toMatchObject({ changed: false });
+    expect((await record()).terminalBackend).toBe("local");
+    expect(live().started).toBe(true);
+  });
+
+  it("does the same when a person saved the pin on the chat, without a notice", async () => {
+    await traced({ terminalBackends: machines() });
+    await idleChat();
+    await t.store.patchChat("c1", { terminalBackend: MAC });
+    await t.broker.terminalPinSaved("c1", undefined);
+    expect(live().started).toBe(false);
+    expect(live().terminalMoved).toContain("The user changed");
+    expect(await notices()).toEqual([]);
+    await expect(t.broker.terminalPinSaved("nobody", undefined)).resolves.toBeUndefined();
+  });
+
+  it("holds a message sent while the runtime is being retired", async () => {
+    await traced({ terminalBackends: machines() });
+    await idleChat();
+    const before = t.specs.length;
+    const moving = t.broker.setTerminalLocation("c1", MAC, { kind: "user" });
+    await expect.poll(() => live().personaChange ?? !live().started).toBeTruthy();
+    await t.broker.sendMessage("c1", "quick");
+    await moving;
+    await expect.poll(() => t.specs.length).toBe(before + 1);
+    await expect.poll(() => JSON.stringify(t.runtime().sent)).toContain("quick");
+  });
+});

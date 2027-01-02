@@ -174,6 +174,9 @@ export function registerChatRoutes(app: FastifyInstance): void {
       updatedAt: Date.now(),
     }, ChatSchema));
     bus.publish({ type: "chat-update", chat: saved });
+    if (saved.terminalBackend !== existing.terminalBackend) {
+      await broker.terminalPinSaved(saved.id, existing.terminalBackend);
+    }
     return saved;
   });
 

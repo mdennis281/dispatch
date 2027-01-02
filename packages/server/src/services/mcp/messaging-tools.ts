@@ -14,6 +14,8 @@ import {
   type PeerReplyResult,
   type PeerSendResult,
 } from "../chat-messenger.js";
+import type { TerminalMove } from "../broker/posture-setters.js";
+import type { ChatTerminalLocation } from "../terminal-backends.js";
 import { textResult } from "./tool-result.js";
 import { tool, clampSeconds, extraSignal, steerInterrupt, steeredResult } from "./tool-kit.js";
 import type { ManagerMcpContext } from "./manager-mcp.js";
@@ -76,6 +78,14 @@ export interface ManagerMcpMessaging {
    * target is the caller, which is always mid-turn from inside a tool call.
    */
   setPersona(chatId: string, personaId: string | null): Promise<void>;
+  /** Where a chat's new terminals go, and where they could. Absent with no terminal backends wired in. */
+  terminalLocation?(chatId: string): Promise<ChatTerminalLocation>;
+  /**
+   * Point a chat's new terminals somewhere (`null` = clear its pin). Works on
+   * the calling chat. Another chat is told who did it: a row in its transcript
+   * now, and a note to its agent with its next message.
+   */
+  setTerminalLocation?(chatId: string, location: string | null): Promise<TerminalMove>;
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -571,5 +581,75 @@ export function createMessagingTools(ctx: ManagerMcpContext) {
     },
   );
 
-  return { chatSend, chatAsk, chatReply, chatState, chatSetMode, chatSetPersona };
+  const chatSetTerminalLocation = tool(
+    "chat_set_terminal_location",
+    "Choose which machine a chat's managed terminals run on: this computer (`local`) or a " +
+      "machine a plugin added, such as a paired remote host. Works on THIS chat (omit chatId) " +
+      "or another. Call it without `location` to see where the chat's terminals run and what " +
+      "it can be set to. Pass location:null to clear the chat's own choice and inherit the " +
+      "project's. It applies to terminals opened from now on; open ones stay where they are, " +
+      "so use a new terminal name. Browser tools that follow the terminal move too, once the " +
+      "chat's current turn has ended. Another chat is notified: a notice in its transcript, " +
+      "and a note to its agent with the next message it gets.",
+    {
+      location: z
+        .string()
+        .nullable()
+        .optional()
+        .describe("A location id, or null to inherit the project's. Omit to only look."),
+      chatId: z
+        .string()
+        .optional()
+        .describe("The chat to change, as reported by chat_find. Omit for this chat."),
+    },
+    async (args): Promise<CallToolResult> => {
+      const { terminalLocation, setTerminalLocation } = ctx.messaging ?? {};
+      if (!terminalLocation || !setTerminalLocation) {
+        return textResult("The chat_set_terminal_location tool is not available in this session.", true);
+      }
+      const chatId = args.chatId?.trim() || ctx.chatId;
+      const self = chatId === ctx.chatId;
+      const whose = self ? "This chat's" : `Chat ${chatId}'s`;
+      try {
+        const now = await terminalLocation(chatId);
+        const list = now.options
+          .map((o) => `  • ${o.id} — ${o.label}${o.unavailable ? ` [unavailable: ${o.unavailable}]` : ""}`)
+          .join("\n");
+        if (args.location === undefined) {
+          return textResult(
+            `${whose} new terminals run on \`${now.current}\`${now.pinned ? "" : " (inherited)"}.\nLocations:\n${list}`,
+          );
+        }
+        const location = args.location === null ? null : args.location.trim();
+        // The inherited one is checked too: clearing a pin is also a move.
+        const target = location ?? now.inherited;
+        const hit = now.options.find((o) => o.id === target);
+        if (!hit || hit.unavailable) {
+          const why = hit ? `is not available right now: ${hit.unavailable}` : "is not a location here";
+          return textResult(`\`${target}\` ${why}. Nothing was changed.\nLocations:\n${list}`, true);
+        }
+        const move = await setTerminalLocation(chatId, location);
+        const pin = location === null ? " It now inherits the project's choice." : "";
+        if (!move.changed) {
+          return textResult(`${whose} new terminals already run on ${move.label} (\`${move.id}\`).${pin}`);
+        }
+        const browser =
+          move.restart === "after-turn"
+            ? ` Browser tools that follow the terminal move after ${self ? "this turn ends: for now they are still where they were" : "its current turn ends"}.`
+            : " Browser tools that follow the terminal move with it.";
+        const told = self ? "" : " It has a notice in its transcript, and its agent is told with its next message.";
+        return textResult(
+          `${whose} new terminals now run on ${move.label} (\`${move.id}\`).${pin} ` +
+            `Open terminals stay where they are.${browser}${told}`,
+        );
+      } catch (err) {
+        return textResult(
+          `Could not set the terminal location: ${err instanceof Error ? err.message : String(err)}`,
+          true,
+        );
+      }
+    },
+  );
+
+  return { chatSend, chatAsk, chatReply, chatState, chatSetMode, chatSetPersona, chatSetTerminalLocation };
 }

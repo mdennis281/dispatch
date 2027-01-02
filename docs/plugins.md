@@ -2376,7 +2376,7 @@ is **not** external. So `chat_find`, `chat_read`, `chat_send`, `chat_ask`,
 memory tools, the issue tools, `mode_list`, `config_list` and `config_read` are
 external; `wait`, `context_usage`, `compact_context`, the workspace tools, the
 PR tools, the confirm tools, the secrets tools, `chat_set_mode`,
-`chat_set_persona`, `mode_read`, the `mcp_*` editors and every
+`chat_set_persona`, `chat_set_terminal_location`, `mode_read`, the `mcp_*` editors and every
 `*_write`/`*_delete` are not. `spawn_chat` binds only for a token holding
 `chats:create`: there is no parent session to put a consent card in, so the
 owner's grant of that scope IS the consent. It runs through

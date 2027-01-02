@@ -611,6 +611,8 @@ const PROBES: Record<string, unknown[][]> = {
   "messaging.state": [["c2"]],
   "messaging.setMode": [["c2", "plan"]],
   "messaging.setPersona": [["c2", null]],
+  "messaging.terminalLocation": [["c2"]],
+  "messaging.setTerminalLocation": [["c1", "local"], ["c2", null]],
   onSteer: [[() => undefined]],
   now: [[]],
 };
@@ -619,6 +621,7 @@ const PROBES: Record<string, unknown[][]> = {
 const BROKER_METHODS = [
   "askSshKey", "requestSecret", "listSecrets", "deleteSecret", "requestApproval",
   "checkSpawnNesting", "consentToSpawn", "requestExemption", "ensureRegistered", "setMode", "setPersona",
+  "setTerminalLocation",
 ];
 
 async function probe(context: Dict): Promise<Dict[]> {

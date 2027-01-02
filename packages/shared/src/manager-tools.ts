@@ -170,6 +170,7 @@ export const MANAGER_TOOL_CATEGORY = {
      does next — and want the same attribution and rate-limit story. */
   chat_set_mode: "chat",
   chat_set_persona: "chat",
+  chat_set_terminal_location: "chat",
   /* …and a message for later: this chat's own, or another's. */
   chat_wake: "chat",
   chat_wake_list: "chat",
@@ -335,6 +336,7 @@ export const MANAGER_TOOL_EXTERNAL: Record<ManagerToolName, boolean> = {
   /* …but re-posturing a chat is a write into its configuration, not a message. */
   chat_set_mode: false,
   chat_set_persona: false,
+  chat_set_terminal_location: false,
   /* …and a wake is queued by a chat, which is who it is attributed to. */
   chat_wake: false,
   chat_wake_list: false,

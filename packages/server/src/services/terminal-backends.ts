@@ -207,6 +207,15 @@ const refuseNote = (label: string) =>
   `When ${label} cannot start a shell, the command FAILS — it is never run on the Dispatch host ` +
   `instead. Retry it, or tell the user ${label} is unavailable; do not re-run it through Bash.`;
 
+/** Where a chat's new terminals go, and where they could. */
+export interface ChatTerminalLocation {
+  current: string;
+  /** What it would be without the chat's own pin. */
+  inherited: string;
+  pinned: boolean;
+  options: { id: string; label: string; unavailable?: string }[];
+}
+
 export class TerminalBackendRegistry implements TerminalBackendSource {
   private readonly entries = new Map<string, Entry>();
   /**
@@ -631,6 +640,31 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
       allowed: named,
       offered: named.length > 1,
       enabled: options.length > 1,
+    };
+  }
+
+  /**
+   * Everywhere a chat's DEFAULT can be pointed, for `chat_set_terminal_location`.
+   * Every registered backend, like the picker in the Terminals panel, and not
+   * only the per-terminal `allowed` list: that one is empty on most installs,
+   * which would leave the tool nothing to offer.
+   */
+  async chatLocation(ident: { chatId: string; projectId?: string }): Promise<ChatTerminalLocation> {
+    await this.opts.settled?.().catch(() => {});
+    const chat = await this.opts.chat(ident.chatId);
+    const projectId = ident.projectId ?? chat?.projectId;
+    const project = projectId ? this.opts.projectDefault(projectId) : undefined;
+    return {
+      current: resolveTerminalBackend({ chat: chat?.terminalBackend, project }).id,
+      inherited: resolveTerminalBackend({ project }).id,
+      pinned: chat?.terminalBackend !== undefined,
+      options: [
+        { id: LOCAL_TERMINAL_BACKEND, label: LOCAL_LABEL },
+        ...[...this.entries.values()].map((entry) => {
+          const unavailable = this.offlineReason(entry);
+          return { id: entry.backend.id, label: entry.label, ...(unavailable ? { unavailable } : {}) };
+        }),
+      ],
     };
   }
 

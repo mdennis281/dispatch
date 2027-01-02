@@ -97,6 +97,7 @@ export const MANAGER_TOOL_LABEL: Record<ManagerToolName, string> = {
   attention_answer: "Answer a waiting question",
   chat_set_mode: "Change a chat's mode",
   chat_set_persona: "Change a chat's persona",
+  chat_set_terminal_location: "Change where a chat's terminals run",
   chat_wake: "Queue a message for later",
   chat_wake_list: "List queued wake messages",
   chat_wake_cancel: "Cancel a queued wake message",
