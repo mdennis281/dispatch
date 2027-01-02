@@ -78,7 +78,7 @@ function Overview({ project }: { project: Project }) {
     const t = setTimeout(() => void loadPulse(id), 10_000);
     return () => clearTimeout(t);
   }, [id, pulse, loadPulse]);
-  useEffect(() => void loadActivity(id, window), [id, window, since, loadActivity]);
+  useEffect(() => void loadActivity(id, window), [id, window, open.length, settled, since, loadActivity]);
 
   // A clock and not a poll: the axis ends at now, and every "2h ago" is from now.
   const [now, setNow] = useState(() => Date.now());
@@ -152,7 +152,7 @@ function Overview({ project }: { project: Project }) {
               ) : work.lanes.length === 0 ? (
                 <Nothing>No chat was active in this window.</Nothing>
               ) : (
-                <Lanes lanes={work.lanes} span={activity!} />
+                <Lanes lanes={work.lanes} span={activity!} now={now} />
               )}
             </Card>
             <Card title="Where it landed" icon={<Layers />} note="stronger is newer">

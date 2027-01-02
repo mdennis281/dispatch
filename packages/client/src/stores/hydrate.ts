@@ -30,6 +30,7 @@ import { useModels } from "./models.js";
 import { useSettings } from "./settings.js";
 import { useSidebarGroups } from "./sidebarGroups.js";
 import { useHarnesses } from "./harnesses.js";
+import { useView } from "./view.js";
 import { loadExemptions, restorePendingPermissions } from "./liveSession.js";
 import { loadWakes } from "./wakes.js";
 import { ensureProjectPanels, forgetLoadedPanels } from "./projectLoads.js";
@@ -269,6 +270,11 @@ export async function hydrateFromServer(): Promise<boolean> {
   // first load they can land in different projects. Snap the chat back into the
   // focused project.
   reconcileActiveChat();
+  // A project switch leaves its Home page with no chat open, and a reconnect there is no
+  // reason to open one: the phone's Chats button would then go to a chat nobody picked.
+  if (!firstHydrate && !prevChat && useView.getState().view === "project-home") {
+    useChats.getState().setActiveChat(null);
+  }
   // A PHONE boots onto the list, not into a conversation.
   //
   // `reconcileActiveChat` prefers to keep a selection, and on a first load the

@@ -94,6 +94,18 @@ describe("ProjectPulseService", () => {
     expect(await subjects()).toEqual(["elsewhere", "one"]);
   });
 
+  it("keeps to origin's trunk where the local one has a newer commit but not all of origin's", async () => {
+    await commit("base", { "a.ts": "1\n" }, 5);
+    await git(["checkout", "-b", "theirs"]);
+    await commit("merged on origin", { "b.ts": "1\n" }, 3);
+    await git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    await git(["checkout", "main"]);
+    await commit("mine, not pushed", { "c.ts": "1\n" }, 1);
+    expect(await subjects()).toEqual(["merged on origin", "base"]);
+    await git(["rebase", "theirs"]);
+    expect(await subjects()).toEqual(["mine, not pushed", "merged on origin", "base"]);
+  });
+
   it("does not count twice what a merge brought in from origin", async () => {
     await commit("base", { "a.ts": "1\n" }, 5);
     await git(["checkout", "-b", "theirs"]);

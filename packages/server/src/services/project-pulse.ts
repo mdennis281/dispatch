@@ -120,20 +120,26 @@ export class ProjectPulseService {
   /**
    * The newest commit of the trunk, here or on origin.
    *
-   * Whichever is newer: a checkout is behind origin until the sync after a merge has
-   * run, and ahead of it for somebody who commits to the trunk and pushes later.
+   * Here only while that has all of origin's: somebody commits to the trunk and pushes
+   * later. A checkout is behind origin until the sync after a merge has run, and where
+   * each has commits of its own, the newer of the two can be one local commit without
+   * any of the pull requests that were never pulled.
    */
   private async tip(project: Project): Promise<{ sha: string; name: string } | null> {
     const trunk = project.defaultBranch ?? "main";
     const refs = await this.must(project.repoPath, [
       "for-each-ref",
-      "--sort=-committerdate",
       "--format=%(objectname)",
       `refs/heads/${trunk}`,
       `refs/remotes/origin/${trunk}`,
     ]);
-    const sha = refs.split("\n")[0]?.trim();
-    if (sha) return { sha, name: trunk };
+    // In the order of their names, so the local one is first where there are both.
+    const [local, origin = local] = refs.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (local && origin) {
+      const ahead =
+        local === origin || (await this.git(project.repoPath, ["merge-base", "--is-ancestor", origin, local])).exitCode === 0;
+      return { sha: ahead ? local : origin, name: trunk };
+    }
     // No such branch: a repo whose trunk has another name than the project says.
     const head = await this.git(project.repoPath, ["rev-parse", "--verify", "--quiet", "HEAD"]);
     if (head.exitCode !== 0) return null;

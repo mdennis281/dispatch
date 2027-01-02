@@ -7,7 +7,10 @@ import { StatusDot } from "../ui/StatusDot.js";
 import { TitleLine } from "../ui/TitleText.js";
 import { count } from "../metrics/chrome.js";
 
-export function Lanes({ lanes, span }: { lanes: readonly Lane[]; span: Span }) {
+/** How old an answer may be and still end at "now". It is not polled, so a page left open outlives it. */
+const RECENT_MS = 15 * 60_000;
+
+export function Lanes({ lanes, span, now }: { lanes: readonly Lane[]; span: Span; now: number }) {
   const label = (ts: number) =>
     new Date(ts).toLocaleString(undefined, span.to - span.from > 86_400_000 ? { month: "short", day: "numeric" } : { hour: "numeric", minute: "2-digit" });
   return (
@@ -38,7 +41,7 @@ export function Lanes({ lanes, span }: { lanes: readonly Lane[]; span: Span }) {
       <div aria-hidden className="flex px-3 pt-0.5 text-2xs text-faint">
         <span className="w-[42%] shrink-0" />
         <span className="ml-2.5">{label(span.from)}</span>
-        <span className="ml-auto">now</span>
+        <span className="ml-auto">{now - span.to < RECENT_MS ? "now" : label(span.to)}</span>
       </div>
     </div>
   );

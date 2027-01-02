@@ -25,6 +25,24 @@ it("asks for nothing twice on the first connect, except the open cards", async (
   expect(sent.filter((request) => request.nth > 0).map((request) => request.label)).toEqual(["attention.pendingPermissions()"]);
 });
 
+// Else the phone's Chats button, which opens the list where no chat is open, goes to one nobody picked.
+it.each(["project-home", "chat"] as const)("leaves no chat open on a reconnect only on the Home page: %s", async (view) => {
+  const app = await App.run({
+    title: "a reconnect with no chat open",
+    given: async (app) => {
+      await app.connect();
+      // After the connect, so that it is this run's own copy of the store.
+      const { useView } = await import("../view.js");
+      useView.setState({ view });
+      app.stores.chats.getState().setActiveChat(null);
+    },
+    when: hello,
+  });
+  const open = app.stores.chats.getState().activeChatId;
+  if (view === "project-home") expect(open).toBeNull();
+  else expect(open).not.toBeNull();
+});
+
 it("the connects that follow", () =>
   expectRecording("reconnect", connects([
     {
