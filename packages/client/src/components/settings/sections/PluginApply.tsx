@@ -145,7 +145,7 @@ function ApplyDialog({ plugin, usage, busy, error, onClose, onApply }: {
         )}
         {resting > 0 && (
           <p className="text-xs text-muted">
-            {chatCount(resting)} {working.length ? "more " : ""}{resting === 1 ? "uses" : "use"} it and {resting === 1 ? "is" : "are"} not working right now.
+            {resting} {working.length ? "more " : ""}{resting === 1 ? "chat uses" : "chats use"} it and {resting === 1 ? "is" : "are"} not working right now.
           </p>
         )}
         <p className="text-xs text-muted">If the new version does not start, the old one is put back.</p>
