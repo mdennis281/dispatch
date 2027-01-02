@@ -180,13 +180,16 @@ export function leanRow(row: ChatMessage, toolName?: string): ChatMessage {
       // too big to carry is cut off whole rather than truncated mid-JSON, so
       // the preview never ends in half an envelope.
       let content: string;
-      if (tail) {
+      if (run) {
+        // What the command printed, and never the line that says where it ran:
+        // the client does not take a clipped result apart again. The first
+        // result also leads with a notice that filled the preview by itself.
+        content = clip(run.body, RESULT_PREVIEW_CHARS);
+      } else if (tail) {
         const head = clip(text.slice(0, text.length - tail.length).trimEnd(), RESULT_PREVIEW_CHARS);
         content = tail.length <= TAIL_PAYLOAD_INLINE_LIMIT ? `${head}\n${tail}` : head;
       } else {
-        // A terminal's preview is what the command printed. Its first result
-        // leads with a notice that filled the whole preview by itself.
-        content = run ? clip(run.body, RESULT_PREVIEW_CHARS) : previewContent(row.content);
+        content = previewContent(row.content);
       }
       return {
         ...row,

@@ -21,7 +21,8 @@ export function managedTerminalOf(use: ToolUseRow): string | undefined {
 
 function liveHost(terminal: TerminalInfo | undefined): TerminalRunHost | undefined {
   const at = terminal?.location;
-  if (!at) return terminal && LOCAL_RUN_HOST;
+  // An archived record does not say where its shell ran.
+  if (!at) return terminal && !terminal.archived ? LOCAL_RUN_HOST : undefined;
   return at.state === "fallback" ? { ...LOCAL_RUN_HOST, fallbackFrom: at.label } : { id: at.backend, label: at.label };
 }
 
@@ -37,7 +38,16 @@ export function shellHostOf(
 ): TerminalRunHost | undefined {
   if (!managedTerminalOf(use)) return LOCAL_RUN_HOST;
   if (!result) return liveHost(terminal);
-  return readTerminalResult(resultText(result.content))?.host ?? result.ranOn;
+  return runOf(result)?.host ?? result.ranOn;
+}
+
+/**
+ * A whole result, taken apart. A clipped one is not: the server took it apart
+ * and sent only what the command printed, where a line like a result's own
+ * could be read as where THIS command ran.
+ */
+function runOf(result: ToolResultRow) {
+  return result.contentOmitted ? null : readTerminalResult(resultText(result.content));
 }
 
 export function isRemoteHost(host: TerminalRunHost | undefined): boolean {
@@ -64,6 +74,6 @@ export function shellLanguageOn(
 
 /** What the command printed, without the lines about where its shell is. */
 export function shellOutput(use: ToolUseRow, result: ToolResultRow): string {
-  const parts = managedTerminalOf(use) ? readTerminalResult(resultText(result.content)) : null;
-  return parts ? parts.body : displayResultText(result.content);
+  if (!managedTerminalOf(use)) return displayResultText(result.content);
+  return runOf(result)?.body ?? resultText(result.content).trim();
 }

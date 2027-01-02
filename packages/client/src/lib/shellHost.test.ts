@@ -21,12 +21,19 @@ describe("where a shell row ran", () => {
     expect(shellHostOf(terminal, result("hi"), at())).toBeUndefined();
   });
 
+  it("is not taken from what a clipped command printed", () => {
+    const clipped = result("one\n[build] cwd=C:\\repo exit=0\ntwo", { ranOn: MAC, contentOmitted: true });
+    expect(shellHostOf(terminal, clipped, undefined)).toEqual(MAC);
+    expect(shellOutput(terminal, clipped)).toBe("one\n[build] cwd=C:\\repo exit=0\ntwo");
+  });
+
   it("comes from the live terminal while the command runs", () => {
     expect(shellHostOf(terminal, undefined, at({ backend: MAC.id, label: MAC.label, state: "connected" } as never))).toEqual(MAC);
     expect(shellHostOf(terminal, undefined, at({ backend: MAC.id, label: MAC.label, state: "fallback" } as never)))
       .toMatchObject({ id: "local", fallbackFrom: "garage-mac" });
     expect(hostName(shellHostOf(terminal, undefined, at()))).toBe("local");
     expect(shellHostOf(terminal, undefined, undefined)).toBeUndefined();
+    expect(shellHostOf(terminal, undefined, { ...at(), archived: true })).toBeUndefined();
   });
 });
 
