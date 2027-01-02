@@ -70,14 +70,15 @@ function Overview({ project }: { project: Project }) {
   const settled = usePrs((s) => Object.values(s.byKey).reduce((n, r) => n + Number(r.projectId === id && r.state !== "open"), 0));
 
   // The counts too: a pull request opening or merging is when there is something to read.
-  useEffect(() => void loadPulse(id), [id, open.length, settled, loadPulse]);
+  // And `since`, which moves on coming back to a window that was left on this page.
+  useEffect(() => void loadPulse(id), [id, open.length, settled, since, loadPulse]);
   // The pulse of a merge can be from before its commit was fetched.
   useEffect(() => {
     if (!pulse || !isBehind(pulse)) return;
     const t = setTimeout(() => void loadPulse(id), 10_000);
     return () => clearTimeout(t);
   }, [id, pulse, loadPulse]);
-  useEffect(() => void loadActivity(id, window), [id, window, loadActivity]);
+  useEffect(() => void loadActivity(id, window), [id, window, since, loadActivity]);
 
   // A clock and not a poll: the axis ends at now, and every "2h ago" is from now.
   const [now, setNow] = useState(() => Date.now());

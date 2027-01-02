@@ -53,12 +53,12 @@ export function selectProject(projectId: string): void {
  * global chat bring their project along. Those know where they are going.
  */
 export function switchProject(projectId: string): void {
-  if (useProjects.getState().activeProjectId === projectId) return;
+  const switching = useProjects.getState().activeProjectId !== projectId;
   selectProject(projectId);
   const { view, setView } = useView.getState();
-  if (opensProjectHome()) openPage("project-home");
+  if (switching && opensProjectHome()) openPage("project-home");
   // The overview of every project and the app settings do not show which one is active,
-  // so switching under one of them looks like it did nothing.
+  // so picking one under them looks like it did nothing, the active one included.
   else if (isFullWindow(view)) setView("chat");
 }
 

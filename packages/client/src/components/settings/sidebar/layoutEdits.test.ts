@@ -77,6 +77,12 @@ describe("settle", () => {
     expect(edit.settle(edit.moveControl(there, "git", -1), SAVED, CONTROLS)).toBe(SAVED);
   });
 
+  it("is also what was saved when that says where a switch lands", () => {
+    const saved = readSidebarLayout({ ...SAVED, defaultOpen: "chats", landing: "chat" })!;
+    const there = edit.setDefaultOpen(edit.placeAll(saved, CONTROLS), "apps");
+    expect(edit.settle(edit.setDefaultOpen(there, "chats"), saved, CONTROLS)).toBe(saved);
+  });
+
   it("does not write the built-in layout out", () => {
     const builtin = edit.placeAll(undefined, CONTROLS);
     const away = edit.hideControl(builtin, "git");

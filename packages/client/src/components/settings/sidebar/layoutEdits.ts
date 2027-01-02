@@ -96,8 +96,9 @@ export function hideControl(layout: SidebarLayout, control: string): SidebarLayo
 }
 
 /** @param group undefined for the last one opened. */
-export function setDefaultOpen({ defaultOpen: _, ...layout }: SidebarLayout, group: string | undefined): SidebarLayout {
-  return group ? { ...layout, defaultOpen: group } : layout;
+export function setDefaultOpen({ defaultOpen: _, landing, ...layout }: SidebarLayout, group: string | undefined): SidebarLayout {
+  // In the order they are read back in: `settle` compares the two as text.
+  return { ...layout, ...(group ? { defaultOpen: group } : {}), ...(landing ? { landing } : {}) };
 }
 
 /** @param home whether switching project shows its Home page. */

@@ -12,6 +12,11 @@ import { useProjects } from "./projects.js";
 
 const KEY = "dispatch:project-seen";
 export const AWAY_MS = 15 * 60_000;
+/**
+ * A project that was up for less was not visited. A reconnect passes through the one
+ * another window picked last, on the way back to this window's own (stores/hydrate.ts).
+ */
+export const GLANCE_MS = 1000;
 
 function load(): Record<string, number> {
   try {
@@ -24,7 +29,11 @@ function load(): Record<string, number> {
   }
 }
 
-const seen = load();
+let seen = load();
+/** Take in what other windows wrote, which is as true as what this one knows. */
+const refresh = () => void (seen = { ...seen, ...load() });
+
+let here: { id: string; at: number } | null = null;
 
 interface LastVisit {
   /** The start of the last absence from a project that was long enough. */
@@ -34,7 +43,8 @@ interface LastVisit {
 export const useLastVisit = create<LastVisit>(() => ({ since: {} }));
 
 export function leave(projectId: string | null, now = Date.now()): void {
-  if (!projectId) return;
+  if (!projectId || (here?.id === projectId && now - here.at < GLANCE_MS)) return;
+  refresh();
   seen[projectId] = now;
   try {
     localStore()?.setItem(KEY, JSON.stringify(seen));
@@ -44,6 +54,8 @@ export function leave(projectId: string | null, now = Date.now()): void {
 }
 
 export function arrive(projectId: string | null, now = Date.now()): void {
+  here = projectId ? { id: projectId, at: now } : null;
+  refresh();
   const left = projectId ? seen[projectId] : undefined;
   if (!projectId || left === undefined || now - left < AWAY_MS) return;
   useLastVisit.setState((s) => ({ since: { ...s.since, [projectId]: left } }));

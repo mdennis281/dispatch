@@ -135,6 +135,10 @@ describe("landing on a project's Home page", () => {
     world();
     switchProject("p1");
     expect([activeChat(), view()]).toEqual(["c1", "chat"]);
+    // But the overview does not say which project that is, so it does leave that.
+    useView.setState({ view: "home" });
+    switchProject("p1");
+    expect([activeChat(), view()]).toEqual(["c1", "chat"]);
   });
 
   it("is not what opening a chat or the global chat does", () => {
