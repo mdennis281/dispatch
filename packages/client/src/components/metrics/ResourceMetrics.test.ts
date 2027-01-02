@@ -14,11 +14,11 @@ import type { ChatResources } from "@dispatch/shared";
 import { nextAutoSort, sortChats } from "./ResourceMetrics.js";
 
 function chat(id: string, over: Partial<ChatResources> = {}): ChatResources {
-  const zero = { procs: 0, rssBytes: 0, cpuPct: null };
+  const zero = { procs: 0, memBytes: 0, cpuPct: null };
   return {
     chatId: id,
     procs: 1,
-    rssBytes: 0,
+    memBytes: 0,
     cpuPct: null,
     session: { ...zero },
     shells: { ...zero },
@@ -35,7 +35,7 @@ describe("nextAutoSort", () => {
   it("switches to CPU once a chat passes a full core", () => {
     // The screenshot that prompted this: one chat at 1040% (10.4 cores) while
     // the machine read 100%, ranked second because its memory was ordinary.
-    expect(nextAutoSort("mem", [chat("a", { rssBytes: 9e9 }), chat("b", { cpuPct: 1040 })])).toBe(
+    expect(nextAutoSort("mem", [chat("a", { memBytes: 9e9 }), chat("b", { cpuPct: 1040 })])).toBe(
       "cpu",
     );
   });
@@ -75,9 +75,9 @@ describe("nextAutoSort", () => {
 
 describe("sortChats", () => {
   const rows = [
-    chat("a", { rssBytes: 100, cpuPct: 900, procs: 2 }),
-    chat("b", { rssBytes: 900, cpuPct: 10, procs: 1 }),
-    chat("c", { rssBytes: 500, cpuPct: null, procs: 9 }),
+    chat("a", { memBytes: 100, cpuPct: 900, procs: 2 }),
+    chat("b", { memBytes: 900, cpuPct: 10, procs: 1 }),
+    chat("c", { memBytes: 500, cpuPct: null, procs: 9 }),
   ];
 
   it("ranks by each column, biggest first", () => {
@@ -96,7 +96,7 @@ describe("sortChats", () => {
   it("breaks ties stably so the table doesn't shuffle between polls", () => {
     // Re-sorted every 5 s from a fresh array. Without a deterministic tiebreak
     // equal rows can swap, which reads as the table churning on its own.
-    const tied = [chat("z", { rssBytes: 10 }), chat("y", { rssBytes: 10 })];
+    const tied = [chat("z", { memBytes: 10 }), chat("y", { memBytes: 10 })];
     expect(sortChats(tied, "mem").map((c) => c.chatId)).toEqual(["y", "z"]);
     expect(sortChats([...tied].reverse(), "mem").map((c) => c.chatId)).toEqual(["y", "z"]);
   });

@@ -27,16 +27,15 @@
  * however hot the chat gets (see `lib/resourceTone`). The bar no longer depends
  * on the sort, so it cannot disagree with it.
  *
- * ── THE MEMORY NUMBERS NEED A HEALTH WARNING, SO THEY GET ONE ────────────────
+ * ── MEMORY IS EXACT OR MARKED ────────────────────────────────────────────────
  *
- * Resident set counts SHARED pages once per process, so summing it over a tree
- * of a dozen `node` processes overstates by ~1.9x (measured: 16.4 GB reported
- * against 8.7 GB real). The accurate figure costs seven seconds to collect and
- * is therefore not collected.
+ * The native Windows read reports private memory, which adds up. Everywhere else
+ * the figure is resident set, which counts SHARED pages once per process, so a
+ * tree of a dozen `node` processes overstates by ~1.9x. That one is corrected by
+ * {@link privateEstimate} and marked `≈`.
  *
- * So every row leads with the RELATIVE figure — a share of the machine, whose
- * ranking is sound — and carries the absolute underneath it in faint, marked
- * `≈` and corrected by {@link SHARED_PAGE_FACTOR}. That pairing replaced a
+ * Every row leads with the RELATIVE figure, a share of the machine, and carries
+ * the absolute underneath it in faint. That pairing replaced a
  * relative/absolute TOGGLE: with the row showing both at once there was nothing
  * left for it to switch, and a control that answers a question already on
  * screen is a control worth deleting.
@@ -53,7 +52,7 @@ import { ChevronRight, Cpu, MemoryStick, Skull } from "lucide-react";
 import { Button } from "../ui/Button.js";
 import { IconButton } from "../ui/IconButton.js";
 import { SplitBar, SplitDot } from "../ui/SplitBar.js";
-import { SHARED_PAGE_FACTOR, type ChatResources } from "@dispatch/shared";
+import { SHARED_PAGE_FACTOR, privateEstimate, type ChatResources, type MemoryKind } from "@dispatch/shared";
 import {
   useResources,
   share,
@@ -67,6 +66,9 @@ import { useChatProcesses } from "../../stores/chatProcesses.js";
 import { bytes, pct, dur } from "../../lib/format.js";
 import { CHAT_MEM_RAMP, CPU_BAR, chatTone, machineTone } from "../../lib/resourceTone.js";
 import { cn } from "../../lib/cn.js";
+
+/** The mark on a figure that is corrected rather than measured. */
+const approx = (kind: MemoryKind): string => (kind === "resident" ? "≈" : "");
 
 /** Which column the table is ranked by. */
 export type SortKey = "mem" | "cpu" | "procs";
@@ -116,7 +118,7 @@ export function nextAutoSort(current: SortKey, chats: readonly ChatResources[]):
 /** Rank chats by one column, biggest first, with a stable tiebreak. */
 export function sortChats(chats: readonly ChatResources[], by: SortKey): ChatResources[] {
   const key = (c: ChatResources): number =>
-    by === "cpu" ? (c.cpuPct ?? -1) : by === "procs" ? c.procs : c.rssBytes;
+    by === "cpu" ? (c.cpuPct ?? -1) : by === "procs" ? c.procs : c.memBytes;
   // `chatId` as the final tiebreak, not insertion order: rows that compare
   // equal must not swap places between polls, which on a 5 s refresh reads as
   // the table shuffling itself.
@@ -237,10 +239,12 @@ function SortTab({
 /** One chat's row, expandable into its individual processes. */
 function ChatRow({
   chat,
+  kind,
   denominator,
   cores,
 }: {
   chat: ChatResources;
+  kind: MemoryKind;
   /** Bytes that count as "100%" for the memory bar — the machine's total. */
   denominator: number;
   cores: number;
@@ -256,8 +260,8 @@ function ChatRow({
     if (open) void loadDetail(chat.chatId);
   }, [open, chat.chatId, loadDetail]);
 
-  const corrected = chat.rssBytes / SHARED_PAGE_FACTOR;
-  const memShare = share(corrected, denominator);
+  const mem = privateEstimate(chat.memBytes, kind);
+  const memShare = share(mem, denominator);
   // Machine-relative, so this is on the same scale as the memory bar above it
   // and as the cards at the top of the page, and the rows add up. The raw
   // server figure is a share of ONE core. See `machinePct`.
@@ -323,7 +327,10 @@ function ChatRow({
           <div className="cm-mono text-xs font-semibold tabular-nums text-primary">
             {memShare.toFixed(1)}%
           </div>
-          <div className="cm-mono text-2xs tabular-nums text-faint">≈{bytes(corrected)}</div>
+          <div className="cm-mono text-2xs tabular-nums text-faint">
+            {approx(kind)}
+            {bytes(mem)}
+          </div>
         </div>
 
         <div className="w-16 shrink-0 text-right">
@@ -382,7 +389,7 @@ function ChatRow({
                   <span className="text-faint"> · {p.pid}</span>
                 </span>
                 <span className="cm-mono w-16 shrink-0 text-right text-2xs tabular-nums text-primary">
-                  {bytes(p.rssBytes)}
+                  {bytes(p.memBytes)}
                 </span>
                 <span className="cm-mono w-12 shrink-0 text-right text-2xs tabular-nums text-muted">
                   {pct(machinePct(p.cpuPct, cores))}
@@ -450,9 +457,9 @@ export function ResourceMetrics() {
     );
   }
 
-  const { system, dispatch, chats } = snapshot;
+  const { system, dispatch, chats, memory: kind } = snapshot;
   const cores = system.logicalCores;
-  const mem = memorySplit(system, dispatch);
+  const mem = memorySplit(system, dispatch, kind);
   const cpu = cpuSplit(system, dispatch);
   const memTone = machineTone(mem.usedPct);
   /** A machine-relative CPU percent as a count of cores — "2.9 cores". */
@@ -479,9 +486,7 @@ export function ResourceMetrics() {
             {
               layer: "share",
               label: "Dispatch",
-              // Marked because the tree sum counts shared pages once per
-              // process — see the module note and SHARED_PAGE_FACTOR.
-              value: mem.dispatch === null ? "—" : `≈${bytes(mem.dispatch)}`,
+              value: mem.dispatch === null ? "—" : `${approx(kind)}${bytes(mem.dispatch)}`,
               sub: mem.dispatch === null ? "" : `${mem.dispatchPct.toFixed(1)}%`,
             },
             {
@@ -561,7 +566,8 @@ export function ResourceMetrics() {
           <span className="font-medium text-secondary">
             {dispatch.unattributed.procs} processes
           </span>{" "}
-          (≈{bytes(dispatch.unattributed.rssBytes / SHARED_PAGE_FACTOR)}
+          ({approx(kind)}
+          {bytes(privateEstimate(dispatch.unattributed.memBytes, kind))}
           {dispatch.unattributed.cpuPct !== null && (
             <>
               {", "}
@@ -575,8 +581,9 @@ export function ResourceMetrics() {
               </span>
             </>
           )}
-          ) in Dispatch's tree belong to no chat — the server itself (≈
-          {bytes(dispatch.serverRssBytes)}), sub-app runners, and anything orphaned
+          ) in Dispatch's tree belong to no chat — the server itself (
+          {approx(kind)}
+          {bytes(privateEstimate(dispatch.serverMemBytes, kind))}), sub-app runners, and anything orphaned
           mid-teardown. The DB is inside the server process, not separate.
         </div>
       )}
@@ -606,7 +613,13 @@ export function ResourceMetrics() {
           </div>
         ) : (
           rows.map((c) => (
-            <ChatRow key={c.chatId} chat={c} denominator={system.totalBytes} cores={cores} />
+            <ChatRow
+              key={c.chatId}
+              chat={c}
+              kind={kind}
+              denominator={system.totalBytes}
+              cores={cores}
+            />
           ))
         )}
       </div>
@@ -619,9 +632,15 @@ export function ResourceMetrics() {
         )}
         Short-lived processes started and exited between two scans, so their CPU is real but
         nobody can say whose it was; agents running git, tsc and the like are a common source.{" "}
-        Memory is resident set, which counts pages shared between processes once per process;
-        absolutes are divided by {SHARED_PAGE_FACTOR}× to approximate real usage and are marked
-        ≈. Ranking between chats is reliable; the totals are estimates.
+        {kind === "private" ? (
+          <>Memory is private to each process, so the figures add up.</>
+        ) : (
+          <>
+            Memory is resident set, which counts pages shared between processes once per process;
+            absolutes are divided by {SHARED_PAGE_FACTOR}× to approximate real usage and are marked
+            ≈. Ranking between chats is reliable; the totals are estimates.
+          </>
+        )}
       </div>
     </div>
   );

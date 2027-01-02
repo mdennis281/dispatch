@@ -168,10 +168,18 @@ describe("ResourceService.snapshot", () => {
     const snap = await h.svc.snapshot();
     expect(snap.chats).toHaveLength(1);
     const chat = snap.chats[0];
-    expect(chat.session).toMatchObject({ procs: 2, rssBytes: 200 });
-    expect(chat.shells).toMatchObject({ procs: 2, rssBytes: 200 });
+    expect(chat.session).toMatchObject({ procs: 2, memBytes: 200 });
+    expect(chat.shells).toMatchObject({ procs: 2, memBytes: 200 });
     expect(chat.procs).toBe(4);
-    expect(chat.rssBytes).toBe(400);
+    expect(chat.memBytes).toBe(400);
+  });
+
+  it("adds up private memory when the table has it, and says which kind it is", async () => {
+    const opts = { sessionPids: new Map([["chat-a", 10]]) };
+    const exact = await harness([row(1, 0), row(10, 1, { privateBytes: 40 })], opts).svc.snapshot();
+    expect(exact).toMatchObject({ memory: "private", chats: [{ memBytes: 40 }] });
+    const resident = await harness([row(1, 0), row(10, 1)], opts).svc.snapshot();
+    expect(resident).toMatchObject({ memory: "resident", chats: [{ memBytes: 100 }] });
   });
 
   it("counts a shell the session itself started ONCE, on the session side", async () => {
@@ -361,11 +369,11 @@ describe("ResourceService dispatch tree", () => {
     expect(snap.dispatch).toMatchObject({
       pid: 1,
       procs: 4,
-      rssBytes: 900,
-      serverRssBytes: 300,
+      memBytes: 900,
+      serverMemBytes: 300,
     });
     // The server (300) plus the unowned runner (400); the chat's 200 is not.
-    expect(snap.dispatch?.unattributed).toEqual({ procs: 2, rssBytes: 700, cpuPct: 0 });
+    expect(snap.dispatch?.unattributed).toEqual({ procs: 2, memBytes: 700, cpuPct: 0 });
   });
 
   it("reports CPU for the part of the tree no chat claims", async () => {
@@ -420,7 +428,7 @@ describe("ResourceService dispatch tree", () => {
       serverPid: 1,
     });
     const snap = await h.svc.snapshot();
-    expect(snap.dispatch?.unattributed).toEqual({ procs: 1, rssBytes: 300, cpuPct: 0 });
+    expect(snap.dispatch?.unattributed).toEqual({ procs: 1, memBytes: 300, cpuPct: 0 });
   });
 });
 
@@ -468,7 +476,7 @@ describe("ResourceService hottest process", () => {
     expect((await h.svc.snapshot()).chats[0].hottest).toMatchObject({
       name: "node.exe",
       count: 1,
-      rssBytes: 900,
+      memBytes: 900,
     });
   });
 

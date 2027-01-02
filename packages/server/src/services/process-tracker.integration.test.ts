@@ -13,7 +13,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChatProcessService } from "./chat-processes.js";
-import { createProcTableReader, type ProcTableReader } from "./proc-table-reader.js";
+import { OWNER_CHAT_ENV, OWNER_INSTANCE_ENV, OWNER_ORIGIN_ENV } from "./owner-tags.js";
+import { PowerShellTableReader, createProcTableReader, type ProcTableReader } from "./proc-table-reader.js";
 import { ProcessTracker } from "./process-tracker.js";
 import { pidAlive } from "@dispatch/cli/core";
 import { ProcessService } from "./processes.js";
@@ -59,8 +60,11 @@ afterEach(() => {
   }
 });
 
-async function startTree(): Promise<{ parent: ChildProcess; childPid: number }> {
-  const parent = spawn(process.execPath, ["-e", PARENT], { stdio: ["ignore", "pipe", "ignore"] });
+async function startTree(env: NodeJS.ProcessEnv = process.env): Promise<{ parent: ChildProcess; childPid: number }> {
+  const parent = spawn(process.execPath, ["-e", PARENT], {
+    stdio: ["ignore", "pipe", "ignore"],
+    env,
+  });
   started.push(parent);
   const childPid = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("parent never reported its child")), 20_000);
@@ -82,6 +86,77 @@ async function waitDead(pid: number, ms = 15_000): Promise<boolean> {
   }
   return !pidAlive(pid);
 }
+
+describe("the real table read", () => {
+  it.skipIf(process.platform === "darwin")(
+    "reads the owner tag of a process whose parent has exited, and no other variable",
+    async () => {
+      const secret = `secret-${Math.random().toString(36).slice(2)}`;
+      const { parent, childPid } = await startTree({
+        ...process.env,
+        [OWNER_CHAT_ENV]: "chat-tag",
+        [OWNER_INSTANCE_ENV]: "inst-1",
+        [OWNER_ORIGIN_ENV]: "terminal:web",
+        DISPATCH_OWNER_SECRET: secret,
+        SOME_API_KEY: secret,
+      });
+      parent.kill("SIGKILL");
+      await waitDead(parent.pid!);
+
+      reader = createProcTableReader();
+      for (const pass of ["cold", "cached"]) {
+        const rows = await reader.read();
+        const row = rows.find((r) => r.pid === childPid);
+        expect(row?.owner, pass).toEqual({ chatId: "chat-tag", instanceId: "inst-1", origin: "terminal:web" });
+        expect(row?.commandLine, pass).toContain("for(;;)");
+        expect(JSON.stringify(rows), pass).not.toContain(secret);
+      }
+    },
+    90_000,
+  );
+
+  it.runIf(process.platform === "win32")(
+    "reports private memory natively, and falls back to CIM when the compile is blocked",
+    async () => {
+      const off: string[] = [];
+      const native = new PowerShellTableReader({ onNativeOff: (r) => off.push(r) });
+      const blocked = new PowerShellTableReader({
+        // CIM takes over 30 s on a pegged machine, which is not what this tests.
+        timeoutMs: 80_000,
+        onNativeOff: (r) => off.push(r),
+        spawn: () => {
+          const worker = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-"], {
+            windowsHide: true,
+            stdio: ["pipe", "pipe", "ignore"],
+          });
+          // A function shadows the cmdlet: the compile fails, the worker lives.
+          worker.stdin.write("function Add-Type { throw 'blocked by test' }\n");
+          return worker;
+        },
+      });
+      try {
+        const [fast, slow] = await Promise.all([native.read(), blocked.read()]);
+        const a = fast.find((r) => r.pid === process.pid)!;
+        const b = slow.find((r) => r.pid === process.pid)!;
+        expect(a.privateBytes).toBeGreaterThan(0);
+        expect(a.privateBytes!).toBeLessThan(a.rssBytes!);
+        expect(b.privateBytes).toBeUndefined();
+        expect({ ppid: a.ppid, name: a.name, cmd: a.commandLine }).toEqual({
+          ppid: b.ppid,
+          name: b.name,
+          cmd: b.commandLine,
+        });
+        // Same process by either route, or a kill across a fallback would refuse.
+        expect(Math.abs(a.startedAt! - b.startedAt!)).toBeLessThanOrEqual(1);
+        expect(off).toEqual(["blocked by test"]);
+      } finally {
+        native.dispose();
+        blocked.dispose();
+      }
+    },
+    90_000,
+  );
+});
 
 describe("ProcessTracker on the real process table", () => {
   it(

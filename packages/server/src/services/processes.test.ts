@@ -69,6 +69,27 @@ describe("parseTasklist", () => {
   });
 });
 
+describe("parseProcCsv: the native columns", () => {
+  it("reads private memory and the owner tag, and leaves an untagged row untagged", () => {
+    const rows = parseProcCsv(
+      [
+        "ProcessId,ParentProcessId,WorkingSetSize,WorkingSetPrivate,Name,OwnerChat,OwnerInstance,OwnerOrigin",
+        '10,1,500,200,"node.exe","c1","i1","subapp:web"',
+        '11,1,500,200,"node.exe",,,',
+      ].join("\n"),
+    );
+    expect(rows[0]).toEqual({
+      pid: 10,
+      ppid: 1,
+      name: "node.exe",
+      rssBytes: 500,
+      privateBytes: 200,
+      owner: { chatId: "c1", instanceId: "i1", origin: "subapp:web" },
+    });
+    expect(rows[1]).not.toHaveProperty("owner");
+  });
+});
+
 describe("parseProcCsv", () => {
   it("reads the epoch-ms StartedAt column, and leaves a blank one absent", () => {
     const rows = parseProcCsv(

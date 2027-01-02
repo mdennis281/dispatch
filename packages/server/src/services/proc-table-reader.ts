@@ -1,7 +1,12 @@
 /**
  * Reading the process table on Windows WITHOUT starting PowerShell every time.
  *
- * WHY. The CIM query itself is cheap; starting `powershell.exe` is not.
+ * WHAT IT RUNS. The worker compiles a native reader once and answers from that
+ * (`proc-table-native.ts`, ~45 ms). Where that cannot run — antivirus, a 32-bit
+ * PowerShell — the same worker answers through CIM, which is slower, has no
+ * owner tags and reports memory with shared pages in it. Logged once.
+ *
+ * WHY A WORKER. The CIM query itself is cheap; starting `powershell.exe` is not.
  * Measured on a live install (~1,250 processes): the query run inside an
  * already-running PowerShell took ~850 ms, and the same query in a fresh
  * `powershell.exe -Command …` took ~3,000 ms. The difference is pure startup,
@@ -24,7 +29,9 @@
  */
 import { spawn as nodeSpawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
+import { logger } from "../log.js";
 import { MsysReconnector } from "./msys-parents.js";
+import { NATIVE_OFF, NATIVE_SETUP, nativeRead } from "./proc-table-native.js";
 import {
   PROC_TABLE_QUERY,
   PROC_TABLE_TIMEOUT_MS,
@@ -62,7 +69,17 @@ export interface ReaderOptions {
   timeoutMs?: number;
   /** Worker deaths in a row before giving up on it for good. */
   maxFailures?: number;
+  /** Told, with the reason, when reads drop from native to CIM; once until native works again. */
+  onNativeOff?: (reason: string) => void;
 }
+
+/**
+ * Workers in a row that may die or hang before their first native answer until
+ * new ones stop trying it. Antivirus that KILLS the worker never gets to report a
+ * reason, and retrying forever would end at a fresh PowerShell per read. Two,
+ * because one slow compile on a pegged box is not a verdict.
+ */
+const MAX_NATIVE_STRIKES = 2;
 
 /** Printed after the CSV so a read knows where its output ends. */
 const SENTINEL = "__DISPATCH_PROC_TABLE_END__";
@@ -107,12 +124,22 @@ export class PowerShellTableReader implements ProcTableReader {
   private queue: Promise<unknown> = Promise.resolve();
   private failures = 0;
   private disposed = false;
+  private readonly onNativeOff: (reason: string) => void;
+  private nativeStrikes = 0;
+  /** Has the current worker produced a table yet? */
+  private answered = false;
+  private setupSent = false;
+  private nativeOffSaid = false;
 
   constructor(opts: ReaderOptions = {}) {
     this.spawnWorker = opts.spawn ?? defaultSpawn;
     this.fallback = opts.fallback ?? defaultProcTable;
     this.timeoutMs = opts.timeoutMs ?? PROC_TABLE_TIMEOUT_MS;
     this.maxFailures = opts.maxFailures ?? 3;
+    this.onNativeOff =
+      opts.onNativeOff ??
+      ((reason) =>
+        logger("processes").warn("native process table unavailable, reading it through CIM", { reason }));
   }
 
   read: ProcTableFn = () => {
@@ -140,7 +167,7 @@ export class PowerShellTableReader implements ProcTableReader {
       const timer = setTimeout(() => {
         // The worker is wedged (WMI under load, or a PowerShell that stopped
         // reading). Throw it away rather than queue the next read behind it.
-        this.failures += 1;
+        this.failed();
         this.stopWorker();
         finish([]);
       }, this.timeoutMs);
@@ -152,13 +179,39 @@ export class PowerShellTableReader implements ProcTableReader {
       };
       this.pending = { lines: [], done: finish };
       try {
-        worker.stdin!.write(`${PROC_TABLE_QUERY}; Write-Output '${SENTINEL}'\n`);
+        let query = PROC_TABLE_QUERY;
+        if (this.nativeAllowed) {
+          query = nativeRead(process.pid, PROC_TABLE_QUERY);
+          // With the first query, not at spawn, so a worker that dies compiling
+          // dies under a read and is counted.
+          if (!this.setupSent) query = NATIVE_SETUP + query;
+          this.setupSent = true;
+        }
+        worker.stdin!.write(`${query}; Write-Output '${SENTINEL}'\n`);
       } catch {
-        this.failures += 1;
+        this.failed();
         this.stopWorker();
         finish([]);
       }
     });
+  }
+
+  private get nativeAllowed(): boolean {
+    return this.nativeStrikes < MAX_NATIVE_STRIKES;
+  }
+
+  /** A read got no answer at all: the worker died, hung, or could not be written to. */
+  private failed(): void {
+    this.failures += 1;
+    if (!this.nativeAllowed || this.answered) return;
+    this.nativeStrikes += 1;
+    if (!this.nativeAllowed) this.nativeOff("the worker died or hung before its first native read");
+  }
+
+  private nativeOff(reason: string): void {
+    if (this.nativeOffSaid) return;
+    this.nativeOffSaid = true;
+    this.onNativeOff(reason);
   }
 
   private ensureWorker(): WorkerProcess | undefined {
@@ -172,6 +225,8 @@ export class PowerShellTableReader implements ProcTableReader {
     }
     this.worker = worker;
     this.buffer = "";
+    this.answered = false;
+    this.setupSent = false;
     worker.stdout?.setEncoding?.("utf8");
     worker.stdout?.on("data", (chunk: Buffer | string) => this.onData(worker, String(chunk)));
     const gone = (): void => {
@@ -180,7 +235,7 @@ export class PowerShellTableReader implements ProcTableReader {
       // A worker that dies mid-read must not leave that read hanging until its
       // deadline — resolve it as failed now.
       if (this.pending) {
-        this.failures += 1;
+        this.failed();
         this.pending.done([]);
       }
     };
@@ -201,9 +256,21 @@ export class PowerShellTableReader implements ProcTableReader {
       const pending = this.pending;
       if (!pending) continue;
       if (line.trim() === SENTINEL) {
-        const rows = parseProcCsv(pending.lines.join("\n"));
+        const off = pending.lines.findIndex((l) => l.startsWith(NATIVE_OFF));
+        if (off !== -1) this.nativeOff(pending.lines[off]!.slice(NATIVE_OFF.length).trim());
+        const rows = parseProcCsv(pending.lines.slice(off + 1).join("\n"));
         // Only a read that produced a table counts as the worker working.
-        if (rows.length > 0) this.failures = 0;
+        if (rows.length > 0) {
+          this.failures = 0;
+          this.answered = true;
+          // Proof nothing is killing workers over it. Without this, two slow
+          // starts weeks apart would add up to a verdict. And the next time it
+          // goes off is news again, not the blip already logged.
+          if (off === -1) {
+            this.nativeStrikes = 0;
+            this.nativeOffSaid = false;
+          }
+        }
         pending.done(rows);
       } else {
         pending.lines.push(line);

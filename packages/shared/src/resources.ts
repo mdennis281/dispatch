@@ -16,41 +16,46 @@
  *   • {@link DispatchResources} — Dispatch's own tree. Needs the process table.
  *   • {@link ChatResources}     — per chat, and per process within a chat.
  *
- * ── THE MEMORY NUMBER IS NOT WHAT IT LOOKS LIKE ──────────────────────────────
+ * ── THE MEMORY NUMBER IS ONE OF TWO THINGS ───────────────────────────────────
  *
- * `rssBytes` is RESIDENT SET (Windows working set / POSIX RSS), and resident set
+ * {@link MemoryKind} says which, once per reading, and every `memBytes` in that
+ * reading is of that kind.
+ *
+ * `private` is memory no other process shares: exact, and safe to add up. The
+ * native Windows table read reports it.
+ *
+ * `resident` is all a POSIX `ps` and the Windows CIM fallback can offer, and it
  * counts SHARED pages once per process. Twelve `node` processes sharing one
  * runtime image each report their share of it. Measured on a real install:
  * summing working set over 124 node/claude processes gave 16,407 MB where the
  * true private total was 8,692 MB — an overstatement of 1.9x.
  *
- * The accurate figure (`WorkingSetPrivate`) lives in
- * `Win32_PerfRawData_PerfProc_Process`, which takes SEVEN SECONDS to enumerate.
- * That is not a price a poll can pay, so it is not collected.
- *
- * What that means for a reader:
+ * What `resident` means for a reader:
  *   • RANKING chats against each other is sound — the overstatement is roughly
  *     uniform, so the biggest number really is the biggest chat.
  *   • The ABSOLUTE total is not; it will exceed what Task Manager attributes and
- *     can exceed physical RAM. {@link SHARED_PAGE_FACTOR} is the observed
- *     divisor, offered so the UI can show a corrected estimate, clearly labelled
- *     as an estimate.
- *
- * Every consumer of a byte figure here is expected to say which of the two it is
- * showing. The UI defaults to relative (share of a total) for exactly this
- * reason, with absolutes behind a toggle.
+ *     can exceed physical RAM. {@link privateEstimate} corrects it, and the UI
+ *     marks a figure corrected that way `≈`.
  */
+
+/** What a reading's `memBytes` figures count. See the module note. */
+export type MemoryKind = "private" | "resident";
 
 /**
  * Observed resident-set overstatement from shared pages.
  *
- * Divide a summed `rssBytes` by this for an order-of-magnitude honest estimate
- * of real private memory. Measured at 1.89x across 124 node/claude processes on
+ * Divide a summed `resident` figure by this for an order-of-magnitude honest
+ * estimate of real private memory. Never a `private` one, which is already exact. Measured at 1.89x across 124 node/claude processes on
  * a live install; call it 1.9. It is a CALIBRATION, not a constant of nature —
  * a tree of processes sharing more (or less) will sit either side of it, so it
  * must never be presented as an exact figure.
  */
 export const SHARED_PAGE_FACTOR = 1.9;
+
+/** A summed `memBytes` as private memory: itself when exact, corrected when not. */
+export function privateEstimate(memBytes: number, kind: MemoryKind): number {
+  return kind === "private" ? memBytes : memBytes / SHARED_PAGE_FACTOR;
+}
 
 /** One process, with what it is costing. */
 export interface ProcessSample {
@@ -58,8 +63,8 @@ export interface ProcessSample {
   ppid: number;
   /** Image name, e.g. `node.exe`. */
   name?: string;
-  /** Resident bytes. Counts shared pages — see the module note. */
-  rssBytes: number;
+  /** Private or resident bytes, per the reading's {@link MemoryKind}. */
+  memBytes: number;
   /**
    * Share of ONE core, as a percent, over {@link ResourceSnapshot.windowMs}.
    * Can exceed 100 on a multi-threaded process. `null` until a second sample
@@ -96,8 +101,8 @@ export interface HotProcess {
   count: number;
   /** Their combined share of ONE core, or `null` if unmeasured. */
   cpuPct: number | null;
-  /** Their combined resident bytes. */
-  rssBytes: number;
+  /** Their combined memory. */
+  memBytes: number;
 }
 
 /** What one chat's whole tree is costing. */
@@ -105,13 +110,13 @@ export interface ChatResources {
   chatId: string;
   /** Processes in the tree, both kinds. */
   procs: number;
-  rssBytes: number;
+  memBytes: number;
   /** Summed over the tree; `null` while the first delta is still pending. */
   cpuPct: number | null;
   /** The session subtree alone — the half an idle sweep will reclaim. */
-  session: { procs: number; rssBytes: number; cpuPct: number | null };
+  session: { procs: number; memBytes: number; cpuPct: number | null };
   /** Background shells — never swept automatically. */
-  shells: { procs: number; rssBytes: number; cpuPct: number | null };
+  shells: { procs: number; memBytes: number; cpuPct: number | null };
   /**
    * The dominant image in this tree — by CPU when anything is measurable,
    * otherwise by memory. Absent for a tree we could not name anything in.
@@ -126,17 +131,17 @@ export interface ChatResources {
  * server, so one subtree walk covers the lot — measured at 349 processes and
  * 20.3 GB of working set on a live install, against a server process that was
  * itself only 362 MB. The DB needs no separate accounting: `node:sqlite` runs
- * IN-PROCESS, so it is already inside `serverRssBytes`.
+ * IN-PROCESS, so it is already inside `serverMemBytes`.
  */
 export interface DispatchResources {
   /** Server pid — the root of the tree. */
   pid: number;
   /** Processes in the whole tree, inclusive of the server. */
   procs: number;
-  rssBytes: number;
+  memBytes: number;
   cpuPct: number | null;
   /** The server process ALONE, DB included. Its own overhead, not its chats'. */
-  serverRssBytes: number;
+  serverMemBytes: number;
   serverCpuPct: number | null;
   /**
    * The part of the tree no chat accounts for — sub-app runners, the server
@@ -148,7 +153,7 @@ export interface DispatchResources {
    * appears in the machine total and on no row anywhere, which is the one
    * failure a page called "Resources" cannot have.
    */
-  unattributed: { procs: number; rssBytes: number; cpuPct: number | null };
+  unattributed: { procs: number; memBytes: number; cpuPct: number | null };
   /**
    * CPU the MACHINE burned that no process in the table accounts for, as a
    * percent of ONE core; `null` when unmeasured. Mostly processes that started
@@ -176,6 +181,8 @@ export interface SystemResources {
 /** One reading of everything. */
 export interface ResourceSnapshot {
   system: SystemResources;
+  /** What every `memBytes` in `dispatch` and `chats` counts. */
+  memory: MemoryKind;
   /** Absent when the server's own pid could not be resolved in the table. */
   dispatch: DispatchResources | null;
   /** Per chat, biggest first. A chat holding nothing is absent. */
@@ -197,6 +204,7 @@ export interface ResourceSnapshot {
 /** The per-process drill-down for one chat. Ordered biggest-first. */
 export interface ChatProcessDetail {
   chatId: string;
+  memory: MemoryKind;
   procs: ChatProcessSample[];
   at: number;
   windowMs: number;
