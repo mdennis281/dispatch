@@ -254,6 +254,20 @@ describe("a tab that stays open", () => {
     err.mockRestore();
   });
 
+  it("asks again for what plugins share, when that did not arrive", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const d = deps([row("b")], { "/plugins/b/index.js": { activate: () => {} } });
+    const { installDeps } = d;
+    d.installDeps = async () => {
+      throw new Error("offline");
+    };
+    const plugins = new ClientPlugins(d);
+    expect(await plugins.sync()).toMatchObject({ loaded: [], failed: [] });
+    d.installDeps = installDeps;
+    expect(await plugins.sync()).toMatchObject({ loaded: ["b"] });
+    warn.mockRestore();
+  });
+
   it("looks again when it is told to during a pass", async () => {
     const { d, rows, plugins } = await open();
     const { list } = d;

@@ -76,7 +76,7 @@ export class ClientPlugins {
   private readonly held = new Map<string, Held>();
   private running: Promise<SyncResult> | undefined;
   private again = false;
-  private depsInstalled: Promise<void> | undefined;
+  private depsInstalled = false;
   private instance: PluginInstance | undefined;
 
   constructor(private readonly deps: LoadDeps) {}
@@ -128,7 +128,16 @@ export class ClientPlugins {
     }
     const fresh = wanted.filter((p) => this.held.get(p.id)?.url !== entryUrl(p));
     if (fresh.length === 0) return;
-    await (this.depsInstalled ??= this.deps.installDeps());
+    if (!this.depsInstalled) {
+      try {
+        await this.deps.installDeps();
+        this.depsInstalled = true;
+      } catch (err) {
+        // Its chunk did not arrive. Not remembered, so that the next pass asks for it again.
+        console.warn("[dispatch] could not load what plugins share with the app:", err);
+        return;
+      }
+    }
     this.instance = await instanceRead;
     for (const p of fresh) (await this.load(p) ? result.loaded : result.failed).push(p.id);
   }
