@@ -212,7 +212,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
         .getSettings()
         .then((s) => {
           broker.setCap(s.maxActiveSessions);
-          broker.setReviewersSkipCap(s.reviewersSkipCap);
+          broker.setCapExemptions(s);
           broker.setIdleTimeout(s.idleSessionMinutes);
           // Same arrangement for the Attention Queue filter: the push service
           // holds it (its bus handler is synchronous), `PUT /api/settings` hands

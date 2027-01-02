@@ -162,6 +162,8 @@ export interface AppSettings {
   maxActiveSessions?: number;
   /** PR reviewer chats never count against `maxActiveSessions`. Unset = off. */
   reviewersSkipCap?: boolean;
+  /** Projects whose chats don't count against `maxActiveSessions` and never queue. */
+  uncappedProjects?: string[];
   /**
    * Minutes a chat may sit idle before its runtime subprocess and MCP servers
    * are retired. `0` = never. Unset = the server's own default

@@ -28,6 +28,7 @@ export function normalizeAppSettings(s: AppSettings): AppSettings {
     // and shows as a placeholder.
     maxActiveSessions: s.maxActiveSessions,
     reviewersSkipCap: s.reviewersSkipCap,
+    uncappedProjects: s.uncappedProjects,
     idleSessionMinutes: s.idleSessionMinutes,
     webhook: {
       kind: s.webhook?.kind ?? "ntfy",

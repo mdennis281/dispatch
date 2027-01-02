@@ -3068,7 +3068,7 @@ describe("SessionBroker — steering & concurrency", () => {
     });
     await store.saveSettings({ theme: "dark", maxActiveSessions: 1, reviewersSkipCap: true });
     const broker = makeBroker(fn, 1);
-    broker.setReviewersSkipCap(true);
+    broker.setCapExemptions({ reviewersSkipCap: true });
     for (const id of ["busy", "other"]) {
       await store.saveChat(chatFor(id));
       broker.create(chatFor(id));
@@ -3119,9 +3119,39 @@ describe("SessionBroker — steering & concurrency", () => {
     // Saved first, because every pump re-reads settings and would switch it back off.
     await store.saveSettings({ theme: "dark", maxActiveSessions: 1, reviewersSkipCap: true });
     const reviewerRunning = broker.waitFor("reviewer", "running");
-    broker.setReviewersSkipCap(true);
+    broker.setCapExemptions({ reviewersSkipCap: true });
     await reviewerRunning;
     expect(broker.activeCount()).toBe(1);
+    gate.resolve();
+  });
+
+  it("uncappedProjects: adding a project admits its parked chat at once, and only that one", async () => {
+    const gate = deferred();
+    const { fn } = makeFakeQuery(async () => {
+      await gate.promise;
+      return [assistantText("done"), resultMsg()];
+    });
+    await store.saveSettings({ theme: "dark", maxActiveSessions: 1 });
+    const broker = makeBroker(fn, 1);
+    const light = { ...chatFor("light"), projectId: "p-light" };
+    for (const c of [chatFor("busy"), chatFor("other"), light]) {
+      await store.saveChat(c);
+      broker.create(c);
+    }
+    const busyRunning = broker.waitFor("busy", "running");
+    await broker.sendMessage("busy", "go");
+    await busyRunning;
+    await broker.sendMessage("other", "go");
+    await broker.sendMessage("light", "hi");
+    expect(broker.getStatus("light")).toBe("queued");
+
+    // Saved first, because every pump re-reads settings and would undo it.
+    await store.saveSettings({ theme: "dark", maxActiveSessions: 1, uncappedProjects: ["p-light"] });
+    const lightRunning = broker.waitFor("light", "running");
+    broker.setCapExemptions({ uncappedProjects: ["p-light"] });
+    await lightRunning;
+    expect(broker.activeCount()).toBe(1);
+    expect(broker.getStatus("other")).toBe("queued");
     gate.resolve();
   });
 

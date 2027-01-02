@@ -79,7 +79,8 @@ export const SchedulerSnapshotSchema = z.object({
       status: ChatStatusSchema,
       occupied: z.boolean(),
       /**
-       * Working outside the cap: a PR reviewer while `reviewersSkipCap` is on.
+       * Working outside the cap: a PR reviewer while `reviewersSkipCap` is on,
+       * or any chat of a project in `uncappedProjects`.
        * `occupied` still says whether it is busy; this says it isn't counted.
        * Default false so a snapshot from an older server still parses.
        */

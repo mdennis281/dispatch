@@ -135,6 +135,14 @@ for the waiter's slot already released under #258). Two waiters on one chat
 lend it one slot between them. The snapshot reports `lent` so the panel reads
 "7/6 slots · 1 lent" instead of looking like a broken cap.
 
+### Chats outside the cap
+
+Two settings take chats out of the count altogether: `reviewersSkipCap` (PR
+reviewers) and `uncappedProjects` (every chat of the listed projects). Such a
+chat holds no slot, is always admissible and never waits behind a parked one.
+Both go through `SlotRules.uncapped`. A pause and the overall token budget still
+hold it.
+
 Starvation: a steady stream of resumes can hold cold starts off indefinitely.
 Resumes are finite — every turn ends — and the panel shows the order, so this
 is accepted rather than aged away.

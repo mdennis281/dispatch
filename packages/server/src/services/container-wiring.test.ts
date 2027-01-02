@@ -192,7 +192,7 @@ const PROJECTS: Record<string, Dict> = {
   "p-account": { id: "p-account", name: "Account", repoPath: "/account" },
 };
 const SETTINGS: Dict = {
-  maxActiveSessions: 7, reviewersSkipCap: true, idleSessionMinutes: 11, attentionQueue: { q: 1 },
+  maxActiveSessions: 7, reviewersSkipCap: true, uncappedProjects: ["p-off"], idleSessionMinutes: 11, attentionQueue: { q: 1 },
   updateChannel: "unstable", terminalLocations: ["local"], auth: { canonicalUrl: "https://x" },
   worktreeCleanup: { enabled: false, deleteBranch: false }, agentContext: { memory: {} },
   subscriptions: [

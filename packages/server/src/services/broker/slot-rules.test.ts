@@ -21,6 +21,7 @@ interface World {
   queue?: (Partial<QueueEntry> & { chatId: string })[];
   cap?: number;
   reviewersSkipCap?: boolean;
+  uncappedProjects?: string[];
   paused?: PauseState;
   projectPauses?: Record<string, PauseState>;
   chatPauses?: Record<string, PauseState>;
@@ -52,6 +53,7 @@ function rules(world: World) {
     queue: () => queue,
     cap: () => world.cap ?? 1,
     reviewersSkipCap: () => world.reviewersSkipCap ?? false,
+    uncappedProjects: () => new Set(world.uncappedProjects),
     pauseState: () => world.paused,
     projectPauses: () => projectPauses,
     chatPauses: () => chatPauses,
@@ -87,9 +89,29 @@ describe("who holds a slot", () => {
     expect(outside.slots.admission("rev")).toBe("slot");
     expect(outside.slots.admission("me")).toBeUndefined();
   });
+
+  it("a chat of an uncapped project never counts and is always admitted", () => {
+    const chats = { light: { busy: true, project: "p2" }, heavy: { busy: true }, next: { status: "queued" } } as const;
+    expect(rules({ chats: chats as never }).slots.activeCount()).toBe(2);
+    const outside = rules({ chats: chats as never, uncappedProjects: ["p2"] });
+    expect(outside.slots.activeCount()).toBe(1);
+    expect(outside.slots.admission("light")).toBe("slot");
+    expect(outside.slots.admission("next")).toBeUndefined();
+  });
 });
 
 describe("admission", () => {
+  it("an uncapped waiter has no slot to lend, but still moves its target up the queue", () => {
+    const world: World = {
+      chats: { busy: { busy: true }, light: { status: "waiting", waitsOn: ["heavy"], project: "p2" }, heavy: { status: "queued" } },
+      queue: [{ chatId: "heavy" }],
+    };
+    expect(rules(world).slots.admission("heavy")).toBe("lent");
+    const { slots, entry } = rules({ ...world, uncappedProjects: ["p2"] });
+    expect(slots.admission("heavy")).toBeUndefined();
+    expect(slots.tierOf(entry("heavy"))).toBe(1);
+  });
+
   it("takes a free slot before a loan", () => {
     const chats = { boss: { status: "waiting", waitsOn: ["kid"] }, kid: { status: "queued" }, other: { busy: true } } as const;
     expect(rules({ chats: chats as never, cap: 2 }).slots.admission("kid")).toBe("slot");

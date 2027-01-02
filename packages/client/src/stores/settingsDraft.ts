@@ -133,6 +133,7 @@ const SECTION_SLICE: Record<
     s.harness?.contextLimits,
     s.maxActiveSessions,
     s.reviewersSkipCap,
+    s.uncappedProjects,
     s.idleSessionMinutes,
   ],
   "agent-context": (s) => s.agentContext,

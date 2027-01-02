@@ -13,6 +13,8 @@ import { TextInput } from "../../sidebar/Modal.js";
 import { api, type AppSettings } from "../../../lib/api.js";
 import { positiveTokenLimit } from "../../../lib/harness.js";
 import { compactTokens, numberField } from "../../../lib/format.js";
+import { useRealProjects } from "../../../stores/projects.js";
+import { Switch } from "../../ui/Switch.js";
 import { useDraft, useDraftField, useSettingsData } from "../schema/context.js";
 import { boolean, custom, group, number, textarea, type SectionSettings } from "../schema/types.js";
 
@@ -70,6 +72,16 @@ export function sessionsSettings(): SectionSettings {
               (s) => s.reviewersSkipCap === true,
               (v) => ({ reviewersSkipCap: v || undefined }),
             ),
+        }),
+        // For projects that put no real load on the machine (chat-only ones, say).
+        // They skip the slot cap only: a pause and the token budget below still
+        // hold them.
+        custom({
+          id: "context.uncappedProjects",
+          label: "Projects that skip the cap",
+          description: "Chats in these projects don't count against the cap and never wait for a slot.",
+          keywords: "project bypass queue concurrency exempt skip unlimited",
+          Component: UncappedProjects,
         }),
         // An idle chat keeps its runtime and every MCP server under it alive —
         // ~1.3 GB each, and nothing used to take it back. Retiring the tree loses
@@ -372,5 +384,36 @@ function ThresholdSlider({
         className="h-1 w-full accent-[var(--p-accent)]"
       />
     </label>
+  );
+}
+
+function UncappedProjects() {
+  const projects = useRealProjects();
+  const field = useDraftField(
+    (s) => s.uncappedProjects ?? [],
+    (ids: string[]) => ({ uncappedProjects: ids.length ? ids : undefined }),
+  );
+  if (!field) return null;
+  if (projects.length === 0) return <p className="text-xs text-muted">No projects yet.</p>;
+  // Sorted, so switching one on and back off leaves the draft clean.
+  const toggle = (id: string, on: boolean) =>
+    field.set([...field.value.filter((p) => p !== id), ...(on ? [id] : [])].sort());
+  return (
+    <ul className="overflow-hidden rounded-md border border-line bg-inset/45">
+      {projects.map((p) => (
+        <li
+          key={p.id}
+          className="flex items-center justify-between gap-3 border-b border-line-soft px-2.5 py-2 last:border-b-0"
+        >
+          <span className="min-w-0 truncate text-sm text-secondary">{p.name}</span>
+          <Switch
+            label=""
+            ariaLabel={`${p.name} skips the cap`}
+            checked={field.value.includes(p.id)}
+            onChange={(on) => toggle(p.id, on)}
+          />
+        </li>
+      ))}
+    </ul>
   );
 }
