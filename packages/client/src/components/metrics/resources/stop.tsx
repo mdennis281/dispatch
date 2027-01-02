@@ -41,8 +41,13 @@ export async function stopChat(chatId: string): Promise<void> {
 export async function stopProcesses(ids: string[]): Promise<void> {
   const push = useNotices.getState().push;
   try {
-    await api.resources.stop(ids);
-    push({ level: "info", text: `Asked ${plural(ids.length, "process")} to stop` });
+    const { stopped, failed } = await api.resources.stop(ids);
+    const why = [...new Set(failed.map((f) => f.error))].join(" ");
+    push({
+      level: failed.length ? "warn" : "info",
+      text: stopped.length ? `Stopped ${plural(stopped.length, "process")}` : "Nothing was stopped",
+      detail: failed.length ? `${plural(failed.length, "process")} not stopped. ${why}` : undefined,
+    });
   } catch (err) {
     push({
       level: "error",

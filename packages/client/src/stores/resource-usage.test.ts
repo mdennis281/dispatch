@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { usageQueries } from "./resource-usage.js";
+import { openingRange, usageQueries } from "./resource-usage.js";
 
 const window = { from: 0, to: 100 };
+
+describe("openingRange", () => {
+  const MIN = 60_000;
+  const now = 100 * 24 * 60 * MIN;
+
+  it("opens on the shortest range that holds the history there is", () => {
+    expect(openingRange(now - 9 * MIN, now)).toBe("live");
+    expect(openingRange(now - 40 * MIN, now)).toBe("1h");
+    expect(openingRange(now - 200 * MIN, now)).toBe("6h");
+  });
+
+  it("opens on a day once there is one, and when there is nothing", () => {
+    expect(openingRange(now - 20 * 24 * 60 * MIN, now)).toBe("24h");
+    expect(openingRange(null, now)).toBe("24h");
+  });
+});
 
 describe("usageQueries", () => {
   it("asks for kinds only when the top level is split by them", () => {

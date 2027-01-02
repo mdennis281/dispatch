@@ -9,7 +9,7 @@ import {
   type ProcessRole,
   type TrackedProcess,
 } from "@dispatch/shared";
-import type { UsageGroup, UsagePoint, UsageReport } from "../../../lib/usageContract.js";
+import type { UsageGroup, UsagePoint, UsageReport } from "@dispatch/shared";
 
 export type UsageMeasure = "cores" | "memBytes";
 
@@ -210,6 +210,29 @@ export function chartRows(
   });
 }
 
+/**
+ * Whether the machine's line leaves the stack readable. On a machine busy with
+ * something else it sets the scale, and what the reader came for is a flat line.
+ */
+export function machineFits(rows: readonly ChartRow[], keys: readonly string[]): boolean {
+  let stack = 0;
+  let machine = 0;
+  for (const r of rows) {
+    stack = Math.max(stack, keys.reduce((n, k) => n + (r[k] ?? 0), r[REST_KEY] ?? 0));
+    machine = Math.max(machine, r[MACHINE_KEY] ?? 0);
+  }
+  return stack * 5 >= machine;
+}
+
+/**
+ * Where a reading has no neighbour on either side. There is no line to draw
+ * there, so without a dot the first minute ever recorded is an empty chart.
+ */
+export function loneReadings(rows: readonly ChartRow[]): ReadonlySet<number> {
+  const has = (i: number) => rows[i]?.[MACHINE_KEY] !== undefined;
+  return new Set(rows.flatMap((r, i) => (has(i) && !has(i - 1) && !has(i + 1) ? [r.t] : [])));
+}
+
 /** Axis ticks from zero to just past `max`, at steps a reader would pick. */
 export function niceTicks(max: number, measure: UsageMeasure, target = measure === "cores" ? 4 : 5): number[] {
   const GB = 1024 ** 3;
@@ -345,12 +368,16 @@ export function trendRuns(
   return runs;
 }
 
+/** The group for what no chat owns. Its key on the wire is empty, which a chart cannot plot by. */
+export const UNOWNED_KEY = "__unowned__";
+
 /**
- * A report with every process's memory as private memory, so nothing past the
- * store has to ask which kind it holds. The machine's own figure is a real total
- * and is left alone. See `SHARED_PAGE_FACTOR`.
+ * A report ready to draw: every group has a key, and every process's memory is
+ * private memory, so nothing past the store has to ask which kind it holds. The
+ * machine's own figure is a real total and is left alone. See `SHARED_PAGE_FACTOR`.
  */
-export function asPrivate(report: UsageReport): UsageReport {
+export function drawable(raw: UsageReport): UsageReport {
+  const report = { ...raw, groups: raw.groups.map((g) => (g.key ? g : { ...g, key: UNOWNED_KEY })) };
   if (report.memory === "private") return report;
   const fix = (n: number) => privateEstimate(n, report.memory);
   return {

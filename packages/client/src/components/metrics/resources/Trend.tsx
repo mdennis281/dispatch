@@ -1,5 +1,5 @@
 import { memo } from "react";
-import type { UsagePoint } from "../../../lib/usageContract.js";
+import type { UsagePoint } from "@dispatch/shared";
 import { CPU_LINE } from "../../../lib/resourceTone.js";
 import { cn } from "../../../lib/cn.js";
 import { trendRuns } from "./usage-shape.js";
@@ -30,8 +30,10 @@ export const Trend = memo(function Trend({
       className={cn("h-5 w-20 shrink-0 overflow-visible", CPU_LINE, className)}
     >
       {runs.map((run) => {
-        // A lone reading has no neighbour to draw a line to.
-        const pts = run.length > 1 ? run : [run[0]!, { ...run[0]!, x: run[0]!.x + 0.01 }];
+        // A lone reading has no neighbour to draw a line to, so it is a dot: a
+        // segment of no length with round ends.
+        const lone = run.length === 1;
+        const pts = lone ? [run[0]!, run[0]!] : run;
         const line = pts.map(at).join(" ");
         return (
           <g key={pts[0]!.x}>
@@ -42,7 +44,8 @@ export const Trend = memo(function Trend({
             <polyline
               points={line}
               className="fill-none stroke-current"
-              strokeWidth={1.25}
+              strokeWidth={lone ? 3 : 1.25}
+              strokeLinecap="round"
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"
             />

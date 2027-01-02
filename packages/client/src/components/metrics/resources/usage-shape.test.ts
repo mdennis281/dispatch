@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { OwnedProcess, TrackedProcess } from "@dispatch/shared";
-import type { UsageGroup, UsagePoint, UsageReport } from "../../../lib/usageContract.js";
+import type { UsageGroup, UsagePoint, UsageReport } from "@dispatch/shared";
 import {
   MACHINE_KEY,
   REST_KEY,
-  asPrivate,
+  UNOWNED_KEY,
+  drawable,
   assignSlots,
   busiest,
   chartRows,
@@ -12,6 +13,8 @@ import {
   clusters,
   isParked,
   liveByChat,
+  loneReadings,
+  machineFits,
   niceTicks,
   rank,
   timeTicks,
@@ -167,8 +170,12 @@ describe("figures", () => {
     expect(rank(rows, "core", true).map((r) => r.group.key)).toEqual(["a", "b"]);
   });
 
+  it("gives the group no chat owns a key a chart can use", () => {
+    expect(drawable(report([group("", [])], [])).groups[0]!.key).toBe(UNOWNED_KEY);
+  });
+
   it("corrects shared memory for processes but not for the machine", () => {
-    const r = asPrivate(report([group("a", [pt(0, 1, 190)], { avgMemBytes: 190 })], [pt(0, 1, 500)], { memory: "resident" }));
+    const r = drawable(report([group("a", [pt(0, 1, 190)], { avgMemBytes: 190 })], [pt(0, 1, 500)], { memory: "resident" }));
     expect(r.groups[0]!.series[0]!.memBytes).toBeCloseTo(100);
     expect(r.groups[0]!.totals.avgMemBytes).toBeCloseTo(100);
     expect(r.machine[0]!.memBytes).toBe(500);
@@ -176,6 +183,17 @@ describe("figures", () => {
 });
 
 describe("drawing", () => {
+  it("drops the machine line only where it would flatten the stack", () => {
+    const rows = [{ t: 0, a: 1, [REST_KEY]: 1, [MACHINE_KEY]: 10 }];
+    expect(machineFits(rows, ["a"])).toBe(true);
+    expect(machineFits([{ ...rows[0]!, [MACHINE_KEY]: 11 }], ["a"])).toBe(false);
+  });
+
+  it("marks a reading with nothing on either side, which no line can show", () => {
+    const rows = [1, null, 2, 3].map((v, t) => (v === null ? { t } : { t, [MACHINE_KEY]: v }));
+    expect([...loneReadings(rows)]).toEqual([0]);
+  });
+
   it("splits a trend at its gaps", () => {
     const runs = trendRuns([pt(0, 1), pt(1, 2), pt(2, null), pt(3, 4), pt(4, 5)], "cores");
     expect(runs).toEqual([

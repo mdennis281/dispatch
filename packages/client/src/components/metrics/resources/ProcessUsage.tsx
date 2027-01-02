@@ -1,6 +1,6 @@
 /** One process: its own graphs, and what Dispatch knows about it. */
 import type { ReactNode } from "react";
-import type { UsageReport } from "../../../lib/usageContract.js";
+import type { UsageReport } from "@dispatch/shared";
 import { relTime } from "../../../lib/format.js";
 import { Card, StatTile } from "../chrome.js";
 import { formatDuration } from "../duration.js";

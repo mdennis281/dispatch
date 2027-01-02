@@ -16,7 +16,7 @@ const KINDS: { kind: UnownedKind; title: string; about: string }[] = [
   {
     kind: "stray",
     title: "No owner found",
-    about: "Dispatch started these, and nothing says which chat for. Likely leftovers.",
+    about: "Started by Dispatch or something it runs, and nothing says which chat for. Some are helpers; one using CPU for long is probably a leftover.",
   },
 ];
 

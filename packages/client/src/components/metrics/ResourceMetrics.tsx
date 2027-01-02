@@ -25,7 +25,7 @@ import {
 } from "../../stores/resource-usage.js";
 import { useChats } from "../../stores/chats.js";
 import { useProjects } from "../../stores/projects.js";
-import type { UsageGroup, UsageReport } from "../../lib/usageContract.js";
+import type { UsageGroup, UsageReport } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
 import { IconButton } from "../ui/IconButton.js";
 import { SegmentedControl } from "../ui/SegmentedControl.js";
@@ -156,6 +156,9 @@ export function ResourceMetrics() {
 
   /* ---------------------------------------------------------- the trail */
 
+  // The chat's own record first: a group for a chat seconds old has no project yet.
+  const projectOf = (chatId: string) =>
+    chats[chatId]?.projectId ?? reports.chat?.groups.find((g) => g.chatId === chatId)?.projectId;
   const crumbs: { label: string; path: UsagePath }[] = [{ label: "Everything", path: {} }];
   if (path.projectId) crumbs.push({ label: projectName(path.projectId), path: { projectId: path.projectId } });
   if (path.chatId) {
@@ -171,7 +174,7 @@ export function ResourceMetrics() {
   const proc = path.processId ? rows.find((r) => r.id === path.processId) : undefined;
   if (path.processId) crumbs.push({ label: proc?.name ?? "Process", path });
   const openChatUsage = (chatId: string) =>
-    go({ projectId: chats[chatId]?.projectId ?? reports.chat?.groups.find((g) => g.chatId === chatId)?.projectId, chatId });
+    go({ projectId: projectOf(chatId) ?? path.projectId, chatId });
 
   const toolbar = (
     <div className="flex flex-col gap-2">
@@ -360,7 +363,7 @@ export function ResourceMetrics() {
                         const g = byKey.get(key)!;
                         const status = chats[g.chatId!]?.status;
                         return [
-                          path.projectId || !g.projectId ? null : projectName(g.projectId),
+                          path.projectId || !projectOf(g.chatId!) ? null : projectName(projectOf(g.chatId!)!),
                           status && live.has(g.chatId!) && isParked(status) ? "parked" : null,
                         ]
                           .filter(Boolean)
@@ -370,7 +373,7 @@ export function ResourceMetrics() {
                 color={(key) => colors.get(key)}
                 open={(key) => {
                   const g = byKey.get(key)!;
-                  return () => go({ projectId: g.projectId, ...(g.chatId ? { chatId: g.chatId } : {}) });
+                  return () => (g.chatId ? openChatUsage(g.chatId) : go({ projectId: g.projectId }));
                 }}
               />
             </Card>

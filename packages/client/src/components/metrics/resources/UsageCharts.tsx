@@ -1,11 +1,11 @@
 /** The pair of charts every level of the page leads with: CPU, then memory. */
 import { useMemo, useState } from "react";
-import type { UsageReport } from "../../../lib/usageContract.js";
+import type { UsageReport } from "@dispatch/shared";
 import { relTime } from "../../../lib/format.js";
 import { Button } from "../../ui/Button.js";
 import { Card } from "../chrome.js";
 import { UsageChart, UsageLegend, type ChartGroup } from "./UsageChart.js";
-import { chartRows, REST_KEY } from "./usage-shape.js";
+import { chartRows, machineFits, REST_KEY } from "./usage-shape.js";
 
 export function UsageCharts({
   report,
@@ -16,16 +16,22 @@ export function UsageCharts({
   report: UsageReport;
   whole?: UsageReport | null;
   groups: readonly ChartGroup[];
-  /** Off where the machine would flatten what the reader came to see. */
+  /** Start with the machine drawn, unless it would flatten everything else. */
   machineDefault?: boolean;
 }) {
-  const [machine, setMachine] = useState(machineDefault);
+  /** Null until the reader picks. */
+  const [picked, setPicked] = useState<boolean | null>(null);
+  const fits = useMemo(() => {
+    const keys = groups.map((g) => g.key);
+    return machineFits(chartRows(report, "cores", keys, whole), keys);
+  }, [report, groups, whole]);
+  const machine = picked ?? (machineDefault && fits);
   const rest = useMemo(
     () => chartRows(report, "memBytes", groups.map((g) => g.key), whole).some((r) => (r[REST_KEY] ?? 0) > 1024 ** 2),
     [report, groups, whole],
   );
   const toggle = (
-    <Button variant="toggle" aria-pressed={machine} onClick={() => setMachine((v) => !v)} className="!text-2xs">
+    <Button variant="toggle" aria-pressed={machine} onClick={() => setPicked(!machine)} className="!text-2xs">
       Compare with the whole machine
     </Button>
   );

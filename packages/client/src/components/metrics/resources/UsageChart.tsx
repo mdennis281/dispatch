@@ -17,7 +17,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { UsageReport } from "../../../lib/usageContract.js";
+import type { UsageReport } from "@dispatch/shared";
 import { bytes } from "../../../lib/format.js";
 import { Readout, type TooltipRow } from "../MetricsChart.js";
 import { useChartPalette } from "../palette.js";
@@ -26,6 +26,7 @@ import {
   REST_KEY,
   chartRows,
   formatCores,
+  loneReadings,
   niceTicks,
   timeTick,
   timeTicks,
@@ -78,6 +79,16 @@ export const UsageChart = memo(function UsageChart({
   const format = measure === "cores" ? (n: number) => `${formatCores(n)} cores` : bytes;
   const tick = useMemo(() => timeTick(report.to - report.from), [report.from, report.to]);
   const times = useMemo(() => timeTicks(report.from, report.to), [report.from, report.to]);
+
+  const lone = useMemo(() => loneReadings(rows), [rows]);
+  const loneDot = (color: string) =>
+    lone.size > 0 &&
+    (({ cx, cy, payload }: { cx?: number; cy?: number; payload?: { t: number } }) =>
+      payload && cx !== undefined && cy !== undefined && lone.has(payload.t) ? (
+        <circle key={payload.t} cx={cx} cy={cy} r={3} fill={color} />
+      ) : (
+        <g key={payload?.t} />
+      ));
 
   const axis = {
     stroke: palette.grid,
@@ -152,7 +163,7 @@ export const UsageChart = memo(function UsageChart({
               fill={g.color}
               fillOpacity={drawn.length > 1 ? 0.35 : 0.14}
               isAnimationActive={false}
-              dot={false}
+              dot={loneDot(g.color)}
               activeDot={{ r: 4, fill: g.color, stroke: palette.surface, strokeWidth: 2 }}
             />
           ))}
@@ -163,7 +174,7 @@ export const UsageChart = memo(function UsageChart({
               stroke={palette.ink}
               strokeWidth={1.5}
               isAnimationActive={false}
-              dot={false}
+              dot={loneDot(palette.ink)}
               activeDot={{ r: 4, fill: palette.ink, stroke: palette.surface, strokeWidth: 2 }}
             />
           )}

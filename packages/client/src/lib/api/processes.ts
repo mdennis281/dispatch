@@ -12,7 +12,7 @@ import type {
   TerminalPortForward,
 } from "@dispatch/shared";
 import { RunnerInstanceSchema, RunnerLogLineSchema, TerminalInfoSchema } from "@dispatch/shared";
-import type { UsageQuery, UsageReport } from "../usageContract.js";
+import type { StopProcessesResult, UsageQuery, UsageReport } from "@dispatch/shared";
 import { get, post, del, qs, request, route } from "./http.js";
 
 /** An OS process LISTENING on a project's port (mirrors server ProjectProcess). */
@@ -149,5 +149,5 @@ export const resources = {
       { signal },
     ),
   /** Stop these processes, by {@link TrackedProcess.id}. */
-  stop: (ids: string[]) => post<unknown>("/api/resources/processes/stop", { ids }),
+  stop: (ids: string[]) => post<StopProcessesResult>("/api/resources/processes/stop", { ids }),
 };

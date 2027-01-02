@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import type { ChatStatus, OwnedProcess, ProcessRole } from "@dispatch/shared";
-import type { UsageGroup, UsageReport } from "../../../lib/usageContract.js";
+import type { UsageGroup, UsageReport } from "@dispatch/shared";
 import { relTime } from "../../../lib/format.js";
 import { cn } from "../../../lib/cn.js";
 import { openChat } from "../../../stores/navigation.js";
@@ -31,7 +31,7 @@ export function processRows(live: readonly OwnedProcess[], past: readonly UsageG
   const rows = new Map<string, ProcessRow>();
   for (const g of past) {
     const id = g.processId ?? g.key;
-    rows.set(id, { id, name: g.label ?? "unknown", role: g.role ?? "other", past: g });
+    rows.set(id, { id, name: g.label ?? "unknown", role: g.role ?? "other", label: g.part, past: g });
   }
   for (const p of live) {
     const had = rows.get(p.id);
@@ -39,7 +39,7 @@ export function processRows(live: readonly OwnedProcess[], past: readonly UsageG
       id: p.id,
       name: p.name ?? had?.name ?? "unknown",
       role: p.role,
-      label: p.label,
+      label: p.label ?? had?.label,
       live: p,
       past: had?.past,
     });
@@ -159,6 +159,11 @@ export function ChatUsage({
           {(allEnded ? ended : ended.slice(0, ENDED_SHOWN)).map((r) => (
             <ProcessLine key={r.id} row={r} memory={memory} open={() => openProcess(r.id)} />
           ))}
+          {processes.omitted !== undefined && (
+            <p className="px-3 py-1.5 text-2xs text-faint">
+              {plural(processes.omitted, "smaller process")} in this range not listed. Their use is in the totals above.
+            </p>
+          )}
           {ended.length > ENDED_SHOWN && (
             <div className="px-3 py-1.5">
               <Button variant="link" onClick={() => setAllEnded((v) => !v)}>

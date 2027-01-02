@@ -8,8 +8,8 @@
 import { create } from "zustand";
 import { latestLoad } from "../lib/latestLoad.js";
 import { api } from "../lib/api.js";
-import type { UsageQuery, UsageReport } from "../lib/usageContract.js";
-import { asPrivate } from "../components/metrics/resources/usage-shape.js";
+import type { UsageQuery, UsageReport } from "@dispatch/shared";
+import { drawable } from "../components/metrics/resources/usage-shape.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -26,6 +26,19 @@ export const USAGE_RANGES = [
 ] as const;
 
 export type UsageRangeId = (typeof USAGE_RANGES)[number]["id"];
+const DEFAULT_RANGE: UsageRangeId = "24h";
+
+/**
+ * The range to open on: a day, or the shortest that holds all the history there
+ * is. Ten minutes of it drawn across a day is a speck at the edge of the chart.
+ */
+export function openingRange(recordedSince: number | null, now: number): UsageRangeId {
+  if (recordedSince === null) return DEFAULT_RANGE;
+  const fits = USAGE_RANGES.find((r) => now - recordedSince <= r.ms);
+  const day = USAGE_RANGES.find((r) => r.id === DEFAULT_RANGE)!;
+  return fits && fits.ms < day.ms ? fits.id : DEFAULT_RANGE;
+}
+
 export type UsageSplit = "project" | "chat" | "role";
 
 /** Where the reader is. Each level keeps the ones above it, which is the way back. */
@@ -92,18 +105,27 @@ interface UsageStore {
 export const useResourceUsage = create<UsageStore>((set, get) => {
   let timer: ReturnType<typeof setInterval> | undefined;
   let subscribers = 0;
+  /** The reader has chosen a range, or the opening one has been settled. */
+  let rangeSettled = false;
 
   const loader = latestLoad(async ({ signal, current }) => {
     const { rangeId, split, path } = get();
     const to = Date.now();
     const range = USAGE_RANGES.find((r) => r.id === rangeId)!;
     const window = { from: to - range.ms, to };
-    const read = async (q: UsageQuery) => asPrivate(await api.resources.history(q, signal));
+    const read = async (q: UsageQuery) => drawable(await api.resources.history(q, signal));
     try {
       const queries = Object.entries(usageQueries(path, split, window));
       const reports: UsageReports = Object.fromEntries(
         await Promise.all(queries.map(async ([name, q]) => [name, await read(q)] as const)),
       );
+      const first = Object.values(reports)[0];
+      if (!rangeSettled && first && current()) {
+        rangeSettled = true;
+        const opening = openingRange(first.recordedSince, to);
+        // Asked again at the range that fits; this answer is never shown.
+        if (opening !== rangeId) return change({ rangeId: opening });
+      }
       if (reports.chat && split === "chat") {
         const chatIds = reports.chat.groups
           .filter((g) => g.chatId)
@@ -141,7 +163,7 @@ export const useResourceUsage = create<UsageStore>((set, get) => {
   };
 
   return {
-    rangeId: "24h",
+    rangeId: DEFAULT_RANGE,
     split: "project",
     path: {},
     reports: {},
@@ -149,7 +171,10 @@ export const useResourceUsage = create<UsageStore>((set, get) => {
     refetching: false,
     error: null,
 
-    setRange: (rangeId) => change({ rangeId }),
+    setRange: (rangeId) => {
+      rangeSettled = true;
+      change({ rangeId });
+    },
     setSplit: (split) => change({ split }),
     go: (path) => {
       const from = get().path;
