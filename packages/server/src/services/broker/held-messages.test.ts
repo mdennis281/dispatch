@@ -164,9 +164,9 @@ describe("messages held by a pause", () => {
   it("do not run in a conversation the human cleared while it waited", async () => {
     const first = await holding();
     first.broker.clearContext("c1");
-    await expect.poll(async () => (await record(first))?.sessionId).toBeUndefined();
     await first.broker.sendMessage("c1", "start on X");
     await expect.poll(async () => (await record(first))?.interruption?.pending.map((m) => m.text)).toEqual(["start on X"]);
+    expect((await record(first))?.sessionId, "a live process may still need it").toBe("s1");
 
     const second = await server(first);
     await second.bootPass();

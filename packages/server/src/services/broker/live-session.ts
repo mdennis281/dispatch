@@ -102,6 +102,7 @@ export interface InterruptionSnapshot {
   chatId: string;
   status: ChatStatus;
   pending: NonNullable<ChatInterruption["pending"]>;
+  clearContext?: boolean;
 }
 
 export interface SessionView {

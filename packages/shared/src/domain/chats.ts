@@ -217,6 +217,8 @@ export const ChatInterruptionSchema = z.object({
    * and no turn of its was cut off. Erased when the chat leaves the queue.
    */
   held: z.boolean().optional(),
+  /** A "Clear context" was waiting too: the next boot forgets the conversation. */
+  clearContext: z.boolean().optional(),
   /** Set once the boot pass has acted on this record. */
   settledAt: z.number().int().optional(),
   /** How the boot pass acted: continued it, or handed it back to the human. */

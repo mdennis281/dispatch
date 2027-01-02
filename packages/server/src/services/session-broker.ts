@@ -171,7 +171,7 @@ import { announceGuardBlock } from "./broker/guard-notice.js";
 import { TranscriptMedia } from "./broker/transcript-media.js";
 import { restoreUsageBaseline, UsageLedger } from "./broker/usage-ledger.js";
 import { terminalChoicesFor } from "./broker/workspace-bindings.js";
-import { HeldMessages, hasOpenTicket, heldMessages, outboxItems } from "./broker/held-messages.js";
+import { HeldMessages, clearWaits, hasOpenTicket, heldMessages, outboxItems } from "./broker/held-messages.js";
 import { outboxText } from "./broker/message-text.js";
 import {
   statusForTool,
@@ -1010,6 +1010,7 @@ export class SessionBroker {
         chatId: session.chatId,
         status: session.status,
         pending: heldMessages(session.outbox),
+        ...(clearWaits(session.outbox) ? { clearContext: true } : {}),
       });
     }
     return out;

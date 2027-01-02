@@ -266,6 +266,7 @@ export class RestartResumeService {
       chatId: string;
       status: string;
       pending: NonNullable<ChatInterruption["pending"]>;
+      clearContext?: boolean;
     }>,
   ): Promise<number> {
     if (this.captureSkipped) {
@@ -300,6 +301,7 @@ export class RestartResumeService {
           at,
           status,
           pending: entry.pending,
+          ...(entry.clearContext ? { clearContext: true } : {}),
           ...(sha ? { sha } : {}),
         };
         // `patchChat`, never a get-then-save of the whole record: this runs
@@ -347,6 +349,12 @@ export class RestartResumeService {
   async prime(): Promise<void> {
     const chats = await this.store.listReadableChats();
     this.primed = new Map(chats.filter(hasOpenTicket).map((c) => [c.id, c.interruption!]));
+    for (const [chatId, record] of this.primed) {
+      if (!record.clearContext) continue;
+      await this.store
+        .patchChat(chatId, { sessionId: undefined, costBaselineUsd: undefined, tokenBaseline: undefined })
+        .catch(log.swallow("cleared context not forgotten, chat resumes it", { chatId }));
+    }
   }
 
   /**
