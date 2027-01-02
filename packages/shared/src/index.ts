@@ -51,6 +51,7 @@ export * from "./sidebar-layout.js";
 export * from "./artifacts.js";
 export * from "./chat-posture.js";
 export * from "./file-tools.js";
+export * from "./terminal-result.js";
 export * from "./fs-entry.js";
 export * from "./media-blocks.js";
 export * from "./result-media.js";

@@ -26,6 +26,8 @@ import {
   fileEditStat,
   fileResultStat,
   findTailPayloadLine,
+  isTerminalTool,
+  readTerminalResult,
   readSentContext,
   summarizeSentContext,
   type ChatMessage,
@@ -170,6 +172,7 @@ export function leanRow(row: ChatMessage, toolName?: string): ChatMessage {
       // outside this page there is no stat and the client falls back.
       const name = row.name ?? toolName;
       const text = resultAsText(row.content);
+      const run = isTerminalTool(name) ? readTerminalResult(text) : null;
       const tail = findTailPayloadLine(text);
       // A result with a card payload is previewed as its TEXT, not as the
       // JSON of its content blocks: the card decodes the payload off the text,
@@ -181,7 +184,9 @@ export function leanRow(row: ChatMessage, toolName?: string): ChatMessage {
         const head = clip(text.slice(0, text.length - tail.length).trimEnd(), RESULT_PREVIEW_CHARS);
         content = tail.length <= TAIL_PAYLOAD_INLINE_LIMIT ? `${head}\n${tail}` : head;
       } else {
-        content = previewContent(row.content);
+        // A terminal's preview is what the command printed. Its first result
+        // leads with a notice that filled the whole preview by itself.
+        content = run ? clip(run.body, RESULT_PREVIEW_CHARS) : previewContent(row.content);
       }
       return {
         ...row,
@@ -189,6 +194,7 @@ export function leanRow(row: ChatMessage, toolName?: string): ChatMessage {
         contentOmitted: true,
         contentBytes: bytes,
         fileStat: name ? fileResultStat(name, resultAsText(row.content)) ?? undefined : undefined,
+        ...(run?.host ? { ranOn: run.host } : {}),
       };
     }
 

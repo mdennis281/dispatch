@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from "react";
-import { Check, Circle, SlidersHorizontal, SquareTerminal, X } from "lucide-react";
-import type { TaskStatusRow, ToolResultRow, ToolUseRow } from "@dispatch/shared";
+import { Check, Circle, Monitor, Server, SlidersHorizontal, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import type { TaskStatusRow, TerminalRunHost, ToolResultRow, ToolUseRow } from "@dispatch/shared";
 import { RowShell } from "./RowShell.js";
 import { ResultMediaStrip } from "./ResultMediaStrip.js";
 import { InlineCode } from "../CodeBlock.js";
@@ -17,7 +18,9 @@ import { dur } from "../../../lib/format.js";
 import { ackTaskId } from "../../../lib/subagentRuns.js";
 import { toolCallState } from "../../../lib/toolState.js";
 import { hydrateToolCall } from "../../../stores/index.js";
-import { displayResultText, shellGroupPresentation } from "../../../lib/toolPresentations.js";
+import { displayResultText, shellGroupPresentation, type ShellLanguage } from "../../../lib/toolPresentations.js";
+import { hostName, isRemoteHost, managedTerminalOf, shellHostOf, shellLanguageOn, shellOutput } from "../../../lib/shellHost.js";
+import { useTerminals } from "../../../stores/terminals.js";
 import {
   SHELL_FILTER_OPTIONS,
   presentationFilterCategory,
@@ -35,12 +38,54 @@ function entryState({ result, task }: ShellRunEntry): ToolDetailState {
   return toolCallState(result, task);
 }
 
-function shellLabel(language: "bash" | "powershell", short = false): string {
+function shellLabel(language: ShellLanguage, short = false): string {
   if (language === "powershell") return short ? "ps" : "PowerShell";
   return short ? "bash" : "Bash";
 }
 
-function ShellCommandPair({ entry }: { entry: ShellRunEntry }) {
+/** Where a command ran and in which shell. `host` is undefined while that is not known. */
+interface RanIn {
+  host: TerminalRunHost | undefined;
+  language: ShellLanguage;
+}
+
+/** What a machine's name says on hover. */
+function hostTitle(host: TerminalRunHost | undefined): string {
+  if (!host) return "Not known where this ran";
+  if (host.fallbackFrom) return `Ran on this machine, because ${host.fallbackFrom} was not available`;
+  return isRemoteHost(host) ? `Ran on ${host.label}` : "Ran on this machine, where Dispatch runs";
+}
+
+/**
+ * `garage-mac bash >`. The machine is named only in a group where there is more
+ * than one it could be, and then on EVERY row: a row without a name would leave
+ * the reader to guess which machine "unmarked" means.
+ */
+function Prompt({ ran, hostWidth }: { ran: RanIn; hostWidth: number }) {
+  return (
+    <span className="mr-2 flex shrink-0 items-center cm-mono !text-xs font-semibold text-accent-hi">
+      {hostWidth > 0 && (
+        <span
+          title={hostTitle(ran.host)}
+          style={{ width: `${hostWidth}ch` }}
+          className={cn(
+            "mr-2 truncate",
+            ran.host?.fallbackFrom ? "text-warn" : isRemoteHost(ran.host) ? "text-info-hi" : "font-normal text-faint",
+          )}
+        >
+          {hostName(ran.host)}
+        </span>
+      )}
+      {/* As wide as "bash", so commands line up where the two shells mix. */}
+      <span className={cn(hostWidth > 0 && "w-[4ch]")}>{shellLabel(ran.language, true)}</span>&nbsp;&gt;
+    </span>
+  );
+}
+
+/** The longest machine name drawn in full; the rest is on the tooltip. */
+const MAX_HOST_CHARS = 18;
+
+function ShellCommandPair({ entry, ran, hostWidth }: { entry: ShellRunEntry; ran: RanIn; hostWidth: number }) {
   const [detailOpen, setDetailOpen] = useState(false);
   const presentation = shellGroupPresentation(entry.use);
   if (!presentation || presentation.kind !== "shell") return null;
@@ -49,7 +94,7 @@ function ShellCommandPair({ entry }: { entry: ShellRunEntry }) {
   const backgrounded = !!entry.result && (!!entry.task || !!ackTaskId(entry.result));
   const elapsed = entry.task?.durationMs ?? (backgrounded ? undefined : entry.result?.durationMs);
   const output = entry.result
-    ? displayResultText(entry.result.content) || "No output"
+    ? shellOutput(entry.use, entry.result) || "No output"
     : state === "running"
       ? "Waiting for output…"
       : "No output";
@@ -63,7 +108,11 @@ function ShellCommandPair({ entry }: { entry: ShellRunEntry }) {
   return (
     <div
       data-row-id={entry.use.id}
-      className="group/pair transition-colors duration-150 hover:bg-hover/20"
+      className={cn(
+        "group/pair transition-colors duration-150 hover:bg-hover/20",
+        hostWidth > 0 && "border-l-2",
+        hostWidth > 0 && (ran.host?.fallbackFrom ? "border-warn" : isRemoteHost(ran.host) ? "border-info" : "border-transparent"),
+      )}
     >
       <Button
         type="button"
@@ -71,12 +120,10 @@ function ShellCommandPair({ entry }: { entry: ShellRunEntry }) {
         onClick={inspect}
         className="group/send !flex !h-6 w-full min-w-0 justify-start gap-0 !rounded-none !border-0 px-2.5 text-left !font-normal hover:!bg-transparent active:translate-y-0"
       >
-        <span className="mr-2 shrink-0 cm-mono !text-xs font-semibold text-accent-hi">
-          {shellLabel(presentation.language, true)} &gt;
-        </span>
+        <Prompt ran={ran} hostWidth={hostWidth} />
         <OverflowTooltip text={presentation.command} className="min-w-0 flex-1 !text-xs">
           <span className="block min-w-0 opacity-80 transition-[filter,opacity] duration-150 group-hover/send:brightness-125 group-hover/send:opacity-100 group-focus/send:brightness-125 group-focus/send:opacity-100">
-            <InlineCode code={presentation.command} language={presentation.language} />
+            <InlineCode code={presentation.command} language={ran.language} />
           </span>
         </OverflowTooltip>
       </Button>
@@ -111,14 +158,18 @@ function ShellCommandPair({ entry }: { entry: ShellRunEntry }) {
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
         title="Shell exchange"
-        description={presentation.terminal ? `${presentation.terminal} terminal` : `${shellLabel(presentation.language)} session`}
+        description={[
+          presentation.terminal ? `${presentation.terminal} terminal` : `${shellLabel(ran.language)} session`,
+          ...(hostWidth > 0 ? [hostTitle(ran.host)] : []),
+        ].join(" · ")}
         state={state}
         duration={dur(elapsed)}
         request={presentation.command}
         requestLabel="Input"
-        response={output}
+        // All of it: the row leaves out the lines about where the shell is.
+        response={entry.result ? displayResultText(entry.result.content) || "No output" : output}
         responseLabel="Output"
-        language={presentation.language}
+        language={ran.language}
       />
     </div>
   );
@@ -150,15 +201,31 @@ export const ShellRunGroup = memo(function ShellRunGroup({
     }).filter(Boolean))],
     [entries],
   );
-  const languages = useMemo(
-    () => [...new Set(entries.map((entry) => {
-      const presentation = shellGroupPresentation(entry.use);
-      return presentation?.kind === "shell" ? presentation.language : undefined;
-    }).filter((language): language is "bash" | "powershell" => Boolean(language)))],
-    [entries],
-  );
-  const activeLanguage = languages[languages.length - 1] ?? "bash";
-  const headerLabel = languages.length === 1 ? shellLabel(activeLanguage) : "Shell";
+  const backends = useTerminals((s) => s.backends);
+  // Only a running command needs its live terminal: a finished one's result says
+  // where it ran, and the terminal of that name may since have moved.
+  const liveTerminals = useTerminals(useShallow((s) => entries.map((entry) => {
+    const name = entry.result ? undefined : managedTerminalOf(entry.use);
+    return name ? s.byId[`${entry.use.chatId}::${name}`] : undefined;
+  })));
+  const ranIn = useMemo(() => entries.map((entry, i): RanIn | undefined => {
+    const presentation = shellGroupPresentation(entry.use);
+    if (presentation?.kind !== "shell") return undefined;
+    const host = shellHostOf(entry.use, entry.result, liveTerminals[i]);
+    return { host, language: shellLanguageOn(host, presentation.language, backends) };
+  }), [entries, liveTerminals, backends]);
+  const shells = ranIn.filter((ran) => ran !== undefined);
+  const languages = [...new Set(shells.map((ran) => ran.language))];
+  const lastRan = shells[shells.length - 1];
+  // An install with one possible machine keeps the card it always had.
+  const namesHosts = backends.length > 0 || shells.some((ran) => isRemoteHost(ran.host) || ran.host?.fallbackFrom);
+  const hosts = namesHosts
+    ? [...new Map(shells.filter((ran) => ran.host).map((ran) => [`${ran.host!.id}:${ran.host!.fallbackFrom ?? ""}`, ran.host!])).values()]
+    : [];
+  const hostWidth = namesHosts
+    ? Math.min(MAX_HOST_CHARS, Math.max(0, ...shells.map((ran) => hostName(ran.host).length)))
+    : 0;
+  const headerLabel = languages.length === 1 ? shellLabel(languages[0]!) : "Shell";
   const visibleEntries = entries.filter((entry) => {
     const presentation = shellGroupPresentation(entry.use);
     return presentation ? enabled.has(presentationFilterCategory(presentation)) : true;
@@ -188,7 +255,24 @@ export const ShellRunGroup = memo(function ShellRunGroup({
             <span className="ml-1">{headerLabel}</span>
           </span>
           <span className="cm-mono !text-2xs text-faint">{entries.length} exchange{entries.length === 1 ? "" : "s"}</span>
-          {terminals.length === 1 && <Chip tone="muted" mono>{terminals[0]}</Chip>}
+          {hosts.map((host) => (
+            <Chip
+              key={`${host.id}:${host.fallbackFrom ?? ""}`}
+              tone={host.fallbackFrom ? "warn" : isRemoteHost(host) ? "info" : "muted"}
+              icon={host.fallbackFrom ? <TriangleAlert /> : isRemoteHost(host) ? <Server /> : <Monitor />}
+              title={hostTitle(host)}
+              // Every row names its machine, and a phone has no room for both.
+              className="min-w-0 truncate max-sm:hidden"
+            >
+              {hostName(host)}{host.fallbackFrom ? " · fallback" : ""}
+            </Chip>
+          ))}
+          {terminals.length === 1 && (
+            // Says that it is the terminal's name: one called "mac" read as the machine.
+            <Chip tone="muted" mono title="The terminal's name" className="min-w-0 truncate">
+              {namesHosts ? `terminal: ${terminals[0]}` : terminals[0]}
+            </Chip>
+          )}
           <span className="ml-auto">
             <IconButton
               // Counted, never hardcoded: the list has already lost a category
@@ -221,15 +305,15 @@ export const ShellRunGroup = memo(function ShellRunGroup({
                   {presentation?.kind === "dispatch" ? (
                     <DispatchToolCard embedded use={entry.use} result={entry.result} task={entry.task} />
                   ) : (
-                    <ShellCommandPair entry={entry} />
+                    <ShellCommandPair entry={entry} ran={ranIn[index] ?? { host: undefined, language: "bash" }} hostWidth={hostWidth} />
                   )}
                 </div>
               </div>
             );
           })}
-          {active && languages.length > 0 && summary.label !== "running" && (
+          {active && lastRan && summary.label !== "running" && (
             <div className="flex h-7 items-center px-2.5 cm-mono !text-xs" aria-label="Active shell prompt">
-              <span className="mr-2 font-semibold text-accent-hi">{shellLabel(activeLanguage, true)} &gt;</span>
+              <Prompt ran={lastRan} hostWidth={hostWidth} />
               {summary.label === "running" ? (
                 <Spinner size={9} />
               ) : (
