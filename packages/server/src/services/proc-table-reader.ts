@@ -69,7 +69,7 @@ export interface ReaderOptions {
   timeoutMs?: number;
   /** Worker deaths in a row before giving up on it for good. */
   maxFailures?: number;
-  /** Told once, with the reason, when reads drop from native to CIM. */
+  /** Told, with the reason, when reads drop from native to CIM; once until native works again. */
   onNativeOff?: (reason: string) => void;
 }
 
@@ -264,8 +264,12 @@ export class PowerShellTableReader implements ProcTableReader {
           this.failures = 0;
           this.answered = true;
           // Proof nothing is killing workers over it. Without this, two slow
-          // starts weeks apart would add up to a verdict.
-          if (off === -1) this.nativeStrikes = 0;
+          // starts weeks apart would add up to a verdict. And the next time it
+          // goes off is news again, not the blip already logged.
+          if (off === -1) {
+            this.nativeStrikes = 0;
+            this.nativeOffSaid = false;
+          }
         }
         pending.done(rows);
       } else {
