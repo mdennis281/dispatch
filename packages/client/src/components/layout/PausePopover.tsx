@@ -156,7 +156,7 @@ export function PausePopover({ compact }: { compact?: boolean }) {
 
   const working = snapshot.running.filter((r) => r.occupied).length;
   const blocked = snapshot.running.length - working;
-  // Working reviewers outside the cap (`reviewersSkipCap`). Counted apart so the
+  // Working chats outside the cap (`reviewersSkipCap`, `uncappedProjects`). Counted apart so the
   // chip's "n/cap slots" is the number the cap is actually compared against —
   // otherwise "8/6 slots" reads as a broken cap.
   const uncapped = snapshot.running.filter((r) => r.occupied && r.uncapped).length;
@@ -243,7 +243,7 @@ export function PausePopover({ compact }: { compact?: boolean }) {
                   paused
                     ? "Paused — nothing starts until you resume"
                     : `${slotted} of ${snapshot.cap} active slots in use` +
-                      (uncapped > 0 ? ` · ${uncapped} reviewer${uncapped === 1 ? "" : "s"} running outside the cap` : "") +
+                      (uncapped > 0 ? ` · ${plural(uncapped, "chat")} running outside the cap` : "") +
                       (snapshot.lent > 0
                         ? ` · ${snapshot.lent} lent by a blocked chat to the chat it waits on`
                         : "") +
@@ -255,7 +255,7 @@ export function PausePopover({ compact }: { compact?: boolean }) {
                     ? "paused"
                     : `${slotted}/${snapshot.cap} slots` +
                       (snapshot.lent > 0 ? ` · ${snapshot.lent} lent` : "") +
-                      (uncapped > 0 ? ` · +${uncapped} review` : "")}
+                      (uncapped > 0 ? ` · +${uncapped} uncapped` : "")}
                 </Chip>
               </Tooltip>
               <span className="flex-1" />

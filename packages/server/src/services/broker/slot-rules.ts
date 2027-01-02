@@ -23,6 +23,7 @@ export interface SlotState {
   queue: () => readonly QueueEntry[];
   cap: () => number;
   reviewersSkipCap: () => boolean;
+  uncappedProjects: () => ReadonlySet<string>;
   pauseState: () => PauseState | undefined;
   projectPauses: () => ReadonlyMap<string, PauseState>;
   chatPauses: () => ReadonlyMap<string, PauseState>;
@@ -100,7 +101,8 @@ export class SlotRules {
 
   /**
    * Is this chat outside the cap altogether? True for a PR reviewer (it has
-   * `reviewOf`) while `AppSettings.reviewersSkipCap` is on.
+   * `reviewOf`) while `AppSettings.reviewersSkipCap` is on, and for every chat
+   * of a project listed in `AppSettings.uncappedProjects`.
    *
    * THE WHOLE RULE, in three places and no more: it is not counted
    * ({@link activeCount}), it is always admissible ({@link admission}), and it
@@ -110,7 +112,8 @@ export class SlotRules {
    * still answers "is this chat busy", which the resume path relies on.
    */
   uncapped(s: LiveSession | undefined): boolean {
-    return this.reviewersSkipCap && s?.reviewOf !== undefined;
+    if (!s) return false;
+    return (this.reviewersSkipCap && s.reviewOf !== undefined) || this.state.uncappedProjects().has(s.projectId);
   }
 
   /** Count of sessions holding one of the cap's slots — see {@link holdsSlot}, {@link uncapped}. */

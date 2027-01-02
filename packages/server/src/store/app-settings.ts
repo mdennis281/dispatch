@@ -71,6 +71,16 @@ export const AppSettingsSchema = z.object({
    */
   reviewersSkipCap: z.boolean().optional(),
   /**
+   * Ids of projects whose chats never count against `maxActiveSessions` and are
+   * never queued behind it.
+   *
+   * The cap bounds load on this machine, and some projects put almost none on
+   * it: a chat-only project has no builds or test runs, yet it waited behind
+   * the ones that do. An app setting rather than a field of `project.yaml`
+   * because how much load a machine can take is not the repo's to decide.
+   */
+  uncappedProjects: z.array(z.string()).optional(),
+  /**
    * Minutes a chat may sit idle before its runtime subprocess (and every MCP
    * server under it) is retired. `0` switches the sweep off.
    *

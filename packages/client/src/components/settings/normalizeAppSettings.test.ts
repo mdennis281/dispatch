@@ -22,6 +22,7 @@ const FULL = {
   globalChatModeId: "mode-g",
   maxActiveSessions: 4,
   reviewersSkipCap: true,
+  uncappedProjects: ["p1"],
   idleSessionMinutes: 12,
   webhook: { kind: "pushover", url: "https://example.test/hook", enabled: true },
   autoCompact: { enabled: false, window: 1000, perModel: { m: 5 }, instructions: "keep it" },

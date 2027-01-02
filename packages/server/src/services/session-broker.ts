@@ -162,6 +162,7 @@ import { sessionDirs } from "./broker/repo-resolver.js";
 import { SecretCards } from "./broker/secret-cards.js";
 import { SentContexts } from "./broker/sent-context.js";
 import { cleanupSkills, exposeSkills } from "./broker/session-skills.js";
+import { CapExemptions } from "./broker/cap-exemptions.js";
 import { SlotRules } from "./broker/slot-rules.js";
 import { PauseGate, type PausableChat, type SavePause } from "./broker/pause-gate.js";
 import { ToolGuards } from "./broker/tool-guards.js";
@@ -219,8 +220,8 @@ export class SessionBroker {
    *  setting you have to restart the server to apply is a restart, not a
    *  setting. */
   private cap: number;
-  /** `AppSettings.reviewersSkipCap` — see {@link SlotRules.uncapped}. */
-  private reviewersSkipCap = false;
+  /** Who the cap does not apply to — see {@link SlotRules.uncapped}. */
+  private readonly exempt = new CapExemptions();
   /** True while `pump` is draining — see the guard there. */
   private pumping = false;
   /** Boot value for the idle window (env/default), the fallback for a cleared setting. */
@@ -422,7 +423,8 @@ export class SessionBroker {
       sessions: this.sessions,
       queue: () => this.queue,
       cap: () => this.cap,
-      reviewersSkipCap: () => this.reviewersSkipCap,
+      reviewersSkipCap: () => this.exempt.reviewers,
+      uncappedProjects: () => this.exempt.projects,
       pauseState: () => this.pauses.global,
       projectPauses: () => this.pauses.projects,
       chatPauses: () => this.pauses.chats,
@@ -1033,15 +1035,13 @@ export class SessionBroker {
   }
 
   /**
-   * Apply `AppSettings.reviewersSkipCap`. Turning it on pumps for the same
-   * reason raising the cap does: reviewers may be parked RIGHT NOW.
+   * Apply `reviewersSkipCap` and `uncappedProjects`. Letting more chats out pumps,
+   * as raising the cap does: they may be parked, and running ones free their slots.
    */
-  setReviewersSkipCap(on: boolean | undefined): void {
-    const next = on === true;
-    if (next === this.reviewersSkipCap) return;
-    this.reviewersSkipCap = next;
-    if (next) this.pump();
-    this.publishScheduler();
+  setCapExemptions(s: Parameters<CapExemptions["apply"]>[0]): void {
+    const change = this.exempt.apply(s);
+    if (change === "widened") this.pump();
+    if (change) this.publishScheduler();
   }
 
   /** The cap in force — what a `queued` chat is queued behind. */
@@ -1332,7 +1332,7 @@ export class SessionBroker {
       .getSettings()
       .then((s) => {
         this.setCap(s.maxActiveSessions);
-        this.setReviewersSkipCap(s.reviewersSkipCap);
+        this.setCapExemptions(s);
       })
       // Unreadable config: keep the cap in force.
       .catch(log.swallow("session cap refresh failed", undefined, { every: 10 * 60_000 }));

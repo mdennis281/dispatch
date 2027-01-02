@@ -31,6 +31,7 @@ export const APP_SETTINGS_DRAFT_KEYS = [
   "globalChatModeId",
   "maxActiveSessions",
   "reviewersSkipCap",
+  "uncappedProjects",
   "idleSessionMinutes",
   "webhook",
   "autoCompact",
