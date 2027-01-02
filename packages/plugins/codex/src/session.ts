@@ -43,6 +43,7 @@ import type {
   HarnessSessionSpec,
 } from "@dispatch/shared";
 import { ChildTurns } from "./child-turns.js";
+import { ownerTags, tagMcpServers } from "./owner-tags.js";
 import { CodexStreamDecoder, codexToolCall, legacySubagentToolUseId, questionsOf } from "./stream.js";
 import { toCodexPosture, toDeveloperInstructions, clampEffort } from "./options.js";
 import { HarnessEventQueue, catchToolGuard, codexCompactNote, normalizeCompactFocus, runtimeDeath } from "@dispatch/shared";
@@ -276,7 +277,8 @@ export class CodexSession implements HarnessSession {
   /** Open (or resume/fork) the thread, then drain whatever is queued. */
   private async open(): Promise<void> {
     const posture = toCodexPosture(this.spec.permissionMode);
-    const config = this.threadConfig();
+    const config = await this.withOwnerTags(this.threadConfig());
+    if (this.disposed) return;
     const base = {
       cwd: this.spec.cwd,
       approvalPolicy: posture.approvalPolicy,
@@ -1009,6 +1011,26 @@ export class CodexSession implements HarnessSession {
       };
     }
     return configured;
+  }
+
+  /** Tag the MCP servers this thread will start with the chat they serve. See `owner-tags.ts`. */
+  private async withOwnerTags(config: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const tags = ownerTags(this.spec.env);
+    if (!tags) return config;
+    type Servers = Parameters<typeof tagMcpServers>[0];
+    let user: Servers = {};
+    try {
+      // With the thread's cwd, or a server from the project's own `.codex/config.toml` is missed.
+      const read = await this.conn.call<{ config?: { mcp_servers?: Servers | null } }>("config/read", {
+        cwd: this.spec.cwd,
+        excludeOrigins: true,
+      });
+      user = read.config?.mcp_servers ?? {};
+    } catch {
+      // A tag is bookkeeping. A chat opens without it, and Dispatch's own servers are tagged all the same.
+    }
+    const servers = tagMcpServers((config.mcp_servers as Servers | undefined) ?? {}, user, tags);
+    return Object.keys(servers).length ? { ...config, mcp_servers: servers } : config;
   }
 
   private fail(err: unknown): void {
