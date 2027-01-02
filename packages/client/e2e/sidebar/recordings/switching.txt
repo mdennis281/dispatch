@@ -33,6 +33,8 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
+      - heading "Home" [level=2]:
+        - button "Home"
       - heading "Controls" [level=2]:
         - button "Controls"
       - heading "Apps 4" [level=2]:
@@ -299,9 +301,9 @@
   GET /api/git/status?repoPath=C%3A%2Fwork%2Fother-repo -> 200
   GET /api/branches?projectId=other -> 200
   in the main area:
-    (no chat open)
+    Home
   selected:
-    (nothing)
+    Home
   focus:
     nothing
   rows:
@@ -386,9 +388,9 @@
   GET /api/git/status?repoPath=C%3A%2Fwork%2Fempty-repo -> 200
   GET /api/branches?projectId=empty -> 200
   in the main area:
-    (no chat open)
+    Home
   selected:
-    (nothing)
+    Home
   focus:
     nothing
   rows:
@@ -425,6 +427,8 @@
     + chat "Oscar everywhere" primary, "Idle" faint, "23h" muted | 10px | dot faint, messages-square faint, square-terminal faint
   screen:
     -   - button "Empty repo C:/work/empty-repo"
+    -   - heading "Home" [level=2]:
+    -     - button "Home"
     +   - button "Global every project · spawn and observe"
     -   - heading "Apps 0" [level=2]:
     -     - button "Apps 0"
@@ -441,9 +445,9 @@
   GET /api/git/status?repoPath=C%3A%2Fwork%2Fsidebar-fixture -> 200
   GET /api/branches?projectId=proj -> 200
   in the main area:
-    (no chat open)
+    Home
   selected:
-    (nothing)
+    Home
   focus:
     nothing
   rows:
@@ -466,6 +470,8 @@
   screen:
     -   - button "Global every project · spawn and observe"
     +   - button "Sidebar fixture C:/work/sidebar-fixture"
+    +   - heading "Home" [level=2]:
+    +     - button "Home"
     -   - heading "Chats 1" [level=2]:
     -     - button "Chats 1" [disabled] [expanded]
     +   - heading "Apps 4" [level=2]:
@@ -514,6 +520,8 @@
   screen:
     - - complementary:
     -   - button "Sidebar fixture C:/work/sidebar-fixture"
+    -   - heading "Home" [level=2]:
+    -     - button "Home"
     -   - heading "Controls" [level=2]:
     -     - button "Controls"
     -   - heading "Apps 4" [level=2]:

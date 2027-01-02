@@ -18,6 +18,8 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
+      - heading "Home" [level=2]:
+        - button "Home"
       - heading "Ship" [level=2]:
         - button "Ship" [disabled] [expanded]
       - button "CI/CD"
@@ -125,9 +127,9 @@
   GET /api/git/status?repoPath=C%3A%2Fwork%2Fother-repo -> 200
   GET /api/branches?projectId=other -> 200
   in the main area:
-    (no chat open)
+    Home
   selected:
-    (nothing)
+    Home
   focus:
     nothing
   rows:
@@ -153,6 +155,7 @@
     + (none)
   screen:
     -   - button "Sidebar fixture C:/work/sidebar-fixture"
+    +   - button "Other repo C:/work/other-repo"
     -   - heading "Chats 23" [level=2]:
     -     - button "Chats 23" [disabled] [expanded]
     -   - text: New
@@ -204,7 +207,6 @@
     -     - button "Ship"
     -   - heading "Controls" [level=2]:
     -     - button "Controls"
-    +   - button "Other repo C:/work/other-repo"
     +   - heading "Chats 2" [level=2]:
     +     - button "Chats 2"
     +   - heading "Repo" [level=2]:
@@ -230,6 +232,8 @@
     + chat "Oscar everywhere" primary, "Idle" faint, "23h" muted | 10px | dot faint, messages-square faint, square-terminal faint
   screen:
     -   - button "Other repo C:/work/other-repo"
+    -   - heading "Home" [level=2]:
+    -     - button "Home"
     -   - heading "Chats 2" [level=2]:
     -     - button "Chats 2"
     -   - heading "Repo" [level=2]:
@@ -248,9 +252,9 @@
   GET /api/git/status?repoPath=C%3A%2Fwork%2Fsidebar-fixture -> 200
   GET /api/branches?projectId=proj -> 200
   in the main area:
-    (no chat open)
+    Home
   selected:
-    (nothing)
+    Home
   focus:
     nothing
   rows:
@@ -266,6 +270,8 @@
     -   - heading "Everything else" [level=2]:
     -     - button "Everything else"
     +   - button "Sidebar fixture C:/work/sidebar-fixture"
+    +   - heading "Home" [level=2]:
+    +     - button "Home"
     +   - heading "Chats 23 2 waiting for your answer" [level=2]:
     +     - button "Chats 23 2 waiting for your answer"
     +   - heading "Apps 4" [level=2]:
@@ -278,12 +284,12 @@
     +     - button "Controls"
 
 ## headers shown
-  Ship (open), Controls, Chats232 waiting for your answer, Apps
-Ship, Controls, Chats (open), Apps
-Chats (open), Apps, Ship, Controls
-Chats, Repo, Everything else, Apps (open)
+  Home, Ship (open), Controls, Chats232 waiting for your answer, Apps
+Home, Ship, Controls, Chats (open), Apps
+Home, Chats (open), Apps, Ship, Controls
+Home, Chats, Repo, Everything else, Apps (open)
 Chats (open), Everything else
-Chats232 waiting for your answer, Apps, Ship (open), Controls
+Home, Chats232 waiting for your answer, Apps, Ship (open), Controls
 
 ## remembered on this device
   chats

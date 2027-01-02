@@ -751,7 +751,7 @@ scenario("phone", "on a phone", PHONE, async (rig) => {
     await page.keyboard.press("Enter");
   });
   await rig.step("open a view", () => rig.control(/^Memory/));
-  await rig.step("from a view, the bar's Chats goes back to the chat first", () => picker.tap());
+  await rig.step("from a view with no chat open, the bar's Chats goes to the list", () => picker.tap());
   await rig.step("start a chat", async () => {
     await picker.tap();
     await rig.nav("New chat").tap();

@@ -512,7 +512,7 @@ describe("ProjectConfigService — reload syncs the store (authored overrides .d
     await writeConfig("project.yaml", "name: Mine\nsidebar:\n  groups:\n    - chats\n    - {id: g1, controls: [git, git]}\n    - {id: g1, controls: [memory]}\n");
     expect((await svc.reload("p1")).errors).toEqual([]);
     expect((await store.getProject("p1"))?.sidebar?.groups.map((g) => [g.id, ...g.controls])).toEqual([
-      ["controls"], ["chats"], ["g1", "git", "memory"], ["apps"],
+      ["home"], ["controls"], ["chats"], ["g1", "git", "memory"], ["apps"],
     ]);
 
     await writeConfig("project.yaml", "name: Mine\nship: make ship\nsidebar: wide\n");

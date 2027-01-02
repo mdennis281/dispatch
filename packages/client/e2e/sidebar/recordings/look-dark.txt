@@ -1,10 +1,10 @@
 ## at the end
   in the main area:
-    (no chat open)
+    Home
   drawer:
     (none)
   selected:
-    Controls
+    Home
   focus:
     nothing
   tooltip:
@@ -18,6 +18,8 @@
   screen:
     - complementary:
       - button "Empty repo C:/work/empty-repo"
+      - heading "Home" [level=2]:
+        - button "Home"
       - heading "Controls" [level=2]:
         - button "Controls"
       - heading "Apps 0" [level=2]:
