@@ -37,6 +37,13 @@ minimumReleaseAgeExclude:
 # nothing in this repo imports dompurify itself. Drop this once monaco's pin
 # reaches >=3.5.0 - and if you ever sanitise with SAFE_FOR_TEMPLATES yourself,
 # import the npm package, not monaco's copy.
+#
+# @fastify/static (11 included) asks for glob ^14, and the fixes for
+# GHSA-ph72-6qx5-m2gq (<15.0.5) and GHSA-w4g8-mp59-hhc3 (<15.0.14) exist only in
+# 15, so no refresh can reach them. It calls glob only when registered with
+# `wildcard: false`, which packages/server/src/app.ts does not do. Drop this once
+# a stable @fastify/static asks for glob 15 (12.0.0-rc.0 already does).
 overrides:
   prismjs: ^1.30.0
   dompurify: ^3.5.1
+  '@fastify/static>glob': ^15.0.14
