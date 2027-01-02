@@ -147,6 +147,20 @@ describe("messages held by a pause", () => {
     await expect.poll(async () => (await record(second))?.interruption?.pending.map((m) => m.text)).toEqual(["one", "wake"]);
   });
 
+  it.each([
+    ["Stop", (t: Server) => t.broker.stop("c1")],
+    // Saves the chat as it was read before the stop.
+    ["a provider switch", (t: Server) => t.broker.setHarness("c1", "claude")],
+  ])("stay dropped after %s", async (_how, drop) => {
+    const first = await holding("one");
+    (first.broker as unknown as { harnesses: unknown }).harnesses = undefined; // Any provider will do.
+    await drop(first);
+    await expect.poll(async () => (await record(first))?.interruption).toBeUndefined();
+    const second = await server(first);
+    await second.bootPass();
+    expect(second.broker.interruptionSnapshot()).toEqual([]);
+  });
+
   it("keep who sent them, and their pictures", async () => {
     const first = await holding();
     const images = [{ id: "i1", path: "a.png", mimeType: "image/png" }];

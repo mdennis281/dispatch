@@ -793,6 +793,7 @@ export class SessionBroker {
     session.resumeSessionId = session.sessionId;
     session.startToken = undefined;
     dropOutbox(session, this.coldStart(session));
+    this.held.sync(session); // Not every path below sets a status, and a dropped message must not return at boot.
     // Already terminal — nothing to tear down. Never re-run onDone (that would
     // emit a duplicate "Session ended" attention item, e.g. from dispose()).
     if ((session.status === "done" || session.status === "error") && !session.started) {
