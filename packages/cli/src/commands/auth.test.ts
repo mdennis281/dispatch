@@ -14,7 +14,7 @@ describe("local owner recovery", () => {
       { username: "owner", owner: true, password: { hash: "old" }, totp: { secret: "secret" } },
       { username: "member", owner: false },
     ] }));
-    await writeFile(join(dir, "auth-sessions.json"), JSON.stringify({ version: 1, sessions: [{}, { revokedAt: 1 }] }));
+    await writeFile(join(dir, "auth-sessions.json"), JSON.stringify({ version: 1, sessions: [{}, { revokedAt: 1 }, { expiresAt: 2 }] }));
 
     const renames: string[] = [];
     await expect(resetOwner(dir, dir, "a sufficiently long new password", async (from, to) => {
@@ -32,7 +32,9 @@ describe("local owner recovery", () => {
     expect(owner.securityVersion).toBe(1);
     expect(owner.password?.hash).toMatch(/^\$argon2id\$/);
     await expect(verify(owner.password!.hash, "a sufficiently long new password")).resolves.toBe(true);
-    expect(sessions.sessions.every((session) => typeof session.revokedAt === "number" && session.revokedAt > 1)).toBe(true);
+    // Every one is revoked, and the two that were over already keep when.
+    expect(sessions.sessions[0]!.revokedAt).toBeGreaterThan(2);
+    expect(sessions.sessions.slice(1).map((session) => session.revokedAt)).toEqual([1, 2]);
     expect(renames.map((path) => path.split(/[\\/]/).at(-1))).toEqual(["auth-sessions.json", "auth.json"]);
   });
 

@@ -1195,7 +1195,7 @@ export class AuthService {
     // and this is the one that does not cost its person a password.
     const row = this.sessionData!.sessions.find((s) => s.id === id && (s.userId === identity.user.id || identity.user.owner));
     if (!row) throw new AuthFailure(404, "Session not found.");
-    row.revokedAt = Date.now();
+    row.revokedAt ??= Date.now();
     await this.persistSessions();
     this.notifyRevoked(row.id);
   }
@@ -1211,7 +1211,9 @@ export class AuthService {
     const user = data.users.find((u) => u.id === userId);
     if (!user) throw new AuthFailure(404, "Account not found.");
     const hash = await this.hashPassword(password);
-    for (const row of this.sessionData!.sessions) if (row.userId === userId) {
+    // Only the live ones: the rest are refused already, and stamping them too
+    // told the owner that sessions from weeks ago had ended just now.
+    for (const row of this.sessionData!.sessions) if (row.userId === userId && isLive(row, securityVersion(user), authEpoch(data))) {
       row.revokedAt = Date.now(); this.notifyRevoked(row.id);
     }
     await this.persistSessions();

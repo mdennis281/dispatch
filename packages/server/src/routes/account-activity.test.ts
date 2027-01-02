@@ -96,6 +96,21 @@ describe("account activity", () => {
     expect(own.sessions).toHaveLength(1);
   });
 
+  it("keeps when older sessions ended through an owner's password reset", async () => {
+    const { app, owner, of, member, login } = await setup();
+    await app.inject({ method: "POST", url: "/api/auth/logout", headers: { ...sessionHeaders, ...bearer(member.token) } });
+    const before = (await of(member.user.id)).ended[0]!;
+    await login("10.0.0.7");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const reset = await app.inject({ method: "POST", url: `/api/auth/users/${member.user.id}/reset`, headers: bearer(owner),
+      payload: { password: `${password} two` } });
+    expect(reset.statusCode).toBe(200);
+    const mel = await of(member.user.id);
+    expect(mel.sessions).toEqual([]);
+    expect(mel.ended.find((s) => s.id === before.id)!.endedAt).toBe(before.endedAt);
+    expect(mel.ended.find((s) => s.ip === "10.0.0.7")!.endedAt).toBeGreaterThan(before.endedAt!);
+  });
+
   it("lets an owner end anyone's session, and a member only their own", async () => {
     const { app, owner, member, activity, of, revoke } = await setup();
     const ownerSession = (await activity()).find((a) => a.userId !== member.user.id)!.sessions[0]!;

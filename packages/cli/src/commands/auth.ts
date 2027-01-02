@@ -9,7 +9,7 @@ interface AuthFile {
 }
 interface AuthSessionsFile {
   version: number;
-  sessions: Array<{ revokedAt?: number }>;
+  sessions: Array<{ revokedAt?: number; expiresAt?: number; absoluteExpiresAt?: number }>;
 }
 
 async function assertServerStopped(dataDir: string): Promise<void> {
@@ -58,7 +58,11 @@ export async function resetOwner(
   let sessions: AuthSessionsFile = { version: 1, sessions: [] };
   try { sessions = JSON.parse(await readFile(sessionsFile, "utf8")) as AuthSessionsFile; } catch { /* no sessions yet */ }
   const now = Date.now();
-  for (const session of sessions.sessions) session.revokedAt = now;
+  // A session that was over already keeps the time it ended: the owner reads
+  // these afterwards, often because something looked wrong.
+  for (const session of sessions.sessions) {
+    session.revokedAt ??= Math.min(now, session.expiresAt ?? now, session.absoluteExpiresAt ?? now);
+  }
   const tmp = `${file}.${process.pid}.tmp`;
   const sessionsTmp = `${sessionsFile}.${process.pid}.tmp`;
   await writeFile(tmp, JSON.stringify(data, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });

@@ -104,9 +104,14 @@ export function sessionSummary(row: RefreshFamily, network: SessionNetwork, curr
   };
 }
 
-/** When an ended session ended. Unknown if what ended it was a credential change, which leaves no time behind. */
-function endedAt(row: RefreshFamily, now: number): number | undefined {
+/**
+ * When an ended session ended. Unknown if what ended it was a credential
+ * change, which leaves no time behind. Its expiry, once past, is not the
+ * answer: that would say it had access for weeks after the password changed.
+ */
+function endedAt(row: RefreshFamily, version: number, epoch: number, now: number): number | undefined {
   if (row.revokedAt) return row.revokedAt;
+  if (row.securityVersion !== version || row.authEpoch !== epoch) return undefined;
   const expiry = Math.min(row.expiresAt, row.absoluteExpiresAt);
   return expiry <= now ? expiry : undefined;
 }
@@ -129,7 +134,7 @@ export async function accountActivity(input: {
     ...(mine[0] ? { lastSeenAt: seenAt(mine[0]) } : {}),
     sessions: await Promise.all(live.map(summarize)),
     ended: await Promise.all(ended.slice(0, MAX_ENDED).map(async (row) => {
-      const at = endedAt(row, now);
+      const at = endedAt(row, input.version, input.epoch, now);
       return { ...await summarize(row), ...(at ? { endedAt: at } : {}) };
     })),
     endedCount: ended.length,
