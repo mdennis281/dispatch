@@ -396,7 +396,8 @@ export function ResourceMetrics() {
       {body}
       <p className="px-1 text-2xs leading-relaxed text-faint">
         CPU is in cores: 1.0 is one core fully busy. Core time adds that up, so two cores for an hour is 2h.
-        Averages cover only the time a chat or project had processes running. Parked means no turn was running.
+        Averages cover only the time a chat or project had processes running. Parked means no turn was running;
+        the 10 seconds or so on either side of a turn count as part of it.
         {reading?.memory === "resident" &&
           " Memory here is estimated (≈), because this system counts memory shared between processes more than once."}
       </p>
