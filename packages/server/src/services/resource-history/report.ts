@@ -86,7 +86,7 @@ export function usageReport(db: StateDb, { query, now, memory, held, open }: Rep
     let omitted = 0;
     if (byProcess) ({ groups, omitted } = processGroups(db, query, window, held, recorded));
     else {
-      const describe = describer(query.groupBy, keys);
+      const describe = describer(query.groupBy, keys, open);
       groups = [...totals].map(([key, tally]) => ({
         key,
         ...describe(key),
@@ -265,12 +265,19 @@ function groupingOf(query: UsageQuery): (key: Key, wide: boolean) => string | un
   };
 }
 
-function describer(groupBy: UsageQuery["groupBy"], keys: ReadonlyMap<number, Key>): (key: string) => Partial<UsageGroup> {
+function describer(
+  groupBy: UsageQuery["groupBy"], keys: ReadonlyMap<number, Key>, open: ReportRequest["open"],
+): (key: string) => Partial<UsageGroup> {
   if (groupBy === "project") return (key) => (key ? { projectId: key } : {});
   if (groupBy === "role") return (key) => ({ role: key as ProcessRole });
   // A chat that moved has readings under both projects; the latest is where it is.
-  const latest = new Map<string, Key>();
-  for (const k of keys.values()) if (k.lastT >= (latest.get(k.chatId)?.lastT ?? 0)) latest.set(k.chatId, k);
+  const latest = new Map<string, { projectId: string; lastT: number }>();
+  const see = (k: { chatId: string; projectId: string }, lastT: number): void => {
+    if (lastT >= (latest.get(k.chatId)?.lastT ?? 0)) latest.set(k.chatId, { projectId: k.projectId, lastT });
+  };
+  for (const k of keys.values()) see(k, k.lastT);
+  // Last, and in the order they were first seen: a chat is only stored with the next save.
+  for (const { hour, keys: unsaved } of open) for (const { key } of unsaved) see(key, hour);
   return (key) => {
     const projectId = latest.get(key)?.projectId;
     return key ? { chatId: key, ...(projectId && { projectId }) } : {};

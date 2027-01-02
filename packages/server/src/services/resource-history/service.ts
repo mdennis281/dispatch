@@ -24,8 +24,8 @@ import {
 import { logger } from "../../log.js";
 import type { Store } from "../../store/index.js";
 import type { MetricsReader } from "../metrics-reader.js";
-import { cpuBurned, type ProcessSnapshot } from "../process-tracker.js";
-import { memoryKind, readingOf } from "../resources.js";
+import { cpuBurned, sameProcess, type ProcessSnapshot } from "../process-tracker.js";
+import { memoryKind, processId, readingOf } from "../resources.js";
 import { MACHINE, keyText, type HourOfMinutes, type ProcessRecord, type ResourceKey, type ResourceLedger } from "./ledger.js";
 import { MINUTE, Minutes, hourOf, type Use } from "./minutes.js";
 import { addStretch, decodeStretches, encodeStretches, type Stretch } from "./stretches.js";
@@ -158,7 +158,7 @@ export class ResourceHistory {
     const burned = cpuBurned(previous.snap, snap.rows);
     const limit = ms * this.deps.cores();
     const reading = readingOf(snap, this.deps.serverPid);
-    const tracks = (this.tracks ??= this.resume(to));
+    const tracks = (this.tracks ??= this.resume(snap));
     const seen = new Set<string>();
     const keys = new Map<string, ResourceKey & { from: number; coreMs: number; parkedMs: number; memBytes: number; procs: number }>();
 
@@ -248,13 +248,22 @@ export class ResourceHistory {
   }
 
   /** What the last run left: hours it never totalled, and processes it had open. Any of those gone by now are closed by the sweep that asked. */
-  private resume(now: number): Map<string, Track> {
+  private resume(snap: ProcessSnapshot): Map<string, Track> {
     const { ledger } = this.deps;
-    for (const hour of ledger.unfinished(hourOf(now))) ledger.finish(hour, ledger.load(hour));
-    return new Map(ledger.openProcesses().map(({ series, ...r }) => [
-      r.id,
-      { ...r, role: r.role as ProcessRole, stretches: decodeStretches(series, r.firstSeen) },
-    ]));
+    for (const hour of ledger.unfinished(hourOf(snap.measuredAt))) ledger.finish(hour, ledger.load(hour));
+    return new Map(ledger.openProcesses().map(({ series, ...r }) => {
+      const track: Track = { ...r, role: r.role as ProcessRole, stretches: decodeStretches(series, r.firstSeen) };
+      // POSIX start times are worked out afresh by each run and land up to a second
+      // apart. Under its old id the process would be listed twice, once as exited.
+      const pid = Number.parseInt(r.id, 10);
+      const now = snap.byPid.get(pid);
+      if (now?.startedAt !== undefined && sameProcess({ pid, ppid: 0, name: r.name, startedAt: r.startedAt }, now)) {
+        const id = processId(now);
+        if (id !== r.id) ledger.renameProcess(r.id, id, now.startedAt);
+        Object.assign(track, { id, startedAt: now.startedAt });
+      }
+      return [track.id, track];
+    }));
   }
 
   private projectOf(chatId: string): string {

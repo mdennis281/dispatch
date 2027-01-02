@@ -55,7 +55,7 @@ function machine(start = T0) {
     ...(p.chatId && { owner: { chatId: p.chatId, instanceId: "me", origin: p.origin } }),
   });
   add(1, { ppid: 0 });
-  const tracker = new ProcessTracker({
+  const track = () => new ProcessTracker({
     read: async () => (during?.(), failing ? [] : [...table.values()].map((r) => ({ ...r }))),
     sessionPids: () => new Map(),
     instanceId: () => "me",
@@ -64,6 +64,7 @@ function machine(start = T0) {
     now: () => now,
     cpus: () => [{ model: "t", speed: 1, times: { user: busy, nice: 0, sys: 0, idle: total - busy, irq: 0 } }],
   });
+  let tracker = track();
   const open = () => new ResourceHistory({
     ledger: new ResourceLedger(db),
     reader: { call: (async (_m: string, arg: Parameters<typeof usageReport>[1]) => usageReport(db, arg)) as never },
@@ -107,6 +108,7 @@ function machine(start = T0) {
     restart: () => {
       history.stop();
       history = open();
+      tracker = track();
     },
     report: (q: Partial<UsageQuery> & Pick<UsageQuery, "groupBy">): Promise<UsageReport> =>
       history.report({ from: start, to: now, ...q }),
@@ -282,6 +284,33 @@ describe("gaps", () => {
     expect(find(procs, `10:${T0}`).totals.coreMs).toBe(180_000);
     expect(find(procs, `11:${T0}`)).toMatchObject({ endedAt: T0 + 90_000, totals: { coreMs: 90_000 } });
   });
+});
+
+it("knows a process again after a restart that reads its start time a little differently", async () => {
+  const m = machine();
+  m.add(10, { chatId: "a", load: 1 });
+  await m.sweep();
+  await m.run(MINUTE);
+  m.restart();
+  m.set(10, { startedAt: T0 + 700 });
+  await m.sweep();
+  await m.run(MINUTE);
+  m.restart();
+  await m.sweep();
+  await m.run(10_000);
+  const { groups } = await m.report({ groupBy: "process", chatIds: ["a"] });
+  expect(groups).toHaveLength(1);
+  expect(groups[0]).toMatchObject({ key: `10:${T0 + 700}`, totals: { coreMs: 130_000 } });
+  expect(groups[0]!.endedAt).toBeUndefined();
+});
+
+it("says which project a chat is in before the chat has ever been saved", async () => {
+  const m = machine();
+  await m.sweep();
+  await m.run(20_000); // the first save
+  m.add(10, { chatId: "c", load: 1 });
+  await m.run(20_000);
+  expect(find(await m.report({ groupBy: "chat" }), "c").projectId).toBe("p2");
 });
 
 describe("processes that have exited", () => {

@@ -152,6 +152,11 @@ export class ResourceLedger {
     return rows.map((r) => processRecord(r as unknown as ProcessRow));
   }
 
+  /** The same process, under the id it goes by now. */
+  renameProcess(from: string, to: string, startedAt: number): void {
+    this.db.prepare("UPDATE OR REPLACE resource_process SET id = ?, started_at = ? WHERE id = ?").run(to, startedAt, from);
+  }
+
   /** The project a chat's readings were last recorded under, for a chat that is gone. */
   projectOf(chatId: string): string | undefined {
     const row = this.db
