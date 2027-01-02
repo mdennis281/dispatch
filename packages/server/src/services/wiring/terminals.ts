@@ -3,6 +3,7 @@
  * another machine, the MCP servers placed there with them, and the SSH keys a
  * shell is handed. Two subscriptions drop a deleted chat's share of each.
  */
+import type { OwnerEnvFor } from "../owner-tags.js";
 import { PluginCleanupQueue } from "../../plugins/cleanup.js";
 import { logger } from "../../log.js";
 import type { ServiceOverrides, Services } from "../container.js";
@@ -19,6 +20,7 @@ export type TerminalWiringDeps = Pick<Services, "config" | "store" | "bus"> & {
   projectConfig: () => Services["projectConfig"];
   git: () => Services["git"];
   plugins: () => Services["plugins"];
+  ownerEnv: OwnerEnvFor;
 };
 
 export type TerminalWiring = Pick<Services, "sshKeys" | "terminals" | "terminalBackends"> & {
@@ -27,7 +29,7 @@ export type TerminalWiring = Pick<Services, "sshKeys" | "terminals" | "terminalB
 };
 
 export function wireTerminals(
-  { config, store, bus, overrides, projectConfig, git, plugins }: TerminalWiringDeps,
+  { config, store, bus, overrides, projectConfig, git, plugins, ownerEnv }: TerminalWiringDeps,
 ): TerminalWiring {
   // Persistent named shells exposed to sessions as `mcp__dispatch-workspace__terminal`.
   // The store makes them durable: the roster and each shell's transcript survive
@@ -92,7 +94,10 @@ export function wireTerminals(
       bus,
       store,
       backends: terminalBackends,
-      envFor: (chatId, projectId) => sshKeys.cachedEnv(chatId, projectId),
+      envFor: (chatId, projectId, name) => ({
+        ...sshKeys.cachedEnv(chatId, projectId),
+        ...ownerEnv(chatId, `terminal:${name}`),
+      }),
     });
   // A backend whose plugin goes away takes the transport its shells ride on
   // with it; end them now so the next command re-resolves instead of writing

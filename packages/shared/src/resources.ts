@@ -113,9 +113,9 @@ export interface ChatResources {
   memBytes: number;
   /** Summed over the tree; `null` while the first delta is still pending. */
   cpuPct: number | null;
-  /** The session subtree alone — the half an idle sweep will reclaim. */
+  /** What the chat's runtime started: itself, its MCP servers, the commands it ran. */
   session: { procs: number; memBytes: number; cpuPct: number | null };
-  /** Background shells — never swept automatically. */
+  /** Its terminals and sub-apps, and what they started. */
   shells: { procs: number; memBytes: number; cpuPct: number | null };
   /**
    * The dominant image in this tree — by CPU when anything is measurable,

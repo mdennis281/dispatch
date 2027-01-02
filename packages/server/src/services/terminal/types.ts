@@ -104,11 +104,11 @@ export interface TerminalServiceOptions {
   /** Plugin terminal backends. Absent (or empty) ⇒ every shell is local. */
   backends?: TerminalBackendSource;
   /**
-   * Per-chat env overlay for LOCAL shells (SSH_AUTH_SOCK for the chat's
-   * ssh-agent). Sync because opening a shell is: it reads what the chat's
+   * Env overlay for a LOCAL shell (its owner tag, and SSH_AUTH_SOCK for the
+   * chat's ssh-agent). Sync because opening a shell is: it reads what the chat's
    * session already set up, and a chat with nothing set up yet gets none.
    */
-  envFor?: (chatId: string, projectId: string | undefined) => Record<string, string> | undefined;
+  envFor?: (chatId: string, projectId: string | undefined, name: string) => Record<string, string> | undefined;
   deps?: TerminalServiceDeps;
 }
 

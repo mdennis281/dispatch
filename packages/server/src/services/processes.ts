@@ -101,6 +101,8 @@ export interface ProcRow {
   startedAt?: number;
   /** Who its environment says it was started for. See `owner-tags.ts`. */
   owner?: OwnerTag;
+  /** Has a window somebody can see. Absent = this read cannot tell. */
+  windowed?: boolean;
 }
 
 /** Result of a bulk kill: one entry per requested pid. */
@@ -116,6 +118,8 @@ export type ScanFn = () => Promise<PortListener[]>;
 export type DescribeFn = (pids: number[]) => Promise<Map<number, string>>;
 /** Tree-kills a process (all descendants) — Windows-safe. */
 export type KillTreeFn = (pid: number) => Promise<void>;
+/** The kill to use on one tree, or undefined for the usual one. */
+export type KillTreeFor = (pid: number) => KillTreeFn | undefined;
 /**
  * Enumerates the whole process table as pid → parent pid. A reader that does
  * more work after the counters are read calls `onTable` when they are, so that
@@ -305,6 +309,7 @@ const PROC_CSV_COLUMNS: Record<
   | "ownerChat"
   | "ownerInstance"
   | "ownerOrigin"
+  | "window"
 > = {
   processid: "pid",
   parentprocessid: "ppid",
@@ -318,6 +323,7 @@ const PROC_CSV_COLUMNS: Record<
   ownerchat: "ownerChat",
   ownerinstance: "ownerInstance",
   ownerorigin: "ownerOrigin",
+  window: "window",
 };
 
 /**
@@ -379,6 +385,8 @@ export function parseProcCsv(output: string): ProcRow[] {
     if (at("startedAt") && Number.isFinite(startedAt) && startedAt > 0) row.startedAt = startedAt;
     const owner = ownerTag(at("ownerChat"), at("ownerInstance"), at("ownerOrigin"));
     if (owner) row.owner = owner;
+    const window = at("window");
+    if (window) row.windowed = window === "1";
     rows.push(row);
   }
   return rows;
@@ -476,6 +484,9 @@ function parsePsTime(t: string): number {
  * across every process on the box — agent workloads don't touch the GPU.
  */
 export const PROC_TABLE_QUERY =
+  // Which pids have a window, for what a kill must spare. CIM does not know, and
+  // asking .NET adds ~375 ms to a read that already takes seconds.
+  "$dispatchWindows=@{}; foreach($p in Get-Process){if($p.MainWindowHandle -ne 0){$dispatchWindows[$p.Id]=1}}; " +
   "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize," +
   "KernelModeTime,UserModeTime,Name," +
   // Flattened, because the parser reads one row per LINE. An agent's shell is
@@ -483,7 +494,8 @@ export const PROC_TABLE_QUERY =
   // first newline: no StartedAt, so no identity for a kill to check.
   "@{n='CommandLine';e={$_.CommandLine -replace '[\\r\\n]+',' '}}," +
   // Epoch ms computed IN PowerShell: see the `startedAt` note in `parseProcCsv`.
-  "@{n='StartedAt';e={if($_.CreationDate){[long]($_.CreationDate.ToUniversalTime()-[datetime]'1970-01-01').TotalMilliseconds}}} " +
+  "@{n='StartedAt';e={if($_.CreationDate){[long]($_.CreationDate.ToUniversalTime()-[datetime]'1970-01-01').TotalMilliseconds}}}," +
+  "@{n='Window';e={[int]$dispatchWindows.ContainsKey([int]$_.ProcessId)}} " +
   "| ConvertTo-Csv -NoTypeInformation";
 
 /**
@@ -531,7 +543,10 @@ export async function posixProcTable(): Promise<ProcRow[]> {
   const rows = parsePsTable(res.stdout ?? "", true, Date.now());
   // macOS has no cheap, unambiguous way to read another process's environment
   // (`ps -E` runs it into the arguments), so there ownership is ancestry only.
-  return process.platform === "linux" ? withLinuxTags(rows) : rows;
+  if (process.platform !== "linux") return rows;
+  // No display, no windows. With one, nothing cheap says which process has a window.
+  const headless = !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+  return withLinuxTags(headless ? rows.map((r) => ({ ...r, windowed: false })) : rows);
 }
 
 const defaultKillTree: KillTreeFn = (pid) =>

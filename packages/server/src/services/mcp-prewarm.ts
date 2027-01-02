@@ -18,7 +18,7 @@
 import { execa } from "execa";
 import type { McpServerConfig, Project } from "@dispatch/shared";
 import { resolveMcpServers, type McpPortLeaseService } from "./mcp-session.js";
-import { scrubManagerEnv } from "./runner.js";
+import { scrubManagerEnv } from "./manager-env.js";
 import { basename } from "node:path";
 
 export interface PrewarmOutcome {

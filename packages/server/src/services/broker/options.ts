@@ -3,6 +3,7 @@
  * narrow slices of the config, plugin and inspection services it consumes.
  * Types only.
  */
+import type { OwnerEnvFor } from "../owner-tags.js";
 import type { McpPlacementService } from "../mcp/placement.js";
 import type { PluginMcpDeclaration } from "../../plugins/contributions.js";
 import type {
@@ -195,6 +196,8 @@ export interface SessionBrokerOptions {
   secrets?: SecretsService;
   /** App-level SSH keys and each chat's ssh-agent (omitted → no ssh tools, no SSH_AUTH_SOCK). */
   sshKeys?: SshKeysService;
+  /** Tags what a session starts with its chat. See `owner-tags.ts`. */
+  ownerEnv?: OwnerEnvFor;
   secretRefresher?: () => SecretRefresher | undefined;
   /** The project's issue tracker behind `mcp__dispatch-issues__*`. */
   issues?: IssueService;
@@ -369,6 +372,7 @@ export type SessionServices = Pick<
   | "memoryHistory"
   | "secrets"
   | "sshKeys"
+  | "ownerEnv"
   | "issues"
   | "artifacts"
   | "authored"

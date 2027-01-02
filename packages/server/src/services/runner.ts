@@ -37,93 +37,12 @@ import {
 import { pidAlive } from "@dispatch/cli/core";
 import type { Store } from "../store/index.js";
 import type { EventBus } from "../bus.js";
-import { envNames } from "../config.js";
+import { scrubManagerEnv } from "./manager-env.js";
+import type { OwnerEnvFor } from "./owner-tags.js";
+import type { KillTreeFor } from "./processes.js";
 import { logger } from "../log.js";
 
 const log = logger("runner");
-
-/* ------------------------------------------------------- manager env quarantine */
-
-/**
- * Config suffixes that identify THIS manager process, stripped from every
- * subApp's inherited environment by {@link scrubManagerEnv}.
- *
- * WHY: the installed app is started by `tools/app/launch.py`, which exports
- * `DISPATCH_IPC=1`, `DISPATCH_PORT`, `DISPATCH_DATA_DIR` and
- * `DISPATCH_CONFIG_DIR` into the server's environment. Everything the server
- * spawns inherits them, so starting this repo's own `dev-server` subApp from the
- * Runner brought a SECOND Dispatch up on the INSTALLED instance's data dir —
- * confirmed from the dev server's own boot line. At the time, runner and
- * checkpoint state used whole-file read-modify-write maps with an in-process
- * mutex, so the two processes silently dropped each other's writes: state
- * corruption in the instance the user trusts with long runs, with no error
- * anywhere. The inherited `DISPATCH_IPC=1` was the
- * second half of it — the child read its launcher's closed stdin as a
- * `shutdown` (see `shutdown.ts`) and died the moment that pipe went away.
- *
- * The list is exactly the "Config (env)" table in RUNNING.md: everything
- * `loadConfig()` reads, plus the two lifecycle vars. Every one of them answers
- * "WHICH manager is this?", and none of them can be answered for a child by
- * copying the parent:
- *   - `DATA_DIR` / `CONFIG_DIR` — the state and config roots; the incident above.
- *   - `HOME` — the deployment root the other two are DERIVED from
- *     (`tools/app/paths.mjs`), so leaking it re-creates the same incident for
- *     anything that resolves its own paths rather than reading them.
- *   - `PORT` — a nested Dispatch would try to bind the port this one is already
- *     serving on. (The allocated port is injected as plain `PORT` below.)
- *   - `HOST` / `MAX_ACTIVE_SESSIONS` — this instance's bind address and
- *     concurrency policy, meaningless as a default for someone else's process.
- *   - `IPC` — turns "stdin closed" into "shut down"; see above.
- *
- * Deliberately NOT scrubbed, because they describe the MACHINE or the user and a
- * subApp has every right to inherit them: `DISPATCH_CLAUDE_PATH` /
- * `DISPATCH_CODEX_PATH` (where those CLIs live on this box), `DISPATCH_THEME` (a
- * UI preference), `DISPATCH_FAKE_SDK` (a harness switch that must reach nested
- * test runs). `DISPATCH_MANAGER_MCP_TOKEN` looks like it belongs here but does
- * not: it is minted per session directly into one child's env and is never set
- * on the manager's own environment, so there is nothing to inherit. And PATH,
- * the user's HOME, git/gh credentials and everything else pass through
- * untouched — this is a quarantine of a handful of names, not a sanitised env.
- */
-export const MANAGER_ENV_SUFFIXES = [
-  "DATA_DIR",
-  "CONFIG_DIR",
-  "HOME",
-  "PORT",
-  "HOST",
-  "IPC",
-  "MAX_ACTIVE_SESSIONS",
-] as const;
-
-/**
- * Both spellings of each suffix, derived from `config.ts`'s own prefix list so
- * the scrub can never drift from what `envVar()` actually reads. Scrubbing only
- * the `DISPATCH_*` names would leave `CM_DATA_DIR` — still set by start-menu
- * shortcuts created before the rename, and still honoured as a fallback — to
- * reproduce the incident above verbatim.
- */
-export const MANAGER_ENV_VARS: readonly string[] =
-  MANAGER_ENV_SUFFIXES.flatMap(envNames);
-
-const MANAGER_ENV_KEYS = new Set(MANAGER_ENV_VARS.map((n) => n.toLowerCase()));
-
-/**
- * Copy an environment, dropping the manager's own identity vars.
- *
- * Matched case-insensitively: Windows environment names are case-insensitive and
- * `process.env` reproduces that, but the plain object we build here does not — a
- * `cm_data_dir` left by an old shortcut would survive an exact-match scrub and
- * still be found by the child's `process.env.CM_DATA_DIR`.
- */
-export function scrubManagerEnv(parent: NodeJS.ProcessEnv): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(parent)) {
-    if (value === undefined) continue; // an unset var, not an empty one
-    if (MANAGER_ENV_KEYS.has(key.toLowerCase())) continue;
-    out[key] = value;
-  }
-  return out;
-}
 
 /**
  * The port-derived env a subApp is launched with: `PORT` for tools that honour
@@ -226,6 +145,8 @@ export interface RunnerDeps {
    * works on its next `ssh`, a revoke stops the next signature.
    */
   sshEnv?: (projectId: string, base: Record<string, string>) => Promise<Record<string, string>>;
+  /** Tags the sub-app with the chat it was started for. */
+  ownerEnv?: OwnerEnvFor;
 }
 
 /* -------------------------------------------------------------- default wiring */
@@ -378,6 +299,7 @@ export class RunnerService {
   private readonly parentEnv: NodeJS.ProcessEnv;
   private readonly expandSecrets: RunnerDeps["expandSecrets"];
   private readonly sshEnv: RunnerDeps["sshEnv"];
+  private readonly ownerEnv: OwnerEnvFor;
 
   private readonly live = new Map<string, LiveRunner>();
 
@@ -395,6 +317,7 @@ export class RunnerService {
     this.parentEnv = deps.parentEnv ?? process.env;
     this.expandSecrets = deps.expandSecrets;
     this.sshEnv = deps.sshEnv;
+    this.ownerEnv = deps.ownerEnv ?? (() => ({}));
   }
 
   /* --------------------------------------------------------------- lifecycle */
@@ -527,6 +450,8 @@ export class RunnerService {
       ...scrubbed,
       ...ssh,
       ...overlay,
+      // Last: which chat this is for is not the manifest's to say.
+      ...this.ownerEnv(ctx.chatId, `subapp:${subApp.id}`),
     };
 
     // 1) docker compose up -d (in the compose file's directory), if declared.
@@ -652,8 +577,15 @@ export class RunnerService {
     return this.saveAndEmit(runner);
   }
 
-  /** Stop a runner: tree-kill its process, `docker compose down` if it used docker. */
-  async stop(instanceId: string): Promise<void> {
+  /**
+   * Stop a runner: tree-kill its process, `docker compose down` if it used
+   * docker. `killTreeFor` swaps the tree-kill, as in `TerminalService.killChat`.
+   * `keepSharedStack` skips the `down` while another sub-app runs on the same one.
+   */
+  async stop(
+    instanceId: string,
+    { killTreeFor, keepSharedStack = false }: { killTreeFor?: KillTreeFor; keepSharedStack?: boolean } = {},
+  ): Promise<void> {
     const live = this.live.get(instanceId);
     const runner = await this.store.getRunner(instanceId);
     if (!runner) return;
@@ -667,7 +599,7 @@ export class RunnerService {
     // runner to `stopped`; for docker-only runners we finalize below.
     const pid = runner.pid ?? live?.child?.pid;
     if (pid !== undefined) {
-      await this.killTree(pid);
+      await (killTreeFor?.(pid) ?? this.killTree)(pid);
     } else if (live?.child) {
       live.child.kill();
     }
@@ -675,13 +607,12 @@ export class RunnerService {
     // Tear docker down from the PERSISTED record so this still works when the live
     // map was pruned (process already exited) or lost (server restart).
     const usedDocker = runner.usedDocker ?? live?.usedDocker ?? false;
-    if (usedDocker) {
-      await this.dockerDown(
-        instanceId,
-        runner.composeDir ?? live?.composeDir,
-        runner.composeFile ?? live?.composeFile,
-        runner,
-      );
+    const composeDir = runner.composeDir ?? live?.composeDir;
+    const composeFile = runner.composeFile ?? live?.composeFile;
+    if (usedDocker && keepSharedStack && this.stackInUse(instanceId, composeDir, composeFile)) {
+      this.pushLog(instanceId, "stdout", "left the compose stack up: another running sub-app uses it");
+    } else if (usedDocker) {
+      await this.dockerDown(instanceId, composeDir, composeFile, runner);
     }
 
     // Finalize when there is no live child to emit an 'exit' (docker-only, or the
@@ -720,6 +651,33 @@ export class RunnerService {
   isLive(instanceId: string): boolean {
     const live = this.live.get(instanceId);
     return !!live && !live.stopping;
+  }
+
+  /** Is another sub-app, one not being stopped, on this same compose file? */
+  private stackInUse(except: string, composeDir?: string, composeFile?: string): boolean {
+    return [...this.live].some(
+      ([id, l]) =>
+        id !== except && !l.stopping && l.composeDir !== undefined && l.composeDir === composeDir && l.composeFile === composeFile,
+    );
+  }
+
+  /**
+   * Stop every sub-app running for one chat. Two chats on the same checkout
+   * share one compose stack, and stopping this one must not take the other's
+   * containers away. The last of them to stop brings it down.
+   */
+  async stopChat(chatId: string, killTreeFor?: KillTreeFor): Promise<void> {
+    const ids = [...this.live].filter(([, l]) => l.launch?.ctx.chatId === chatId).map(([id]) => id);
+    await Promise.all(
+      ids.map((id) => this.stop(id, { killTreeFor, keepSharedStack: true }).catch(log.swallow("sub-app did not stop", { runnerId: id }))),
+    );
+  }
+
+  /** The sub-apps this process holds, as roots for the process tracker. */
+  livePids(): { pid: number; chatId?: string; name: string }[] {
+    return [...this.live.values()].flatMap(({ child, launch }) =>
+      child?.pid !== undefined && launch ? [{ pid: child.pid, chatId: launch.ctx.chatId, name: launch.subApp.id }] : [],
+    );
   }
 
   /** Instances this process is running that were launched from a given subApp. */

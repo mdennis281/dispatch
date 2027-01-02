@@ -859,6 +859,16 @@ def status(paths: Paths) -> int:
     return 0
 
 
+def drop_owner_tags() -> None:
+    """Forget which chat this was started from, when it was started from one.
+
+    The tags are inherited, so every process under the server would otherwise be
+    counted, and killed, as that chat's.
+    """
+    for name in [n for n in os.environ if n.upper().startswith("DISPATCH_OWNER_")]:
+        del os.environ[name]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Start Dispatch and open its PWA window.")
     ap.add_argument("--stop", action="store_true", help="stop the running server")
@@ -871,6 +881,7 @@ def main() -> int:
     ap.add_argument("--supervise", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
 
+    drop_owner_tags()
     paths = Paths(Path(args.target).resolve() if args.target else desktop_root())
 
     if args.status:

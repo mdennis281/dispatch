@@ -26,6 +26,7 @@
  * The harness registry, id generator, and clock are injectable so tests can
  * script a runtime without the real subprocess or network.
  */
+import type { OwnerEnvFor } from "./owner-tags.js";
 import { McpPortLeaseService } from "./mcp-session.js";
 import { placedMcpNote } from "./mcp/placement-session.js";
 import { McpPrewarmService } from "./mcp-prewarm.js";
@@ -58,7 +59,6 @@ import type {
 import {
   GLOBAL_MODE_ID,
   isGlobalProject,
-  isProtectedMode,
   DEFAULT_MAX_ACTIVE_SESSIONS,
   parseMcpToolName,
   DEFAULT_IDLE_SESSION_MINUTES,
@@ -119,7 +119,6 @@ import type { ManagerMcpContext } from "./mcp/manager-mcp.js";
 import {
   DEFAULT_EFFORT,
   DEFAULT_MODE_ID,
-  providerFor,
   PROVIDER_UNAVAILABLE,
   isReservedServerName,
 } from "@dispatch/shared";
@@ -151,6 +150,7 @@ import { ContextControl } from "./broker/context-control.js";
 import { ContextMeter } from "./broker/context-meter.js";
 import { IncomingMessages } from "./broker/incoming-messages.js";
 import { buildManagerContext } from "./broker/manager-context.js";
+import { assertModeEnforceable } from "./broker/mode-enforceable.js";
 import { McpRefresh } from "./broker/mcp-refresh.js";
 import { assembleMcpServers, sentMcpServers } from "./broker/mcp-servers.js";
 import { addCompactFocus, addStandingBlocks, leadWithToolMap, PromptBlocks } from "./broker/prompt-blocks.js";
@@ -236,6 +236,7 @@ export class SessionBroker {
   private readonly memory?: MemoryService;
   private readonly secrets?: SecretsService;
   private readonly sshKeys?: SshKeysService;
+  private readonly ownerEnv?: OwnerEnvFor;
   private readonly issues?: IssueService;
   private readonly artifacts?: ArtifactService;
   private readonly memoryHistory?: MemoryHistoryService;
@@ -343,6 +344,7 @@ export class SessionBroker {
     this.memory = opts.memory;
     this.secrets = opts.secrets;
     this.sshKeys = opts.sshKeys;
+    this.ownerEnv = opts.ownerEnv;
     this.issues = opts.issues;
     this.artifacts = opts.artifacts;
     this.memoryHistory = opts.memoryHistory;
@@ -1649,6 +1651,7 @@ export class SessionBroker {
       session.compactLimit = contextTokenLimit;
       session.compactWindowHint = appSettings?.autoCompact?.window;
       const sshEnv = await this.sshKeys?.envFor(session.chatId, session.projectId).catch(() => undefined);
+      const env = { ...sshEnv, ...this.ownerEnv?.(session.chatId) };
       const spec: HarnessSessionSpec = {
         cwd: setup.cwd,
         permissionMode: setup.permissionMode,
@@ -1675,60 +1678,17 @@ export class SessionBroker {
         contextWindow: session.contextWindow,
         abortSignal: session.abortController.signal,
         account: session.account,
-        // The chat's own ssh-agent. Resolved per spawn but stable per chat, so a
-        // retired-and-resumed session keeps pointing at the same listener.
-        ...(sshEnv && Object.keys(sshEnv).length ? { env: sshEnv } : {}),
+        // The chat's owner tag, and its own ssh-agent. Resolved per spawn but
+        // stable per chat, so a retired-and-resumed session keeps pointing at
+        // the same listener.
+        ...(Object.keys(env).length ? { env } : {}),
         // Every Dispatch guard, composed — see `buildToolGuard`. Its refusals
         // come back from the adapter as `guard-blocked`, which becomes the
         // persisted "Blocked: …" notice and drives restart-turn recovery.
         toolGuard: this.guards.buildToolGuard(session),
       };
 
-      // A posture whose entire point is its denylist needs TWO things from a
-      // runtime, and they fail independently:
-      //
-      //   - `preToolGuard` — refuse BEFORE the call. Codex can only catch a
-      //     violation on sighting, which is an acceptable degradation for the
-      //     workflow guard (an interrupted `git push` has still been seen) and
-      //     not for this: by the time a `worktree` call is sighted, the
-      //     worktree exists.
-      //   - `guardsMcpToolNames` — see the call under its qualified
-      //     `mcp__server__tool` name. ACP vetoes in time but its permission
-      //     requests carry no server, so `mcp__dispatch-workspace__worktree`
-      //     never matches and the call becomes a prompt a human can approve.
-      //     Nearly everything this posture denies is namespaced.
-      //
-      // Either missing and the posture is decoration, so refuse loudly and
-      // name the fix rather than run a project-less chat under a rule that
-      // isn't holding.
-      const caps = harness.capabilities;
-      if (isProtectedMode(session.modeId) && !(caps.preToolGuard && caps.guardsMcpToolNames)) {
-        // Name the runtimes that CAN hold it, from what is actually installed —
-        // not "Claude", which may not be installed, logged in or wanted here
-        // (#422: Dispatch has to be usable with no Claude at all).
-        const able = (this.harnesses?.list() ?? [])
-          .filter(
-            (h) =>
-              h.kind !== harness.kind &&
-              h.capabilities.preToolGuard &&
-              h.capabilities.guardsMcpToolNames &&
-              h.runtime().available,
-          )
-          .map((h) => providerFor(h.kind).label);
-        throw new Error(
-          `${session.modeName ?? session.modeId} mode cannot run on ${providerFor(harness.kind).label}: ` +
-            (caps.preToolGuard
-              ? "that runtime cannot tell which MCP tool a call is for until after it runs, " +
-                "and almost everything this posture denies is an MCP tool."
-              : "that runtime cannot refuse a tool call before it runs, and this posture is " +
-                "nothing but a list of calls to refuse.") +
-            (able.length
-              ? ` Switch this chat to a runtime that can (${able.join(", ")}) from the ` +
-                "composer's provider picker."
-              : " No runtime installed here can enforce it: one has to refuse a call before it " +
-                "runs and see which MCP tool the call is for."),
-        );
-      }
+      assertModeEnforceable(session, harness, this.harnesses?.list() ?? []);
       if (this.calledOff(session, start)) return;
       session.harnessSession = harness.createSession(spec);
       log.info("session started", { chatId: session.chatId, harness: harness.kind,
@@ -2923,6 +2883,7 @@ export class SessionBroker {
       memoryHistory: this.memoryHistory,
       secrets: this.secrets,
       sshKeys: this.sshKeys,
+      ownerEnv: this.ownerEnv,
       issues: this.issues,
       artifacts: this.artifacts,
       authored: this.authored,

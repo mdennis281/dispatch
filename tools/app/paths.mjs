@@ -22,6 +22,17 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
+/**
+ * Forget which chat this was started from. An update run from inside one carries
+ * that chat's owner tags; passed on, they would make the detached half of the
+ * update, and the server it starts, count as that chat's and die with its Kill.
+ */
+export function dropOwnerTags(env = process.env) {
+  for (const name of Object.keys(env)) {
+    if (name.toUpperCase().startsWith("DISPATCH_OWNER_")) delete env[name];
+  }
+}
+
 /** The per-user directory the install root lives in. */
 export function localDataDir(env = process.env) {
   return (

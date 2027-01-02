@@ -93,7 +93,7 @@ export function wireRecovery(
     // pids from the tracker itself. (The loop it replaces re-scanned up to
     // twenty times.)
     killChat: async (chatId) => {
-      await chatProcesses.release([chatId], (id) => broker.stopKeepingQueued(id));
+      await chatProcesses.release([chatId], (id) => broker.stopKeepingQueued(id), "everything");
     },
     send: async (chatId, text, opts) => {
       await ensureSession(chatId);

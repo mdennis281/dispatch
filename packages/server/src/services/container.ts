@@ -89,7 +89,8 @@ import { attachToBroker } from "./wiring/broker.js";
 import { createLifecycle } from "./wiring/lifecycle.js";
 import { wireMessaging } from "./wiring/messaging.js";
 import { wireOutbound } from "./wiring/outbound.js";
-import { wirePlugins } from "./wiring/plugins.js";
+import { ownerEnvFor } from "./owner-tags.js";
+import { lazyInstance, wirePlugins } from "./wiring/plugins.js";
 import { wireProcesses } from "./wiring/processes.js";
 import { wireProjectConfig } from "./wiring/project-config.js";
 import { wirePullRequests } from "./wiring/pull-requests.js";
@@ -396,7 +397,10 @@ export function createServices(
   });
   const managerMcp =
     overrides.managerMcp ?? new ManagerMcpBridge(`http://127.0.0.1:${config.port}`);
+  const instance = lazyInstance(config.dataDir, base.dev);
+  const ownerEnv = ownerEnvFor(() => instance()?.id);
   const { pluginCleanups, terminalBackends, sshKeys, terminals, mcpPlacement } = wireTerminals({
+    ownerEnv,
     config, store, bus, overrides,
     projectConfig: () => projectConfig,
     git: () => git,
@@ -415,6 +419,7 @@ export function createServices(
   } = wireWorkspace({
     store, bus, harnesses, projectConfig, secrets, sshKeys, terminals, overrides,
     processTracker: () => processTracker,
+    ownerEnv,
   });
   // `ctx.tools`: plugins register into it, every session serves from it.
   const pluginTools = new PluginToolRegistry();
@@ -433,6 +438,7 @@ export function createServices(
       memory,
       secrets,
       sshKeys,
+      ownerEnv,
       issues,
       artifacts,
       // Built below, after the broker it depends on; only ever called from a tool.
@@ -462,7 +468,8 @@ export function createServices(
       chatNestingDepth: (chatId) => nestingDepthOf(store, chatId),
     });
   const { procTableReader, refreshKnownChats, processTracker, chatProcesses, resources } = wireProcesses({
-    store, broker, terminals, processes, overrides,
+    store, broker, terminals, processes, runner, overrides,
+    instanceId: () => instance()?.id,
   });
   const title =
     overrides.title ??
@@ -532,7 +539,7 @@ export function createServices(
   const { pluginOAuth, pluginShared, plugins, pluginInspector, pluginUpdates, pluginCatalogs } = wirePlugins({
     config, store, bus, broker, harnesses, logins, secrets, sshKeys, terminals, terminalBackends, authored,
     inspect, memory, attention, chatMessenger, runner, overrides, pluginTools, pluginCleanups,
-    dev: base.dev,
+    instance,
     secretRefresher: () => secretRefresher,
   });
   // Bus-driven (presence + pausing during traces) and otherwise idle until a

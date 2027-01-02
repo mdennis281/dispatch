@@ -13,7 +13,8 @@ import { ResourceService } from "../resources.js";
 
 const log = logger("services");
 
-export type ProcessWiringDeps = Pick<Services, "store" | "broker" | "terminals" | "processes"> & {
+export type ProcessWiringDeps = Pick<Services, "store" | "broker" | "terminals" | "processes" | "runner"> & {
+  instanceId: () => string | undefined;
   overrides: Pick<ServiceOverrides, "processTracker" | "chatProcesses" | "resources">;
 };
 
@@ -23,7 +24,7 @@ export type ProcessWiring = Pick<Services, "processTracker" | "chatProcesses" | 
 };
 
 export function wireProcesses(
-  { store, broker, terminals, processes, overrides }: ProcessWiringDeps,
+  { store, broker, terminals, processes, runner, instanceId, overrides }: ProcessWiringDeps,
 ): ProcessWiring {
   // ONE process table, swept in the background and shared by everything that
   // needs to know what is running: the sidebar's per-chat count, the Resources
@@ -48,6 +49,9 @@ export function wireProcesses(
       read: procTableReader.read,
       sessionPids: () => broker.sessionPids(),
       terminals,
+      subApps: runner,
+      instanceId,
+      infraPids: () => [procTableReader.workerPid(), execHostPid()],
       ownsChat: (chatId) => knownChats?.has(chatId) ?? false,
       // Same window as the session sweep, so "idle" means one thing. Detached
       // inside the tracker, so a slow kill never delays the next sweep.
@@ -66,16 +70,14 @@ export function wireProcesses(
     overrides.chatProcesses ??
     new ChatProcessService({
       tracker: processTracker,
-      killShells: (chatId) => terminals.killChat(chatId),
+      killShells: (chatId, killTreeFor) => terminals.killChat(chatId, killTreeFor),
+      stopSubApps: (chatId, killTreeFor) => runner.stopChat(chatId, killTreeFor),
       killPids: (pids) => processes.killPids(pids),
     });
 
   // What each chat is COSTING, as opposed to how many processes it holds.
   const resources =
     overrides.resources ??
-    new ResourceService({
-      tracker: processTracker,
-      infraPids: () => [procTableReader.workerPid(), execHostPid()],
-    });
+    new ResourceService({ tracker: processTracker });
   return { procTableReader, refreshKnownChats, processTracker, chatProcesses, resources };
 }

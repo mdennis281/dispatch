@@ -759,7 +759,7 @@ const PROBES: [RegExp, unknown[][]][] = [
     [{ chatId: "unreadable", message: { id: "m", kind: "assistant", uuid: "u" } }],
   ]],
   [/^bus\.on:chat-status#1$/, [[{ chatId: "c1", status: "idle" }], [{ chatId: "c1", status: "done" }], [{ chatId: "c1", status: "running" }]]],
-  [/^TerminalService\[0\]\.envFor$/, [["c1", "p1"]]],
+  [/^TerminalService\[0\]\.envFor$/, [["c1", "p1", "web"]]],
   [/^McpPlacementService\[0\]\.host\.spawnProcess$/, [["mac", { command: "x" }]]],
   [/^McpPlacementService\[0\]\.host\.labelOf$/, [["known"], ["gone"], ["never"]]],
   [/^HouseRulesService\[0\]\.projectDir$/, PROJECT_IDS],

@@ -225,7 +225,7 @@ export async function resolveAndPlaceMcpServers(input: {
   project: Project | null;
   cwd: string | undefined;
   ports: McpPortLeaseService;
-  services: Pick<SessionServices, "store" | "mcpPlacement" | "terminalBackends">;
+  services: Pick<SessionServices, "store" | "mcpPlacement" | "terminalBackends" | "ownerEnv">;
   declared: Record<string, McpServerConfig>;
   /** Names in `declared` whose entry is still Dispatch's own browser server. */
   bundled: ReadonlySet<string>;
@@ -255,7 +255,21 @@ export async function resolveAndPlaceMcpServers(input: {
     services.mcpPlacement && cwd
       ? await placeMcpServers(services, session, { cwd, servers: resolved, declared, bundled, browserConfig })
       : undefined;
-  return { servers: placement?.servers ?? resolved, placed: placement?.placed ?? [] };
+  // After placement, so a tag goes on the process that runs here (the relay
+  // shim) and is never sent to another machine.
+  const servers = Object.fromEntries(
+    Object.entries(placement?.servers ?? resolved).map(([name, config]) => [
+      name,
+      tagged(config, services.ownerEnv?.(session.chatId, `mcp:${name}`)),
+    ]),
+  );
+  return { servers, placed: placement?.placed ?? [] };
+}
+
+/** A stdio server with its owner tag. The others have no process of their own here. */
+function tagged(config: McpServerConfig, tag: Record<string, string> | undefined): McpServerConfig {
+  if (!tag || !Object.keys(tag).length || !("command" in config) || !config.command) return config;
+  return { ...config, env: { ...config.env, ...tag } };
 }
 
 /** Every server a session is handed, as "show sent context" lists them. */

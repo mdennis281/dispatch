@@ -29,7 +29,7 @@ type Needed =
 
 export type PluginWiringDeps = Pick<Services, Needed> & {
   /** Started by `pnpm dev`. */
-  dev?: boolean;
+  instance: ReturnType<typeof lazyInstance>;
   overrides: Pick<ServiceOverrides, Built>;
   pluginTools: PluginToolRegistry;
   pluginCleanups: PluginCleanupQueue;
@@ -78,7 +78,7 @@ export async function reservedDispatchPorts(ownPort: number): Promise<ReturnType
 export function wirePlugins(
   {
     config, store, bus, broker, harnesses, logins, secrets, sshKeys, terminals, terminalBackends, authored,
-    inspect, memory, attention, chatMessenger, runner, dev, overrides, pluginTools, pluginCleanups, secretRefresher,
+    inspect, memory, attention, chatMessenger, runner, instance, overrides, pluginTools, pluginCleanups, secretRefresher,
   }: PluginWiringDeps,
 ): PluginWiring {
   // The plugin host. Plugins live in the CONFIG root (shared by both instances,
@@ -119,7 +119,7 @@ export function wirePlugins(
         // save from the Secrets pane does. A thunk: the refresher is built
         // later, once the runner and broker it drives exist.
         refreshSecrets: (keys) => secretRefresher().refresh(keys),
-        instance: lazyInstance(config.dataDir, dev),
+        instance,
         dispatchPorts: () => reservedDispatchPorts(config.port),
         inspect,
         memory,

@@ -1,3 +1,5 @@
+import { MANAGER_ENV_VARS, scrubManagerEnv } from "./manager-env.js";
+import { ownerEnvFor } from "./owner-tags.js";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,8 +13,6 @@ import {
   RunnerService,
   substitutePorts,
   detectBoundPort,
-  scrubManagerEnv,
-  MANAGER_ENV_VARS,
   type ChildLike,
   type RunOnceFn,
   type SpawnFn,
@@ -204,6 +204,38 @@ describe("RunnerService — docker path (mocked)", () => {
     expect((await store.getRunner(runner.id))?.status).toBe("stopped");
   });
 
+  it("leaves a compose stack up for another chat when one chat's sub-apps stop", async () => {
+    const downs: string[] = [];
+    service = new RunnerService({
+      store,
+      bus,
+      spawn: () => new MockChild(),
+      runOnce: async (_file, args) => {
+        if (args.includes("down")) downs.push(args.join(" "));
+        return { exitCode: 0 };
+      },
+      getPort: async (preferred) => preferred ?? 9999,
+      killTree: async () => {},
+    });
+    const stack: SubApp = { id: "db", name: "DB", path: ".", dockerCompose: "docker-compose.yml" };
+    const a = await service.start(WT, stack, { chatId: "a" });
+    const b = await service.start(WT, stack, { chatId: "b" });
+
+    await service.stopChat("a");
+    expect(downs).toEqual([]);
+    expect((await store.getRunner(a.id))?.status).toBe("stopped");
+    expect(service.isLive(b.id)).toBe(true);
+
+    await service.stopChat("b");
+    expect(downs).toHaveLength(1);
+
+    // Both going at once still brings it down.
+    await service.start(WT, stack, { chatId: "a" });
+    await service.start(WT, stack, { chatId: "b" });
+    await Promise.all([service.stopChat("a"), service.stopChat("b")]);
+    expect(downs.length).toBeGreaterThan(1);
+  });
+
   it("tears docker down with the same port overlay it was brought up with", async () => {
     // Review found `down` receiving only the scrubbed parent env while `up` got
     // the overlay too. A compose file interpolating `${PORT}` or `${SERVER_PORT}`
@@ -366,7 +398,7 @@ describe("RunnerService — port injection + reconciliation (mocked)", () => {
  * tools/app/launch.py fills with DISPATCH_DATA_DIR & co), this repo's own
  * `dev-server` subApp came up on the INSTALLED instance's data dir — two
  * processes read-modify-writing one `runners.json`, silently losing each
- * other's entries. See MANAGER_ENV_VARS in runner.ts.
+ * other's entries. See MANAGER_ENV_VARS in manager-env.ts.
  */
 const MANAGER_ENV: NodeJS.ProcessEnv = {
   // What launch.py exports, plus the rest of RUNNING.md's "Config (env)" table.
@@ -454,6 +486,30 @@ describe("RunnerService — manager env quarantine", () => {
     expect(env.cm_home).toBeUndefined();
     expect(loadConfig(env).dataDir).not.toBe(resolve("C:/prod/data"));
     expect(env.PATH).toBe("/usr/bin");
+  });
+
+  it("tags a sub-app with the chat it was started for, never one it inherited or declared", async () => {
+    let seen: Record<string, string> = {};
+    service = new RunnerService({
+      store,
+      bus,
+      parentEnv: { PATH: "/usr/bin", DISPATCH_OWNER_CHAT: "outer", DISPATCH_OWNER_ORIGIN: "terminal:x" },
+      ownerEnv: ownerEnvFor(() => "me"),
+      spawn: (_command, opts) => {
+        seen = opts.env;
+        return new MockChild();
+      },
+      getPort: async (p) => p ?? 0,
+    });
+    await service.start(WT, { ...DEV_SERVER, env: { DISPATCH_OWNER_CHAT: "declared" } }, { chatId: "c1" });
+    expect(seen).toMatchObject({
+      DISPATCH_OWNER_CHAT: "c1",
+      DISPATCH_OWNER_INSTANCE: "me",
+      DISPATCH_OWNER_ORIGIN: "subapp:dev-server",
+    });
+    // Started by a person, for no chat.
+    await service.start(WT, DEV_SERVER);
+    expect(Object.keys(seen).filter((k) => k.startsWith("DISPATCH_OWNER_"))).toEqual([]);
   });
 
   it("lets an explicit manifest env value win over the scrub", async () => {

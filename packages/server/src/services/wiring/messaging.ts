@@ -81,6 +81,8 @@ export function wireMessaging(
     // The sidebar reap (`POST /api/chats/processes/kill`): `broker.stop` owns
     // only the provider's subtree — shells are separate roots, and Codex
     // launches MCPs from its shared app-server. `release` covers all three.
+    // Not sub-apps or detached processes: archiving is not somebody asking for
+    // those to stop.
     release: async (chatId) => {
       await chatProcesses.release([chatId], (id) => broker.stop(id));
     },

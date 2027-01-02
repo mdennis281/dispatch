@@ -111,3 +111,12 @@ test("which exits bring the server back", { skip: !python && "no python", concur
     ),
   );
 });
+
+test("a launcher started from inside a chat does not pass the chat's owner tags on", { skip: !python && "no python" }, () => {
+  const driver = "import sys; sys.path.insert(0, sys.argv[1]); import launch, os; launch.drop_owner_tags(); print(sorted(k for k in os.environ if 'DISPATCH_OWNER' in k))";
+  const got = spawnSync(python, ["-B", "-c", driver, HERE], {
+    env: { ...process.env, DISPATCH_OWNER_CHAT: "c1", DISPATCH_OWNER_INSTANCE: "i1", DISPATCH_OWNER_ORIGIN: "terminal:web", NOT_DISPATCH_OWNER: "kept" },
+    encoding: "utf8",
+  });
+  assert.equal(got.stdout.trim(), "['NOT_DISPATCH_OWNER']", got.stderr);
+});

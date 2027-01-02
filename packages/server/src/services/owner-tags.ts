@@ -20,6 +20,36 @@ export const OWNER_INSTANCE_ENV = "DISPATCH_OWNER_INSTANCE";
 /** What started it, e.g. `terminal:web`, `subapp:web`, `mcp:playwright`. Optional. */
 export const OWNER_ORIGIN_ENV = "DISPATCH_OWNER_ORIGIN";
 
+/**
+ * The variables that tag a process, for laying over the environment it is
+ * started with. Empty when there is no chat, or no instance id to qualify it.
+ */
+export type OwnerEnvFor = (chatId: string | undefined, origin?: string) => Record<string, string>;
+
+export function ownerEnvFor(instanceId: () => string | undefined): OwnerEnvFor {
+  return (chatId, origin) => {
+    const instance = chatId ? instanceId() : undefined;
+    if (!chatId || !instance) return {};
+    return {
+      [OWNER_CHAT_ENV]: chatId,
+      [OWNER_INSTANCE_ENV]: instance,
+      ...(origin && { [OWNER_ORIGIN_ENV]: origin }),
+    };
+  };
+}
+
+/** Is this one of the tag variables? Any case: Windows environment names have none. */
+export const isOwnerEnv = (name: string): boolean => name.toUpperCase().startsWith("DISPATCH_OWNER_");
+
+/**
+ * Forget the tags this process was started with. A server started from inside a
+ * chat (`pnpm dev`, an update) inherits that chat's, and would hand them to
+ * everything it starts.
+ */
+export function dropInheritedTags(env: NodeJS.ProcessEnv = process.env): void {
+  for (const name of Object.keys(env)) if (isOwnerEnv(name)) delete env[name];
+}
+
 /** What a process's environment says about who it was started for. */
 export interface OwnerTag {
   chatId: string;
