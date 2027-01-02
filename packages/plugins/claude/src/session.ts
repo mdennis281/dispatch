@@ -32,12 +32,10 @@ import type {
   ContextUsage,
   Effort,
   ImageRef,
+  McpCommand,
   McpServerConfig,
   PermissionMode,
   SlashCommandInfo,
-} from "@dispatch/shared";
-import { EffortSchema, mediaTypeFromName } from "@dispatch/shared";
-import type {
   HarnessEvent,
   HarnessInput,
   HarnessPermissionResolution,
@@ -45,11 +43,11 @@ import type {
   HarnessSession,
   HarnessSessionSpec,
 } from "@dispatch/shared";
-import { HarnessEventQueue, runtimeDeath } from "@dispatch/shared";
+import { EffortSchema, HarnessEventQueue, mediaTypeFromName, runtimeDeath } from "@dispatch/shared";
 import { catchToolGuard, compactCommand, runtimeToolRule } from "@dispatch/shared";
 import { claudeCompactWindow } from "./compact.js";
+import { readMcpCommands } from "./mcp-commands.js";
 import { ClaudeStreamDecoder, QUESTION_TOOL } from "./stream.js";
-
 import { buildQuestionAnswer, neutralQuestions } from "./questions.js";
 import { claudeExecutableOption } from "./runtime.js";
 import { envWithAccount } from "./account.js";
@@ -197,14 +195,9 @@ export class ClaudeSession implements HarnessSession {
 
   private readonly out = new HarnessEventQueue<HarnessEvent>();
 
-  /**
-   * Pid of the live Claude Code subprocess, or undefined between runs.
-   *
-   * The root of this chat's process tree — every MCP server the session spawns
-   * descends from it — which is what makes "how many processes is this chat
-   * holding" and "reap them" answerable. See {@link spawnWithPid}.
-   */
+  /** Pid of the live Claude Code subprocess: the root of this chat's process tree. See {@link spawnWithPid}. */
   private livePid?: number;
+  private mcp: readonly McpCommand[] = [];
 
   /**
    * Why the runtime died, when it did — rethrown by the event iterator so the
@@ -327,6 +320,8 @@ export class ClaudeSession implements HarnessSession {
     return this.livePid;
   }
 
+  mcpCommands = (): readonly McpCommand[] => this.mcp;
+
   private async start(): Promise<void> {
     // Set synchronously before the first await so concurrent steering pushes
     // land in the channel rather than being dropped.
@@ -439,8 +434,11 @@ export class ClaudeSession implements HarnessSession {
       this.emit(event);
       // The window is the meter's denominator and only the runtime knows it:
       // learn it once the process is live, and again after every turn, since a
-      // model fallback can move it mid-session.
-      if (event.type === "init" || event.type === "turn-end") void this.refreshWindow();
+      // model fallback can move it mid-session. `/mcp` can change the servers, too.
+      if (event.type === "init" || event.type === "turn-end") {
+        void this.refreshWindow();
+        void readMcpCommands(this.query).then((mcp) => (this.mcp = mcp ?? this.mcp));
+      }
     }
   }
 

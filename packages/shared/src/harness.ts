@@ -38,6 +38,7 @@
  * appends, a permission posture, a tool-guard predicate). An adapter decides how
  * to *deliver* policy on its runtime; it never decides what the policy is.
  */
+import type { McpCommand } from "./process-ownership.js";
 import type {
   Effort,
   PermissionMode,
@@ -863,15 +864,12 @@ export interface HarnessSession {
   slashCommands?(): Promise<SlashCommandInfo[]>;
   /**
    * Pid of this session's runtime subprocess, when the harness spawns one it
-   * can name — the ROOT of the chat's process tree, since every MCP server the
-   * session runs descends from it.
-   *
-   * Optional because not every harness has a per-session process to point at:
-   * the Codex adapter borrows ONE process-wide `app-server` connection across
-   * every chat (see `harness/codex/rpc.ts`), so a pid from it would attribute
-   * one shared tree to whichever chat asked last.
+   * can name: the ROOT of the chat's process tree. Absent for Codex, whose chats
+   * share ONE `app-server`, so its pid would give one chat everyone's tree.
    */
   pid?(): number | undefined;
+  /** MCP servers the runtime loaded from the user's own settings, to name their processes by. */
+  mcpCommands?(): readonly McpCommand[];
   /**
    * Tear the runtime down and end the event stream.
    *

@@ -40,6 +40,7 @@ import {
 import { nanoid } from "nanoid";
 import type {
   Chat,
+  McpCommand,
   PauseState,
   SchedulerSnapshot,
   Project,
@@ -939,10 +940,8 @@ export class SessionBroker {
    * Root pid of every live session that has one, as `chatId → pid`.
    *
    * The whole point is that a chat's cost is its process TREE, not this one
-   * process: the MCP servers hanging off it are most of the weight. Callers walk
-   * down from here (see `ChatProcessService`). A chat whose harness can't name a
-   * per-session process is simply absent rather than reported as zero — see
-   * {@link HarnessSession.pid}.
+   * process. A chat whose harness can't name a per-session process is simply
+   * absent rather than reported as zero — see {@link HarnessSession.pid}.
    */
   sessionPids(): Map<string, number> {
     const out = new Map<string, number>();
@@ -951,6 +950,11 @@ export class SessionBroker {
       if (typeof pid === "number") out.set(chatId, pid);
     }
     return out;
+  }
+
+  /** See {@link HarnessSession.mcpCommands}. */
+  mcpCommands(chatId: string): readonly McpCommand[] {
+    return this.sessions.get(chatId)?.harnessSession?.mcpCommands?.() ?? [];
   }
 
   getSession(chatId: string): SessionView | undefined {

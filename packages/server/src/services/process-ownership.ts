@@ -10,14 +10,18 @@
  * ANOTHER INSTANCE'S TAG IS NOT AN OWNER, so the walk carries on upward. An
  * agent in a stable chat runs `pnpm dev` and that server starts chats of its
  * own: stable credits all of it to the agent's chat, dev credits its chats to
- * itself, and both are right.
+ * itself, and both are right. What such a server's chats leave behind has no
+ * parent to walk up through, so it is credited by which Dispatch it names
+ * (`nestedInstances`), or a kill of the agent's chat would stop that server and
+ * strand its leftovers with nobody left to stop them.
  *
  * SOME PROCESSES ARE NEVER ANYONE'S, whatever their tag or ancestry says: this
  * server, what started it, its helpers, and a runtime that chats share. Nor is
  * an installed Dispatch that `launch.py` started, or an update run from a dev
  * chat would leave the whole stable server looking like that chat's.
  */
-import type { ProcessHolder, ProcessMatch, ProcessRole } from "@dispatch/shared";
+import type { McpCommand, ProcessHolder, ProcessMatch, ProcessRole } from "@dispatch/shared";
+import { configuredMcpName, guessedMcpName } from "./mcp-process-name.js";
 import type { ProcRow } from "./processes.js";
 
 /** A process Dispatch started and still holds. No `chatId` when it was for no chat. */
@@ -51,6 +55,8 @@ export interface AttributionInput {
   infraPids: Iterable<number | undefined>;
   /** Is this chat one of this instance's? Gates the browser marker. */
   ownsChat: (chatId: string) => boolean;
+  /** MCP servers the chat's runtime loaded from the user's own settings. */
+  mcpCommands?: (chatId: string) => readonly McpCommand[];
   /** What the previous reading said about this same process, if it was there. */
   remembered: (row: ProcRow) => Attribution | undefined;
 }
@@ -77,13 +83,15 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
   const out = new Map<number, Attribution>();
   // The shared runtime and everything under it that is no chat's.
   const underShared = new Set<number>();
+  let nested: ReadonlyMap<string, NestedInstance> = new Map();
   const visit = (row: ProcRow): Attribution => {
     const done = out.get(row.pid);
     if (done) return done;
     // Stands in while its ancestors are worked out, so a pid-reuse cycle ends.
     out.set(row.pid, NOBODY);
     const parent = parentOf(row, byPid);
-    const answer = decide(row, parent?.pid, parent ? visit(parent) : NOBODY);
+    const above = parent ? visit(parent) : NOBODY;
+    const answer = named(row, above, decide(row, parent?.pid, above));
     out.set(row.pid, answer);
     if (answer === SHARED || (parent && answer.chatId === undefined && underShared.has(parent.pid))) {
       underShared.add(row.pid);
@@ -126,6 +134,12 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
     if (up.chatId !== undefined) {
       return { ...part, chatId: up.chatId, match: "ancestor", heldBy: up.heldBy, bySession: up.bySession };
     }
+    const names = row.owner?.instanceId;
+    const host = names === undefined ? undefined : nested.get(names);
+    if (host && row.startedAt !== undefined && row.startedAt >= host.since) {
+      const { role, label } = partOf(row, undefined, host.part, up);
+      return { role, label, chatId: host.chatId, match: "tag", bySession: host.part.bySession };
+    }
     const was = input.remembered(row);
     if (was?.chatId !== undefined) {
       const { chatId, role, label, bySession } = was;
@@ -138,8 +152,63 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
     return part;
   };
 
+  /** Gives an MCP server the runtime loaded by itself its role and name. Its children take them from it. */
+  const named = (row: ProcRow, up: Attribution, it: Attribution): Attribution => {
+    if (it.chatId === undefined || it.role !== "other" || !it.bySession || CONSOLE_HOST.test(row.name ?? "")) return it;
+    const direct = up.role === "runtime" && up.chatId === it.chatId;
+    const label =
+      configuredMcpName(row.commandLine, input.mcpCommands?.(it.chatId) ?? []) ??
+      (direct ? guessedMcpName(row.commandLine) : undefined);
+    return label === undefined ? it : { ...it, role: "mcp-server", label };
+  };
+
   for (const row of rows) visit(row);
+  nested = nestedInstances(rows, byPid, out, instanceId);
+  if (nested.size > 0) {
+    out.clear();
+    underShared.clear();
+    for (const row of rows) visit(row);
+  }
   return out;
+}
+
+/** Windows' console host: a child of whatever it draws for, and never a server. */
+const CONSOLE_HOST = /^(?:conhost|openconsole)(?:\.exe)?$/i;
+
+/** Another Dispatch running inside one of this one's chats. */
+interface NestedInstance {
+  chatId: string;
+  part: Attribution;
+  /** When its server started. What names it and is older came from an earlier run, maybe not this chat's. */
+  since: number;
+}
+
+/**
+ * The Dispatches now running inside a chat, by instance id. Found through what
+ * they started and still hold: a process naming another instance, somewhere under
+ * the chat. The first thing above it that does not name that instance is its
+ * server, which has to be there and be the chat's. A leftover has none, and what
+ * hangs off one says nothing about where that instance runs now.
+ */
+function nestedInstances(
+  rows: readonly ProcRow[],
+  byPid: ReadonlyMap<number, ProcRow>,
+  known: ReadonlyMap<number, Attribution>,
+  instanceId: string | undefined,
+): Map<string, NestedInstance> {
+  const found = new Map<string, NestedInstance>();
+  if (!instanceId) return found;
+  for (const row of rows) {
+    const id = row.owner?.instanceId;
+    if (id === undefined || id === instanceId || found.has(id)) continue;
+    const part = known.get(row.pid);
+    if (part?.chatId === undefined || part.match !== "ancestor") continue;
+    let server = parentOf(row, byPid);
+    while (server?.owner?.instanceId === id) server = parentOf(server, byPid);
+    if (server?.startedAt === undefined || known.get(server.pid)?.chatId !== part.chatId) continue;
+    found.set(id, { chatId: part.chatId, part, since: server.startedAt });
+  }
+  return found;
 }
 
 /** Role and label: what this process is, or what it is running inside. */
