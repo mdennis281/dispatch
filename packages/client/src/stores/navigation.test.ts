@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import type { Chat, Project } from "@dispatch/shared";
+import { readSidebarLayout, type Chat, type Project } from "@dispatch/shared";
 import { useChats } from "./chats.js";
 import { useProjects } from "./projects.js";
 import { openPage, useView } from "./view.js";
@@ -129,6 +129,14 @@ describe("landing on a project's Home page", () => {
     openPage("project-home");
     backToChat();
     expect([activeChat(), view(), useLayout.getState().leftOpen]).toEqual(["c1", "chat", false]);
+  });
+
+  it("is not done from another project's Home page either, where the layout says to open none", () => {
+    world();
+    openPage("project-home");
+    useSettings.setState({ app: { ...useSettings.getState().app, sidebar: readSidebarLayout({ landing: "chat" }) } });
+    switchProject("p2");
+    expect([activeProject(), view()]).toEqual(["p2", "chat"]);
   });
 
   it("is not what picking the project you are in does", () => {

@@ -59,7 +59,8 @@ export function switchProject(projectId: string): void {
   if (switching && opensProjectHome()) openPage("project-home");
   // The overview of every project and the app settings do not show which one is active,
   // so picking one under them looks like it did nothing, the active one included.
-  else if (isFullWindow(view)) setView("chat");
+  // Nor is the Home page of the project left behind a way to land on this one's.
+  else if (isFullWindow(view) || (switching && view === "project-home")) setView("chat");
 }
 
 /**
