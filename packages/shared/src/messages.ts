@@ -11,6 +11,7 @@ import {
   HarnessKindSchema,
 } from "./common.js";
 import { FileToolStatSchema } from "./file-tools.js";
+import { TerminalRunHostSchema } from "./terminal-result.js";
 import { INTEGRATION_TRUST_LEVELS } from "./integration.js";
 
 /** Fields shared by every persisted row. */
@@ -291,6 +292,12 @@ export const ToolResultRowSchema = z.object({
    * FULL content before clipping. Absent ⇒ derive it with {@link fileResultStat}.
    */
   fileStat: FileToolStatSchema.optional(),
+  /**
+   * LEAN-TRANSCRIPT CARRY-OVER (never persisted, set only on the wire). The
+   * machine a `terminal` call ran on, read from the FULL content: the line that
+   * says so can sit behind a notice longer than the preview.
+   */
+  ranOn: TerminalRunHostSchema.optional(),
 });
 export type ToolResultRow = z.infer<typeof ToolResultRowSchema>;
 

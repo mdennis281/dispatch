@@ -5,7 +5,7 @@
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod";
-import type { RegistryScope, TerminalInfo, WorktreeInfo } from "@dispatch/shared";
+import { terminalHostText, type RegistryScope, type TerminalInfo, type WorktreeInfo } from "@dispatch/shared";
 import type { BackgroundEnd } from "../terminal.js";
 import { textResult } from "./tool-result.js";
 import { tool, extraSignal } from "./tool-kit.js";
@@ -44,12 +44,6 @@ function portsNote(ports: ForwardedPort[] | undefined): string {
     `\nForwarded ports. "here" is for the Dispatch host (Bash, curl, a browser running here); ` +
     `"there" is for a browser running on that machine. Never guess localhost:<port>:\n${rows.join("\n")}`
   );
-}
-
-/** " on <where>" for a terminal result header — the agent's record of where a command ran. */
-function ranOnText(r: { id: string; label: string; fallbackFrom?: string }): string {
-  if (r.fallbackFrom) return ` on ${r.label} (\`${r.id}\`, FELL BACK from ${r.fallbackFrom})`;
-  return ` on ${r.label} (\`${r.id}\`)`;
 }
 
 /**
@@ -248,7 +242,7 @@ export function createWorkspaceTools(ctx: ManagerMcpContext) {
         ...(args.notifyOnExit === false ? { notifyOnExit: false } : {}),
         ...(location ? { location } : {}),
       });
-      const where = res.ranOn ? ranOnText(res.ranOn) : "";
+      const where = res.ranOn ? terminalHostText(res.ranOn) : "";
 
       // Where the shell runs — or why it is not where the chat asked — leads
       // the result: it changes how everything after it should be read.

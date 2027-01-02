@@ -223,3 +223,19 @@ describe("lean transcript projection — bulk", () => {
     expect(JSON.stringify(page).length).toBe(before);
   });
 });
+
+describe("lean transcript projection — terminal results", () => {
+  const TERMINAL = "mcp__dispatch-workspace__terminal";
+  const text = `${"Where your terminal runs. ".repeat(200)}\n\n[mac] on garage-mac (\`remote-host/garage-mac\`) cwd=/x exit=0\nthe output`;
+
+  it("keeps the machine and previews what was printed, when the notice is longer than the preview", () => {
+    const lean = leanRow(toolResult([{ type: "text", text }]), TERMINAL) as ToolResultRow;
+    expect(lean.ranOn).toEqual({ id: "remote-host/garage-mac", label: "garage-mac" });
+    expect(lean.content).toBe("the output");
+    expect(lean.contentOmitted).toBe(true);
+  });
+
+  it("reads nothing off another tool's result", () => {
+    expect((leanRow(toolResult(text), "Bash") as ToolResultRow).ranOn).toBeUndefined();
+  });
+});

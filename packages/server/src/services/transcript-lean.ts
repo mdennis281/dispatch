@@ -26,6 +26,8 @@ import {
   fileEditStat,
   fileResultStat,
   findTailPayloadLine,
+  isTerminalTool,
+  readTerminalResult,
   readSentContext,
   summarizeSentContext,
   type ChatMessage,
@@ -170,6 +172,7 @@ export function leanRow(row: ChatMessage, toolName?: string): ChatMessage {
       // outside this page there is no stat and the client falls back.
       const name = row.name ?? toolName;
       const text = resultAsText(row.content);
+      const run = isTerminalTool(name) ? readTerminalResult(text) : null;
       const tail = findTailPayloadLine(text);
       // A result with a card payload is previewed as its TEXT, not as the
       // JSON of its content blocks: the card decodes the payload off the text,
@@ -177,7 +180,12 @@ export function leanRow(row: ChatMessage, toolName?: string): ChatMessage {
       // too big to carry is cut off whole rather than truncated mid-JSON, so
       // the preview never ends in half an envelope.
       let content: string;
-      if (tail) {
+      if (run) {
+        // What the command printed, and never the line that says where it ran:
+        // the client does not take a clipped result apart again. The first
+        // result also leads with a notice that filled the preview by itself.
+        content = clip(run.body, RESULT_PREVIEW_CHARS);
+      } else if (tail) {
         const head = clip(text.slice(0, text.length - tail.length).trimEnd(), RESULT_PREVIEW_CHARS);
         content = tail.length <= TAIL_PAYLOAD_INLINE_LIMIT ? `${head}\n${tail}` : head;
       } else {
@@ -189,6 +197,7 @@ export function leanRow(row: ChatMessage, toolName?: string): ChatMessage {
         contentOmitted: true,
         contentBytes: bytes,
         fileStat: name ? fileResultStat(name, resultAsText(row.content)) ?? undefined : undefined,
+        ...(run?.host ? { ranOn: run.host } : {}),
       };
     }
 
