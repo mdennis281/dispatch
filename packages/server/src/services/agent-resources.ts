@@ -42,7 +42,9 @@ export function createAgentResources(
     getPrRecord: (key) => store.getPrRecord(key),
   };
   return {
-    reading: () => resources.processes(),
+    // Fresh: the last sweep can be ten seconds old, and an agent asks about what it
+    // has just started. It was told "no processes".
+    reading: () => resources.processes(true),
     // Not `resources.system()`, which measures since whoever asked last: with no
     // page open that was hours ago, and asking would move the header's own window.
     machine: () => {

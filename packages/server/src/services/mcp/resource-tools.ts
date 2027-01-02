@@ -154,7 +154,7 @@ async function nowText(resources: ManagerMcpResources, target: Target): Promise<
     `${bytes(usedBytes)} of ${bytes(totalBytes)} in use.`;
   const head = target.scope === "machine" ? "Everything Dispatch started" : target.title;
   const lines = [
-    `${head}, now: ${mine.length ? sumText(sumOf(mine)) : "no processes"}.${memoryNote(reading.memory)}`,
+    `${head}, now${reading.windowMs ? ` (CPU over the last ${formatDuration(reading.windowMs)})` : ""}: ${mine.length ? sumText(sumOf(mine)) : "no processes"}.${memoryNote(reading.memory)}`,
     machine,
   ];
   if (!mine.length) return lines.join("\n");

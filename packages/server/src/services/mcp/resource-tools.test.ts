@@ -66,7 +66,7 @@ describe("resource_usage", () => {
     const t = setup();
     const { text, isError } = await t.call("resourceUsage", {});
     expect(isError).toBe(false);
-    expect(text).toContain('Chat "Mine" (me), now: 1.55 cores, 1000 MB, 2 processes.');
+    expect(text).toContain('Chat "Mine" (me), now (CPU over the last 10s): 1.55 cores, 1000 MB, 2 processes.');
     expect(text).toContain("Machine: 11.8 of 28 cores busy, 32.0 GB of 64.0 GB in use.");
     expect(text).toContain("- 11:1 chrome.exe [browser playwright]: 1.50 cores, 900 MB, up 1m 30s");
     expect(text.indexOf("11:1")).toBeLessThan(text.indexOf("10:1"));
@@ -77,13 +77,13 @@ describe("resource_usage", () => {
   it("covers a family, a project and the machine", async () => {
     const t = setup({ unowned: [{ ...proc(1, { role: "dispatch" }), chatId: undefined } as TrackedProcess] });
     const family = (await t.call("resourceUsage", { scope: "family" })).text;
-    expect(family).toContain('Chat "Mine" (me) and the 1 under it, now: 1.95 cores');
+    expect(family).toContain('Chat "Mine" (me) and the 1 under it, now (CPU over the last 10s): 1.95 cores');
     expect(family).toContain('- "Child" (kid): 0.40 cores');
     const project = (await t.call("resourceUsage", { scope: "project", id: "p2" })).text;
-    expect(project).toContain('Project "Two" (p2), now: 3.00 cores');
+    expect(project).toContain('Project "Two" (p2), now (CPU over the last 10s): 3.00 cores');
     expect(project).not.toContain("Mine");
     const machine = (await t.call("resourceUsage", { scope: "machine" })).text;
-    expect(machine).toContain("Everything Dispatch started, now: 5.05 cores");
+    expect(machine).toContain("Everything Dispatch started, now (CPU over the last 10s): 5.05 cores");
     expect(machine).toContain("- no chat (Dispatch itself and what it shares): 0.10 cores");
   });
 
@@ -116,7 +116,7 @@ describe("resource_usage", () => {
 
   it("says when nothing was recorded, and not zero", async () => {
     expect((await setup({ since: null }).call("resourceUsage", { hours: 1 })).text).toContain("nothing has been recorded yet");
-    expect((await setup({ owned: [] }).call("resourceUsage", { hours: 1 })).text).toMatch(/now: no processes\.[^]*no usage recorded/);
+    expect((await setup({ owned: [] }).call("resourceUsage", { hours: 1 })).text).toMatch(/10s\): no processes\.[^]*no usage recorded/);
   });
 
   it("names a chat or project that does not exist", async () => {
