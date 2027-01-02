@@ -183,9 +183,12 @@ export class SlotRules {
     return this.dependentsOf(waiter).some((d) => d.onLentSlot === true && this.holdsSlot(d));
   }
 
-  /** Blocked, turn-live sessions — the only ones with a slot to lend. */
+  /**
+   * Blocked, turn-live sessions — the only ones with a slot to lend. Not an
+   * uncapped one: it never held a slot, so its loan would be a chat over the cap.
+   */
   private blockedWaiters(): LiveSession[] {
-    return [...this.sessions.values()].filter((s) => this.isTurnLive(s) && !this.holdsSlot(s));
+    return [...this.sessions.values()].filter((s) => this.isTurnLive(s) && !this.holdsSlot(s) && !this.uncapped(s));
   }
 
   /**

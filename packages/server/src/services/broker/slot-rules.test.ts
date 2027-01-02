@@ -101,6 +101,17 @@ describe("who holds a slot", () => {
 });
 
 describe("admission", () => {
+  it("an uncapped waiter has no slot to lend, but still moves its target up the queue", () => {
+    const world: World = {
+      chats: { busy: { busy: true }, light: { status: "waiting", waitsOn: ["heavy"], project: "p2" }, heavy: { status: "queued" } },
+      queue: [{ chatId: "heavy" }],
+    };
+    expect(rules(world).slots.admission("heavy")).toBe("lent");
+    const { slots, entry } = rules({ ...world, uncappedProjects: ["p2"] });
+    expect(slots.admission("heavy")).toBeUndefined();
+    expect(slots.tierOf(entry("heavy"))).toBe(1);
+  });
+
   it("takes a free slot before a loan", () => {
     const chats = { boss: { status: "waiting", waitsOn: ["kid"] }, kid: { status: "queued" }, other: { busy: true } } as const;
     expect(rules({ chats: chats as never, cap: 2 }).slots.admission("kid")).toBe("slot");
