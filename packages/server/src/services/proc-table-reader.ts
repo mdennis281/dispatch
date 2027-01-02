@@ -74,8 +74,8 @@ export interface ReaderOptions {
 }
 
 /**
- * Workers that may die or hang before their first native answer until new ones
- * stop trying it. Antivirus that KILLS the worker never gets to report a
+ * Workers in a row that may die or hang before their first native answer until
+ * new ones stop trying it. Antivirus that KILLS the worker never gets to report a
  * reason, and retrying forever would end at a fresh PowerShell per read. Two,
  * because one slow compile on a pegged box is not a verdict.
  */
@@ -263,6 +263,9 @@ export class PowerShellTableReader implements ProcTableReader {
         if (rows.length > 0) {
           this.failures = 0;
           this.answered = true;
+          // Proof nothing is killing workers over it. Without this, two slow
+          // starts weeks apart would add up to a verdict.
+          if (off === -1) this.nativeStrikes = 0;
         }
         pending.done(rows);
       } else {

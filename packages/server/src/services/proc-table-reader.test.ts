@@ -102,6 +102,20 @@ describe("PowerShellTableReader", () => {
     reader.dispose();
   });
 
+  it("forgets an old strike once a native read has worked", async () => {
+    const sent: string[] = [];
+    const hangsLater = fakeWorker();
+    const workers = [fakeWorker("die"), hangsLater, fakeWorker("die"), fakeWorker("answer", sent)];
+    const reader = new PowerShellTableReader({ spawn: () => workers.shift()!, fallback: async () => [] });
+    await reader.read();
+    await reader.read();
+    hangsLater.kill();
+    await reader.read();
+    expect(await reader.read()).toHaveLength(2);
+    expect(sent.join("")).toContain("DispatchProcTable");
+    reader.dispose();
+  });
+
   it("falls back to a spawn per read once the worker keeps failing", async () => {
     const fallback = vi.fn(async () => [{ pid: 1, ppid: 0 }]);
     const reader = new PowerShellTableReader({

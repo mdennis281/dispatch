@@ -182,6 +182,13 @@ public static class DispatchProcTable {
   }
 }`;
 
+/**
+ * Native reads in a row that may throw before a worker stops trying. More than
+ * one, because a failed allocation under memory pressure is over by the next
+ * read, and giving up costs the owner tags for as long as the worker lives.
+ */
+const MAX_NATIVE_ERRORS = 3;
+
 /** Printed, with the reason, in place of a native table; CIM output follows. */
 export const NATIVE_OFF = "__DISPATCH_NATIVE_OFF__";
 
@@ -191,7 +198,7 @@ export const NATIVE_OFF = "__DISPATCH_NATIVE_OFF__";
  * answers through CIM.
  */
 export const NATIVE_SETUP =
-  "$dispatchNative=$false; $dispatchNativeError='the compile step did not run'; " +
+  "$dispatchNative=$false; $dispatchNativeErrors=0; $dispatchNativeError='the compile step did not run'; " +
   // Redirected output is otherwise in the OEM code page, and read as UTF-8.
   "try{[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false}catch{}\n" +
   `try{Add-Type -TypeDefinition '${SOURCE.replace(/'/g, "''").replace(/\s*\n\s*/g, " ").trim()}';` +
@@ -200,8 +207,11 @@ export const NATIVE_SETUP =
 /** One read: the native table, or the reason there is none and then `cim`. */
 export function nativeRead(serverPid: number, cim: string): string {
   return (
-    `if($dispatchNative){try{[Console]::Out.Write([DispatchProcTable]::Read(${serverPid}))}` +
-    "catch{$dispatchNative=$false;$dispatchNativeError=$_.Exception.Message}}; " +
-    `if(-not $dispatchNative){Write-Output ('${NATIVE_OFF} '+($dispatchNativeError -replace '[\\r\\n]+',' ')); ${cim}}`
+    "$dispatchRead=$false; " +
+    `if($dispatchNative){try{[Console]::Out.Write([DispatchProcTable]::Read(${serverPid}));` +
+    "$dispatchRead=$true;$dispatchNativeErrors=0}" +
+    "catch{$dispatchNativeError=$_.Exception.Message;$dispatchNativeErrors++;" +
+    `if($dispatchNativeErrors -ge ${MAX_NATIVE_ERRORS}){$dispatchNative=$false}}}; ` +
+    `if(-not $dispatchRead){Write-Output ('${NATIVE_OFF} '+($dispatchNativeError -replace '[\\r\\n]+',' ')); ${cim}}`
   );
 }
