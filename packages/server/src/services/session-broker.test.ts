@@ -6695,6 +6695,29 @@ describe("interruptionSnapshot", () => {
     await Promise.all(["c1", "c2"].map((id) => broker.waitFor(id, "idle").catch(() => {})));
   });
 
+  it("keeps the authorship of an undelivered message the app composed", async () => {
+    const gate = deferred();
+    const { fn } = makeFakeQuery(async () => {
+      await gate.promise;
+      return [assistantText("done"), resultMsg()];
+    });
+    const broker = makeBroker(fn, 1);
+    for (const id of ["c1", "c2"]) {
+      await store.saveChat(chatFor(id));
+      broker.create(chatFor(id));
+    }
+    const parts = [{ kind: "brief" as const, label: "Queued wake", text: "check the PR" }];
+    await broker.sendMessage("c1", "the running one");
+    await broker.sendMessage("c2", "check the PR", { parts });
+    await until(() => broker.getStatus("c2") === "queued");
+
+    const c2 = broker.interruptionSnapshot().find((e) => e.chatId === "c2")!;
+    expect(c2.pending).toMatchObject([{ text: "check the PR", parts }]);
+
+    gate.resolve();
+    await Promise.all(["c1", "c2"].map((id) => broker.waitFor(id, "idle").catch(() => {})));
+  });
+
   it("never reports the broker's own /clear — replaying it would wipe the resumed context", async () => {
     const gate = deferred();
     const { fn } = makeFakeQuery(async () => {

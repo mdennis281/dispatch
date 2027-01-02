@@ -70,8 +70,27 @@ export const MessagePartSchema = z.object({
   /** Short heading ("What I want", "3 memories surfaced"). */
   label: z.string().optional(),
   text: z.string(),
+  /**
+   * On a `brief`: it reports something the human just did on a card, often
+   * quoting what they typed there. The words are still the app's, but the turn
+   * is theirs, and only this tells it from a wake nobody was there for.
+   */
+  humanAction: z.boolean().optional(),
 });
 export type MessagePart = z.infer<typeof MessagePartSchema>;
+
+/** Label of the part carrying a schedule's saved prompt. Stored on rows: renaming it orphans old ones. */
+export const SCHEDULED_PROMPT_LABEL = "Scheduled prompt";
+
+/**
+ * Is this part a schedule's saved prompt? A human wrote it once, so it stays
+ * `instructions` (titles and summaries read it as the ask), but the app sent it
+ * with nobody there, so the transcript must not show it as something just typed.
+ * Told by label rather than a new field so rows written before this read right too.
+ */
+export function isScheduledPrompt(part: MessagePart): boolean {
+  return part.kind === "instructions" && part.label === SCHEDULED_PROMPT_LABEL;
+}
 
 /**
  * The prompt text a set of parts composes: what a caller sends as the message

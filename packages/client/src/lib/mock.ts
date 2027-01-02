@@ -1013,6 +1013,21 @@ export const MOCK_MESSAGES: Record<string, ChatMessage[]> = {
       ],
     },
     {
+      kind: "user",
+      id: "stw5b",
+      chatId: CHAT_STEAM,
+      ts: ago(0.918),
+      text: "Run #16 of the scheduled chat.\n\n**Scheduled prompt**\n\nCheck the bake.\nReport only what changed.",
+      parts: [
+        {
+          kind: "brief",
+          label: "Scheduled run #16 — Bake check",
+          text: "Run #16 of the scheduled chat **Bake check** (`bake-check`), started on schedule.",
+        },
+        { kind: "instructions", label: "Scheduled prompt", text: "Check the bake.\nReport only what changed." },
+      ],
+    },
+    {
       kind: "tool_use",
       id: "stw6",
       chatId: CHAT_STEAM,

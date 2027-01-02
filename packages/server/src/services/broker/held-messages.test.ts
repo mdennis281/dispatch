@@ -161,6 +161,31 @@ describe("messages held by a pause", () => {
     expect(second.broker.interruptionSnapshot()).toEqual([]);
   });
 
+  it("do not run in a conversation the human cleared while it waited", async () => {
+    const first = await holding();
+    first.broker.clearContext("c1");
+    await expect.poll(async () => (await record(first))?.sessionId).toBeUndefined();
+    await first.broker.sendMessage("c1", "start on X");
+    await expect.poll(async () => (await record(first))?.interruption?.pending.map((m) => m.text)).toEqual(["start on X"]);
+
+    const second = await server(first);
+    await second.bootPass();
+    await second.pause.resumeProject("p1");
+    await expect.poll(() => second.specs.length).toBe(1);
+    await expect.poll(() => second.runtime().sent.map((m) => m.text)).toEqual(["start on X"]);
+    expect(second.specs[0]!.resumeSessionId).toBeUndefined();
+  });
+
+  it("leave a chat that only waited to clear its context idle", async () => {
+    const first = await holding();
+    first.broker.clearContext("c1");
+    await expect.poll(async () => (await record(first))?.interruption?.held).toBe(true);
+    const second = await server(first);
+    await second.bootPass();
+    expect(await record(second)).toMatchObject({ status: "idle" });
+    expect((await record(second))?.sessionId).toBeUndefined();
+  });
+
   it("keep who sent them, and their pictures", async () => {
     const first = await holding();
     const images = [{ id: "i1", path: "a.png", mimeType: "image/png" }];

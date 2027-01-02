@@ -158,6 +158,12 @@ export interface OutboxItem {
   /** The sending integration, the structured original of its reminder. */
   channel?: ChannelSender;
   /**
+   * The authorship breakdown the CALLER gave, for the same rebuild. Not the
+   * row's `parts`: those also carry surfaced memories and attribution, which a
+   * replay works out again and would otherwise show twice.
+   */
+  parts?: MessagePart[];
+  /**
    * Where the human's uploaded NON-image attachments landed on disk, appended
    * after the text. Images become image blocks; a PDF or a log cannot, and an
    * attachment the model is never told about is one it silently ignores — so

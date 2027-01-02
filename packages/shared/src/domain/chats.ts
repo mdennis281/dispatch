@@ -12,7 +12,7 @@ import {
   ShellTranscriptFilterSchema,
 } from "../common.js";
 import { ResumePlanSchema } from "../limits.js";
-import { PeerSenderSchema, ChannelSenderSchema } from "../messages.js";
+import { MessagePartSchema, PeerSenderSchema, ChannelSenderSchema } from "../messages.js";
 import { TokenFiguresSchema } from "../metrics-tokens.js";
 import { ChatWorktreeRecordSchema } from "../worktree-history.js";
 import { TerminalBackendRefSchema } from "../terminal-backend.js";
@@ -203,6 +203,12 @@ export const ChatInterruptionSchema = z.object({
         /** What the model is given beside the text: see the broker's `OutboxItem`. */
         fileContext: z.string().optional(),
         memoryContext: z.string().optional(),
+        /**
+         * Who wrote which words, when the sender said. Without it a wake or a
+         * scheduled run replayed after an update came back as the human's own
+         * typed message, directly under the card that said nobody typed it.
+         */
+        parts: z.array(MessagePartSchema).optional(),
       }),
     )
     .default([]),

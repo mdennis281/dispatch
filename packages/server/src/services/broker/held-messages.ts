@@ -41,6 +41,7 @@ export function heldMessages(outbox: readonly OutboxItem[]): HeldMessage[] {
       text: item.text,
       ...(item.peer ? { peer: item.peer } : {}),
       ...(item.channel ? { channel: item.channel } : {}),
+      ...(item.parts ? { parts: item.parts } : {}),
       ...(item.images?.length ? { images: item.images } : {}),
       ...(item.fileContext ? { fileContext: item.fileContext } : {}),
       ...(item.memoryContext ? { memoryContext: item.memoryContext } : {}),
@@ -78,8 +79,16 @@ export class HeldMessages {
    */
   sync(session: LiveSession, restamp = false): void {
     if (this.closed) return;
-    const pending = session.status === "queued" ? heldMessages(session.outbox) : [];
-    const key = pending.length ? pending.map((m) => m.id).join() : undefined;
+    const outbox = session.status === "queued" ? session.outbox : [];
+    const pending = heldMessages(outbox);
+    // Never replayed, but the transcript already says the context is gone. So what
+    // a graceful stop does for a waiting `/clear` (`dropOutbox`) is done here, or
+    // the messages after it would run in the conversation the human cleared.
+    const clearing = outbox.some((item) => item.command?.kind === "clear");
+    const forgotten: Partial<Chat> = clearing
+      ? { sessionId: undefined, costBaselineUsd: undefined, tokenBaseline: undefined }
+      : {};
+    const key = pending.length || clearing ? [...pending.map((m) => m.id), clearing].join() : undefined;
     if (key === session.heldKey && !(restamp && key)) return;
     session.heldKey = key;
     const at = this.deps.now();
@@ -88,8 +97,8 @@ export class HeldMessages {
       .then(async () => {
         const sha = (this.sha ??= readInstalledRelease()?.sha ?? undefined);
         await this.deps.store.patchChat(session.chatId, (chat) => {
-          if (pending.length) {
-            return { interruption: { at, status: "queued", held: true, pending, ...(sha ? { sha } : {}) } };
+          if (key) {
+            return { ...forgotten, interruption: { at, status: "queued", held: true, pending, ...(sha ? { sha } : {}) } };
           }
           // Only ours. A shutdown in progress may have written its own since.
           return chat.interruption?.held && hasOpenTicket(chat) ? { interruption: undefined } : {};

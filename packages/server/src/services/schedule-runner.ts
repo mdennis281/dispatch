@@ -33,6 +33,7 @@ import {
   HttpError,
   isChatWorking,
   MISSED_COUNT_CAP,
+  SCHEDULED_PROMPT_LABEL,
   realProjects,
   scheduleDue,
   nextFireAfter,
@@ -388,7 +389,8 @@ export function scheduleRunTitle(schedule: Pick<Schedule, "name" | "reuseChat">,
 /**
  * The run's first message. The app's framing goes in a `brief` part (rendered
  * as Dispatch talking, not the human); the authored prompt goes in as
- * `instructions`, since a human did write it.
+ * `instructions`, since a human did write it (the transcript still shows it as
+ * sent by Dispatch: see `isScheduledPrompt`).
  *
  * The brief exists for one reason the human asked for explicitly: a run is a
  * FRESH chat, so on its own it knows nothing about the previous ones. It names
@@ -408,7 +410,7 @@ export function scheduleRunParts(input: ScheduleSpawn & { projectName?: string }
           "repeating it, and check anything that may have changed since. Nobody watched this run start, so whatever you report " +
           "is what the human reads later.",
       },
-      { kind: "instructions", label: "Scheduled prompt", text: schedule.prompt },
+      { kind: "instructions", label: SCHEDULED_PROMPT_LABEL, text: schedule.prompt },
     ];
   }
   const lines: string[] = [
@@ -447,7 +449,7 @@ export function scheduleRunParts(input: ScheduleSpawn & { projectName?: string }
   }
   return [
     { kind: "brief", label: `Scheduled run — ${schedule.name}`, text: lines.join("\n") },
-    { kind: "instructions", label: "Scheduled prompt", text: schedule.prompt },
+    { kind: "instructions", label: SCHEDULED_PROMPT_LABEL, text: schedule.prompt },
   ];
 }
 
