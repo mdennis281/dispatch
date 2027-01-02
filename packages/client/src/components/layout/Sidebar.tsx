@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Loader2 } from "lucide-react";
-import { APPS_GROUP, CHATS_GROUP, CONTROLS_GROUP, HOME_GROUP } from "@dispatch/shared";
+import { APPS_GROUP, CHATS_GROUP, CONTROLS_GROUP } from "@dispatch/shared";
 import type { RunnerRow } from "@dispatch/shared";
 import { SectionLabel } from "../ui/Panel.js";
 import { useActiveProject } from "../../stores/projects.js";
@@ -12,7 +12,7 @@ import {
 } from "../../stores/chats.js";
 import { useChatRuntime } from "../../stores/chatRuntime.js";
 import { useChatProcesses } from "../../stores/chatProcesses.js";
-import { useView, openOverlay, openPage } from "../../stores/view.js";
+import { useView, openOverlay } from "../../stores/view.js";
 import { useLayout, dismissLeftDrawer } from "../../stores/layout.js";
 import { selectChat } from "../../stores/navigation.js";
 import { shownGroup, useSidebarGroups } from "../../stores/sidebarGroups.js";
@@ -35,7 +35,6 @@ import { NavButton, NavCount } from "../sidebar/NavButton.js";
 import { OlderChatsFooter } from "../sidebar/OlderChatsFooter.js";
 import { SidebarGroup } from "../sidebar/SidebarGroup.js";
 import { PendingChatRow } from "../sidebar/PendingChatRow.js";
-import { HomeGroupRows } from "../sidebar/HomeGroupRows.js";
 import { SubAppRow } from "../sidebar/SubAppRow.js";
 import { ChatBranchRows } from "../sidebar/ChatBranchRows.js";
 
@@ -321,26 +320,6 @@ export function Sidebar() {
     </SidebarGroup>
   );
 
-  const home = (
-    <SidebarGroup
-      key={HOME_GROUP}
-      id={HOME_GROUP}
-      label="Home"
-      open={openGroup === HOME_GROUP}
-      current={view === "project-home"}
-      onOpen={view === "project-home" && !inDrawer ? undefined : () => openPage("project-home")}
-    >
-      <HomeGroupRows
-        branches={branches}
-        activeChatId={activeChatId}
-        attentionByChat={attentionByChat}
-        runtimeByChat={runtimeByChat}
-        now={now}
-        onSelect={setActiveChat}
-      />
-    </SidebarGroup>
-  );
-
   return (
     <aside
       data-popover-right-boundary
@@ -385,7 +364,7 @@ export function Sidebar() {
           rebuilt: Chats would lose every unfolded branch. */}
       <div className="flex min-h-0 flex-1 flex-col">
         {groups.map((group) =>
-          group.id === HOME_GROUP ? home : group.id === APPS_GROUP ? apps : group.id === CHATS_GROUP ? chats : (
+          group.id === APPS_GROUP ? apps : group.id === CHATS_GROUP ? chats : (
             <SidebarGroup
               key={group.id}
               id={group.id}
@@ -394,7 +373,7 @@ export function Sidebar() {
               current={
                 group.controls.some((c) => c.view === view) ||
                 // A page that is no control's, such as Add project, is Controls' too.
-                (group.id === CONTROLS_GROUP && view !== "chat" && view !== "project-home" && !controls.some((c) => c.view === view))
+                (group.id === CONTROLS_GROUP && view !== "chat" && !controls.some((c) => c.view === view))
               }
             >
               {group.controls.map((control) => (

@@ -42,7 +42,6 @@ import {
   FolderGit2,
   FolderPlus,
   Globe,
-  LayoutDashboard,
   MessageSquare,
   SlidersHorizontal,
   GitBranch,
@@ -82,7 +81,6 @@ import { formatChord, type KeybindId } from "../../lib/keybinds.js";
 import { isApple } from "../../lib/submitHint.js";
 import { cn } from "../../lib/cn.js";
 import { useControls } from "../../lib/controls.js";
-import { useHasProjectHome } from "../../lib/sidebarLayout.js";
 import { LAYER } from "../../lib/layers.js";
 import { commandScore } from "../../lib/fuzzy.js";
 import { ago } from "../metrics/chrome.js";
@@ -365,7 +363,6 @@ export function CommandPalette({
   // Unlike `projects`, this can be the global one: it has controls too.
   const current = useActiveProject();
   const controls = useControls();
-  const hasHome = useHasProjectHome();
   const commands = useMemo<Command[]>(() => {
     const list: Command[] = [];
     const project = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -391,17 +388,6 @@ export function CommandPalette({
     // ("pr" finds Workspace, "disk" finds Files). Before the settings subpages: a tie
     // goes to the earlier one, and "project settings" is asking for the page.
     if (current) {
-      if (hasHome) {
-        list.push({
-          id: "project-home",
-          title: "Home",
-          subtitle: `what has been happening in ${current.name}`,
-          group: "Navigate",
-          icon: <LayoutDashboard />,
-          keywords: "project home overview dashboard activity changes timeline",
-          run: () => openPage("project-home"),
-        });
-      }
       for (const c of controls) {
         list.push({
           id: `control-${c.id}`,
@@ -579,7 +565,7 @@ export function CommandPalette({
     }
 
     return list;
-  }, [projects, activeProjectId, chatsById, chatOrder, activeChatId, appSections, current, controls, hasHome]);
+  }, [projects, activeProjectId, chatsById, chatOrder, activeChatId, appSections, current, controls]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
   const fileCommands = useProjectFileCommands(

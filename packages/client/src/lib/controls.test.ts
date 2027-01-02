@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { GLOBAL_PROJECT_ID } from "@dispatch/shared";
 import { commandScore } from "./fuzzy.js";
 import { allControls, controlsFor, pressControl } from "./controls.js";
+import { useChats } from "../stores/chats.js";
 import { useLayout } from "../stores/layout.js";
 import { useView } from "../stores/view.js";
 
@@ -17,7 +18,7 @@ const ranked = (query: string) =>
 
 describe("controlsFor", () => {
   it("lists every control, in the order they are drawn", () => {
-    expect(ids("p1")).toEqual(["project-settings", "workspace", "mcp", "memory", "git", "ci", "files", "metrics"]);
+    expect(ids("p1")).toEqual(["home", "project-settings", "workspace", "mcp", "memory", "git", "ci", "files", "metrics"]);
   });
 
   it("leaves the repo-shaped ones out of the global project", () => {
@@ -27,6 +28,16 @@ describe("controlsFor", () => {
 
 describe("pressControl", () => {
   const files = BUILTIN.find((c) => c.id === "files")!;
+  beforeEach(() => useChats.setState({ activeChatId: "c1" }));
+
+  it("stays on the page where no chat is open to go back to", () => {
+    useChats.setState({ activeChatId: null });
+    useView.setState({ view: "files" });
+    useLayout.setState({ moreOpen: true });
+    pressControl(files);
+    expect(useView.getState().view).toBe("files");
+    expect(useLayout.getState().moreOpen).toBe(false);
+  });
 
   it("opens the page, and goes back to the chat from it", () => {
     useView.setState({ view: "chat" });
@@ -55,7 +66,7 @@ describe("pressControl", () => {
   });
 });
 
-it.each(["memory", "mcp", "files", "metrics"])("puts the page called %j first", (query) => {
+it.each(["home", "memory", "mcp", "files", "metrics"])("puts the page called %j first", (query) => {
   expect(ranked(query)[0]).toBe(query);
 });
 

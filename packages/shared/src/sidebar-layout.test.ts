@@ -3,7 +3,6 @@ import * as z from "zod";
 import {
   BUILTIN_SIDEBAR_LAYOUT,
   drawSidebarGroups,
-  hasHomePage,
   landsOnHome,
   readSidebarLayout,
   SidebarLayoutSchema,
@@ -36,43 +35,43 @@ const CUSTOM = {
 
 describe("drawSidebarGroups", () => {
   it("draws the built-in groups when nobody has arranged any", () => {
-    expect(drawn(undefined)).toBe("home | controls: settings workspace memory git | apps | chats");
+    expect(drawn(undefined)).toBe("controls: settings workspace memory git | apps | chats");
   });
 
   it("follows a layout's order, and puts what it does not mention at the end of Controls", () => {
-    expect(drawn(read(CUSTOM))).toBe("home | chats | g1: git memory | controls: workspace settings | apps");
-    expect(drawSidebarGroups(read(CUSTOM), REGISTRY, true).map((g) => g.label)).toEqual(["Home", "Chats", "Repo", "Everything else", "Apps"]);
+    expect(drawn(read(CUSTOM))).toBe("chats | g1: git memory | controls: workspace settings | apps");
+    expect(drawSidebarGroups(read(CUSTOM), REGISTRY, true).map((g) => g.label)).toEqual(["Chats", "Repo", "Everything else", "Apps"]);
   });
 
   it("shows a control registered later, in the registry's order", () => {
     expect(drawn(read(CUSTOM), [...REGISTRY, { id: "ci" }, { id: "acme:board" }])).toBe(
-      "home | chats | g1: git memory | controls: workspace settings ci acme:board | apps",
+      "chats | g1: git memory | controls: workspace settings ci acme:board | apps",
     );
   });
 
   it("does not draw a hidden control, wherever it would have been", () => {
-    expect(drawn(read({ groups: [], hidden: ["memory", "git"] }))).toBe("home | controls: settings workspace | apps | chats");
+    expect(drawn(read({ groups: [], hidden: ["memory", "git"] }))).toBe("controls: settings workspace | apps | chats");
   });
 
   it("keeps an id with no control behind it and does not draw it", () => {
     const layout = read({ groups: [{ id: "g1", label: "Board", controls: ["acme:board", "git"] }] });
     expect(layout.groups.find((g) => g.id === "g1")!.controls).toEqual(["acme:board", "git"]);
-    expect(drawn(layout)).toBe("home | controls: settings workspace memory | g1: git | apps | chats");
+    expect(drawn(layout)).toBe("controls: settings workspace memory | g1: git | apps | chats");
     expect(drawn(layout, [...REGISTRY, { id: "acme:board" }])).toBe(
-      "home | controls: settings workspace memory | g1: acme:board git | apps | chats",
+      "controls: settings workspace memory | g1: acme:board git | apps | chats",
     );
   });
 
   it("does not draw a group with nothing in it, Controls included", () => {
     const layout = read({ groups: [{ id: "empty", label: "Empty" }, { id: "gone", controls: ["acme:board"] }, { id: "g1", controls: REGISTRY.map((c) => c.id) }] });
-    expect(drawn(layout)).toBe("home | g1: settings workspace memory git | apps | chats");
+    expect(drawn(layout)).toBe("g1: settings workspace memory git | apps | chats");
   });
 
   it("has no Apps where they are hidden or there is no repo, and Chats always", () => {
     const hidden = read({ groups: [{ id: "apps", hidden: true }, { id: "chats", hidden: true }] });
-    expect(drawn(hidden)).toBe("home | controls: settings workspace memory git | chats");
+    expect(drawn(hidden)).toBe("controls: settings workspace memory git | chats");
     expect(drawn(undefined, REGISTRY, false)).toBe("controls: settings workspace memory git | chats");
-    expect(drawn(undefined, [])).toBe("home | apps | chats");
+    expect(drawn(undefined, [])).toBe("apps | chats");
   });
 });
 
@@ -81,7 +80,6 @@ describe("readSidebarLayout", () => {
     const once = read(CUSTOM);
     expect(once).toEqual({
       groups: [
-        { id: "home", label: "Home", controls: [] },
         { id: "chats", label: "Chats", controls: [] },
         { id: "g1", label: "Repo", controls: ["git", "memory"] },
         { id: "controls", label: "Everything else", controls: ["workspace"] },
@@ -101,14 +99,14 @@ describe("readSidebarLayout", () => {
   );
 
   it("puts back Controls, Apps and Chats when they are missing", () => {
-    expect(drawn(read({ groups: [] }))).toBe("home | controls: settings workspace memory git | apps | chats");
-    expect(drawn(read({ groups: [{ id: "g1", controls: ["git"] }] }))).toBe("home | controls: settings workspace memory | g1: git | apps | chats");
-    expect(drawn(read({ groups: [{ id: "chats" }] }))).toBe("home | controls: settings workspace memory git | chats | apps");
+    expect(drawn(read({ groups: [] }))).toBe("controls: settings workspace memory git | apps | chats");
+    expect(drawn(read({ groups: [{ id: "g1", controls: ["git"] }] }))).toBe("controls: settings workspace memory | g1: git | apps | chats");
+    expect(drawn(read({ groups: [{ id: "chats" }] }))).toBe("controls: settings workspace memory git | chats | apps");
   });
 
   it("makes one group of two with the same id, and loses none of their controls", () => {
     const layout = read({ groups: [{ id: "g1", label: "First", controls: ["git"] }, { id: "chats" }, { id: "g1", label: "Second", controls: ["memory"] }, { id: "chats" }] });
-    expect(drawn(layout)).toBe("home | controls: settings workspace | g1: git memory | chats | apps");
+    expect(drawn(layout)).toBe("controls: settings workspace | g1: git memory | chats | apps");
     expect(layout.groups.find((g) => g.id === "g1")!.label).toBe("First");
   });
 
@@ -118,23 +116,23 @@ describe("readSidebarLayout", () => {
       hidden: ["memory", "memory"],
     });
     expect(layout.hidden).toEqual(["memory"]);
-    expect(drawn(layout)).toBe("home | controls: settings | a: git | b: workspace | apps | chats");
+    expect(drawn(layout)).toBe("controls: settings | a: git | b: workspace | apps | chats");
   });
 
   it("does not put controls in Chats or Apps: they turn up in Controls", () => {
     expect(drawn(read({ groups: [{ id: "chats", controls: ["git"] }, { id: "apps", controls: ["memory"] }] }))).toBe(
-      "home | controls: settings workspace memory git | chats | apps",
+      "controls: settings workspace memory git | chats | apps",
     );
   });
 
   it("names Chats and Apps itself, and falls back to a group's id for a name", () => {
     const labels = read({ groups: [{ id: "chats", label: "Talk" }, { id: "apps", label: "Run" }, { id: "g1", label: "  " }, { id: "controls", label: "" }] }).groups.map((g) => g.label);
-    expect(labels).toEqual(["Home", "Chats", "Apps", "g1", "Controls"]);
+    expect(labels).toEqual(["Chats", "Apps", "g1", "Controls"]);
   });
 
   it("reads what people write by hand: bare ids, numbers, stray spaces", () => {
     const layout = read({ groups: ["chats", { id: 1, label: 2026, controls: [" git ", 5] }], defaultOpen: 1 });
-    expect(layout.groups.map((g) => [g.id, g.label, ...g.controls])).toEqual([["home", "Home"], ["controls", "Controls"], ["chats", "Chats"], ["1", "2026", "git", "5"], ["apps", "Apps"]]);
+    expect(layout.groups.map((g) => [g.id, g.label, ...g.controls])).toEqual([["controls", "Controls"], ["chats", "Chats"], ["1", "2026", "git", "5"], ["apps", "Apps"]]);
     expect(layout.defaultOpen).toBe("1");
   });
 
@@ -157,27 +155,39 @@ describe("readSidebarLayout", () => {
 });
 
 describe("the Home page", () => {
-  it("is in every layout, a saved one from before it included, and can be moved", () => {
-    expect(hasHomePage(undefined)).toBe(true);
-    // Nothing a reader makes: it adds the group. But no header would mean no way back to the page.
-    expect(hasHomePage({ groups: [], hidden: [] })).toBe(false);
-    expect(read(CUSTOM).groups[0]!.id).toBe("home");
-    expect(drawn(read({ groups: ["chats", "home"] }))).toBe("controls: settings workspace memory git | chats | home | apps");
-  });
+  const WITH_HOME = [{ id: "home" }, ...REGISTRY];
 
-  it("is what a project switch opens, unless it is hidden or the layout says otherwise", () => {
+  it("is what a project switch opens, unless its control is hidden or the layout says otherwise", () => {
     expect(landsOnHome(undefined)).toBe(true);
     expect(landsOnHome(read(CUSTOM))).toBe(true);
-    const off = read({ groups: [{ id: "home", hidden: true }] });
-    expect([hasHomePage(off), landsOnHome(off)]).toEqual([false, false]);
-    expect(drawn(off)).toBe("controls: settings workspace memory git | apps | chats");
-    const chat = read({ landing: "chat" });
-    expect([hasHomePage(chat), landsOnHome(chat)]).toEqual([true, false]);
+    expect(landsOnHome(read({ hidden: ["home"] }))).toBe(false);
+    expect(landsOnHome(read({ landing: "chat" }))).toBe(false);
   });
 
   it("keeps only a landing it knows", () => {
     expect(read({ groups: [], landing: "home" })).not.toHaveProperty("landing");
     expect(readSidebarLayout({ landing: "nowhere" })).toBeUndefined();
+  });
+
+  it("is first in Controls where it was a group, which goes", () => {
+    // As the editor saved them: every control placed.
+    const saved = { groups: [{ id: "home", label: "Home", controls: [] }, { id: "controls", controls: ["settings", "git"] }, { id: "g1", controls: ["memory"] }], hidden: ["workspace"], defaultOpen: "home" };
+    const layout = read(saved);
+    expect(drawn(layout, WITH_HOME)).toBe("controls: home settings git | g1: memory | apps | chats");
+    expect(layout).not.toHaveProperty("defaultOpen");
+    expect(JSON.stringify(read(layout))).toBe(JSON.stringify(layout));
+    expect(drawn(read({ groups: ["chats", "home"] }), WITH_HOME)).toBe("controls: home settings workspace memory git | chats | apps");
+  });
+
+  it("stays off where that group was hidden", () => {
+    const layout = read({ groups: [{ id: "home", hidden: true }] });
+    expect(landsOnHome(layout)).toBe(false);
+    expect(drawn(layout, WITH_HOME)).toBe("controls: settings workspace memory git | apps | chats");
+  });
+
+  it("stays where somebody has put it, in a group of that name too", () => {
+    expect(drawn(read({ groups: ["home", { id: "g1", controls: ["home"] }] }), WITH_HOME)).toBe("controls: settings workspace memory git | g1: home | apps | chats");
+    expect(drawn(read({ groups: [{ id: "home", label: "Mine", controls: ["git"] }] }), WITH_HOME)).toBe("controls: home settings workspace memory | home: git | apps | chats");
   });
 });
 

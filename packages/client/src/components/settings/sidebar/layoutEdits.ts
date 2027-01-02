@@ -6,6 +6,7 @@
  * out of where it was, the hidden list included.
  */
 import {
+  APPS_GROUP,
   BUILTIN_SIDEBAR_LAYOUT,
   CONTROLS_GROUP,
   type SidebarGroup,
@@ -74,10 +75,9 @@ export function removeGroup(layout: SidebarLayout, id: string): SidebarLayout {
   return forgetDefault(mapGroup(rest, CONTROLS_GROUP, (g) => ({ ...g, controls: [...g.controls, ...orphans] })), id);
 }
 
-/** @param id Home or Apps: see `canHideSidebarGroup`. */
-export function setGroupHidden(layout: SidebarLayout, id: string, hidden: boolean): SidebarLayout {
-  const next = mapGroup(layout, id, ({ hidden: _, ...g }) => (hidden ? { ...g, hidden: true } : g));
-  return hidden ? forgetDefault(next, id) : next;
+export function setAppsHidden(layout: SidebarLayout, hidden: boolean): SidebarLayout {
+  const next = mapGroup(layout, APPS_GROUP, ({ hidden: _, ...g }) => (hidden ? { ...g, hidden: true } : g));
+  return hidden ? forgetDefault(next, APPS_GROUP) : next;
 }
 
 /** Put a control at the end of a group, wherever it is now. */
