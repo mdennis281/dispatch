@@ -646,8 +646,7 @@ export class PluginService implements PluginContributionSource {
       if (rec.phase === "blocked") rec.phase = "inactive";
       rec.needsRestart = false;
     } else if (isDown(rec)) {
-      const fresh = rec.builtin ? rec : ((await this.reread(id)) ?? rec);
-      this.dependencies.resolve();
+      const fresh = (await this.reread(rec)) ?? rec;
       await this.startNow(fresh);
       return this.info(fresh);
     }
@@ -655,19 +654,25 @@ export class PluginService implements PluginContributionSource {
     return this.info(rec);
   }
 
-  /** The plugin as it is on disk now, in place of its record. Only for one that is down. */
-  private async reread(id: string): Promise<PluginRecord | undefined> {
+  /**
+   * The plugin as it is on disk now, in place of its record. Only for one that is
+   * down. Undefined when there is none. A built-in does not change while the server runs.
+   */
+  private async reread({ id, builtin }: Pick<PluginRecord, "id" | "builtin">): Promise<PluginRecord | undefined> {
+    this.dependencies.resolve();
+    if (builtin) return this.records.get(id);
     const found = (await discoverPlugins(this.configDir)).find((p) => p.id === id);
     if (!found) return undefined;
     const rec = await this.recordOf(found, false, await this.store.settingsOrNull());
     this.records.set(id, rec);
+    this.dependencies.resolve();
     return rec;
   }
 
   /**
    * Start a plugin that was switched on or installed while the server runs, and
-   * then every plugin that was blocked for want of it. Its dependencies have to be
-   * resolved by now.
+   * then every plugin that was blocked for want of it. Those are read anew too:
+   * they may have been updated along with it, or while they were down.
    */
   private async startNow(rec: PluginRecord): Promise<void> {
     if (!rec.enabled || !rec.manifest || rec.incompatible) return;
@@ -680,9 +685,15 @@ export class PluginService implements PluginContributionSource {
     if (this.disposed || rec.phase !== "pending") return;
     await this.startUnlessBlocked(rec);
     const mayGoOn = () => rec.phase === "active" && !this.disposed;
-    for (const dep of this.dependencies.requiredDependentsOf(rec.id).reverse()) {
-      if (!mayGoOn()) return;
-      if (dep.phase === "blocked" && dep.enabled) await this.startUnlessBlocked(dep);
+    for (const { id } of this.dependencies.requiredDependentsOf(rec.id).reverse()) {
+      // In turn with its own switch. Waiting on it while holding this plugin's cannot
+      // come round in a circle: plugins that need each other never get to run.
+      await this.switching.run(id, async () => {
+        const waiting = this.records.get(id);
+        if (!mayGoOn() || waiting?.phase !== "blocked") return;
+        const dep = (await this.reread(waiting)) ?? waiting;
+        if (dep.enabled && dep.manifest && !dep.incompatible) await this.startUnlessBlocked(dep);
+      });
     }
   }
 
@@ -784,9 +795,8 @@ export class PluginService implements PluginContributionSource {
   private async adoptInstalled(id: string): Promise<PluginInfo | undefined> {
     const existing = this.records.get(id);
     if (!existing || isDown(existing)) {
-      const rec = await this.reread(id);
+      const rec = await this.reread({ id, builtin: false });
       if (!rec) return existing && this.info(existing);
-      this.dependencies.resolve();
       await this.startNow(rec);
       return this.info(rec);
     }

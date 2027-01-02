@@ -7,7 +7,7 @@
  * update ran half old and half new. Only a path nobody has imported is read anew,
  * which is why a second start runs from a copy of the plugin's folder.
  *
- * The first import of a path needs no copy, so a boot makes none.
+ * The first import from a folder needs no copy, so a boot makes none.
  */
 import { existsSync } from "node:fs";
 import { cp, mkdir, realpath, rm, symlink } from "node:fs/promises";
@@ -24,6 +24,7 @@ export interface PluginCodeSource {
 export type ImportPluginModule = (url: string, from: PluginCodeSource) => Promise<unknown>;
 
 export class PluginCode {
+  /** Folders, not entry files: an update may name another entry, which imports the same `./part.js`. */
   private readonly imported = new Set<string>();
   private copies = 0;
 
@@ -33,8 +34,8 @@ export class PluginCode {
   readonly import: ImportPluginModule = async (url, from) => {
     // A built-in's files change only with Dispatch itself. And it must not be moved: in
     // `pnpm dev` it is TypeScript, which only compiles at the path tsconfig maps.
-    if (from.builtin || !this.imported.has(url)) {
-      this.imported.add(url);
+    if (from.builtin || !this.imported.has(from.dir)) {
+      this.imported.add(from.dir);
       return import(url);
     }
     const copy = await this.copyOf(from);

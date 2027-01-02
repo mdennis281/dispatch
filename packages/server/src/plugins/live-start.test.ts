@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../bus.js";
@@ -150,6 +150,45 @@ describe("a plugin switched off and on", () => {
     await h.svc.dispose();
     expect(existsSync(h.codeDir)).toBe(false);
     expect(await readdir(join(work, "node_modules", "dep"))).toEqual(["index.js", "package.json"]);
+  });
+
+  it("runs the new files when the update starts at another one", async () => {
+    const h = await running();
+    await write(h.dir, "one", "2.0.0");
+    const yaml = join(h.dir, "plugin.yaml");
+    await writeFile(yaml, (await readFile(yaml, "utf8")).replace("server/index.js", "server/main.js"));
+    await rename(join(h.dir, "server", "index.js"), join(h.dir, "server", "main.js"));
+    await h.svc.setEnabled("one", false);
+    await h.svc.setEnabled("one", true);
+    expect(h.said).toEqual([said("one", "2.0.0")]);
+  });
+
+  it("brings back what went down with it as it is on disk now", async () => {
+    const h = await running();
+    const user = join(h.configDir, "plugins", "user");
+    const needs = "dependencies:\n  one:\n    uses: [x@1]\n";
+    await write(user, "user", "1.0.0", needs);
+    await h.svc.noteInstalled("user");
+    await write(user, "user", "2.0.0", needs);
+    expect(await h.svc.noteInstalled("user")).toMatchObject({ version: "1.0.0", needsRestart: true });
+    await h.svc.setEnabled("one", false);
+    await h.svc.setEnabled("one", true);
+    const row = h.svc.get("user")!;
+    expect(row).toMatchObject({ status: "active", version: "2.0.0" });
+    expect(row.needsRestart).toBeUndefined();
+    expect(h.said.at(-1)).toEqual(said("user", "2.0.0"));
+  });
+
+  it("starts once what went down with it, switched on by itself meanwhile", async () => {
+    const h = await running();
+    await write(join(h.configDir, "plugins", "user"), "user", "1.0.0", "dependencies:\n  one:\n    uses: [x@1]\n");
+    await h.svc.noteInstalled("user");
+    await h.svc.setEnabled("one", false);
+    await h.svc.setEnabled("user", false);
+    h.said.length = 0;
+    await Promise.all([h.svc.setEnabled("one", true), h.svc.setEnabled("user", true)]);
+    expect(h.svc.get("user")!.status).toBe("active");
+    expect(h.said).toEqual([said("one", "1.0.0"), said("user", "1.0.0")]);
   });
 
   it("brings back what went down with it", async () => {
