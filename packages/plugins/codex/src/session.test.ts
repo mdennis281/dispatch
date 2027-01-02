@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CodexSession, MANAGER_TOOL_TIMEOUT_SEC, isNotSteerable } from "./session.js";
+import { CodexSession, isNotSteerable } from "./session.js";
+import { MANAGER_TOOL_TIMEOUT_SEC } from "./thread-config.js";
 import {
   ASK_USER_TIMEOUT_CAP_SECONDS,
   WAIT_CAP_SECONDS,
@@ -100,6 +101,78 @@ async function take(session: { events: AsyncIterable<HarnessEvent> }, count: num
   }
   return out;
 }
+
+describe("CodexSession owner tags", () => {
+  const owner = { DISPATCH_OWNER_CHAT: "chat-1", DISPATCH_OWNER_INSTANCE: "inst-1" };
+  const env = { ...owner, DISPATCH_SSH_AGENT_PIPE: "pipe" };
+  const tagged = (name: string) => ({ ...owner, DISPATCH_OWNER_ORIGIN: `mcp:${name}` });
+  const mcpServers = {
+    files: { type: "stdio" as const, command: "node", args: ["server.mjs"], env: { A: "1" } },
+    remote: { type: "http" as const, url: "https://example.com/mcp" },
+  };
+  const userConfig = {
+    config: {
+      mcp_servers: {
+        proxmox: { command: "node", args: ["index.mjs"], env: { PROXMOX_TOKEN_SECRET: "s3cret" } },
+        docs: { url: "https://docs.example.com/mcp" },
+        // Same name as Dispatch's HTTP server: an env there is a transport Codex refuses.
+        remote: { command: "node" },
+      },
+    },
+  };
+  type Config = { mcp_servers?: Record<string, unknown>; shell_environment_policy?: unknown };
+  const opened = (fake: ReturnType<typeof fakeConn>) =>
+    fake.calls.find((c) => /^thread\/(start|resume|fork)$/.test(c.method))!.params.config as Config;
+
+  it("tags every stdio server, and sends the user's own nothing but the tags", async () => {
+    const { session, fake } = makeSession({ env, mcpServers });
+    fake.reply("config/read", userConfig);
+    session.send({ text: "go" });
+    await fake.tick();
+
+    expect(fake.calls[0]).toEqual({ method: "config/read", params: { cwd: "/repo", excludeOrigins: true } });
+    // Codex merges this into the user's config, so `proxmox` keeps its command and its own env
+    // only because neither is repeated here. The chat's ssh agent reaches no server.
+    expect(opened(fake).mcp_servers).toEqual({
+      files: { command: "node", args: ["server.mjs"], env: { A: "1", ...tagged("files") } },
+      remote: { url: "https://example.com/mcp" },
+      proxmox: { env: tagged("proxmox") },
+    });
+    expect(opened(fake).shell_environment_policy).toEqual({ set: env });
+  });
+
+  it.each([
+    ["thread/resume", { resumeSessionId: "old" }],
+    ["thread/fork", { resumeSessionId: "old", fork: true }],
+  ])("tags them on %s too", async (method, over) => {
+    const { session, fake } = makeSession({ env, ...over });
+    fake.reply("config/read", userConfig);
+    session.send({ text: "go" });
+    await fake.tick();
+
+    expect(fake.calls[1]!.method).toBe(method);
+    expect(opened(fake).mcp_servers).toEqual({ proxmox: { env: tagged("proxmox") }, remote: { env: tagged("remote") } });
+  });
+
+  it("still opens the chat, with Dispatch's servers tagged, when the user's config cannot be read", async () => {
+    const { session, fake } = makeSession({ env, mcpServers });
+    fake.refuse("config/read", new Error("bad config"));
+    session.send({ text: "go" });
+    await fake.tick();
+
+    expect(opened(fake).mcp_servers).toMatchObject({ files: { env: { A: "1", ...tagged("files") } } });
+    expect(fake.calls.at(-1)!.method).toBe("turn/start");
+  });
+
+  it("reads no config and adds nothing when the host sent no owner", async () => {
+    const { session, fake } = makeSession({ env: { DISPATCH_SSH_AGENT_PIPE: "pipe" }, mcpServers });
+    session.send({ text: "go" });
+    await fake.tick();
+
+    expect(fake.calls.map((c) => c.method)).toEqual(["thread/start", "turn/start"]);
+    expect(opened(fake).mcp_servers).toMatchObject({ files: { env: { A: "1" } } });
+  });
+});
 
 describe("CodexSession lifecycle", () => {
   it("spawns nothing until the first send", async () => {
