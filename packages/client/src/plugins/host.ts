@@ -6,7 +6,8 @@
  * Everything here adapts an existing seam rather than adding one:
  *
  *   slots.composerControl → the ladder registry in lib/composerPrefs
- *   slots.settingsSection / panelTab / chatBadge → plugins/slots
+ *   slots.settingsSection / chatBadge → plugins/slots
+ *   slots.panelTab        → plugins/panelTabs
  *   slots.page            → plugins/pages
  *   toast                 → stores/notices (the same stack `notice` events use)
  *   engines.*             → lib/engines
@@ -39,7 +40,8 @@ import { useChats } from "../stores/chats.js";
 import { useNotices } from "../stores/notices.js";
 import { sessionFetch } from "../stores/auth.js";
 import { registerPage } from "./pages.js";
-import { registerChatBadge, registerPanelTab, registerSettingsSection } from "./slots.js";
+import { registerPanelTab } from "./panelTabs.js";
+import { registerChatBadge, registerSettingsSection } from "./slots.js";
 import { adoptPluginSettings, onPluginSettings, pluginSettings } from "./settings.js";
 
 /**

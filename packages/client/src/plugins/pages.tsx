@@ -14,24 +14,8 @@ import type { ControlDef } from "../lib/controls.js";
 import { useProjects } from "../stores/projects.js";
 import { forgetPage, pluginView } from "../stores/view.js";
 import { PluginSlot } from "./PluginSlot.js";
+import { leaving } from "./replacing.js";
 import { add, slotKey, useSlots, type Registered } from "./slots.js";
-
-/** The pages that went while their plugin is being replaced. They may be back in a moment. */
-let away: Registered<PageDef>["key"][] | undefined;
-
-/**
- * Until the returned function is called, somebody on a page that goes stays there. After
- * it, they are sent away if the new version has no such page.
- */
-export function replacingPages(): () => void {
-  const gone: string[] = (away = []);
-  return () => {
-    away = undefined;
-    for (const key of gone) {
-      if (!useSlots.getState().pages.some((p) => p.key === key)) forgetPage(pluginView(key));
-    }
-  };
-}
 
 /** A page's key is its control's id, which is what a saved layout holds. */
 export function registerPage(pluginId: string, def: PageDef): () => void {
@@ -45,8 +29,10 @@ export function registerPage(pluginId: string, def: PageDef): () => void {
   return () => {
     // Called twice, it must not send somebody away from a page registered since.
     if (!useSlots.getState().pages.includes(entry)) return;
-    if (away) away.push(entry.key);
-    else forgetPage(pluginView(entry.key));
+    leaving(
+      () => forgetPage(pluginView(entry.key)),
+      () => useSlots.getState().pages.some((p) => p.key === entry.key),
+    );
     remove();
   };
 }

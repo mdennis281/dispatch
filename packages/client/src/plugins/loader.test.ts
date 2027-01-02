@@ -2,7 +2,8 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { ClientHost, PluginInfo, PluginInstance } from "@dispatch/shared";
 import { createClientHost } from "./host.js";
 import { ClientPlugins, clientModuleOf, loadable, type LoadDeps } from "./loader.js";
-import { replacingPages } from "./pages.js";
+import { replacing } from "./replacing.js";
+import { GROUP_HOME, useLayout } from "../stores/layout.js";
 import { resetSlots, useSlots } from "./slots.js";
 import { unloadable } from "./unload.js";
 import { setView, useView } from "../stores/view.js";
@@ -177,7 +178,7 @@ describe("a tab that stays open", () => {
     const rows = [row("a", { clientUrl: "/a/1.js" })];
     const d = deps(rows, modules);
     d.makeHost = (...args) => unloadable(createClientHost(...args));
-    d.replacing = () => replacingPages();
+    d.replacing = () => replacing();
     const plugins = new ClientPlugins(d);
     await plugins.sync();
     return { d, rows, modules, plugins, log };
@@ -200,6 +201,38 @@ describe("a tab that stays open", () => {
     rows[0] = row("a", { clientUrl: "/a/2.js" });
     await plugins.sync();
     expect(useView.getState().view).toBe("chat");
+  });
+
+  it("leaves the right panel on a tab that is there", async () => {
+    const { rows, modules, plugins } = await open();
+    const tab = { activate: (h: ClientHost) => void h.slots.panelTab({ id: "log", label: "Log", group: "ship", render: () => null }) };
+    const selected = () => useLayout.getState().panelTab;
+    modules["/a/2.js"] = modules["/a/3.js"] = tab;
+    rows[0] = row("a", { clientUrl: "/a/2.js" });
+    await plugins.sync();
+    useLayout.setState({ panelTab: "a:log", pane: "chat" });
+    rows[0] = row("a", { clientUrl: "/a/3.js" });
+    await plugins.sync();
+    expect(selected()).toBe("a:log");
+    rows.length = 0;
+    await plugins.sync();
+    expect(selected()).toBe(GROUP_HOME.ship);
+    expect(useLayout.getState().pane).toBe("chat");
+  });
+
+  it("gives up on one that never finishes, and hears of what comes after", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { d, rows, modules, plugins } = await open();
+    d.budgetMs = 20;
+    modules["/a/2.js"] = { activate: () => new Promise(() => {}) };
+    rows[0] = row("a", { clientUrl: "/a/2.js" });
+    setView("plugin:a:todos");
+    expect(await plugins.sync()).toMatchObject({ failed: ["a"] });
+    expect(d.toasts).toEqual(['Plugin "a" failed to load: activate() did not finish within 0.02s']);
+    expect(useView.getState().view).toBe("chat");
+    rows[0] = row("a", { clientUrl: "/a/1.js" });
+    expect(await plugins.sync()).toMatchObject({ loaded: ["a"] });
+    err.mockRestore();
   });
 
   it("does nothing when the code is the same", async () => {

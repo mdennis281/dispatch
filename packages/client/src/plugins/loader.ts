@@ -41,10 +41,15 @@ export interface LoadDeps {
   /** Install the globals shim before the first import. Called at most once. */
   installDeps(): Promise<void>;
   toast(text: string, detail?: string): void;
+  /** How long one plugin may take to import, and then to activate. */
+  budgetMs?: number;
   makeHost(pluginId: string, settings: Record<string, unknown>, instance?: PluginInstance): UnloadableHost;
   /** Around one version taking the place of another, so that nobody is moved off its page for it. Returns the end of it. */
   replacing?(pluginId: string): () => void;
 }
+
+/** As the server gives a plugin's `activate`. */
+const LOAD_BUDGET_MS = 30_000;
 
 export interface SyncResult {
   loaded: string[];
@@ -147,7 +152,7 @@ export class ClientPlugins {
     let replaced: (() => void) | undefined;
     try {
       // Before the old one goes, so that the gap between them is as short as it can be.
-      const got = await this.deps.importModule(url).then(
+      const got = await this.inTime(this.deps.importModule(url), "its client entry").then(
         (ns) => ({ mod: clientModuleOf(ns) }),
         (err: unknown) => ({ err }),
       );
@@ -166,7 +171,7 @@ export class ClientPlugins {
           this.deactivate(p.id, mod);
         },
       });
-      await mod.activate(host);
+      await this.inTime(Promise.resolve(mod.activate(host)), "activate()");
       return true;
     } catch (err) {
       // Not half of it either.
@@ -177,6 +182,20 @@ export class ClientPlugins {
       return false;
     } finally {
       replaced?.();
+    }
+  }
+
+  /** One that never ends would hold up the other plugins, and every change after it. */
+  private async inTime<T>(work: Promise<T>, what: string): Promise<T> {
+    const ms = this.deps.budgetMs ?? LOAD_BUDGET_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} did not finish within ${ms / 1000}s`)), ms);
+    });
+    try {
+      return await Promise.race([work, late]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 

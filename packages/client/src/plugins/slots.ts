@@ -71,10 +71,6 @@ export function registerSettingsSection(pluginId: string, def: SettingsSectionDe
   return add("settingsSections", { key: slotKey(pluginId, def.id), pluginId, def });
 }
 
-export function registerPanelTab(pluginId: string, def: PanelTabDef): () => void {
-  return add("panelTabs", { key: slotKey(pluginId, def.id), pluginId, def });
-}
-
 let badgeSeq = 0;
 export function registerChatBadge(pluginId: string, def: ChatBadgeDef): () => void {
   // A badge has no id of its own — a plugin may register several — so the

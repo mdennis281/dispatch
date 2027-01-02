@@ -8,7 +8,7 @@ import { useNotices } from "../stores/notices.js";
 import { onServerEvent } from "../lib/eventTap.js";
 import { createClientHost } from "./host.js";
 import { ClientPlugins } from "./loader.js";
-import { replacingPages } from "./pages.js";
+import { replacing } from "./replacing.js";
 import { newVersion } from "./slots.js";
 import { unloadable } from "./unload.js";
 
@@ -30,7 +30,7 @@ export function startClientPlugins(): void {
     makeHost: (id, settings, instance) => unloadable(createClientHost(id, settings, instance)),
     replacing: (id) => {
       newVersion(id);
-      return replacingPages();
+      return replacing();
     },
   });
   const sync = (): void => void plugins.sync();
