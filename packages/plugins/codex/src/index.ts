@@ -312,6 +312,11 @@ export class CodexHarness implements Harness {
         ephemeral: true,
         environments: [],
         dynamicTools: [],
+        // Without this every title started the user's whole set of MCP servers,
+        // for no chat, and left them running after the thread was let go. Codex
+        // takes it only with both instructions given, if empty.
+        isolatedDynamicTools: true,
+        developerInstructions: "",
         baseInstructions:
           "Return only the requested text. Do not use tools, inspect files, or explain your answer.",
       });
