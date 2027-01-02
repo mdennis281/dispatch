@@ -507,7 +507,7 @@ export class TerminalService {
     if (end && term.stderrDue.delete(end[1]!)) {
       // What precedes it is an error whose own line never ended.
       if (end.index) this.onLine(term, stream, line.slice(0, end.index));
-      if (pending?.marker === end[1]) pending.stderrEnded();
+      if (pending && pending.marker === end[1]) pending.stderrEnded();
       return;
     }
     if (pending) {
