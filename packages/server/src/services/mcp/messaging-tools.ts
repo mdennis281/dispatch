@@ -15,7 +15,7 @@ import {
   type PeerSendResult,
 } from "../chat-messenger.js";
 import type { TerminalMove } from "../broker/posture-setters.js";
-import type { ChatTerminalLocation } from "../terminal-backends.js";
+import type { ChatTerminalLocation } from "../terminal/locations.js";
 import { textResult } from "./tool-result.js";
 import { tool, clampSeconds, extraSignal, steerInterrupt, steeredResult } from "./tool-kit.js";
 import type { ManagerMcpContext } from "./manager-mcp.js";

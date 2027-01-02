@@ -633,6 +633,10 @@ describe("setTerminalLocation", () => {
     expect(await notices()).toEqual(['Another chat ("Boss", c9) moved this chat\'s new terminals to Mac.']);
     await resumesOnNextMessage();
     await expect.poll(() => JSON.stringify(t.runtime().sent)).toContain("new terminals now open on Mac");
+    // Kept until the runtime has opened the conversation: a Stop before that drops the message.
+    expect((await record()).terminalMoved).toBeDefined();
+    t.runtime().emit(init);
+    await expect.poll(async () => (await record()).terminalMoved).toBeUndefined();
     await t.broker.sendMessage("c1", "again");
     await expect.poll(() => t.runtime().sent.length).toBe(2);
     expect(JSON.stringify(t.runtime().sent[1])).not.toContain("new terminals now open");
@@ -647,7 +651,7 @@ describe("setTerminalLocation", () => {
     await t.finish("c1");
     await expect.poll(() => live().started).toBe(false);
     expect(await notices()).toEqual([]);
-    expect(live().terminalMoved).toBeUndefined();
+    expect((await record()).terminalMoved).toBeUndefined();
   });
 
   it("does not restart when the pin changes and the place does not", async () => {
@@ -664,7 +668,7 @@ describe("setTerminalLocation", () => {
     await t.store.patchChat("c1", { terminalBackend: MAC });
     await t.broker.terminalPinSaved("c1", undefined);
     expect(live().started).toBe(false);
-    expect(live().terminalMoved).toContain("The user changed");
+    expect((await record()).terminalMoved).toContain("The user changed");
     expect(await notices()).toEqual([]);
     await expect(t.broker.terminalPinSaved("nobody", undefined)).resolves.toBeUndefined();
   });
@@ -685,9 +689,9 @@ describe("setTerminalLocation", () => {
     await traced({ terminalBackends: machines() });
     await t.start();
     await t.broker.setTerminalLocation("c1", MAC, { kind: "user" });
-    expect(live().terminalMoved).toContain("Mac");
+    expect((await record()).terminalMoved).toContain("Mac");
     await t.broker.setTerminalLocation("c1", "local", { kind: "self" });
-    expect(live().terminalMoved).toBeUndefined();
+    expect((await record()).terminalMoved).toBeUndefined();
   });
 
   it("registers a dormant chat that has a conversation, so its agent is still told", async () => {
@@ -696,7 +700,7 @@ describe("setTerminalLocation", () => {
       id: "old", projectId: "p1", title: "T", harness: "codex", sessionId: "s9", worktrees: [], prs: [], createdAt: 1,
     } as never);
     await t.broker.terminalPinSaved("old", MAC);
-    expect(live("old").terminalMoved).toContain("this computer");
+    expect((await record("old")).terminalMoved).toContain("this computer");
     expect(live("old").started).toBe(false);
   });
 
@@ -712,5 +716,18 @@ describe("setTerminalLocation", () => {
     await expect.poll(() => t.specs.length).toBe(before + 1);
     await expect.poll(() => JSON.stringify(t.runtime().sent)).toContain("run it there");
     expect(JSON.stringify(old.sent)).not.toContain("run it there");
+  });
+
+  it("tells the agent after all when the message carrying the note was stopped before it was read", async () => {
+    await traced({ terminalBackends: machines() });
+    await idleChat();
+    await t.broker.setTerminalLocation("c1", MAC, { kind: "user" });
+    const before = t.specs.length;
+    await t.broker.sendMessage("c1", "dropped");
+    await expect.poll(() => t.specs.length).toBe(before + 1);
+    await t.broker.interrupt("c1");
+    await t.broker.sendMessage("c1", "second");
+    await expect.poll(() => t.specs.length).toBe(before + 2);
+    await expect.poll(() => JSON.stringify(t.runtime().sent)).toContain("new terminals now open on Mac");
   });
 });

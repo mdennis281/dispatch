@@ -71,6 +71,7 @@ import type { EventBus } from "../bus.js";
 import type { CleanupKey, CleanupOutcome } from "../plugins/cleanup.js";
 import { readFault } from "../store/read-fault.js";
 import type { KnownTerminalBackend, TerminalBackendMemory } from "./terminal/backend-memory.js";
+import type { AllowedLocationLayers, ChatTerminalLocation } from "./terminal/locations.js";
 import type { TerminalBackendResolution, TerminalBackendSource } from "./terminal.js";
 
 export { stateDbBackendMemory, type KnownTerminalBackend, type TerminalBackendMemory } from "./terminal/backend-memory.js";
@@ -92,7 +93,7 @@ export interface TerminalBackendRegistryOptions {
    */
   allowedLocations?: (
     projectId: string | undefined,
-  ) => Promise<{ project?: string[]; app?: string[] }> | { project?: string[]; app?: string[] };
+  ) => Promise<AllowedLocationLayers> | AllowedLocationLayers;
   /** The project's primary checkout. */
   repoPath?: (projectId: string) => Promise<string | undefined>;
   /** The branch checked out in a directory, for a backend's spawn info. */
@@ -165,15 +166,6 @@ const LOCAL_LABEL = "this machine (the Dispatch host)";
 const refuseNote = (label: string) =>
   `When ${label} cannot start a shell, the command FAILS — it is never run on the Dispatch host ` +
   `instead. Retry it, or tell the user ${label} is unavailable; do not re-run it through Bash.`;
-
-/** Where a chat's new terminals go, and where they could. */
-export interface ChatTerminalLocation {
-  current: string;
-  /** What it would be without the chat's own pin. */
-  inherited: string;
-  pinned: boolean;
-  options: { id: string; label: string; unavailable?: string }[];
-}
 
 export class TerminalBackendRegistry implements TerminalBackendSource {
   private readonly entries = new Map<string, Entry>();
@@ -607,7 +599,8 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
    * Every registered backend while no `terminalLocations` list is set, which is
    * most installs. A list that IS set (`[]` included) is the owner's limit on
    * where the agent may go, and holds here too: a new pin is always pickable per
-   * terminal, so it would otherwise be a way around the list.
+   * terminal, so it would otherwise be a way around the list. One that cannot
+   * be read may be such a list, so then only where the chat already is is offered.
    */
   async chatLocation(ident: { chatId: string; projectId?: string }): Promise<ChatTerminalLocation> {
     await this.opts.settled?.().catch(() => {});
@@ -617,7 +610,7 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
     const current = resolveTerminalBackend({ chat: chat?.terminalBackend, project }).id;
     const inherited = resolveTerminalBackend({ project }).id;
     const layers = (await this.opts.allowedLocations?.(projectId)) ?? {};
-    const limit = (layers.project ?? layers.app) && new Set([current, inherited, ...resolveTerminalLocations(layers).effective]);
+    const limit = (layers.project ?? layers.app ?? layers.unreadable) && new Set([current, inherited, ...resolveTerminalLocations(layers).effective]);
     return {
       current,
       inherited,

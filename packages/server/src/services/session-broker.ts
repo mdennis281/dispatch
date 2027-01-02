@@ -1513,7 +1513,7 @@ export class SessionBroker {
           effort: session.effort,
         });
       }
-      noteSent(session);
+      void this.setters.moveTold(session.chatId, noteSent(session));
       session.outbox = [];
     }
   }
@@ -2004,7 +2004,7 @@ export class SessionBroker {
 
   /** Neutral provider events → Dispatch's persisted transcript and live wire. */
   private async handleHarnessEvent(session: LiveSession, event: HarnessEvent): Promise<void> {
-    noteEvent(session, event);
+    void this.setters.moveTold(session.chatId, noteEvent(session, event));
     const base = {
       id: this.genId(),
       chatId: session.chatId,

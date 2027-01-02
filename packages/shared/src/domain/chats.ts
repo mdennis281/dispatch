@@ -386,6 +386,13 @@ export const ChatSchema = z.object({
    * chat's next session.
    */
   mcpLocations: z.record(z.string(), McpLocationSchema).optional(),
+  /**
+   * What the chat's agent has still to be told about a change of terminal
+   * location. Goes out with the next message and is cleared once the runtime
+   * has it. On the record, because a change of account or provider and a server
+   * restart all replace the session and keep the conversation.
+   */
+  terminalMoved: z.string().optional(),
   /** Transcript-shell categories shown for this chat; unset inherits the project. */
   shellFilter: ShellTranscriptFilterSchema.optional(),
   /**

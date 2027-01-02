@@ -2,7 +2,7 @@
 import { isConversationGone, type Chat, type ChatMessage, type HarnessEvent } from "@dispatch/shared";
 import type { EventBus } from "../../bus.js";
 import { logger } from "../../log.js";
-import type { LiveSession } from "./live-session.js";
+import type { LiveSession, OutboxItem } from "./live-session.js";
 import type { OpenCards } from "./open-cards.js";
 import { cleanupSkills } from "./session-skills.js";
 import type { SlotRules } from "./slot-rules.js";
@@ -36,10 +36,11 @@ export function beginOpening(session: LiveSession): void {
   session.fork = false;
 }
 
-/** The outbox has gone to the runtime. */
-export function noteSent(session: LiveSession): void {
+/** The outbox has gone to the runtime. Returns what a Stop can no longer take back. */
+export function noteSent(session: LiveSession): OutboxItem[] {
   session.opening?.sent.push(...session.outbox);
   if (session.outbox.some((item) => item.command?.kind === "clear")) session.clearing = true;
+  return session.opening ? [] : session.outbox;
 }
 
 /**
@@ -47,11 +48,15 @@ export function noteSent(session: LiveSession): void {
  * usage while it reloads one, and Claude fails the turn when it cannot open one,
  * then exits. And that a clear is done: it is a turn of its own, right after the
  * one it waited for, and Claude reports the new conversation's id within it.
+ * Returns the messages that are the runtime's for good now that it is open.
  */
-export function noteEvent(session: LiveSession, event: HarnessEvent): void {
+export function noteEvent(session: LiveSession, event: HarnessEvent): OutboxItem[] {
   if (event.type === "turn-end") session.clearing = false;
   const showsOpen = event.type !== "usage" && event.type !== "notice" && !(event.type === "turn-end" && !event.ok);
-  if (showsOpen) session.opening = undefined;
+  if (!showsOpen || !session.opening) return [];
+  const { sent } = session.opening;
+  session.opening = undefined;
+  return sent;
 }
 
 /**

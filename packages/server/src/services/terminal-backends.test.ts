@@ -1240,7 +1240,7 @@ describe("per-terminal location (the agent's choice)", () => {
 });
 
 describe("where a chat's default may be pointed (chat_set_terminal_location)", () => {
-  const registry = (chat: { terminalBackend?: string }, layers?: { project?: string[]; app?: string[] }) => {
+  const registry = (chat: { terminalBackend?: string }, layers?: { project?: string[]; app?: string[]; unreadable?: boolean }) => {
     const r = new TerminalBackendRegistry({
       bus: new EventBus(), chat: async () => ({ projectId: "p", ...chat }), projectDefault: () => undefined,
       ...(layers ? { allowedLocations: () => layers } : {}),
@@ -1263,6 +1263,8 @@ describe("where a chat's default may be pointed (chat_set_terminal_location)", (
     expect(await ids(registry({ terminalBackend: "box" }, { project: [], app: ["mac"] }))).toEqual(["local", "box"]);
     expect(await ids(registry({}, { app: ["mac"] }))).toEqual(["local", "mac"]);
     expect(await ids(registry({}, { app: [] }))).toEqual(["local"]);
+    // A list that cannot be read may be one of these.
+    expect(await ids(registry({ terminalBackend: "box" }, { unreadable: true }))).toEqual(["local", "box"]);
   });
 });
 

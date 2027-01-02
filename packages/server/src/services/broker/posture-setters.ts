@@ -53,7 +53,7 @@ export interface TerminalMove {
 }
 
 export interface PostureSettersDeps {
-  store: Pick<Store, "getChat" | "saveChat" | "patchChat" | "settingsOrNull" | "projectOrNull" | "projectConfigDir">;
+  store: Pick<Store, "getChat" | "chatOrNull" | "saveChat" | "patchChat" | "settingsOrNull" | "projectOrNull" | "projectConfigDir">;
   bus: Pick<EventBus, "publish">;
   /** Every live session. A move to another provider or account takes the old one out. */
   sessions: Pick<Map<string, LiveSession>, "get" | "delete">;
@@ -287,11 +287,13 @@ export class PostureSetters {
     const id = await this.terminalHome(session);
     const label = this.terminals()?.labelOf?.(id) ?? id;
     if (id === before) return { id, label, changed: false, restart: "none" };
-    // An earlier note would now name the wrong place.
-    session.terminalMoved = undefined;
+    // The rebuilt prompt does not tell it: a move back to this machine only
+    // REMOVES the section about where terminals run. A self move still clears an
+    // earlier note, which would now name the wrong place.
+    let note: string | undefined;
     if (by.kind !== "self") {
       const who = by.kind === "user" ? "The user" : `Another chat (${by.title ? `"${by.title}", ` : ""}${by.chatId})`;
-      session.terminalMoved =
+      note =
         `<system-reminder>\n${who} changed where this chat's terminals run: new terminals now open on ` +
         `${label} (\`${id}\`), not \`${before}\`. Terminals already open stay where they are; use a new ` +
         `name to get one there. Browser tools set to follow the terminal move with it.\n</system-reminder>`;
@@ -302,6 +304,7 @@ export class PostureSetters {
         });
       }
     }
+    await this.patchChat(chatId, { terminalMoved: note });
     if (!session.started) return { id, label, changed: true, restart: "none" };
     if (session.turnOpen || ACTIVE_STATUSES.has(session.status)) {
       session.pendingPolicyRestart = true;
@@ -319,6 +322,13 @@ export class PostureSetters {
     try { await stopping; }
     finally { if (session.personaChange === stopping) session.personaChange = undefined; }
     return { id, label, changed: true, restart: "done" };
+  }
+
+  /** The runtime has these messages, and with them what they said about a move. A newer note stays. */
+  async moveTold(chatId: string, items: readonly { moveContext?: string }[]): Promise<void> {
+    const told = items.findLast((item) => item.moveContext)?.moveContext;
+    if (!told || (await this.store.chatOrNull(chatId))?.terminalMoved !== told) return;
+    await this.patchChat(chatId, { terminalMoved: undefined });
   }
 
   /** Where the chat's new terminals go right now: its pin, else the project's default, else this machine. */
