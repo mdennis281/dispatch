@@ -721,7 +721,7 @@ const OVERRIDE_KEYS: Record<Exclude<keyof ServiceOverrides, "metricsWorker">, tr
   chatStream: true, push: true, attention: true, home: true, release: true, resume: true, failover: true,
   restartResume: true, fileIndex: true, metrics: true, metricsBackfill: true, tokens: true, fsExplorer: true,
   trunkSync: true, prReviewWatcher: true, issueWatcher: true, scheduleRunner: true, prRegistry: true,
-  chatMessenger: true, chatCompletionNotices: true, noticeGate: true, plugins: true, pluginInspector: true,
+  chatMessenger: true, chatCompletionNotices: true, noticeGate: true, plugins: true, pluginApply: true, pluginInspector: true,
   pluginUpdates: true, pluginCatalogs: true, pluginOAuth: true,
 };
 

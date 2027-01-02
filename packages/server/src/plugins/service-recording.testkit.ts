@@ -21,6 +21,7 @@ import {
   type PluginCapability,
   type PluginManifest,
   type PluginSettingsEntry,
+  type PluginSource,
   type RunnerInstance,
   type TerminalBackend,
   type WsServerEvent,
@@ -154,6 +155,7 @@ export interface Hooks {
   activate?: Answer<ServerPluginContext>;
   deactivate?: Answer<void>;
   onShutdown?: Answer<{ reason: string; deadline: number; signal: AbortSignal }>;
+  inUse?: Answer<void>;
   reconcile?: Answer<{ chats: unknown[]; deadline: number; signal: AbortSignal }>;
 }
 
@@ -198,6 +200,30 @@ export const pluginFiles = {
       ...current!.disk.get(id)?.contributes,
     })),
 };
+
+/** Keeps the folder of a story's plugin and puts it back, where the real one copies files. */
+export class previousVersions {
+  private readonly kept = new Map<string, { spec: PluginSpec; source?: PluginSource }>();
+  keep({ id, source }: { id: string; source?: PluginSource }): Promise<void> {
+    return current!.op(`keep(${show(id)})`, `keep:${id}`, () => {
+      if (!this.kept.has(id)) this.kept.set(id, { spec: current!.disk.get(id)!, ...(source ? { source } : {}) });
+    }, "ENOSPC: no space left on device");
+  }
+  has(id: string): boolean {
+    return this.kept.has(id);
+  }
+  restore(id: string): Promise<{ source?: PluginSource } | undefined> {
+    return current!.op(`restore(${show(id)})`, `put-back:${id}`, () => {
+      const old = this.kept.get(id);
+      if (!old) return undefined;
+      current!.disk.set(id, old.spec);
+      return old.source ? { source: old.source } : {};
+    }, "EPERM: operation not permitted");
+  }
+  async forget(id: string): Promise<void> {
+    if (this.kept.delete(id)) note(`forget(${show(id)})`, `forget:${id}`);
+  }
+}
 
 /** The three calls the service makes to `node:fs` by itself, for paths of a story; anyone else gets the real ones. */
 export function recordedFs(real: typeof import("node:fs")): Pick<typeof import("node:fs"), "existsSync" | "watchFile" | "unwatchFile"> {
@@ -652,6 +678,7 @@ export class Rig {
       return [show({ id: ctx.id, dir, version, instance, given, settings: ctx.settings.get() }), given.length ? `(${given.join(",")})` : ""];
     });
     add<void>("deactivate", () => ["", ""]);
+    add<void>("inUse", () => ["", ""]);
     add<{ reason: string; deadline: number; signal: AbortSignal }>("onShutdown", (e) => [show(e), `(${e.reason},${e.deadline - Date.now()}ms)`]);
     add<{ chats: unknown[]; deadline: number; signal: AbortSignal }>("reconcile", (e) => [show(e), `(${e.chats.length} chats,${e.deadline - Date.now()}ms)`]);
     return module;

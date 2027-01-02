@@ -11,6 +11,7 @@
  *
  * See docs/plugins.md → "Server API".
  */
+import type { PluginShutdownReason, PluginUseReport } from "./plugin-hooks.js";
 import type { ChatStatus } from "./common.js";
 import type { AttentionItem } from "./messages.js";
 import type { MemoryType } from "./domain.js";
@@ -31,7 +32,7 @@ import type {
   TerminalRunInFlight,
 } from "./terminal-backend.js";
 
-export interface PluginModule {
+export interface PluginModule extends PluginUseReport {
   activate(ctx: PluginContext): Promise<void> | void;
   /**
    * Called after {@link onShutdown} (when the plugin has one), on every way a
@@ -67,17 +68,6 @@ export interface PluginModule {
    */
   reconcile?(e: PluginReconcileEvent): Promise<void> | void;
 }
-
-/** Why a plugin is going down. */
-export type PluginShutdownReason =
-  /** Settings → System → Restart: this process exits and a new one starts in seconds. */
-  | "restart"
-  /** The server is stopping (Stop, Ctrl-C, the desktop shell closing) with no restart promised. */
-  | "stop"
-  /** The owner switched the plugin off. Keep what you made; it will be wanted again when it is switched back on. */
-  | "disable"
-  /** The plugin is being uninstalled. Destroy everything it made — nothing will ever reconcile it again. */
-  | "uninstall";
 
 export interface PluginShutdownEvent {
   reason: PluginShutdownReason;

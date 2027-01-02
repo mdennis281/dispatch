@@ -43,7 +43,9 @@ and build it with `dispatchServerBuild` from `@dispatch/plugin-sdk/vite`
    id order): `onShutdown({ reason })` if exported, then `deactivate()` if exported
    (10 s budget), then the host drops your listeners,
    empties your route table (404 from then on), stops your processes, and pulls your
-   client bundle. Flipping the toggle back on needs a restart; the pane says so.
+   client bundle. Flipping the toggle back on starts it again, from the files as they are.
+   An applied update does the same in one go, with reason `restart`. The process lives on,
+   so clear your own timers and sockets in `deactivate`.
 
 **Cleanup lifecycle** (docs/plugins.md → "Cleanup lifecycle"), for a plugin that makes
 things outside the process — containers, remote sessions, tunnels:
@@ -54,7 +56,10 @@ things outside the process — containers, remote sessions, tunnels:
 - `reconcile({ chats, deadline, signal })` — after every successful activation,
   detached, 120 s budget. `chats` is every chat that exists; settle what you made
   against it. This, not `onShutdown`, is the guarantee.
-- Both idempotent and bounded. Keep your own record of what you made (`ctx.kv`).
+- `inUse()` → `[{ what, chatId? }]` — what an update would cut short right now that the
+  host cannot see (it sees providers, terminal backends, tool calls and MCP servers).
+  `[]` means "go ahead". Without it your updates never apply by themselves. From memory, 2 s.
+- All idempotent and bounded. Keep your own record of what you made (`ctx.kv`).
 
 Do your slow work after `activate` returns (start it, don't await it), and keep
 `activate` to registrations. A plugin that needs to talk to its own managed process

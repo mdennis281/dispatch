@@ -517,7 +517,7 @@ function InstallBar({
           {!r.installable
             ? `Cannot install: ${r.refusal}.`
             : inst
-              ? `Installed: v${inst.version ?? "?"}${inst.needsRestart ? " — restart Dispatch to load it" : inst.status ? ` (${inst.status})` : ""}.`
+              ? `Installed: v${inst.version ?? "?"}${inst.needsRestart ? " — the version before it is still running" : inst.status ? ` (${inst.status})` : ""}.`
               : withIt.length
                 ? `Installs ${withNames} first, then this — exactly commit ${short}.`
                 : `Installs exactly commit ${short} — a later push to ${r.source.ref} is not picked up.`}

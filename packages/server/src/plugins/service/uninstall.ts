@@ -10,6 +10,7 @@ import type { PluginProcessHost } from "../processes.js";
 import type { PluginDependencies } from "./dependencies.js";
 import { PluginLifecycleError, PluginNotFound } from "./errors.js";
 import { originOf, type PluginRecord } from "./record.js";
+import type { PreviousVersions } from "./previous.js";
 import type { PluginStopper } from "./stopping.js";
 
 export interface PluginUninstallerDeps {
@@ -21,6 +22,7 @@ export interface PluginUninstallerDeps {
   /** Still coming up at boot. */
   starting: (rec: PluginRecord) => boolean;
   stopper: Pick<PluginStopper, "deactivateOne">;
+  previous: Pick<PreviousVersions, "forget">;
   processHost: Pick<PluginProcessHost, "unregister"> | undefined;
   cleanups: Pick<PluginCleanupQueue, "dropPlugin"> | undefined;
 }
@@ -201,6 +203,7 @@ export class PluginUninstaller {
       throw new PluginLifecycleError(why, 500);
     }
     this.deps.records.delete(id);
+    await this.deps.previous.forget(id);
     this.deps.dependencies.resolve();
   }
 

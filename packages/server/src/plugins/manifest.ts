@@ -5,6 +5,7 @@
  * the plugin host has one local import for it.
  */
 export {
+  addPlugin,
   discoverPlugins,
   discoverPluginsAt,
   readPluginDir,

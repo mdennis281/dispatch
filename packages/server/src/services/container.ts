@@ -80,6 +80,7 @@ import type { ResumeScheduler } from "./resume-scheduler.js";
 import type { FailoverService } from "./failover.js";
 import type { RestartResumeService } from "./restart-resume.js";
 import type { PauseService } from "./pause.js";
+import type { PluginApply } from "./plugin-apply.js";
 import type { TrunkSyncService } from "./trunk-sync.js";
 import { brokerPrCatalog, recordWatchedPoll, reviewerFor } from "./pr-review-hooks.js";
 import type { PrReviewWatcher } from "./pr-review-watcher.js";
@@ -210,6 +211,7 @@ export interface ServiceOverrides {
    */
   noticeGate?: NoticeGate;
   plugins?: PluginService;
+  pluginApply?: PluginApply;
   pluginInspector?: PluginInspector;
   pluginUpdates?: PluginUpdateWatcher;
   pluginCatalogs?: PluginCatalogService;
@@ -318,6 +320,8 @@ export interface Services extends ServiceBase {
   /** Installed plugins under `<configDir>/plugins/`: discovery, activation, their route tables. */
   plugins: PluginService;
   /** Settings → Plugins → Inspect from URL: read a plugin at a git URL without running it, and install that exact sha. */
+  /** Who uses a plugin, and applying its update around them. */
+  pluginApply: PluginApply;
   pluginInspector: PluginInspector;
   /** Background update checks for git-installed plugins, and the `auto` policy. */
   pluginUpdates: PluginUpdateWatcher;
@@ -539,9 +543,9 @@ export function createServices(
     createChat: startChat,
     ensureSession: openSession,
   });
-  const { pluginOAuth, pluginShared, plugins, pluginInspector, pluginUpdates, pluginCatalogs } = wirePlugins({
+  const { pluginOAuth, pluginShared, plugins, pluginApply, pluginInspector, pluginUpdates, pluginCatalogs } = wirePlugins({
     config, store, bus, broker, harnesses, logins, secrets, sshKeys, terminals, terminalBackends, authored,
-    inspect, memory, attention, chatMessenger, runner, overrides, pluginTools, pluginCleanups,
+    inspect, memory, attention, chatMessenger, runner, pause, overrides, pluginTools, pluginCleanups,
     instance,
     secretRefresher: () => secretRefresher,
   });
@@ -644,6 +648,7 @@ export function createServices(
     chatCompletionNotices,
     browserPreview,
     plugins,
+    pluginApply,
     pluginInspector,
     pluginUpdates,
     pluginCatalogs,

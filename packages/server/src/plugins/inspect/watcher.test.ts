@@ -32,7 +32,7 @@ function available(id: string, opts: { escalate?: boolean; sha?: string; install
   };
 }
 
-function harness(rows: PluginInfo[], checks: Record<string, PluginUpdateCheck | Error>, opts: { updateFails?: string[] } = {}) {
+function harness(rows: PluginInfo[], checks: Record<string, PluginUpdateCheck | Error>, opts: { updateFails?: string[]; installed?: Partial<PluginInfo>; idle?: () => Partial<PluginInfo> | undefined } = {}) {
   const checked: string[] = [];
   const updated: string[] = [];
   const notices: string[] = [];
@@ -40,6 +40,11 @@ function harness(rows: PluginInfo[], checks: Record<string, PluginUpdateCheck | 
     intervalHours: 6,
     list: () => rows,
     notice: (_level, text) => void notices.push(text),
+    applyWhenIdle: async (id) => {
+      const change = opts.idle?.();
+      const at = rows.findIndex((r) => r.id === id);
+      return change && (rows[at] = { ...rows[at]!, updateReady: undefined, ...change });
+    },
     inspector: {
       checkUpdate: async (id) => {
         checked.push(id);
@@ -50,7 +55,9 @@ function harness(rows: PluginInfo[], checks: Record<string, PluginUpdateCheck | 
       update: async (id, sha): Promise<PluginUpdateResult> => {
         if (opts.updateFails?.includes(id)) throw new Error("main has moved since you checked");
         updated.push(`${id}@${sha}`);
-        return { id, fromSha: SHA_A, sha, ref: "main", needsRestart: true };
+        const at = rows.findIndex((r) => r.id === id);
+        const plugin = (rows[at] = { ...rows[at]!, ...opts.installed });
+        return { id, fromSha: SHA_A, sha, ref: "main", needsRestart: false, plugin };
       },
     },
   });
@@ -70,7 +77,7 @@ describe("pluginUpdateHours", () => {
     expect(pluginUpdateHours({ DISPATCH_PLUGIN_UPDATE_HOURS: "720" })).toBe(MAX_PLUGIN_UPDATE_HOURS);
     expect(MAX_PLUGIN_UPDATE_HOURS * 3_600_000).toBeLessThan(2 ** 31 - 1);
     expect(pluginUpdateHours({ DISPATCH_PLUGIN_UPDATE_HOURS: "0.0000001" })).toBe(0.25);
-    const w = new PluginUpdateWatcher({ intervalHours: 1e9, list: () => [], notice: () => {}, inspector: { checkUpdate: async () => { throw new Error(); }, update: async () => { throw new Error(); } } });
+    const w = new PluginUpdateWatcher({ intervalHours: 1e9, list: () => [], notice: () => {}, applyWhenIdle: async () => undefined, inspector: { checkUpdate: async () => { throw new Error(); }, update: async () => { throw new Error(); } } });
     expect(w.status().intervalHours).toBe(MAX_PLUGIN_UPDATE_HOURS);
   });
 });
@@ -111,9 +118,54 @@ describe("PluginUpdateWatcher", () => {
     expect(s.applied.safe).toMatchObject({ fromSha: SHA_A, sha: SHA_B, fromVersion: "1.0.0", version: "1.1.0" });
     expect(Object.keys(s.checks).sort()).toEqual(["asks", "told"]);
     expect(h.notices).toEqual([
-      "Updated plugin SAFE to v1.1.0. Switch it off and on in Settings → Plugins to load it.",
+      "Updated plugin SAFE to v1.1.0.",
       "Plugin updates available: ASKS, TOLD — some ask for more access. Review in Settings → Plugins.",
     ]);
+  });
+
+  it("starts an auto update that somebody was in the way of once they are not", async () => {
+    let idle = false;
+    const h = harness([row("p", "auto")], { p: available("p") }, { installed: { updateReady: { version: "1.1.0" } }, idle: () => (idle ? {} : undefined) });
+    await h.watcher.run();
+    await h.watcher.applyWaiting();
+    expect(h.notices).toEqual(["Installed v1.1.0 of plugin P. It starts when nothing is using the plugin, or with Apply now in Settings → Plugins."]);
+    idle = true;
+    await h.watcher.applyWaiting();
+    await h.watcher.applyWaiting();
+    expect(h.notices.slice(1)).toEqual(["Updated plugin P to v1.1.0."]);
+  });
+
+  it("does not start by itself what the owner updates by hand", async () => {
+    const rows = [{ ...row("p"), updateReady: {} }];
+    const h = harness(rows, {}, { idle: () => ({}) });
+    await h.watcher.applyWaiting();
+    expect(h.notices).toEqual([]);
+  });
+
+  it("installs a version that did not start only once", async () => {
+    const checks = { p: available("p") };
+    const h = harness([row("p", "auto")], checks, { installed: { updateError: "boom" } });
+    await h.watcher.run();
+    await h.watcher.run();
+    expect(h.updated).toEqual([`p@${SHA_B}`]);
+    expect(h.watcher.status().applied).toEqual({});
+    expect(h.notices).toEqual([
+      "v1.1.0 of plugin P did not start, and the version before it was put back: boom",
+      "Plugin update available: P. Review in Settings → Plugins.",
+    ]);
+    checks.p = available("p", { sha: "c".repeat(40) });
+    await h.watcher.run();
+    expect(h.updated).toHaveLength(2);
+  });
+
+  it("does not install again a version that failed when the owner applied it", async () => {
+    const rows = [{ ...row("p", "auto"), updateErrorSha: SHA_B }];
+    const h = harness(rows, { p: available("p") });
+    await h.watcher.applyWaiting();
+    // Gone from the row once the plugin is switched off and on.
+    rows[0] = row("p", "auto") as (typeof rows)[0];
+    await h.watcher.run();
+    expect(h.updated).toEqual([]);
   });
 
   it("announces an update once, and again only when it moves to a new commit", async () => {
@@ -154,7 +206,7 @@ describe("PluginUpdateWatcher", () => {
   });
 
   it("does not arm when the interval is 0, and stop() makes run() a no-op", async () => {
-    const off = new PluginUpdateWatcher({ intervalHours: 0, list: () => [row("p")], notice: () => {}, inspector: harness([], {}).watcher["opts"].inspector });
+    const off = new PluginUpdateWatcher({ intervalHours: 0, list: () => [row("p")], notice: () => {}, applyWhenIdle: async () => undefined, inspector: harness([], {}).watcher["opts"].inspector });
     off.start();
     expect(off.status()).toMatchObject({ intervalHours: 0, running: false });
     expect(off.status().nextRunAt).toBeUndefined();

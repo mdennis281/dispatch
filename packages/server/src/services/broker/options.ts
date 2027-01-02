@@ -148,6 +148,8 @@ export interface BrokerPluginContributions {
    * `startHarnessSession`.
    */
   activationSettled?(): Promise<void>;
+  /** Its plugin is being updated: a turn started on it now would be ended with it. */
+  restartingProvider?(kind: string): boolean;
 }
 
 export interface BrokerInspect {

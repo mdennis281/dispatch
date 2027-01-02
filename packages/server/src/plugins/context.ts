@@ -136,7 +136,7 @@ export interface PluginContextDeps {
   /** `ctx.approvals`. Absent in a context built without one; then the member is absent too. */
   approvals?: PluginApprover;
   /** `ctx.tools`: where registered agent tools go, and what every session serves from. */
-  tools?: Pick<PluginToolRegistry, "register" | "unregisterAll" | "list">;
+  tools?: Pick<PluginToolRegistry, "register" | "unregisterAll" | "list"> & Partial<Pick<PluginToolRegistry, "setRestarting">>;
   /**
    * `ctx.shared`'s database in the config root. Absent in a context built
    * without one; then the member is absent too.
@@ -235,6 +235,8 @@ export interface OwnedResources {
   /** The route table the prefix wildcard consults. Emptied on deactivate. */
   routes: PluginRouteTable;
   settingsListeners: Set<(next: unknown) => void>;
+  /** The providers it registered: chats on them use this plugin. */
+  providers: Set<string>;
   /**
    * Work teardown started and could not finish synchronously (a provider's
    * or a terminal backend's unregister, which runs its `dispose()`). `offs`
@@ -246,7 +248,7 @@ export interface OwnedResources {
 }
 
 export function newOwnedResources(): OwnedResources {
-  return { offs: [], routes: newRouteTable(), settingsListeners: new Set(), settling: [] };
+  return { offs: [], routes: newRouteTable(), settingsListeners: new Set(), providers: new Set(), settling: [] };
 }
 
 /** Default `ask` wait, matching `chat_ask`'s posture of "long, but not forever". */
@@ -497,6 +499,7 @@ export function buildPluginContext(
     ctx.providers = {
       register: (harness, descriptor) => {
         providers.register(harness, descriptor);
+        owned.providers.add(harness.kind);
         // Torn down with the plugin, like a route or a bus listener: a
         // switched-off plugin's runtime must not keep taking new sessions.
         // Caught here: `offs` run synchronously during teardown, and a

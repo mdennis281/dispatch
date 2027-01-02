@@ -2,8 +2,7 @@
 
 Two layers, in order: `activate` under a fake context (milliseconds, no server), then
 the real thing on a **throwaway instance** you own. Never "try it" on the user's running
-Dispatch — plugins load at boot, so that means restarting the server every one of their
-chats runs through.
+Dispatch — your code runs inside the server every one of their chats runs through.
 
 ## 1. Unit: `createTestContext`
 
@@ -123,7 +122,7 @@ Stop it cleanly with `POST /api/shutdown` (or Ctrl-C in its terminal) — never
 - Every route answers; a 503 means you are still activating, a 404 that the table is
   empty (threw before `ctx.routes`?) or the plugin is off.
 - Toggle it off in Settings: routes 404, the control disappears on reload, processes
-  stop. Toggle on: "restart to apply".
+  stop. Toggle on: it is back, and nothing runs twice.
 - The composer control survives a narrow window (resize to 360 px): it must move into
   the options menu, not break the row.
 - Light and dark screenshots of anything you added to the UI.

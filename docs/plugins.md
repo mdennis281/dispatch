@@ -49,10 +49,11 @@ Settled with the owner on 2026-10-21; the implementation kept every one:
   Dispatch as an OAuth 2.1 authorization server for remote-MCP connectors, and a
   host-run OAuth *client* flow plugins declare in their manifest. OAuth as a way
   to log in to Dispatch is a later adapter.
-- **Installing a plugin and switching one on or off need no restart.** Updating
-  one that is running does not swap its code: the old version runs until the
-  plugin is switched off and on, or the server restarts. Browser code loads when
-  a page opens, so an open tab shows what a plugin adds to it after a reload.
+- **Installing a plugin, updating one and switching one on or off need no
+  restart.** An update of a running plugin restarts that plugin alone: at once
+  when nobody is using it, otherwise with **Apply now** (see "Applying an
+  update"). Browser code loads when a page opens, so an open tab shows what a
+  plugin adds to it after a reload.
 - **Workstreams landed on green** under the project's normal review workflow.
 
 ## Anatomy of a plugin
@@ -662,7 +663,7 @@ export default definePlugin({
 
 | reason | when | what to do |
 |---|---|---|
-| `restart` | Settings → System → Restart; this process exits 75 and the supervisor starts a new one | stop what costs money while nobody is driving it, or leave it for the next process's `reconcile` |
+| `restart` | Settings → System → Restart; this process exits 75 and the supervisor starts a new one. Also an update of this plugin, or of one it depends on: then only the plugin restarts, in this same process | stop what costs money while nobody is driving it, or leave it for the next process's `reconcile` |
 | `stop` | Stop, `pnpm app:stop`, Ctrl-C, the desktop shell closing — no restart promised | same |
 | `disable` | the owner switched the plugin off | keep what you made; switching back on reconciles it |
 | `uninstall` | Settings → Plugins → Uninstall | destroy EVERYTHING — nothing will ever reconcile it again |
@@ -808,8 +809,9 @@ copy-without-`.git`-and-`node_modules` / rename path `dispatch plugin add` takes
 an installed copy needs `replace: true` (the card's "Update to x.y.z"). `PluginService.noteInstalled`
 then starts it, unless it is switched off; one that was blocked, or had failed to
 start, is started from the new files. A plugin that is running is flagged with
-`needsRestart` instead: it keeps its loaded server code but stops serving its client
-bundle until it is switched off and on or the server restarts, so a new client never talks to the old server half. Both routes are owner-only (403 for a non-owner
+`needsRestart` and `updateReady` instead: it keeps its loaded server code but stops serving its client
+bundle until the update is applied, so a new client never talks to the old server half. If nobody is using
+it, that happens before the install answers. Both routes are owner-only (403 for a non-owner
 session or an integration token; auth off means the single local user).
 
 ### Several plugins in one repository
@@ -977,9 +979,10 @@ row's **Updates** picker):
   opens.
 - `auto` — an update that asks for **nothing new** (no escalation in the diff),
   is installable, and keeps its id, is installed through the same `update` path.
-  It is files on disk plus `needsRestart`, **never a restart**: stopping the
-  server tree-kills every subApp and cuts every running chat, and when that
-  happens is the owner's call. An update that escalates, or one `update` refuses
+  It starts once nobody is using the plugin: at once, or at the first look (one a
+  minute) that finds it idle. **It never halts a chat**; that is the owner's call,
+  with Apply now. A commit that did not start is not installed again unasked.
+  An update that escalates, or one `update` refuses
   (the ref moved mid-pass), is announced like `notify`.
 - `off` — skipped; the row's Check for updates still works.
 
@@ -994,10 +997,63 @@ is never offered again.
 diff of one commit. It then runs Install's own path pinned to that sha, refusing an
 invalid or incompatible target or one whose manifest id differs. Settings, the
 toggle, kv rows, secrets and OAuth tokens are all keyed by the id **outside** the
-directory, so replacing the directory keeps them with no copying. Same restart rule
-as Install. `dispatch plugin update` makes the same decisions offline, fetches with
+directory, so replacing the directory keeps them with no copying. It is then applied
+as below. `dispatch plugin update` makes the same decisions offline, fetches with
 a shallow clone of the target ref, and compares manifests and contribution files
 (it has no scanner); an update that escalates is not installed without `--yes`.
+
+### Applying an update
+
+An update is files on disk until the plugin restarts. `PluginApply`
+(`packages/server/src/services/plugin-apply.ts`) decides when, and looks after the
+chats; `PluginService.reload` restarts the plugin.
+
+**Who is using it** (`GET /api/plugins/:id/update/usage`) covers the plugin and every plugin
+that depends on it, optionally or not, because they restart with it:
+
+| a chat uses it when | what the update does to it |
+|---|---|
+| it runs on a provider the plugin registered | halted if it is working, and continued |
+| it has an open shell on one of its terminal backends | the same, and **the shell ends** |
+| it called one of its tools since the plugin started | halted if it is working, and continued |
+| its session has one of the plugin's MCP servers | the same |
+| the plugin says so (`inUse`) | the same, and what it names is lost |
+
+Ending a chat's runtime also ends what it runs between turns, such as a background
+command. That counts as something lost, and the chat is told.
+
+The plugin is *idle* when no chat is working with it, nothing would be lost, and every
+plugin that restarts says what it is doing. Then an update is applied without asking.
+
+**`inUse()`**, an optional hook next to `activate`, is how a plugin says it:
+
+```ts
+inUse() {
+  return [...uploads].map((u) => ({ what: `uploading ${u.name}`, chatId: u.chatId }));
+}
+```
+
+Name only what the host cannot see; it sees providers, backends, tool calls and MCP
+servers itself. `[]` means "go ahead". Answer from memory: there are 2 seconds. A plugin
+with server code and **no** `inUse` is never taken for idle, so its updates always wait
+for Apply now.
+
+**Apply now** (`POST /api/plugins/:id/update/apply`, owner only):
+
+1. Every working chat that uses it is paused, as Pause chat does it, and its runtime is
+   ended so that the next one has the new tools. Messages sent meanwhile are kept.
+   A chat at rest on its provider, or with one of its MCP servers, gets a new runtime too,
+   and holds what it is sent until the plugin is back.
+2. The plugins that depend on it go down (`onShutdown("restart")`, `deactivate`), then it
+   does. The new version starts, then they do. If the new version needs an update of another
+   plugin that is also waiting, that one is applied along with it, and its chats are halted too.
+3. **If the new version does not start, the one before it is put back** and started, with
+   its recorded source, and the row has the reason (`updateError`).
+4. Every halted chat is told what happened and goes on. One that somebody paused in the
+   meantime stays paused. If the server dies in between, they go on at the next start.
+
+The new version starts in the same process, with all of its modules loaded anew. So
+`deactivate` has to clear timers and close sockets of its own: nothing else does.
 
 **Uninstall** (`GET /api/plugins/:id/uninstall` previews, `POST` with `{ purge }`
 does it) deactivates a running plugin in place — the teardown a toggle-off runs, so

@@ -812,7 +812,7 @@ install: with SSH keys granted under its id
   load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
   activateShipped(): = undefined
   activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) cleanups.retry = undefined
-  prepareInstall("alpha", true): = undefined
+  prepareInstall("alpha", true): keep:alpha = undefined
   prepareInstall("beta", true): ssh.removed log:warn(revoked the SSH key grants an earlier plugin left under the id of one being installed) = undefined
   prepareInstall("beta", false): ssh.removed = undefined
   prepareInstall("alpha", false): ssh.removed log:warn(revoked the SSH key grants an earlier plugin left under the id of one being installed) = undefined
@@ -836,6 +836,87 @@ install: where it came from
   recordSource("alpha", {"type":"local","path":"/src/x","installedAt":2}): read write = undefined
   recordSource("alpha", {"type":"git","url":"https://me:token@example.com/x/tree/main","cloneUrl":"https://me:token@example.com/x.git","ref":"main","refKind":"branch","subdir":"","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","installedAt":1}): read write = undefined
   recordSource("not-there-yet", {"type":"git","url":"https://me:token@example.com/x/tree/main","cloneUrl":"https://me:token@example.com/x.git","ref":"main","refKind":"branch","subdir":"","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","installedAt":1}): read write = undefined
+  dispose(): = undefined
+
+update: applied to one that runs, and to what uses it
+  load(): read discover:shipped discover = undefined [base active] [likes active] [needs active] host(loaded) nodes(base@1.0.0,likes@1.0.0,needs@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v1.0.0)) timer:120000 unref chats import:likes/server/index.js timer:30000 unref timer:120000 unref base.reconcile(2 chats,120000ms) clear×2 likes.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:likes] active (v1.0.0)) timer:120000 unref chats import:needs/server/index.js timer:30000 unref timer:120000 unref likes.reconcile(2 chats,120000ms) clear×2 needs.activate(instance,dependencies) timer:30000 unref clear cleanups.retry clear log:info([plugin:needs] active (v1.0.0)) timer:120000 unref chats timer:120000 unref needs.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  restartsWith("base"): = 3 of them
+  prepareInstall("base", true): keep:base = undefined
+  recordSource("base", {"type":"git","url":"https://me:token@example.com/x/tree/main","cloneUrl":"https://me:token@example.com/x.git","ref":"main","refKind":"branch","subdir":"","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","installedAt":1}): read write = undefined
+  noteInstalled("base"): read discover = base active [base active needsRestart] nodes(base@2.0.0,likes@1.0.0,needs@1.0.0)
+  reload("base"): timer:5000 unref timer:5000 unref needs.onShutdown(restart,5000ms) clear×2 abort:needs.onShutdown needs.deactivate timer:10000 unref clear timer:5000 unref timer:5000 unref likes.onShutdown(restart,5000ms) clear×2 abort:likes.onShutdown likes.deactivate timer:10000 unref clear timer:5000 unref timer:5000 unref base.onShutdown(restart,5000ms) clear×2 abort:base.onShutdown base.deactivate timer:10000 unref clear discover read import:base/server/index.js timer:30000 unref clear base.activate(instance,provides) timer:30000 unref clear log:info([plugin:base] active (v2.0.0)) timer:120000 unref chats forget:base timer:120000 unref base.reconcile(2 chats,120000ms) clear discover read clear cleanups.retry import:likes/server/index.js timer:30000 unref clear likes.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:likes] active (v1.0.0)) timer:120000 unref chats timer:120000 unref likes.reconcile(2 chats,120000ms) discover clear read clear cleanups.retry import:needs/server/index.js timer:30000 unref clear needs.activate(instance,dependencies) timer:30000 unref clear log:info([plugin:needs] active (v1.0.0)) timer:120000 unref chats timer:120000 unref needs.reconcile(2 chats,120000ms) clear = base active clear cleanups.retry [base active]
+  restartsWith("needs"): = [{"id":"needs","name":"NEEDS","version":"1.0.0","dir":"<root>/config/plugins/needs","status":"active","enabled":true,"capabilities":[],"hasServer":true,"tools":[],"settings":{},"dependencies":[{"id":"base","uses":["x@1"],"optional":false,"state":"ok","detail":""}],"origin":"unknown"}]
+  dispose(): timer:5000 unref timer:5000 unref timer:5000 unref likes.onShutdown(stop,5000ms) needs.onShutdown(stop,5000ms) clear×2 timer:5000 unref base.onShutdown(stop,5000ms) clear×2 abort:likes.onShutdown abort:needs.onShutdown abort:base.onShutdown needs.deactivate timer:10000 unref clear likes.deactivate timer:10000 unref clear base.deactivate timer:10000 unref clear = undefined
+
+update: that does not start
+  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  prepareInstall("alpha", true): keep:alpha = undefined
+  recordSource("alpha", {"type":"git","url":"https://me:token@example.com/x/tree/main","cloneUrl":"https://me:token@example.com/x.git","ref":"main","refKind":"branch","subdir":"","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","installedAt":1}): read write = undefined
+  noteInstalled("alpha"): read discover = alpha active [alpha active needsRestart] nodes(alpha@2.0.0)
+  reload("alpha"): timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear discover read import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:error(plugin "alpha" failed to activate) log:warn([dispatch] plugin "alpha" failed to start after an update: no) put-back:alpha read write discover read import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats forget:alpha timer:120000 unref alpha.reconcile(2 chats,120000ms) clear×2 cleanups.retry = alpha active [alpha active] nodes(alpha@1.0.0)
+  noteInstalled("alpha"): read discover = alpha active [alpha active needsRestart] nodes(alpha@3.0.0)
+  reload("alpha"): timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear discover read import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:error(plugin "alpha" failed to activate) log:warn([dispatch] plugin "alpha" failed to start after an update: no) put-back:alpha = alpha error [alpha error "no"]
+  dispose(): = undefined [alpha active]
+
+update: that does not start, and the one before it cannot be put back
+  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  prepareInstall("alpha", true): keep:alpha = undefined
+  noteInstalled("alpha"): read discover = alpha active [alpha active needsRestart] nodes(alpha@2.0.0)
+  reload("alpha"): timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear discover read import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:error(plugin "alpha" failed to activate) log:warn([dispatch] plugin "alpha" failed to start after an update: no) put-back:alpha FAILS = alpha error [alpha error "no"]
+  dispose(): = undefined [alpha active]
+
+update: over while the server goes down
+  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  reload("alpha"): timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref
+  activationSettled():
+  dispose(): alpha.deactivate timer:10000 unref
+  alpha.deactivate answers undefined: clear = alpha active = undefined
+  dispose(): = undefined (1 timers left)
+
+update: cut short by the server going down while it starts
+  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  prepareInstall("alpha", true): keep:alpha = undefined
+  noteInstalled("alpha"): read discover = alpha active [alpha active needsRestart] nodes(alpha@2.0.0)
+  reload("alpha"): timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear discover read import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref [alpha active]
+  dispose(): = undefined
+  alpha.activate answers undefined: clear = alpha active
+  dispose(): = undefined
+
+update: of one that is off, coming up, built in or not there
+  load(): read discover:shipped discover = undefined [codex active] [off disabled] [slow active] host(loaded) nodes(codex@1.0.0,off@1.0.0,slow@1.0.0)
+  activateShipped(): there import:codex/server/index.js timer:30000 unref clear codex.activate(instance) timer:30000 unref clear log:info([plugin:codex] active (v1.0.0)) cleanups.retry = undefined
+  activateAll(): import:slow/server/index.js timer:30000 unref clear slow.activate(instance) timer:30000 unref
+  reload("off"): = REJECTS PluginLifecycleError 409 ""off" is not running"
+  reload("codex"): = REJECTS PluginLifecycleError 409 ""codex" is built into Dispatch and updates with it"
+  reload("slow"): = REJECTS PluginLifecycleError 409 ""slow" is still starting — try again in a moment"
+  reload("nobody"): = REJECTS PluginNotFound 404 "no plugin "nobody""
+  slow.activate answers undefined: clear log:info([plugin:slow] active (v1.0.0)) cleanups.retry = undefined
+  dispose(): = undefined
+
+update: what they are busy with
+  load(): read discover:shipped discover = undefined [client active] [fails active] [idle active] [nonsense active] [says active] [silent active] host(loaded) nodes(client@1.0.0,fails@1.0.0,idle@1.0.0,nonsense@1.0.0,says@1.0.0,silent@1.0.0) client(client)
+  activateShipped(): = undefined
+  activateAll(): import:fails/server/index.js timer:30000 unref clear fails.activate(instance) timer:30000 unref clear log:info([plugin:fails] active (v1.0.0)) cleanups.retry import:idle/server/index.js timer:30000 unref clear idle.activate(instance) timer:30000 unref clear log:info([plugin:idle] active (v1.0.0)) cleanups.retry import:nonsense/server/index.js timer:30000 unref clear nonsense.activate(instance) timer:30000 unref clear log:info([plugin:nonsense] active (v1.0.0)) cleanups.retry import:says/server/index.js timer:30000 unref clear says.activate(instance) timer:30000 unref clear log:info([plugin:says] active (v1.0.0)) cleanups.retry import:silent/server/index.js timer:30000 unref clear silent.activate(instance) timer:30000 unref clear log:info([plugin:silent] active (v1.0.0)) cleanups.retry = undefined
+  inUse("says"): timer:2000 unref says.inUse clear = [{"what":"2 shells","chatId":"c1"},{"what":"an upload"}]
+  inUse("idle"): timer:2000 unref idle.inUse clear = []
+  inUse("silent"): = undefined
+  inUse("fails"): timer:2000 unref fails.inUse clear log:warn([dispatch] plugin "fails" inUse failed: no) = undefined
+  inUse("nonsense"): timer:2000 unref nonsense.inUse clear log:warn([dispatch] plugin "nonsense" inUse failed: said.map is not a function) = undefined
+  inUse("client"): = []
+  inUse("nobody"): = []
+  providersOf("says"): = []
+  providersOf("nobody"): = []
+  restartingProvider("nothing"): = false
   dispose(): = undefined
 
 uninstall: with all it kept

@@ -532,6 +532,28 @@ async function claimSlot(root: string, id: string, force: boolean): Promise<bool
   return true;
 }
 
+/** Waits between tries of a rename that Windows refuses: 1.9 s in all. */
+const RENAME_RETRY_MS = [20, 80, 200, 600, 1000];
+
+/**
+ * `rename`, tried again while Windows says EPERM or EBUSY. It refuses to move a folder
+ * as long as anything has a file in it open, and the virus scanner opens each file that
+ * was just copied there: an update, or putting the version before it back, failed on
+ * that now and then, and on a busy machine often.
+ */
+async function renameHeld(from: string, to: string): Promise<void> {
+  for (const wait of RENAME_RETRY_MS) {
+    try {
+      return await rename(from, to);
+    } catch (err) {
+      const { code } = err as NodeJS.ErrnoException;
+      if (process.platform !== "win32" || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw err;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  return rename(from, to);
+}
+
 /**
  * Move a fully-written `staged` entry into `<root>/<id>`: the old entry is
  * renamed aside first and deleted only once the new one is in, and put back
@@ -545,16 +567,16 @@ async function claimSlot(root: string, id: string, force: boolean): Promise<bool
 async function swapInto(root: string, id: string, staged: string, replacing: boolean): Promise<void> {
   const target = join(root, id);
   if (!replacing) {
-    await rename(staged, target);
+    await renameHeld(staged, target);
     return;
   }
   const aside = join(root, `.${id}.${process.pid}.old`);
   if (await exists(aside)) await removeEntry(aside);
-  await rename(target, aside);
+  await renameHeld(target, aside);
   try {
-    await rename(staged, target);
+    await renameHeld(staged, target);
   } catch (err) {
-    await rename(aside, target).catch(() => {});
+    await renameHeld(aside, target).catch(() => {});
     throw err;
   }
   // A link is unlinked, never followed: the old entry may be a `link`ed

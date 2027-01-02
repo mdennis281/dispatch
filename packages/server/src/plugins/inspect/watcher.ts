@@ -11,9 +11,9 @@
  *   auto    — checked; installed when it asks for nothing new and is
  *             installable, otherwise treated as `notify`
  *
- * An auto-installed update is files on disk and `needsRestart` on the row —
- * never a restart. Stopping the server tree-kills every subApp and cuts every
- * running chat, and choosing when that happens is the owner's.
+ * An auto-installed update starts by itself once nobody is using the plugin: at
+ * once, or at the first look (`IDLE_CHECK_MS`) that finds it idle. Halting a chat
+ * for it is the owner's to decide, with Apply now.
  *
  * Like `ReleaseService`: the first pass is deferred so an unreachable git host
  * delays no boot, timers are unref'd, and a failed check is a row result, so
@@ -31,11 +31,15 @@ import type { PluginInspector } from "./index.js";
 import { startDelayedSweep } from "../../services/sweep-timer.js";
 
 const HOUR = 3_600_000;
+/** How often an installed update that waits for its plugin to be idle is looked at again. */
+const IDLE_CHECK_MS = 60_000;
 
 export interface PluginUpdateWatcherOptions {
   inspector: Pick<PluginInspector, "checkUpdate" | "update">;
   /** Every plugin row; only `origin: "url"` ones are checked. */
   list: () => PluginInfo[];
+  /** Start the update that is on disk if nobody is using the plugin. Undefined when somebody is. */
+  applyWhenIdle: (id: string) => Promise<PluginInfo | undefined>;
   /** A toast for whoever has a tab open. */
   notice: (level: "info" | "warn", text: string) => void;
   /** 0 switches background checks off. */
@@ -122,6 +126,10 @@ export class PluginUpdateWatcher {
   private applied: Record<string, PluginAutoApplied> = {};
   /** `id@sha` already announced, so a pass every six hours does not re-toast the same update. */
   private announced = new Set<string>();
+  /** `id@sha` that was installed and did not start: not installed again unasked. */
+  private failed = new Set<string>();
+  private cancelIdleCheck: (() => void) | null = null;
+  private idleCheck: Promise<void> | null = null;
   private readonly now: () => number;
 
   constructor(private opts: PluginUpdateWatcherOptions) {
@@ -136,17 +144,64 @@ export class PluginUpdateWatcher {
     const first = this.opts.firstCheckMs ?? 2 * 60_000;
     this.nextRunAt = this.now() + first;
     this.cancelSweep = startDelayedSweep(() => this.run(), first, this.opts.intervalHours * HOUR, "plugin update check");
+    this.cancelIdleCheck = startDelayedSweep(() => this.applyWaiting(), IDLE_CHECK_MS, IDLE_CHECK_MS, "plugin updates waiting to start");
   }
 
   stop(): void {
     this.stopped = true;
     this.cancelSweep?.();
     this.cancelSweep = null;
+    this.cancelIdleCheck?.();
+    this.cancelIdleCheck = null;
   }
 
   /** Let a pass that is mid-update land before the host goes away under it. */
   async drain(): Promise<void> {
     await this.inFlight?.catch(() => {});
+    await this.idleCheck?.catch(() => {});
+  }
+
+  /** Start the auto-installed updates whose plugins have come to rest. */
+  applyWaiting(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
+    this.idleCheck ??= this.applyWaitingNow().finally(() => {
+      this.idleCheck = null;
+    });
+    return this.idleCheck;
+  }
+
+  private async applyWaitingNow(): Promise<void> {
+    this.noteFailed(this.opts.list());
+    const waiting = this.opts.list().filter((p) => p.updateReady && p.autoUpdate === "auto");
+    for (const p of providersFirst(waiting)) {
+      if (this.stopped) return;
+      const now = await this.opts.applyWhenIdle(p.id);
+      // `source` is already that of the update.
+      if (now) this.sayStarted(now, { sha: p.source?.type === "git" ? p.source.sha : "", version: p.updateReady?.version });
+    }
+  }
+
+  /** Also those that failed when the owner applied them. Only the row of the version put back has it, and not for long. */
+  private noteFailed(rows: readonly PluginInfo[]): void {
+    for (const p of rows) if (p.updateErrorSha) this.failed.add(`${p.id}@${p.updateErrorSha}`);
+  }
+
+  private sayStarted(now: PluginInfo, { sha, version }: Pick<PluginAutoApplied, "sha" | "version">): void {
+    const to = version ? `v${version}` : sha.slice(0, 7);
+    if (now.status === "error" && !now.updateError) {
+      this.failed.add(`${now.id}@${sha}`);
+      this.opts.notice("warn", `${to} of plugin ${now.name} did not start: ${now.error ?? "see Settings → Plugins"}`);
+      return;
+    }
+    if (now.updateError) {
+      this.failed.add(`${now.id}@${sha}`);
+      delete this.applied[now.id];
+      this.opts.notice("warn", `${to} of plugin ${now.name} did not start, and the version before it was put back: ${now.updateError}`);
+    } else if (now.updateReady) {
+      this.opts.notice("info", `Installed ${to} of plugin ${now.name}. It starts when nothing is using the plugin, or with Apply now in Settings → Plugins.`);
+    } else {
+      this.opts.notice("info", `Updated plugin ${now.name} to ${to}.`);
+    }
   }
 
   status(): PluginUpdateStatus {
@@ -172,6 +227,7 @@ export class PluginUpdateWatcher {
   }
 
   private async pass(): Promise<void> {
+    this.noteFailed(this.opts.list());
     const rows = providersFirst(this.opts.list().filter((p) => p.origin === "url"));
     const seen = new Set<string>();
     const found: PluginUpdateCheck[] = [];
@@ -188,10 +244,10 @@ export class PluginUpdateWatcher {
         // the plugin vanishing mid-pass, or a bug — neither may end the pass.
         check = { id: p.id, status: "error", origin: p.origin, message: err instanceof Error ? err.message : String(err), checkedAt: this.now() };
       }
-      if (policy === "auto" && autoApplicable(check)) {
+      if (policy === "auto" && autoApplicable(check) && !this.failed.has(`${p.id}@${check.target!.sha}`)) {
         try {
           const res = await this.opts.inspector.update(p.id, check.target!.sha);
-          this.applied[p.id] = {
+          const applied: PluginAutoApplied = {
             fromSha: res.fromSha,
             sha: res.sha,
             ref: res.ref,
@@ -199,9 +255,9 @@ export class PluginUpdateWatcher {
             ...(check.target!.version ? { version: check.target!.version } : {}),
             at: this.now(),
           };
+          this.applied[p.id] = applied;
           delete this.checks[p.id];
-          const to = check.target!.version ? `v${check.target!.version}` : res.sha.slice(0, 7);
-          this.opts.notice("info", `Updated plugin ${p.name} to ${to}.${res.needsRestart ? " Switch it off and on in Settings → Plugins to load it." : ""}`);
+          this.sayStarted(res.plugin ?? p, applied);
           continue;
         } catch (err) {
           // Refused (the ref moved since the check, a concurrent install…):

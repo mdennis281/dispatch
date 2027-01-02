@@ -10,6 +10,8 @@
  *   POST /api/plugins/install          → { url, sha, replace?, subdir? } → install exactly that sha; subdir picks a collection member (owner only)
  *   POST /api/plugins/:id/check-update → PluginUpdateCheck — resolve the recorded source, diff the target (owner only)
  *   POST /api/plugins/:id/update       → { sha } → install the checked target (owner only)
+ *   GET  /api/plugins/:id/update/usage → PluginUsage — who is using it, and what an update would cut short (owner only)
+ *   POST /api/plugins/:id/update/apply → PluginApplyResult — start the update that is on disk, halting the chats at work with it (owner only)
  *   PUT  /api/plugins/:id/auto-update  → { policy } → off | notify | auto for the background check (owner only)
  *   GET  /api/plugins/updates          → PluginUpdateStatus — the background check's latest answers (owner only)
  *   GET  /api/plugins/:id/uninstall    → PluginUninstallPreview — what Uninstall would remove (owner only)
@@ -23,8 +25,8 @@
  *
  * The static routes above it win over the wildcard for their exact paths
  * (find-my-way prefers static segments), which means a plugin cannot define
- * `PUT enabled`, `PUT settings`, `POST update` or `* uninstall` under its own
- * prefix. Acceptable: those names are the host's, and a plugin that wants them
+ * `PUT enabled`, `PUT settings`, `POST update`, `GET update/usage`,
+ * `POST update/apply` or `* uninstall` under its own prefix. Acceptable: those names are the host's, and a plugin that wants them
  * has worse problems.
  */
 import { spawn } from "node:child_process";
@@ -115,7 +117,7 @@ function revealDirectory(dir: string): void {
 }
 
 export function registerPluginRoutes(app: FastifyInstance): void {
-  const { plugins, pluginInspector, pluginUpdates } = app.services;
+  const { plugins, pluginApply, pluginInspector, pluginUpdates } = app.services;
 
   app.get("/api/plugins", async () => plugins.list());
 
@@ -182,6 +184,17 @@ export function registerPluginRoutes(app: FastifyInstance): void {
     ownerInstalls(req);
     const { sha, allowBreaking } = parseBody(req, PluginUpdateRequestSchema);
     return pluginInspector.update(pluginId(req), sha, !!allowBreaking);
+  });
+
+  // Owner-only: it names every chat that uses the plugin, whoever started it.
+  app.get("/api/plugins/:id/update/usage", async (req) => {
+    ownerInstalls(req);
+    return pluginApply.usage(pluginId(req));
+  });
+
+  app.post("/api/plugins/:id/update/apply", async (req) => {
+    ownerInstalls(req);
+    return pluginApply.apply(pluginId(req));
   });
 
   app.get("/api/plugins/:id/uninstall", async (req) => {

@@ -24,7 +24,7 @@ export function serving(uses: Record<string, PluginExportFactory>): (ctx: Server
     }
   };
 }
-const EMPTY = () => ({});
+export const EMPTY = () => ({});
 
 /** Each hook, none of which does anything but be on the tape. */
 export const quiet = { deactivate: () => {}, onShutdown: () => {}, reconcile: () => {} };

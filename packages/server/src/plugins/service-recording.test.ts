@@ -40,6 +40,10 @@ vi.mock("./contributions.js", async (original) => {
   const { pluginFiles } = await import("./service-recording.testkit.js");
   return { ...(await original<typeof import("./contributions.js")>()), readPluginContributions: pluginFiles.readPluginContributions };
 });
+vi.mock("./service/previous.js", async () => {
+  const { previousVersions } = await import("./service-recording.testkit.js");
+  return { PreviousVersions: previousVersions };
+});
 // Asked for at each call and not when mocked: the rig itself loads `node:fs`, through
 // log.ts, and the two would wait for each other.
 const rig = vi.hoisted((): { fs?: typeof recordedFs; realpath?: typeof recordedRealpath } => ({}));
@@ -69,7 +73,7 @@ const METHODS: Record<Exclude<Method, "info">, true> = {
   whenReconciled: true, retryCleanups: true, discardCleanups: true, list: true, get: true, instance: true, oauthView: true,
   dependencyNodes: true, skills: true, instructions: true, personas: true, modes: true, mcpServers: true, clientRoot: true,
   setEnabled: true, setAutoUpdate: true, setSettings: true, patchSettings: true, reconcileSettings: true, watchSettings: true,
-  prepareInstall: true, noteInstalled: true, recordSource: true, uninstallPreview: true, uninstall: true, handle: true,
+  prepareInstall: true, noteInstalled: true, recordSource: true, reload: true, restartsWith: true, providersOf: true, restartingProvider: true, inUse: true, uninstallPreview: true, uninstall: true, handle: true,
 };
 
 const everyStory = [...Object.entries(STORIES), ...Object.entries(OWNER_STORIES)].flatMap(([group, stories]) =>

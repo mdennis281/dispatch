@@ -23,6 +23,11 @@ export const PauseStateSchema = z.object({
   killedAt: z.number().optional(),
   /** Chats whose processes were killed — their shells are gone for certain. */
   killed: z.array(z.string()).optional(),
+  /**
+   * Dispatch's own, not the human's: this chat is halted while a plugin it uses is
+   * updated, and goes on by itself. `failed` is set when the new version did not start.
+   */
+  update: z.object({ plugin: z.string(), failed: z.boolean().optional() }).optional(),
 });
 export type PauseState = z.infer<typeof PauseStateSchema>;
 
@@ -137,6 +142,7 @@ export function pauseResumeNote(
   now: number,
   scope: PauseScope = "all",
 ): string {
+  if (state.update) return pluginUpdateNote(state.update);
   const minutes = Math.max(1, Math.round((now - state.since) / 60_000));
   const killed = state.killed?.includes(chatId) ?? false;
   const what =
@@ -151,5 +157,19 @@ export function pauseResumeNote(
         "running is gone and must be restarted before you rely on it."
       : "Any shell, background command or subagent that was running in your turn was stopped with it — restart " +
         "existing shells and long-running processes before you rely on them.",
+  ].join("\n\n");
+}
+
+/** What a chat that was halted for a plugin update is told when it goes on. */
+function pluginUpdateNote({ plugin, failed }: NonNullable<PauseState["update"]>): string {
+  return [
+    `Dispatch halted this chat to update the plugin "${plugin}", which it was using. What you were doing was cut short by that, ` +
+      "not by an error, and not by anything you did.",
+    failed
+      ? "The update did not go through. Check that the plugin works before you rely on it."
+      : "The plugin is running again in its new version. Its tools may have changed.",
+    "Pick up where you left off. A tool call that was running may or may not have completed, so check its effect " +
+      "(files, git state, PRs) before repeating it. Shells on the plugin's machines, background commands and subagents " +
+      "you had running have ended and will not report back: start again what you still need.",
   ].join("\n\n");
 }

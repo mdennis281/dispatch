@@ -1121,8 +1121,8 @@ export class SessionBroker {
     return this.pauses.pause({ kind: "project", id }, onArmed);
   }
   /** {@link pauseAll} for one chat, which also holds whatever it is sent next. */
-  pauseChat(id: string, onArmed?: SavePause): Promise<PauseState> {
-    return this.pauses.pause({ kind: "chat", id }, onArmed);
+  pauseChat(id: string, onArmed?: SavePause, update?: PauseState["update"]): Promise<PauseState> {
+    return this.pauses.pause({ kind: "chat", id }, onArmed, update);
   }
   /**
    * Lift the pause. `first` jumps those chats to the head of the queue — the
@@ -1209,18 +1209,19 @@ export class SessionBroker {
   }
 
   /**
-   * `stop()` for the pause's "kill processes": the same teardown, but work
-   * parked behind the pause survives it. A plain `stop()` empties the outbox
-   * and drops the chat from the queue, which here would silently discard every
-   * message that arrived while paused — the exact work resume exists to run.
+   * `stop()` for a paused chat: the same teardown, but what is parked behind the
+   * pause survives it. A plain `stop()` would discard every message that arrived
+   * meanwhile. Nor is it ever seen at rest on the way, or announced as ended.
    */
   async stopKeepingQueued(chatId: string): Promise<void> {
     const session = this.sessions.get(chatId);
     if (!session) return;
     const held = session.outbox.splice(0); // Out of `stop`'s sight, which would carry out a "Clear context" ahead of it.
     const wasQueued = session.status === "queued" || this.slots.isQueuedToStart(chatId);
-    await this.stop(chatId);
-    if (held.length === 0 && !wasQueued) return;
+    if (session.started && this.slots.pauseFor(session)) session.switching = true;
+    const stays = session.staysQueued = !!session.switching && (wasQueued || this.slots.isTurnLive(session));
+    await this.stop(chatId).finally(() => (session.staysQueued = false));
+    if (!held.length && !wasQueued && !stays && !(session.outbox.length && this.slots.pauseFor(session))) return; // The last: sent while it stopped.
     session.outbox = [...held, ...session.outbox];
     if (this.slots.pauseFor(session)) this.parkForPause(session);
     else this.schedule(session);
@@ -1577,7 +1578,7 @@ export class SessionBroker {
         },
       };
     }
-    if (session.harnessKind && !this.harnesses.find(session.harnessKind)) {
+    if (session.harnessKind && (this.plugins?.restartingProvider?.(session.harnessKind) || !this.harnesses.find(session.harnessKind))) {
       await this.plugins?.activationSettled?.();
     }
     if (!this.logins || !session.harnessKind) return this.harnesses.resolve(session.harnessKind);
@@ -1601,7 +1602,7 @@ export class SessionBroker {
   /** A provider's plugin was switched off: end its chats' runtimes. See {@link providerSwitchedOff}. */
   providerSwitchedOff(kind: HarnessKind): Promise<void> {
     return providerSwitchedOff(kind, {
-      sessions: this.sessions, slots: this.slots, harnesses: this.harnesses,
+      sessions: this.sessions, slots: this.slots, harnesses: this.harnesses, restarting: !!this.plugins?.restartingProvider?.(kind),
       stop: (chatId) => this.stop(chatId), stopKeepingQueued: (chatId) => this.stopKeepingQueued(chatId),
     });
   }
@@ -1626,6 +1627,7 @@ export class SessionBroker {
         // denied by the mode) and pass for it.
         Object.entries(setup.mcpServers).filter(([name]) => !isReservedServerName(name)),
       );
+      session.mcpNames = Object.keys(mcpServers);
 
       let managerMcp: HarnessSessionSpec["managerMcp"];
       if (
@@ -2713,7 +2715,7 @@ export class SessionBroker {
     this.setStatus(session, "idle", { state: "idle" });
     const id = `att-idle-${session.chatId}-${this.genId()}`;
     session.idleAttentionId = id;
-    this.bus.publish({
+    if (!this.slots.pauseFor(session)?.update) this.bus.publish({ // One halted for a plugin update goes on by itself.
       type: "attention-add",
       item: {
         id,
@@ -2784,6 +2786,7 @@ export class SessionBroker {
     this.dropPendingSends(session);
     if (session.switching) {
       session.switching = false;
+      if (session.staysQueued) return;
       this.setStatus(session, "idle", { state: "idle" });
       this.dequeue(session.chatId);
       this.pump();
@@ -3201,7 +3204,7 @@ ${placedNote}`);
       agentId: s.agentId,
       personaId: s.personaId,
       sessionId: s.sessionId, model: s.modelOverride ?? s.model,
-      started: s.started,
+      started: s.started, harness: s.harnessKind, working: this.slots.isTurnLive(s), mcpServers: s.mcpNames ?? [], background: s.harnessSession?.backgroundTasks?.() ?? [],
       pendingPermissionIds: this.cards.openIds(s),
     };
   }

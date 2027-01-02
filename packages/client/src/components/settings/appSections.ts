@@ -182,7 +182,7 @@ export const APP_SECTIONS: AppSectionDef[] = [
     label: "Plugins",
     blurb: "Installed extensions, and catalogs to add more",
     explainer:
-      "Built-in and installed extensions. Turning one on needs a restart.",
+      "Built-in and installed extensions.",
     keywords: "extensions mods catalog install marketplace",
   },
   {

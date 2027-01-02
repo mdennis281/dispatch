@@ -178,7 +178,7 @@ export function PausePopover({ compact }: { compact?: boolean }) {
   // Only projects this client knows: a pause for a since-deleted project would
   // otherwise be counted with no name to show for it.
   const pausedProjects = projects.filter((p) => snapshot.projectPauses?.[p.id]);
-  const pausedChats = Object.keys(snapshot.chatPauses ?? {}).filter((id) => id in chatsById);
+  const pausedChats = Object.keys(snapshot.chatPauses ?? {}).filter((id) => id in chatsById && !snapshot.chatPauses[id]!.update);
   const scopedSummary = [
     pausedProjects.length > 0 ? plural(pausedProjects.length, "project") : null,
     pausedChats.length > 0 ? plural(pausedChats.length, "chat") : null,
@@ -416,6 +416,8 @@ export function PausePopover({ compact }: { compact?: boolean }) {
                           : "held by pause"
                         : snapshot.projectPauses?.[chatsById[q.chatId]?.projectId ?? ""]
                           ? "held — project paused"
+                          : snapshot.chatPauses?.[q.chatId]?.update
+                            ? "held — plugin update"
                           : snapshot.chatPauses?.[q.chatId]
                             ? "held — chat paused"
                             : QUEUE_TIER_LABELS[q.tier]

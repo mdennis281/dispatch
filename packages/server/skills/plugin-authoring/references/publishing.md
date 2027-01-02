@@ -97,8 +97,8 @@ tag releases if you want users on a tag to see them.
 
 Dispatch also checks in the background (every 6 hours by default). Per plugin
 the owner picks **Notify** (the default: an announcement, nothing installed),
-**Auto-update** (installs an update that asks for nothing new; it loads on their
-next restart) or **Off**. So: an update that adds a capability, secret, OAuth
+**Auto-update** (installs an update that asks for nothing new; it starts once nobody
+is using the plugin, so export `inUse` or it waits for the owner's Apply now) or **Off**. So: an update that adds a capability, secret, OAuth
 client or scope, MCP server or process will never auto-install — expect your
 users to read and click for those. In a repository of several plugins, a push
 that does not touch your plugin's directory is not an update to it.
@@ -111,17 +111,23 @@ plugin's settings, kv, secrets and OAuth sign-ins survive an update (they are ke
 by the id, outside the directory), so do not rename `id:`. An update to a different
 id is refused.
 
-## The restart rule
+## When a change loads
 
-Plugins are discovered and read at boot; **nothing hot-reloads**. After `add`, `link`,
-`enable`, editing a linked plugin's files, or changing any contribution, restart the
-instance that should see it — both, if both should. The one exception is the toggle in
-Settings → Plugins: **off** deactivates immediately (routes 404, listeners dropped,
-processes stopped, client bundle pulled on next load); **on** records the wish and the
-row says "restart to apply". Settings edits (`PUT /api/plugins/:id/settings`) reach a
+A plugin's files are read when it **starts**; editing them changes nothing until then.
+It starts at boot, when it is switched on in Settings → Plugins, when it is installed
+there, and when an update is applied there. So after `update`, or editing a linked plugin's
+files or contributions, switch it **off and on** in the instance that should see it — both,
+if both should. A directory that `add` or `link` put there while the server ran is found at
+the next boot; installing from Settings needs none. Open tabs load client bundles when the
+page opens, so reload them.
+
+Updating from Settings restarts the plugin alone: at once if nobody uses it, otherwise
+with **Apply now**, which halts the chats at work with it and continues them after. If the
+new version fails to start, the old one is put back. `deactivate` must clear your timers
+and close your sockets: the process goes on. Settings edits (`PUT /api/plugins/:id/settings`) reach a
 running plugin through `ctx.settings.onChange` without a restart.
 
-Restart the way the house rules say: `pnpm app:stop` / Settings → Stop for the
+When you do restart, do it the way the house rules say: `pnpm app:stop` / Settings → Stop for the
 installed app, Ctrl-C for `pnpm dev`. Never `taskkill` the server.
 
 ## Versioning

@@ -85,6 +85,12 @@ export interface PluginRecord extends DiscoveredPlugin {
    * judges the next install against. The running code keeps `manifest`.
    */
   installedManifest?: PluginManifest;
+  /** Why an update did not start, on the record of the version that was put back. */
+  updateError?: string;
+  /** It is being taken down for an update, and comes straight back. */
+  goingForUpdate?: boolean;
+  /** The commit that was. */
+  updateErrorSha?: string;
   /** What it serves (`ctx.provides.serve`), by `name@major`. Accepted only while its `activate` runs. */
   exports?: Map<string, PluginExportFactory>;
   /** Its `activate` resolved: `exports` is final, and a declared export missing from it reads `not-served`. */

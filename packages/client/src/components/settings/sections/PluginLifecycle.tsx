@@ -208,7 +208,8 @@ export function PluginUpdatePanel({
     setError(null);
     try {
       const res = await api.plugins.update(plugin.id, t.sha, allowBreaking);
-      setDone(`Updated to ${t.version ? `v${t.version} at ` : ""}${shortSha(res.sha)}. ${afterInstall([res.plugin])}`.trim());
+      // Taken back: the row says why, and this update is still there to be had.
+      if (!res.plugin?.updateError) setDone(`${res.plugin?.updateReady ? "Installed" : "Updated to"} ${t.version ? `v${t.version} at ` : ""}${shortSha(res.sha)}. ${afterInstall([res.plugin])}`.trim());
       setConfirmingBreak(false);
       onUpdated(res.plugin);
     } catch (e) {

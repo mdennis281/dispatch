@@ -35,6 +35,7 @@ function deps(over: Partial<WarmPassDeps> = {}): WarmPassDeps {
     prRegistry: { backfill: mark("backfill") },
     runner: { reconcile: mark("runners") },
     plugins: { activateAll: mark("plugins") },
+    pause: { resumeLeftHalted: mark("halted") },
     armTerminalSweep: () => void order.push("arm sweep"),
     startWatchers: () => void order.push("watchers"),
     isDisposed: () => disposed,

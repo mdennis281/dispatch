@@ -321,6 +321,7 @@ export class ClaudeSession implements HarnessSession {
   }
 
   mcpCommands = (): readonly McpCommand[] => this.mcp;
+  backgroundTasks = (): readonly string[] => this.decoder.backgroundTasks();
 
   private async start(): Promise<void> {
     // Set synchronously before the first await so concurrent steering pushes

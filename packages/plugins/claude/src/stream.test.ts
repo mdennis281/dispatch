@@ -390,6 +390,19 @@ describe("ClaudeStreamDecoder", () => {
     ]);
   });
 
+  it("knows what is running in the background, without the CLI's own housekeeping", () => {
+    const d = decoder();
+    expect(d.backgroundTasks()).toEqual([]);
+    d.decode(msg({ type: "system", subtype: "task_started", task_id: "own", description: "tidy up", skip_transcript: true }));
+    d.decode(msg({
+      type: "system", subtype: "background_tasks_changed",
+      tasks: [{ task_id: "a", task_type: "local_bash", description: "pnpm build" }, { task_id: "own", task_type: "x", description: "tidy up" }],
+    }));
+    expect(d.backgroundTasks()).toEqual(["pnpm build"]);
+    d.decode(msg({ type: "system", subtype: "background_tasks_changed", tasks: [] }));
+    expect(d.backgroundTasks()).toEqual([]);
+  });
+
   it("normalizes an unknown task status to completed", () => {
     const d = decoder();
     const out = d.decode(msg({ type: "system", subtype: "task_notification", task_id: "t", status: "weird" }));
