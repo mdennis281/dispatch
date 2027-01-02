@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import { privateEstimate, stripTitleMarks } from "@dispatch/shared";
+import { stripTitleMarks } from "@dispatch/shared";
 import { useResources } from "../../stores/resources.js";
 import {
   CHART_GROUPS,
@@ -48,6 +48,7 @@ import {
   assignSlots,
   busiest,
   chatAverages,
+  correctedReading,
   formatCores,
   isParked,
   liveByChat,
@@ -79,7 +80,8 @@ export function ResourceMetrics() {
     })),
   );
   const snapshot = useResources((s) => s.snapshot);
-  const reading = useResources((s) => s.processes);
+  const raw = useResources((s) => s.processes);
+  const reading = useMemo(() => raw && correctedReading(raw), [raw]);
   const chats = useChats((s) => s.byId);
   const projects = useProjects((s) => s.projects);
   const palette = useChartPalette();
@@ -96,10 +98,7 @@ export function ResourceMetrics() {
   }, []);
 
   const live = useMemo(() => liveByChat(reading?.owned ?? []), [reading]);
-  const memory = useMemo(() => {
-    const kind = reading?.memory ?? "private";
-    return memoryText(kind, (n) => privateEstimate(n, kind));
-  }, [reading?.memory]);
+  const memory = useMemo(() => memoryText(reading?.memory ?? "private"), [reading?.memory]);
 
   /* names: the live stores first, then what the server called it, then the id */
   const labels = useMemo(() => {
@@ -233,6 +232,7 @@ export function ResourceMetrics() {
           chatId={path.chatId}
           status={chats[path.chatId]?.status}
           live={live.get(path.chatId)}
+          totals={reports.chat?.groups[0]?.totals}
           roles={reports.role}
           processes={reports.process}
           roleGroups={roleGroups}

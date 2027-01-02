@@ -6,6 +6,7 @@ import {
   privateEstimate,
   type ChatStatus,
   type OwnedProcess,
+  type ProcessOwnershipReading,
   type ProcessRole,
   type TrackedProcess,
 } from "@dispatch/shared";
@@ -63,12 +64,15 @@ export function formatCores(n: number): string {
 /* ----------------------------------------------------------------- parked */
 
 /**
- * No turn is running. `queued` is parked here although the sidebar counts it as
+ * No turn is running, by the server's own definition (`TURN_STATUS`): a turn
+ * waiting on a person is still a turn, and stopping it would lose the question.
+ *
+ * `queued` is parked here although the sidebar counts it as
  * working: a queued chat's turn has not started, so any CPU it burns is left
  * over from an earlier one. On 2027-01-01 two queued chats were using 6.7 cores.
  */
 export function isParked(status: ChatStatus | undefined): boolean {
-  return status !== "running" && status !== "waiting";
+  return status !== "running" && status !== "waiting" && status !== "awaiting-input";
 }
 
 /** Below this a parked chat is idling, not burning: a quarter of a core. */
@@ -366,6 +370,17 @@ export function trendRuns(
     run.push({ x: i / last, v });
   });
   return runs;
+}
+
+/**
+ * The live processes with their memory as private memory, the same as
+ * {@link drawable} does for history. Done once, here, so a figure on the page is
+ * never corrected twice or not at all.
+ */
+export function correctedReading(r: ProcessOwnershipReading): ProcessOwnershipReading {
+  if (r.memory === "private") return r;
+  const fix = <T extends TrackedProcess>(p: T): T => ({ ...p, memBytes: privateEstimate(p.memBytes, r.memory) });
+  return { ...r, owned: r.owned.map(fix), unowned: r.unowned.map(fix) };
 }
 
 /** The group for what no chat owns. Its key on the wire is empty, which a chart cannot plot by. */

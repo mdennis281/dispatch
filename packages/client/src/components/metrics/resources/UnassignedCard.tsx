@@ -1,5 +1,5 @@
 /** What is in Dispatch's own tree and no chat's, and which of it is a surprise. */
-import type { TrackedProcess } from "@dispatch/shared";
+import type { MemoryKind, TrackedProcess } from "@dispatch/shared";
 import { bytes } from "../../../lib/format.js";
 import { Card } from "../chrome.js";
 import { StopIcon, plural, stopProcesses } from "./stop.js";
@@ -25,7 +25,7 @@ export function UnassignedCard({
   memory,
 }: {
   procs: readonly TrackedProcess[];
-  /** One process's or one group's memory, corrected where it has to be. */
+  /** Memory in words, marked where it is an estimate. */
   memory: (n: number) => string;
 }) {
   const cpu = procs.reduce((n, p) => n + (p.cpuPct ?? 0), 0);
@@ -74,5 +74,5 @@ export function UnassignedCard({
   );
 }
 
-export const memoryText = (kind: "private" | "resident", fix: (n: number) => number) => (n: number) =>
-  `${kind === "resident" ? "≈" : ""}${bytes(fix(n))}`;
+/** Every figure here is already private memory; where that was an estimate, it says so. */
+export const memoryText = (kind: MemoryKind) => (n: number) => `${kind === "resident" ? "≈" : ""}${bytes(n)}`;

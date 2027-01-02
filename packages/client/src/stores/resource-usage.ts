@@ -72,7 +72,12 @@ export function usageQueries(
 ): Partial<Record<keyof UsageReports, UsageQuery>> {
   if (path.chatId) {
     const scope = { ...window, chatIds: [path.chatId], buckets: CHART_POINTS };
-    return { role: { ...scope, groupBy: "role" }, process: { ...scope, groupBy: "process" } };
+    return {
+      // For its totals: kinds overlap in time, so theirs cannot be added into the chat's.
+      chat: { ...scope, groupBy: "chat", buckets: TREND_POINTS },
+      role: { ...scope, groupBy: "role" },
+      process: { ...scope, groupBy: "process" },
+    };
   }
   const scope = { ...window, ...(path.projectId ? { projectId: path.projectId } : {}) };
   const chart = { ...scope, buckets: CHART_POINTS };
@@ -126,7 +131,7 @@ export const useResourceUsage = create<UsageStore>((set, get) => {
         // Asked again at the range that fits; this answer is never shown.
         if (opening !== rangeId) return change({ rangeId: opening });
       }
-      if (reports.chat && split === "chat") {
+      if (reports.chat && split === "chat" && !path.chatId) {
         const chatIds = reports.chat.groups
           .filter((g) => g.chatId)
           .sort((a, b) => b.totals.coreMs - a.totals.coreMs)

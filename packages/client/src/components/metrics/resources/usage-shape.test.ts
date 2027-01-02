@@ -11,6 +11,7 @@ import {
   chartRows,
   chatAverages,
   clusters,
+  correctedReading,
   isParked,
   liveByChat,
   loneReadings,
@@ -110,6 +111,8 @@ describe("parked", () => {
     expect(isParked("done")).toBe(true);
     expect(isParked("running")).toBe(false);
     expect(isParked("waiting")).toBe(false);
+    // Blocked on a person, but the turn is still open.
+    expect(isParked("awaiting-input")).toBe(false);
   });
 });
 
@@ -118,6 +121,13 @@ describe("live readings", () => {
     const use = liveByChat([proc("1", { cpuPct: null }), proc("2", { cpuPct: null })]).get("c")!;
     expect(use.cpuPct).toBeNull();
     expect(liveByChat([proc("1", { cpuPct: null }), proc("2", { cpuPct: 30 })]).get("c")!.cpuPct).toBe(30);
+  });
+
+  it("corrects shared memory once, and leaves private memory alone", () => {
+    const r = { at: 0, memory: "resident" as const, windowMs: 0, owned: [proc("1", { memBytes: 190 })], unowned: [] };
+    expect(correctedReading(r).owned[0]!.memBytes).toBeCloseTo(100);
+    const exact = { ...r, memory: "private" as const };
+    expect(correctedReading(exact)).toBe(exact);
   });
 
   it("groups by program within the part it belongs to, busiest first", () => {

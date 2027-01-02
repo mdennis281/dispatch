@@ -19,7 +19,9 @@ export function killSummary({ freed, spared }: { freed: number; spared: number }
     text: freed ? `Stopped ${plural(freed, "process")}` : "Nothing was stopped",
     ...(spared
       ? {
-          detail: `Left ${plural(spared, "process")} running because ${spared === 1 ? "it has" : "they have"} a window open. Close the window to stop ${spared === 1 ? "it" : "them"}.`,
+          // Not always a window: where the system can't say, the server keeps
+          // anything detached, and it always keeps an update in progress.
+          detail: `Left ${plural(spared, "process")} running that may have a window open or be updating Dispatch. Close the window, or stop ${spared === 1 ? "it" : "them"} one at a time from the chat's process list.`,
         }
       : {}),
   };

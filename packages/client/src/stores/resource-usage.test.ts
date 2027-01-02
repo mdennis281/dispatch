@@ -31,9 +31,9 @@ describe("usageQueries", () => {
     expect(Object.values(q).every((x) => x.projectId === "p")).toBe(true);
   });
 
-  it("reads one chat by id, and its processes", () => {
+  it("reads one chat by id: its totals, kinds and processes", () => {
     const q = usageQueries({ projectId: "p", chatId: "c" }, "role", window);
-    expect(Object.keys(q).sort()).toEqual(["process", "role"]);
+    expect(Object.keys(q).sort()).toEqual(["chat", "process", "role"]);
     expect(Object.values(q).every((x) => x.chatIds?.[0] === "c" && !x.projectId)).toBe(true);
   });
 });

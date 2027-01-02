@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import type { ChatStatus, OwnedProcess, ProcessRole } from "@dispatch/shared";
-import type { UsageGroup, UsageReport } from "@dispatch/shared";
+import type { UsageGroup, UsageReport, UsageTotals } from "@dispatch/shared";
 import { relTime } from "../../../lib/format.js";
 import { cn } from "../../../lib/cn.js";
 import { openChat } from "../../../stores/navigation.js";
@@ -58,6 +58,7 @@ export function ChatUsage({
   chatId,
   status,
   live,
+  totals,
   roles,
   processes,
   roleGroups,
@@ -67,6 +68,8 @@ export function ChatUsage({
   chatId: string;
   status: ChatStatus | undefined;
   live: LiveUse | undefined;
+  /** Over all its kinds together. Absent when nothing was recorded. */
+  totals: UsageTotals | undefined;
   roles: UsageReport;
   processes: UsageReport;
   roleGroups: readonly ChartGroup[];
@@ -78,9 +81,8 @@ export function ChatUsage({
   const rows = useMemo(() => processRows(owned ?? [], processes.groups), [owned, processes]);
   const running = rows.filter((r) => r.live);
   const ended = rows.filter((r) => !r.live);
-  const coreMs = roles.groups.reduce((n, g) => n + g.totals.coreMs, 0);
-  const parkedMs = roles.groups.reduce((n, g) => n + g.totals.parkedCoreMs, 0);
-  const observed = roles.groups.reduce((n, g) => Math.max(n, g.totals.observedMs), 0);
+  const coreMs = totals?.coreMs ?? 0;
+  const parkedMs = totals?.parkedCoreMs ?? 0;
   const parkedNow = isParked(status) && (live?.cpuPct ?? 0) > 0;
 
   return (
@@ -104,7 +106,7 @@ export function ChatUsage({
         />
         <StatTile
           label="Average"
-          value={observed ? `${formatCores(coreMs / observed)} cores` : "—"}
+          value={totals ? `${formatCores(totals.avgCores)} cores` : "—"}
           hint="while it had processes"
         />
         <StatTile label="Core time" value={formatDuration(coreMs)} hint="in this range" />
