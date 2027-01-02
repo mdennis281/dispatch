@@ -132,6 +132,9 @@ export const useScheduler = create<SchedulerStore>((set, get) => {
   }
 });
 
+/** A chat's status as drawn. `paused` is ours: the server only knows `queued`. */
+export type DisplayStatus = ChatStatus | "paused";
+
 /**
  * The status a chat is DRAWN with, which is not always the one it has.
  *
@@ -148,15 +151,26 @@ export const useScheduler = create<SchedulerStore>((set, get) => {
  * cap is full parks the same way with the status still `awaiting-input`, and a
  * card that is genuinely still open is marked by the attention store on its
  * own, so nothing a human must act on is hidden by reading Queued here.
+ *
+ * And a queued chat under a pause is drawn Paused. Queued says its turn is coming;
+ * this one's is not until somebody lifts the pause.
  */
 export function displayStatus(
   status: ChatStatus | undefined,
   resumeQueued: boolean,
-): ChatStatus | undefined {
-  if (!resumeQueued) return status;
-  return status === "waiting" || status === "running" || status === "awaiting-input"
-    ? "queued"
-    : status;
+  paused = false,
+): DisplayStatus | undefined {
+  const parked = status === "waiting" || status === "running" || status === "awaiting-input";
+  const drawn = resumeQueued && parked ? "queued" : status;
+  return drawn === "queued" && paused ? "paused" : drawn;
+}
+
+/** Does any pause hold this chat: the app's, its project's or its own? */
+export function isPaused(snapshot: SchedulerSnapshot | null, chatId: string, projectId: string | undefined): boolean {
+  if (!snapshot) return false;
+  return Boolean(
+    snapshot.paused || snapshot.chatPauses?.[chatId] || (projectId && snapshot.projectPauses?.[projectId]),
+  );
 }
 
 /** Does the scheduler hold this chat's answer until it gets a slot back? */
@@ -165,11 +179,16 @@ export function isResumeQueued(snapshot: SchedulerSnapshot | null, chatId: strin
 }
 
 /**
- * {@link displayStatus} for one row. The selector returns a boolean, so a
+ * {@link displayStatus} for one row. The selectors return booleans, so a
  * scheduler push re-renders only the rows whose answer flipped — the sidebar
  * draws hundreds of these.
  */
-export function useDisplayStatus(chatId: string, status: ChatStatus | undefined): ChatStatus | undefined {
+export function useDisplayStatus(
+  chatId: string,
+  projectId: string | undefined,
+  status: ChatStatus | undefined,
+): DisplayStatus | undefined {
   const resumeQueued = useScheduler((s) => isResumeQueued(s.snapshot, chatId));
-  return displayStatus(status, resumeQueued);
+  const paused = useScheduler((s) => isPaused(s.snapshot, chatId, projectId));
+  return displayStatus(status, resumeQueued, paused);
 }

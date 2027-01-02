@@ -59,7 +59,7 @@ export function PeerChatRef({
   const chat = usePeerChat(chatId);
   // Above the early returns: a hook may not be skipped on the render where the
   // peer is unknown and called on the next one where it has arrived.
-  const status = useDisplayStatus(chatId, chat?.status);
+  const status = useDisplayStatus(chatId, chat?.projectId, chat?.status);
   if (!chat && compact) return null;
   if (!chat) {
     return (
@@ -108,7 +108,7 @@ export function PeerChatRef({
 export function PeerChatPanel({ chatId }: { chatId: string }) {
   const chat = usePeerChat(chatId);
   const projectName = usePeerChatProjectName(chat);
-  const status = useDisplayStatus(chatId, chat?.status);
+  const status = useDisplayStatus(chatId, chat?.projectId, chat?.status);
   if (!chat) {
     return (
       <section className="flex items-center gap-3 rounded-md border border-line bg-inset px-3 py-2.5">

@@ -6720,7 +6720,7 @@ describe("interruptionSnapshot", () => {
     // Their sentence, and ONLY their sentence. Captured and replayed, the
     // `/clear` would wipe the context of the session the resume just rebuilt
     // and leave a `/clear` row in the transcript that nobody typed.
-    expect(c2.pending).toEqual([{ text: "the parked one" }]);
+    expect(c2.pending).toMatchObject([{ text: "the parked one" }]);
 
     gate.resolve();
     await Promise.all(["c1", "c2"].map((id) => broker.waitFor(id, "idle").catch(() => {})));
@@ -6776,7 +6776,7 @@ describe("optional persona instructions", () => {
     });
     const patch = store.patchChat.bind(store);
     vi.spyOn(store, "patchChat").mockImplementation(async (id, value) => {
-      if (value.personaId === "product-owner") {
+      if (typeof value !== "function" && value.personaId === "product-owner") {
         changePaused.resolve();
         await allowChange.promise;
       }

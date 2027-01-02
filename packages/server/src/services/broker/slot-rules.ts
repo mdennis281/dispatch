@@ -302,7 +302,7 @@ export class SlotRules {
    * just {@link pauseFor}'s answer: a chat a project pause interrupted is still
    * owed its project brief while a global pause sits on top of it.
    */
-  interruptedByPause(session: LiveSession): boolean {
+  interruptedByPause(session: Pick<LiveSession, "projectId" | "chatId">): boolean {
     return [
       this.pauseState,
       this.projectPauses.get(session.projectId),

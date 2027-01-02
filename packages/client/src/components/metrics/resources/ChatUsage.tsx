@@ -5,7 +5,9 @@ import type { ChatStatus, OwnedProcess, ProcessRole } from "@dispatch/shared";
 import type { UsageGroup, UsageReport, UsageTotals } from "@dispatch/shared";
 import { relTime } from "../../../lib/format.js";
 import { cn } from "../../../lib/cn.js";
+import { useChats } from "../../../stores/chats.js";
 import { openChat } from "../../../stores/navigation.js";
+import { useDisplayStatus } from "../../../stores/scheduler.js";
 import { Button } from "../../ui/Button.js";
 import { RowButton } from "../../ui/RowButton.js";
 import { statusMeta } from "../../ui/StatusDot.js";
@@ -77,6 +79,7 @@ export function ChatUsage({
   openProcess: (id: string) => void;
 }) {
   const [allEnded, setAllEnded] = useState(false);
+  const drawn = useDisplayStatus(chatId, useChats((s) => s.byId[chatId]?.projectId), status);
   const owned = live?.procs as OwnedProcess[] | undefined;
   const rows = useMemo(() => processRows(owned ?? [], processes.groups), [owned, processes]);
   const running = rows.filter((r) => r.live);
@@ -88,7 +91,7 @@ export function ChatUsage({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-muted">{statusMeta(status).label}</span>
+        <span className="text-xs text-muted">{statusMeta(drawn).label}</span>
         <div className="flex-1" />
         <Button variant="subtle" leftIcon={<ExternalLink />} onClick={() => openChat(chatId)}>
           Open chat

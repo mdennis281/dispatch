@@ -193,6 +193,10 @@
   --p-info-ghost: rgba(88, 166, 255, 0.13);
   --p-info-line: rgba(88, 166, 255, 0.32);
 
+  /* Held by a pause — orchid. Its own hue because every other one already names
+   * a chat's state, and a dot has nothing but its colour to tell them apart. */
+  --p-paused: #d183e8;
+
   /* ── interaction states ──────────────────────────────────────────────────
    * Neutral washes, not tints. A hovered row must not look accented — the
    * accent means "this is the live/primary thing", and a hover that borrows it

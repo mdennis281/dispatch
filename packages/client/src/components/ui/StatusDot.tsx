@@ -1,5 +1,5 @@
 import { cn } from "../../lib/cn.js";
-import type { ChatStatus } from "@dispatch/shared";
+import type { DisplayStatus } from "../../stores/scheduler.js";
 
 export type DotTone =
   | "success"
@@ -7,6 +7,7 @@ export type DotTone =
   | "info"
   | "warn"
   | "danger"
+  | "paused"
   | "muted"
   | "working";
 
@@ -27,6 +28,7 @@ const toneClass: Record<DotTone, { bg: string; text: string }> = {
   info: { bg: "bg-info", text: "text-info" },
   warn: { bg: "bg-warn", text: "text-warn" },
   danger: { bg: "bg-danger", text: "text-danger" },
+  paused: { bg: "bg-paused", text: "text-paused" },
   muted: { bg: "bg-faint", text: "text-faint" },
   working: { bg: "bg-accent", text: "text-accent" },
 };
@@ -100,7 +102,7 @@ export function StatusDot({ tone, pulse, hollow, size = 7, className }: StatusDo
  * the row is drawn in.
  */
 export function statusMeta(
-  status: ChatStatus | undefined,
+  status: DisplayStatus | undefined,
   prSettled = false,
   unstarted = false,
 ): {
@@ -131,6 +133,8 @@ export function statusMeta(
       return { tone: "warn", pulse: true, label: "Awaiting input" };
     case "queued":
       return { tone: "accent", pulse: false, label: "Queued" };
+    case "paused":
+      return { tone: "paused", pulse: false, label: "Paused" };
     case "done":
       return { tone: "success", pulse: false, label: "Done" };
     case "failed":

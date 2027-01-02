@@ -40,6 +40,8 @@ describe("RestartResumeService", () => {
         if (sendGate) await sendGate;
         sent.push({ chatId, text, opts });
       },
+      requeue: async () => {},
+      isPaused: () => false,
       interrupt: async (chatId) => {
         interrupted.push(chatId);
       },

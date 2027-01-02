@@ -78,6 +78,11 @@ export function wireRecovery(
         await ensureSession(chatId);
         await broker.sendMessage(chatId, text, opts ?? {});
       },
+      requeue: async (chatId, held) => {
+        await ensureSession(chatId);
+        broker.requeue(chatId, held);
+      },
+      isPaused: (chat) => broker.isPaused({ chatId: chat.id, projectId: chat.projectId }),
       interrupt: async (chatId) => {
         await broker.interrupt(chatId);
       },

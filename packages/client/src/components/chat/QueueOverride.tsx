@@ -3,7 +3,7 @@ import { Play } from "lucide-react";
 import { QUEUE_TIER_LABELS } from "@dispatch/shared";
 import { Button } from "../ui/Button.js";
 import { Tooltip } from "../ui/Tooltip.js";
-import { useScheduler } from "../../stores/scheduler.js";
+import { useDisplayStatus, useScheduler } from "../../stores/scheduler.js";
 import { useChats } from "../../stores/chats.js";
 
 /**
@@ -21,15 +21,21 @@ export function QueueOverride({ chatId }: { chatId: string }) {
   const snapshot = useScheduler((s) => s.snapshot);
   const runNow = useScheduler((s) => s.runNow);
   const projectId = useChats((s) => s.byId[chatId]?.projectId);
+  const status = useChats((s) => s.byId[chatId]?.status);
+  const queued = useDisplayStatus(chatId, projectId, status) === "paused";
   const [pending, setPending] = useState(false);
   if (!snapshot) return null;
-  // Paused on its own: say so right where "queued" shows, or a message sent to
-  // it reads as stuck in the queue with no reason given.
+  // Paused on its own: say so, and offer the way out, right where its status shows.
   if (snapshot.chatPauses?.[chatId] && !snapshot.paused) {
     return (
       <>
-        <span className="text-faint">·</span>
-        <span className="text-warn">paused</span>
+        {/* A held chat's own status already reads "Paused" beside this. */}
+        {!queued && (
+          <>
+            <span className="text-faint">·</span>
+            <span className="text-paused">paused</span>
+          </>
+        )}
         <Button
           variant="link"
           size="sm"

@@ -91,6 +91,7 @@
   --color-info-hi: var(--p-info-hi);
   --color-info-ghost: var(--p-info-ghost);
   --color-info-line: var(--p-info-line);
+  --color-paused: var(--p-paused);
   /* "working" is the accent by definition (the live thing IS the primary
    * thing); it stays a separate name so a future spinner-only hue is a
    * one-line change here rather than a sweep of every status surface. */

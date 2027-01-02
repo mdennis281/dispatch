@@ -6,6 +6,7 @@ import * as z from "zod";
 import {
   EffortSchema,
   HarnessKindSchema,
+  ImageRefSchema,
   McpLocationSchema,
   ChatStatusSchema,
   ShellTranscriptFilterSchema,
@@ -193,9 +194,23 @@ export const ChatInterruptionSchema = z.object({
         peer: PeerSenderSchema.optional(),
         /** The sending INTEGRATION, when it came through a token or a plugin. */
         channel: ChannelSenderSchema.optional(),
+        /**
+         * Its transcript row. With this the boot pass puts the message back in the
+         * outbox; without it (older records) it can only send it a second time.
+         */
+        id: z.string().optional(),
+        images: z.array(ImageRefSchema).optional(),
+        /** What the model is given beside the text: see the broker's `OutboxItem`. */
+        fileContext: z.string().optional(),
+        memoryContext: z.string().optional(),
       }),
     )
     .default([]),
+  /**
+   * Written while the chat was parked, not by a shutdown: it has messages waiting
+   * and no turn of its was cut off. Erased when the chat leaves the queue.
+   */
+  held: z.boolean().optional(),
   /** Set once the boot pass has acted on this record. */
   settledAt: z.number().int().optional(),
   /** How the boot pass acted: continued it, or handed it back to the human. */
