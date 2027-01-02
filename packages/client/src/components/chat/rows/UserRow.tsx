@@ -1,6 +1,6 @@
 import { memo } from "react";
-import { Bot, Plug } from "lucide-react";
-import type { UserMessageRow } from "@dispatch/shared";
+import { Bot, Plug, Send } from "lucide-react";
+import { isScheduledPrompt, type UserMessageRow } from "@dispatch/shared";
 import { RowShell } from "./RowShell.js";
 import { Chip } from "../../ui/Chip.js";
 import { Button } from "../../ui/Button.js";
@@ -34,6 +34,11 @@ import { selectChat } from "../../../stores/navigation.js";
  * Same lane, same reason, third author: it gets its own card voice so the
  * reader is never asked to learn that one colour means two senders.
  *
+ * A turn DISPATCH sent with nothing typed in it (a wake, a scheduled run, a
+ * resume notice) has no `origin`; its `parts` say so. Its header names Dispatch:
+ * a card under "You" and the human's initial still read as their message.
+ * A card answer (`humanAction`) is a brief too, but the human did act: "You".
+ *
  * Which is why a peer turn gets the CARD, not the bubble (see AuthoredCard).
  * Chips and a swapped avatar were the whole treatment once, and they lost: the
  * body still wore the speech bubble, and the bubble is what people actually read
@@ -55,6 +60,11 @@ export const UserRow = memo(function UserRow({
   const peer = row.peer;
   const fromChannel = row.origin === "channel";
   const channel = row.channel;
+  const fromApp =
+    !fromPeer &&
+    !fromChannel &&
+    !!composed?.some((p) => p.kind === "brief") &&
+    !composed.some((p) => p.humanAction || p.kind === "text" || (p.kind === "instructions" && !isScheduledPrompt(p)));
   return (
     <RowShell
       tint="user"
@@ -64,7 +74,9 @@ export const UserRow = memo(function UserRow({
           ? (peer?.title ?? "Another chat")
           : fromChannel
             ? (channel?.name ?? "Integration")
-            : "You"
+            : fromApp
+              ? "Dispatch"
+              : "You"
       }
       ts={row.ts}
       rollback={canRollback}
@@ -112,7 +124,7 @@ export const UserRow = memo(function UserRow({
             </Chip>
           )}
           {row.steering && <Chip tone="accent">steering</Chip>}
-          {composed?.some((p) => p.kind === "brief") && <Chip tone="muted">composed</Chip>}
+          {!fromApp && composed?.some((p) => p.kind === "brief") && <Chip tone="muted">composed</Chip>}
           {row.effort && <Chip tone="muted">{row.effort}</Chip>}
         </>
       }
@@ -128,6 +140,10 @@ export const UserRow = memo(function UserRow({
           // Same reasoning as the peer avatar: the initial is the lie.
           <span className="flex size-6 items-center justify-center rounded-md bg-info-ghost text-info-hi ring-1 ring-info-line [&_svg]:size-3.5">
             <Plug />
+          </span>
+        ) : fromApp ? (
+          <span className="flex size-6 items-center justify-center rounded-md bg-accent-ghost text-accent ring-1 ring-accent-line [&_svg]:size-3.5">
+            <Send />
           </span>
         ) : (
           <span className="flex size-6 items-center justify-center rounded-md bg-bubble text-2xs font-semibold text-primary ring-1 ring-bubble-line">

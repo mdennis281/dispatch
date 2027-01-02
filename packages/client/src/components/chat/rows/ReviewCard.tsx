@@ -248,6 +248,7 @@ export function ReviewCard({ row, review }: ReviewCardProps) {
         {
           kind: "brief",
           label: "Revised review",
+          humanAction: true,
           text: buildCorrection(verdict, note, delivered?.verdict ?? null),
         },
       ];

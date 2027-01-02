@@ -174,7 +174,7 @@ describe("an answer whose call has already failed", () => {
     expect(await answerLate()).toEqual({ status: "answered", answers: { "Ready?": "Yes" } });
     const sent = (await t.rows("c1")).filter((r) => r.kind === "user").at(-1) as unknown as { parts: unknown[] };
     expect(sent.parts).toEqual([{
-      kind: "brief", label: "Late answer",
+      kind: "brief", label: "Late answer", humanAction: true,
       text: "The human answered your `ask_user` question after that call had already failed on your side, so the answer never reached you:\n\n- **Ready?** — Yes\n\nAct on it now.",
     }]);
     expect(t.runtime().sent.at(-1)).toMatchObject({ priority: "next" });

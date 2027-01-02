@@ -19,7 +19,8 @@
  *   - `brief` — the app's words, sent to Claude on your behalf. A full-width
  *     CARD with its own header ("Dispatch → Claude"), markdown-rendered, open by
  *     default — see AuthoredCard, which owns that chrome and the reasoning for
- *     it.
+ *     it. A schedule's saved prompt takes this card too: a person wrote it
+ *     once, but the app is what sent it, with nobody there.
  *   - `context` — words nobody chose to send, attached automatically. One
  *     ellipsised line per part, the faintest thing on the row; the text itself
  *     is a modal away (see SentContext.tsx). It's a disclosure, not a
@@ -28,7 +29,13 @@
  *     not.
  */
 import { FileText } from "lucide-react";
-import type { ChannelSender, HarnessKind, MessagePart, PeerSender } from "@dispatch/shared";
+import {
+  isScheduledPrompt,
+  type ChannelSender,
+  type HarnessKind,
+  type MessagePart,
+  type PeerSender,
+} from "@dispatch/shared";
 import { useInjectedContext } from "../../../lib/injectedContext.js";
 import { useChats } from "../../../stores/chats.js";
 import { rowHarnessLabel } from "../../../lib/harness.js";
@@ -117,7 +124,8 @@ export function ComposedParts({
       {runs.map((part, i) => {
         if (Array.isArray(part)) return <TurnContextLines key={`context:${i}`} parts={part} />;
         const key = `${part.kind}:${i}`;
-        if (part.kind === "brief") return <BriefCard key={key} part={part} provider={provider} />;
+        if (part.kind === "brief" || isScheduledPrompt(part))
+          return <BriefCard key={key} part={part} provider={provider} />;
         if (fromPeer)
           return (
             <PeerCard key={key} chatId={chatId} text={part.text} peer={peer} harness={harness} />

@@ -1005,13 +1005,14 @@ export class SessionBroker {
           // destroys what the resume restored. Filtered HERE because only the
           // broker knows which outbox entries it authored.
           .filter((item) => !item.control && item.text.trim().length > 0)
-          // Text and sender only. Images live as asset refs on rows already in
+          // Text and authorship only. Images live as asset refs on rows already in
           // the transcript, and re-resolving them at boot would mean re-inlining
           // base64 from disk for a message the model may not even need.
           .map((item) => ({
             text: item.text,
             ...(item.peer ? { peer: item.peer } : {}),
             ...(item.channel ? { channel: item.channel } : {}),
+            ...(item.parts ? { parts: item.parts } : {}),
           })),
       });
     }

@@ -377,6 +377,7 @@ export function QuestionCard({ row }: QuestionCardProps) {
         {
           kind: "brief",
           label: multi ? "Revised answers" : "Revised answer",
+          humanAction: true,
           text: buildCorrection(questions, answers, row.message, declined),
         },
       ];

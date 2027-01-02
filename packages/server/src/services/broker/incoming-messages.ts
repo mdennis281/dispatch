@@ -243,6 +243,7 @@ export class IncomingMessages {
       peerContext,
       peer: o.peer,
       channel: o.channel,
+      parts: o.parts,
       priority: o.priority ?? "next",
     });
     this.schedule(session);

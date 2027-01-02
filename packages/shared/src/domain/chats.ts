@@ -11,7 +11,7 @@ import {
   ShellTranscriptFilterSchema,
 } from "../common.js";
 import { ResumePlanSchema } from "../limits.js";
-import { PeerSenderSchema, ChannelSenderSchema } from "../messages.js";
+import { MessagePartSchema, PeerSenderSchema, ChannelSenderSchema } from "../messages.js";
 import { TokenFiguresSchema } from "../metrics-tokens.js";
 import { ChatWorktreeRecordSchema } from "../worktree-history.js";
 import { TerminalBackendRefSchema } from "../terminal-backend.js";
@@ -193,6 +193,12 @@ export const ChatInterruptionSchema = z.object({
         peer: PeerSenderSchema.optional(),
         /** The sending INTEGRATION, when it came through a token or a plugin. */
         channel: ChannelSenderSchema.optional(),
+        /**
+         * Who wrote which words, when the sender said. Without it a wake or a
+         * scheduled run replayed after an update came back as the human's own
+         * typed message, directly under the card that said nobody typed it.
+         */
+        parts: z.array(MessagePartSchema).optional(),
       }),
     )
     .default([]),

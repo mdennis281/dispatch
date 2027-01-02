@@ -174,7 +174,7 @@ export class CardRequests {
   private async deliverLateAnswer(chatId: string, label: string, text: string): Promise<void> {
     const session = this.sessions.get(chatId);
     if (!session) return;
-    const parts: MessagePart[] = [{ kind: "brief", label, text }];
+    const parts: MessagePart[] = [{ kind: "brief", label, text, humanAction: true }];
     try {
       await this.sendMessage(chatId, composeMessageText(parts), {
         parts,
