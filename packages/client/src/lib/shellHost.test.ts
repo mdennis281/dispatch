@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TerminalBackendInfo, TerminalInfo, ToolResultRow, ToolUseRow } from "@dispatch/shared";
-import { hostName, shellHostOf, shellLanguageOn, shellOutput } from "./shellHost.js";
+import { hostName, hostTone, shellHostOf, shellLanguageOn, shellOutput } from "./shellHost.js";
 
 const call = (name: string, input: Record<string, unknown>) => ({ kind: "tool_use", chatId: "c", name, input }) as ToolUseRow;
 const result = (text: string, over: Partial<ToolResultRow> = {}) =>
@@ -35,6 +35,15 @@ describe("where a shell row ran", () => {
     expect(shellHostOf(terminal, undefined, undefined)).toBeUndefined();
     expect(shellHostOf(terminal, undefined, { ...at(), archived: true })).toBeUndefined();
   });
+});
+
+it("gives a machine the same colour whichever card it is in", () => {
+  const two = [{ id: "r/other" }, { id: MAC.id }] as TerminalBackendInfo[];
+  expect(hostTone({ id: "local", label: "this machine", fallbackFrom: "garage-mac" }, two)).toBe("accent");
+  expect(hostTone(MAC, two)).toBe("agent");
+  expect(hostTone({ id: "r/other", label: "other" }, two)).toBe("info");
+  expect(hostTone({ id: "r/unpaired", label: "gone" }, two)).toBe("success");
+  expect(hostTone(undefined, two)).toBe("muted");
 });
 
 it("labels a remote command with that machine's shell", () => {

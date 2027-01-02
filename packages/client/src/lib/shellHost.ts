@@ -54,10 +54,26 @@ export function isRemoteHost(host: TerminalRunHost | undefined): boolean {
   return !!host && host.id !== LOCAL_TERMINAL_BACKEND;
 }
 
-/** What a row calls its machine. The Dispatch host is `local`, as in the Terminals panel. */
+/** What the card's key calls a machine. The Dispatch host is `local`, as in the Terminals panel. */
 export function hostName(host: TerminalRunHost | undefined): string {
-  if (!host) return "?";
+  if (!host) return "unknown";
   return isRemoteHost(host) ? host.label : "local";
+}
+
+export type HostTone = "accent" | "info" | "agent" | "success" | "muted";
+
+const REMOTE_TONES: readonly HostTone[] = ["info", "agent", "success"];
+
+/**
+ * A machine's colour. It goes by the machine's place among the paired ones, not
+ * by which ran first in a card, so one machine is one colour in every card.
+ */
+export function hostTone(host: TerminalRunHost | undefined, backends: readonly TerminalBackendInfo[]): HostTone {
+  if (!host) return "muted";
+  if (!isRemoteHost(host)) return "accent";
+  const at = backends.findIndex((b) => b.id === host.id);
+  // One that is no longer paired takes the next colour after those that are.
+  return REMOTE_TONES[(at < 0 ? backends.length : at) % REMOTE_TONES.length]!;
 }
 
 /**
