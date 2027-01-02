@@ -235,10 +235,11 @@ service container.
    API".
 6. **On.** Flipping the toggle on reads the plugin's folder again and activates
    what is there, then every plugin that was `blocked` for want of it. Node never
-   forgets a module it has imported, so a second start in one process runs from a
-   copy of the folder under `<dataDir>/plugin-code/` (`plugins/service/code.ts`);
-   `ctx.dir` is still the installed folder. Module-level state starts afresh.
-   A built-in's module is not imported again. What `deactivate` leaves behind, a
+   forgets a module it has imported, so from the second start on `plugins/service/code.ts`
+   has every file of the plugin imported anew, under a URL with the number of the
+   start in it (`import.meta.url` ends in `?dispatch-start=2`). Module-level state
+   starts afresh. What is in `node_modules` is not imported again, and neither is a
+   built-in. What `deactivate` leaves behind, a
    timer or a socket, keeps running beside the new start: clean up there.
 
 `GET /api/plugins` returns, per plugin (`PluginInfo`): manifest summary, `dir`,

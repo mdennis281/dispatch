@@ -35,8 +35,6 @@
  *   consults the plugin's own find-my-way table (`OwnedResources.routes`),
  *   which deactivate empties. See `routes/plugins.ts` for the wildcard.
  */
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   errorMessage,
@@ -116,11 +114,6 @@ export interface PluginServiceOptions {
    */
   shippedRoot?: string;
   store: Store;
-  /**
-   * Where a plugin is copied to when it is started a second time (`service/code.ts`).
-   * This process's alone, and emptied by it. A temporary folder when absent.
-   */
-  codeDir?: string;
   /** Everything the context adapts over, minus what the service supplies itself. */
   context: Omit<PluginContextDeps, "log" | "settings" | "store" | "processes" | "runner">;
   /**
@@ -161,7 +154,6 @@ export class PluginService implements PluginContributionSource {
   private readonly dependencies = new PluginDependencies(this.records);
   private readonly links: PluginLinks;
   private readonly activator: PluginActivator;
-  private readonly code: PluginCode;
   private readonly stopper: PluginStopper;
   private readonly settingsFile: PluginSettingsFile;
   private readonly rows: PluginRows;
@@ -253,7 +245,6 @@ export class PluginService implements PluginContributionSource {
       log: (line) => this.log(line),
       fault: (kind, err) => this.fault(kind, err),
     });
-    this.code = new PluginCode(opts.codeDir ?? join(tmpdir(), `dispatch-plugin-code-${process.pid}`));
     this.activator = new PluginActivator({
       ctxDeps: this.ctxDeps,
       store: this.store,
@@ -271,7 +262,7 @@ export class PluginService implements PluginContributionSource {
             projectId: c.projectId,
             ...(c.archived ? { archived: true } : {}),
           }))),
-      importModule: opts.importModule ?? this.code.import,
+      importModule: opts.importModule ?? new PluginCode().import,
       activateBudgetMs: opts.activateBudgetMs ?? ACTIVATE_BUDGET_MS,
       reconcileBudgetMs: opts.reconcileBudgetMs ?? PLUGIN_RECONCILE_BUDGET_MS,
       disposed: () => this.disposed,
@@ -377,6 +368,9 @@ export class PluginService implements PluginContributionSource {
     };
     if (contributions.processes.length) {
       this.processHost?.register(found.id, found.dir, contributions.processes);
+    } else {
+      // An update may have dropped them, and the old ones could still be started.
+      this.processHost?.unregister(found.id);
     }
     return rec;
   }
@@ -528,7 +522,6 @@ export class PluginService implements PluginContributionSource {
     for (const rec of recs) {
       if (rec.phase === "active" || rec.phase === "error") await this.stopper.deactivateOne(rec);
     }
-    await this.code.dispose();
   }
 
   /* ------------------------------------------------------------- queries */

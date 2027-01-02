@@ -1,10 +1,9 @@
 /**
  * Plugins that start while the server runs: installed, or switched on. With real
- * files and the real `import()`, because what makes it hard is Node's module cache.
+ * files. That every one of a plugin's modules is new is for service/code.test.ts.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventBus } from "../bus.js";
@@ -21,7 +20,6 @@ async function host({ boot = true }: { boot?: boolean } = {}) {
   const base = await mkdtemp(join(tmpdir(), "dispatch-live-"));
   cleanups.push(() => removeTemp(base));
   const configDir = join(base, "config");
-  const codeDir = join(base, "data", "plugin-code");
   await mkdir(join(configDir, "plugins"), { recursive: true });
   const store = new Store(join(base, "data"), configDir);
   await store.init();
@@ -29,14 +27,14 @@ async function host({ boot = true }: { boot?: boolean } = {}) {
   const bus = new EventBus();
   const said: unknown[] = [];
   bus.on("plugin-event", (e) => said.push(e.payload));
-  const svc = new PluginService({ configDir, codeDir, store, context: { bus } as never, log: () => {}, fault: () => {} });
+  const svc = new PluginService({ configDir, store, context: { bus } as never, runner: { list: async () => [] } as never, log: () => {}, fault: () => {} });
   cleanups.push(() => svc.dispose());
   await svc.load();
   if (boot) await svc.activateAll();
-  return { base, configDir, codeDir, svc, said };
+  return { configDir, svc, said };
 }
 
-/** A plugin in two files, each with its version in it. It says both when it starts. */
+/** A plugin that says its version when it starts, and how often this module of it did. */
 async function write(dir: string, id: string, version: string, yaml = "") {
   await mkdir(join(dir, "server"), { recursive: true });
   await writeFile(
@@ -46,21 +44,19 @@ async function write(dir: string, id: string, version: string, yaml = "") {
   await writeFile(join(dir, "package.json"), '{"type":"module"}');
   await writeFile(
     join(dir, "server", "index.js"),
-    `import { part } from "./part.js";\nlet starts = 0;\nexport function activate(ctx) { ctx.provides?.serve("x", 1, () => ({})); ctx.emit({ id: "${id}", entry: "${version}", part, starts: ++starts }); }\n`,
+    `let starts = 0;\nexport function activate(ctx) { ctx.provides?.serve("x", 1, () => ({})); ctx.emit({ id: "${id}", version: "${version}", starts: ++starts }); }\n`,
   );
-  await writeFile(join(dir, "server", "part.js"), `export const part = "${version}";\n`);
 }
-const said = (id: string, version: string) => ({ id, entry: version, part: version, starts: 1 });
+const said = (id: string, version: string) => ({ id, version, starts: 1 });
 
 describe("a plugin installed while the server runs", () => {
-  it("starts, from its own folder", async () => {
+  it("starts", async () => {
     const h = await host();
     await write(join(h.configDir, "plugins", "one"), "one", "1.0.0");
     const row = await h.svc.noteInstalled("one");
     expect(row).toMatchObject({ status: "active", version: "1.0.0" });
     expect(row!.needsRestart).toBeUndefined();
     expect(h.said).toEqual([said("one", "1.0.0")]);
-    expect(existsSync(h.codeDir)).toBe(false);
   });
 
   it("starts what was blocked for want of it", async () => {
@@ -122,7 +118,7 @@ describe("a plugin switched off and on", () => {
     expect(h.said).toEqual([said("one", "1.0.0")]);
   });
 
-  it("runs the files that are there now, all of them", async () => {
+  it("runs the files that are there now", async () => {
     const h = await running();
     await write(h.dir, "one", "2.0.0");
     expect(await h.svc.noteInstalled("one")).toMatchObject({ status: "active", version: "1.0.0", needsRestart: true });
@@ -130,36 +126,6 @@ describe("a plugin switched off and on", () => {
     const row = await h.svc.setEnabled("one", true);
     expect(row).toMatchObject({ status: "active", version: "2.0.0" });
     expect(row.needsRestart).toBeUndefined();
-    expect(h.said).toEqual([said("one", "2.0.0")]);
-  });
-
-  it("finds its packages when it is linked, and leaves them alone when its copy is deleted", async () => {
-    const h = await host();
-    const work = join(h.base, "work");
-    await write(work, "one", "1.0.0");
-    await mkdir(join(work, "node_modules", "dep"), { recursive: true });
-    await writeFile(join(work, "node_modules", "dep", "package.json"), '{"type":"module","exports":"./index.js"}');
-    await writeFile(join(work, "node_modules", "dep", "index.js"), "export const part = '1.0.0';\n");
-    await writeFile(join(work, "server", "part.js"), 'export { part } from "dep";\n');
-    await symlink(work, join(h.configDir, "plugins", "one"), process.platform === "win32" ? "junction" : "dir");
-    await h.svc.noteInstalled("one");
-    await h.svc.setEnabled("one", false);
-    await h.svc.setEnabled("one", true);
-    expect(h.said).toEqual([said("one", "1.0.0"), said("one", "1.0.0")]);
-    expect(existsSync(h.codeDir)).toBe(true);
-    await h.svc.dispose();
-    expect(existsSync(h.codeDir)).toBe(false);
-    expect(await readdir(join(work, "node_modules", "dep"))).toEqual(["index.js", "package.json"]);
-  });
-
-  it("runs the new files when the update starts at another one", async () => {
-    const h = await running();
-    await write(h.dir, "one", "2.0.0");
-    const yaml = join(h.dir, "plugin.yaml");
-    await writeFile(yaml, (await readFile(yaml, "utf8")).replace("server/index.js", "server/main.js"));
-    await rename(join(h.dir, "server", "index.js"), join(h.dir, "server", "main.js"));
-    await h.svc.setEnabled("one", false);
-    await h.svc.setEnabled("one", true);
     expect(h.said).toEqual([said("one", "2.0.0")]);
   });
 
@@ -189,6 +155,20 @@ describe("a plugin switched off and on", () => {
     await Promise.all([h.svc.setEnabled("one", true), h.svc.setEnabled("user", true)]);
     expect(h.svc.get("user")!.status).toBe("active");
     expect(h.said).toEqual([said("one", "1.0.0"), said("user", "1.0.0")]);
+  });
+
+  it("forgets the processes that its update no longer has", async () => {
+    const h = await running();
+    const declared = () => (h.svc as unknown as { processHost: { declared(id: string): unknown[] } }).processHost.declared("one").length;
+    await writeFile(join(h.dir, "processes.yaml"), "processes:\n  - id: side\n    name: Side\n    command: node\n    args: [side.js]\n");
+    await write(h.dir, "one", "2.0.0", "optionalCapabilities: [process]\ncontributes:\n  processes: ./processes.yaml\n");
+    await h.svc.setEnabled("one", false);
+    await h.svc.setEnabled("one", true);
+    expect(declared()).toBe(1);
+    await write(h.dir, "one", "3.0.0");
+    await h.svc.setEnabled("one", false);
+    await h.svc.setEnabled("one", true);
+    expect(declared()).toBe(0);
   });
 
   it("brings back what went down with it", async () => {
