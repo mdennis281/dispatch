@@ -305,8 +305,8 @@ export class PluginService implements PluginContributionSource {
         if (canStart(fresh)) await this.startUnlessBlocked(fresh);
         return fresh;
       },
-      startWaiting: (id) => this.startWaiting(id),
-      recordSource: (id, source) => this.writeSource(id, source),
+      startWaiting: (id, failed) => this.startWaiting(id, failed),
+      recordSource: (id, source) => this.recordSource(id, source),
       disposed: () => this.disposed,
       log: (line) => this.log(line),
     });
@@ -317,6 +317,7 @@ export class PluginService implements PluginContributionSource {
       dependencies: this.dependencies,
       starting: (rec) => this.starting(rec),
       stopper: this.stopper,
+      previous: this.previous,
       processHost,
       cleanups: this.cleanups,
       ctxDeps: this.ctxDeps,
@@ -726,12 +727,13 @@ export class PluginService implements PluginContributionSource {
    * with its own switch. Waiting on that while holding the other plugin's cannot come
    * round in a circle: plugins that need each other never get to run.
    */
-  private startWaiting(id: string): Promise<void> {
+  private startWaiting(id: string, failed?: (rec: PluginRecord) => Promise<unknown>): Promise<void> {
     return this.switching.run(id, async () => {
       const waiting = this.records.get(id);
       if (this.disposed || waiting?.phase !== "blocked") return;
       const dep = (await this.reread(waiting)) ?? waiting;
       if (canStart(dep)) await this.startUnlessBlocked(dep);
+      if (dep.enabled && dep.phase !== "active" && !this.disposed) await failed?.(dep);
     });
   }
 
@@ -741,6 +743,11 @@ export class PluginService implements PluginContributionSource {
   restartsWith(id: string): PluginInfo[] {
     const rec = this.records.get(id);
     return rec?.phase === "active" ? [...this.reloader.runningWith(rec), rec].map((r) => this.info(r)) : [];
+  }
+
+  /** A provider whose plugin is being restarted: still there, and about to go for a moment. */
+  restartingProvider(kind: string): boolean {
+    return [...this.records.values()].some((r) => r.goingForUpdate && !!r.owned?.providers.has(kind));
   }
 
   /** The providers a running plugin registered. */
@@ -801,7 +808,11 @@ export class PluginService implements PluginContributionSource {
     // threw, overran its budget or was switched off a moment ago is not
     // there to use, and a consumer started against it would find nothing.
     const unmet = this.dependencies.unmetDependency(rec);
-    if (!unmet) return this.activator.activateOne(rec);
+    if (!unmet) {
+      const started = this.activator.activateOne(rec);
+      if (!this.previous.has(rec.id)) return started;
+      return started.then(() => (rec.phase === "active" ? this.previous.forget(rec.id) : undefined));
+    }
     this.dependencies.block(rec, unmet);
     this.log(`[dispatch] plugin "${rec.id}" is blocked: ${rec.blockedReason}`);
   }
@@ -907,6 +918,7 @@ export class PluginService implements PluginContributionSource {
     }
     const settings = await this.store.settingsOrNull();
     existing.filesReplaced = true;
+    existing.updateError = existing.updateErrorSha = undefined; // Said of the one before this.
     const onDisk = (await discoverPlugins(this.configDir)).find((p) => p.id === id);
     existing.installedManifest = onDisk?.manifest;
     // An install replaces a link with a copy, and records where it came from.
@@ -921,11 +933,7 @@ export class PluginService implements PluginContributionSource {
    * by the CLI — see `PluginSourceSchema` for why never the plugin dir. Every
    * other key of the entry (toggle, settings) is left as it is.
    */
-  recordSource(id: string, source: PluginSource): Promise<void> {
-    return this.writeSource(id, source);
-  }
-
-  private async writeSource(id: string, source: PluginSource | undefined): Promise<void> {
+  async recordSource(id: string, source: PluginSource | undefined): Promise<void> {
     await this.store.updateSettings((current) => ({
       ...current,
       plugins: { ...current.plugins, [id]: { ...current.plugins?.[id], source } },

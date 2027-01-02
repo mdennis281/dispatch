@@ -424,6 +424,7 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.boot();
       for (const id of ["says", "idle", "silent", "fails", "nonsense", "client", "nobody"]) await r.call("inUse", id);
       for (const id of ["says", "nobody"]) await r.call("providersOf", id);
+      await r.call("restartingProvider", "nothing");
     },
   },
 

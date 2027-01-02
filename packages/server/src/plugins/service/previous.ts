@@ -19,8 +19,14 @@ export class PreviousVersions {
     if (this.kept.has(plugin.id)) return;
     if (!this.emptied) await rm(this.root, { recursive: true, force: true });
     this.emptied = true;
+    // What a copy that failed half way left there would be put back along with it.
+    await rm(join(this.root, plugin.id), { recursive: true, force: true });
     await cp(plugin.dir, join(this.root, plugin.id), { recursive: true });
     this.kept.set(plugin.id, plugin.source);
+  }
+
+  has(id: string): boolean {
+    return this.kept.has(id);
   }
 
   /** Put it back where plugins are installed, and answer where it came from. Undefined when none was kept. */
@@ -31,6 +37,7 @@ export class PreviousVersions {
     return source ? { source } : {};
   }
 
+  /** Once it runs from what is on disk, or is uninstalled: what was kept is not what ran last any more. */
   async forget(id: string): Promise<void> {
     if (this.kept.delete(id)) await rm(join(this.root, id), { recursive: true, force: true }).catch(() => {});
   }

@@ -27,13 +27,14 @@ export function statusOf(plugin: PluginInfo): { tone: DotTone; label: string } {
 export const chatCount = (n: number): string => `${n} chat${n === 1 ? "" : "s"}`;
 
 /** What came of Apply now, for a toast. `using` is what was shown before it, which has the titles. */
-export function applied({ plugin, error, halted, notResumed }: PluginApplyResult, using: PluginUsage): { level: "info" | "warn"; text: string } {
+export function applied({ plugin, error, others, halted, notResumed }: PluginApplyResult, using: PluginUsage): { level: "info" | "warn"; text: string } {
   const title = (id: string): string => using.chats.find((c) => c.id === id)?.title ?? id;
   const left = notResumed.length ? ` Not continued, so send them a message: ${notResumed.map(title).join(", ")}.` : "";
-  if (error) return { level: "warn", text: `The update of ${plugin.name} did not start: ${error}.${left}` };
+  const down = others.map((o) => ` ${o.name} did not start: ${o.error}.`).join("");
+  if (error) return { level: "warn", text: `The update of ${plugin.name} did not start: ${error}.${down}${left}` };
   const went = halted.length - notResumed.length;
-  const text = `${plugin.name} is running ${plugin.version ? `v${plugin.version}` : "its new version"}.${went > 0 ? ` ${chatCount(went)} continued.` : ""}${left}`;
-  return { level: left ? "warn" : "info", text: `${text} ${afterInstall([plugin])}`.trim() };
+  const text = `${plugin.name} is running ${plugin.version ? `v${plugin.version}` : "its new version"}.${went > 0 ? ` ${chatCount(went)} continued.` : ""}${down}${left}`;
+  return { level: left || down ? "warn" : "info", text: `${text} ${afterInstall([plugin])}`.trim() };
 }
 
 /** What became of plugins that were just installed or updated, as the sentence after "Installed X." */

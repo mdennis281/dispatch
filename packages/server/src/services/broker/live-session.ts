@@ -558,6 +558,8 @@ export interface LiveSession {
   stopping: boolean;
   /** Teardown is a provider migration; settle quietly instead of as session done. */
   switching?: boolean;
+  /** With `switching`: its runtime goes while it is parked behind a pause, where it stays. */
+  staysQueued?: boolean;
   /** Teardown is not the chat's doing: settle as an error with this reason, and hear nothing more from the runtime. */
   endingWith?: Error;
   /**

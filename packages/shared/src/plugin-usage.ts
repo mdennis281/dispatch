@@ -43,6 +43,8 @@ export const PluginApplyResultSchema = z.object({
   plugin: PluginInfoSchema,
   /** Why the new version did not start. `plugin` is then the old one, running again, if that could be done. */
   error: z.string().optional(),
+  /** Plugins that restarted with it and did not start again, or not in the version they had waiting. */
+  others: z.array(z.object({ name: z.string(), error: z.string() })).default([]),
   /** Chats that were halted for it, and those of them that could not be continued. */
   halted: z.array(z.string()),
   notResumed: z.array(z.string()),

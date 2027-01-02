@@ -30,7 +30,7 @@ describe("what is said after an install", () => {
 
 describe("what is said after Apply now", () => {
   const using = { chats: [{ id: "c1", title: "Fix the build" }] } as unknown as PluginUsage;
-  const result = { plugin: row({ version: "2.0.0" }), halted: [] as string[], notResumed: [] as string[] };
+  const result = { plugin: row({ version: "2.0.0" }), others: [] as Array<{ name: string; error: string }>, halted: [] as string[], notResumed: [] as string[] };
 
   it("is the version that runs, and how many chats went on", () => {
     expect(applied(result, using)).toEqual({ level: "info", text: "A is running v2.0.0." });
@@ -40,6 +40,12 @@ describe("what is said after Apply now", () => {
   it("names the chats that did not go on", () => {
     expect(applied({ ...result, halted: ["c1"], notResumed: ["c1"] }, using)).toEqual({
       level: "warn", text: "A is running v2.0.0. Not continued, so send them a message: Fix the build.",
+    });
+  });
+
+  it("names a plugin on top of it that did not come back", () => {
+    expect(applied({ ...result, others: [{ name: "B", error: "no" }] }, using)).toEqual({
+      level: "warn", text: "A is running v2.0.0. B did not start: no.",
     });
   });
 

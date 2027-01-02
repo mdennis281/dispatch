@@ -22,6 +22,9 @@ interface Setup {
   inUse?: PluginUse[] | null;
   reload?: () => Promise<PluginInfo>;
   goingDown?: boolean;
+  /** There is an update to apply. */
+  ready?: boolean;
+  asked?: () => Promise<void>;
 }
 
 async function setup(over: Setup = {}) {
@@ -37,10 +40,13 @@ async function setup(over: Setup = {}) {
   });
   const deps: PluginApplyDeps = {
     plugins: {
-      get: (id) => (id === "mac" ? plugin() : undefined),
+      get: (id) => (id === "mac" ? plugin(over.ready === false ? { updateReady: undefined } : {}) : undefined),
       restartsWith: () => [plugin()],
       providersOf: () => over.providers ?? [],
-      inUse: async () => (over.inUse === null ? undefined : (over.inUse ?? [])),
+      inUse: async () => {
+        await over.asked?.();
+        return over.inUse === null ? undefined : (over.inUse ?? []);
+      },
       mcpServers: () => (over.servers ?? []).map((name) => ({ name, pluginId: "mac" })),
       reload: over.reload ?? (async () => plugin({ updateReady: undefined })),
       goingDown: !!over.goingDown,
@@ -79,7 +85,7 @@ describe("who uses a plugin", () => {
     await answering();
     const usage = await apply.usage("mac");
     expect(usage.chats).toHaveLength(1);
-    expect(usage.chats[0]).toMatchObject({ id: "c1", working: true, loses: ["2 open shells", "an upload"] });
+    expect(usage.chats[0]).toMatchObject({ id: "c1", working: true, loses: ["an upload", "2 open shells"] });
     expect([...usage.chats[0]!.uses].sort()).toEqual(["other", "provider", "terminal", "tool"]);
     expect(usage).toMatchObject({ other: ["a backup"], silent: [], restarts: [] });
     expect(pluginIdle(usage)).toBe(false);
@@ -119,13 +125,47 @@ describe("applying an update", () => {
     await answering();
     const result = await apply.apply("mac");
     expect(during).toEqual({ status: "queued", ended: true, runtimes: 1 });
-    expect(result).toEqual({ plugin: plugin({ updateReady: undefined }), halted: ["c1"], notResumed: [] });
+    expect(result).toEqual({ plugin: plugin({ updateReady: undefined }), others: [], halted: ["c1"], notResumed: [] });
     await expect.poll(() => t.specs.length).toBe(2);
     expect(t.specs[1]!.resumeSessionId).toBe("s1");
     await expect.poll(() => sent().join("\n")).toContain("and another thing");
     expect(sent().join("\n")).toContain('to update the plugin "mac"');
     expect(sent().join("\n")).toContain("running again in its new version");
     expect(t.broker.chatPauseStates).toEqual({});
+  });
+
+  it("is never seen at rest or announced as ended on the way", async () => {
+    const { apply } = await setup({ providers: ["codex"] });
+    await answering();
+    const seen: string[] = [];
+    t.bus.on("chat-status", (e) => void seen.push(e.status));
+    await apply.apply("mac");
+    await expect.poll(() => t.specs.length).toBe(2);
+    // Before it is parked its turn ends, as with any pause.
+    const parked = seen.slice(seen.indexOf("queued"));
+    expect(parked).not.toContain("idle");
+    expect(parked).not.toContain("done");
+    expect(t.events.filter((e) => e.type === "attention-add")).toEqual([]);
+  });
+
+  it("halts nobody when there is no update to apply", async () => {
+    const reload = vi.fn(async () => plugin());
+    const { apply } = await setup({ providers: ["codex"], ready: false, reload });
+    await answering();
+    await expect(apply.apply("mac")).rejects.toThrow("no update waiting");
+    await expect(apply.apply("nobody")).rejects.toThrow('no plugin "nobody"');
+    expect(status()).toBe("running");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("by itself gives way to a chat that began while the plugin was being asked", async () => {
+    const reload = vi.fn(async () => plugin());
+    let asked = async () => {};
+    const { apply } = await setup({ providers: ["codex"], reload, asked: () => asked() });
+    asked = () => answering();
+    expect(await apply.whenIdle("mac")).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
+    expect(status()).toBe("running");
   });
 
   it("leaves chats alone that do not use it", async () => {

@@ -171,6 +171,7 @@ export class PluginUpdateWatcher {
   }
 
   private async applyWaitingNow(): Promise<void> {
+    this.noteFailed(this.opts.list());
     const waiting = this.opts.list().filter((p) => p.updateReady && p.autoUpdate === "auto");
     for (const p of providersFirst(waiting)) {
       if (this.stopped) return;
@@ -178,6 +179,11 @@ export class PluginUpdateWatcher {
       // `source` is already that of the update.
       if (now) this.sayStarted(now, { sha: p.source?.type === "git" ? p.source.sha : "", version: p.updateReady?.version });
     }
+  }
+
+  /** Also those that failed when the owner applied them. Only the row of the version put back has it, and not for long. */
+  private noteFailed(rows: readonly PluginInfo[]): void {
+    for (const p of rows) if (p.updateErrorSha) this.failed.add(`${p.id}@${p.updateErrorSha}`);
   }
 
   private sayStarted(now: PluginInfo, { sha, version }: Pick<PluginAutoApplied, "sha" | "version">): void {
@@ -221,6 +227,7 @@ export class PluginUpdateWatcher {
   }
 
   private async pass(): Promise<void> {
+    this.noteFailed(this.opts.list());
     const rows = providersFirst(this.opts.list().filter((p) => p.origin === "url"));
     const seen = new Set<string>();
     const found: PluginUpdateCheck[] = [];

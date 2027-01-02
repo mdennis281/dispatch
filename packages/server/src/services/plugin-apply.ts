@@ -17,7 +17,7 @@ import {
   type TerminalInfo,
 } from "@dispatch/shared";
 import type { PluginMcpDeclaration } from "../plugins/contributions.js";
-import { PluginNotFound } from "../plugins/service.js";
+import { PluginLifecycleError, PluginNotFound } from "../plugins/service/errors.js";
 import { KeyedMutex } from "../store/fsq.js";
 import { logger } from "../log.js";
 import type { SessionView } from "./broker/live-session.js";
@@ -41,7 +41,7 @@ export interface PluginApplyDeps {
     haltForUpdate(chatId: string, plugin: string): Promise<boolean>;
     resumeAfterUpdate(chatIds: string[], failed: boolean): Promise<string[]>;
   };
-  sessions: () => Pick<SessionView, "chatId" | "harness" | "working" | "started" | "mcpServers">[];
+  sessions: () => Pick<SessionView, "chatId" | "projectId" | "harness" | "working" | "started" | "mcpServers">[];
   terminals: () => TerminalInfo[];
   backends: () => TerminalBackendInfo[];
   /** Chats that called one of a plugin's tools since it started. */
@@ -70,11 +70,26 @@ export class PluginApply {
       if (loses) use.loses.push(loses);
     };
 
+    // Asked first, because it takes a while. Everything below is read in one go after it,
+    // so that it is how things are when this returns.
+    const other: string[] = [];
+    const silent: string[] = [];
+    await Promise.all(group.map(async ({ id: pluginId, name }) => {
+      const said = await plugins.inUse(pluginId);
+      if (!said) silent.push(name);
+      for (const { what, chatId } of said ?? []) {
+        if (chatId) note(chatId, "other", what);
+        else other.push(what);
+      }
+    }));
+    const saved = new Map((await this.deps.chats()).map((c) => [c.id, c]));
+
     const sessions = this.deps.sessions();
     const providers = new Set(group.flatMap((p) => plugins.providersOf(p.id)));
     const servers = new Set(plugins.mcpServers().filter((s) => ids.has(s.pluginId)).map((s) => s.name));
     for (const s of sessions) {
-      if (!s.started) continue;
+      // One whose runtime is still being started is as good as on it.
+      if (!s.started && !s.working) continue;
       if (s.harness && providers.has(s.harness)) note(s.chatId, "provider");
       if (s.mcpServers.some((name) => servers.has(name))) note(s.chatId, "mcp");
     }
@@ -88,26 +103,17 @@ export class PluginApply {
     }
     for (const [chatId, n] of shells) note(chatId, "terminal", plural(n, "open shell"));
 
-    const other: string[] = [];
-    const silent: string[] = [];
-    await Promise.all(group.map(async ({ id: pluginId, name }) => {
-      for (const chatId of this.deps.toolCallers(pluginId)) note(chatId, "tool");
-      const said = await plugins.inUse(pluginId);
-      if (!said) silent.push(name);
-      for (const { what, chatId } of said ?? []) {
-        if (chatId) note(chatId, "other", what);
-        else other.push(what);
-      }
-    }));
+    for (const pluginId of ids) for (const chatId of this.deps.toolCallers(pluginId)) note(chatId, "tool");
 
-    const working = new Set(sessions.filter((s) => s.working).map((s) => s.chatId));
-    const chats = uses.size ? await this.deps.chats() : [];
+    const live = new Map(sessions.map((s) => [s.chatId, s]));
     return {
-      // A chat that is gone has nothing left to lose.
-      chats: chats.filter((c) => uses.has(c.id)).map((c) => ({
-        id: c.id, title: c.title, projectId: c.projectId,
-        uses: [...uses.get(c.id)!.kinds], working: working.has(c.id), loses: uses.get(c.id)!.loses,
-      })),
+      chats: [...uses].flatMap(([chatId, { kinds, loses }]) => {
+        // Made since the list was read, when it is only live. In neither, it is gone and has nothing to lose.
+        const chat = saved.get(chatId) ?? live.get(chatId);
+        if (!chat) return [];
+        const title = "title" in chat ? chat.title : "New chat";
+        return [{ id: chatId, title, projectId: chat.projectId, uses: [...kinds], working: !!live.get(chatId)?.working, loses }];
+      }),
       other,
       silent: silent.sort(),
       restarts: group.filter((p) => p.id !== id).map((p) => p.name),
@@ -116,19 +122,31 @@ export class PluginApply {
 
   /** Apply the update that is on disk: halt the chats at work with the plugin, restart it, let them go on. */
   apply(id: string): Promise<PluginApplyResult> {
-    return this.turn.run("apply", () => this.applyNow(id));
-  }
-
-  /** The same, if nobody would notice. Undefined when somebody would, or there is nothing to apply. */
-  whenIdle(id: string): Promise<PluginApplyResult | undefined> {
     return this.turn.run("apply", async () => {
-      if (!this.deps.plugins.get(id)?.updateReady || !pluginIdle(await this.usage(id))) return undefined;
-      return this.applyNow(id);
+      // Asked again: the dialog can have been open while it was applied by itself. And
+      // before anything is halted, which for a built-in plugin would be for nothing.
+      const row = this.deps.plugins.get(id);
+      if (!row) throw new PluginNotFound(id);
+      if (!row.updateReady) throw new PluginLifecycleError(`"${id}" has no update waiting. ${row.version ? `v${row.version} is` : "It is"} the version on disk.`, 409);
+      return this.halting(id);
     });
   }
 
-  private async applyNow(id: string): Promise<PluginApplyResult> {
+  /** The same, if nobody would notice: it halts nothing. Undefined when somebody would, or there is nothing to apply. */
+  whenIdle(id: string): Promise<PluginApplyResult | undefined> {
+    return this.turn.run("apply", async () => {
+      if (!this.deps.plugins.get(id)?.updateReady || !pluginIdle(await this.usage(id))) return undefined;
+      return this.outcome(id, this.groupOf(id), await this.deps.plugins.reload(id), [], []);
+    });
+  }
+
+  private groupOf(id: string): string[] {
+    return this.deps.plugins.restartsWith(id).map((p) => p.id);
+  }
+
+  private async halting(id: string): Promise<PluginApplyResult> {
     const { plugins, pause } = this.deps;
+    const group = this.groupOf(id);
     const halted = new Set<string>();
     let plugin: PluginInfo | undefined;
     let notResumed: string[] = [];
@@ -148,7 +166,19 @@ export class PluginApply {
       }
     }
     for (const chatId of notResumed) log.warn("chat halted for a plugin update not resumed", { plugin: id, chatId });
-    const error = plugin.updateError ?? (plugin.status === "active" ? undefined : plugin.error ?? "it did not start");
-    return { plugin, ...(error ? { error } : {}), halted: [...halted], notResumed };
+    return this.outcome(id, group, plugin, [...halted], notResumed);
+  }
+
+  /** `group` is what restarted, by id. Any of them can have had an update of its own waiting. */
+  private outcome(id: string, group: string[], plugin: PluginInfo, halted: string[], notResumed: string[]): PluginApplyResult {
+    const why = (p: PluginInfo): string | undefined =>
+      p.updateError ?? (p.status === "active" || !p.enabled ? undefined : p.error ?? "it did not start");
+    const others = group.filter((other) => other !== id).flatMap((other) => {
+      const row = this.deps.plugins.get(other);
+      const error = row && why(row);
+      return error ? [{ name: row.name, error }] : [];
+    });
+    const error = why(plugin);
+    return { plugin, ...(error ? { error } : {}), others, halted, notResumed };
   }
 }

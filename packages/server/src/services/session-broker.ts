@@ -1209,18 +1209,19 @@ export class SessionBroker {
   }
 
   /**
-   * `stop()` for the pause's "kill processes": the same teardown, but work
-   * parked behind the pause survives it. A plain `stop()` empties the outbox
-   * and drops the chat from the queue, which here would silently discard every
-   * message that arrived while paused — the exact work resume exists to run.
+   * `stop()` for a paused chat: the same teardown, but what is parked behind the
+   * pause survives it. A plain `stop()` would discard every message that arrived
+   * meanwhile. Nor is it ever seen at rest on the way, or announced as ended.
    */
   async stopKeepingQueued(chatId: string): Promise<void> {
     const session = this.sessions.get(chatId);
     if (!session) return;
     const held = session.outbox.splice(0); // Out of `stop`'s sight, which would carry out a "Clear context" ahead of it.
     const wasQueued = session.status === "queued" || this.slots.isQueuedToStart(chatId);
-    await this.stop(chatId);
-    if (held.length === 0 && !wasQueued) return;
+    const stays = session.started && !!this.slots.pauseFor(session) && (wasQueued || this.slots.isTurnLive(session));
+    if (stays) session.switching = session.staysQueued = true;
+    await this.stop(chatId).finally(() => (session.staysQueued = false));
+    if (held.length === 0 && !wasQueued && !stays) return;
     session.outbox = [...held, ...session.outbox];
     if (this.slots.pauseFor(session)) this.parkForPause(session);
     else this.schedule(session);
@@ -1577,7 +1578,7 @@ export class SessionBroker {
         },
       };
     }
-    if (session.harnessKind && !this.harnesses.find(session.harnessKind)) {
+    if (session.harnessKind && (this.plugins?.restartingProvider?.(session.harnessKind) || !this.harnesses.find(session.harnessKind))) {
       await this.plugins?.activationSettled?.();
     }
     if (!this.logins || !session.harnessKind) return this.harnesses.resolve(session.harnessKind);
@@ -2714,7 +2715,7 @@ export class SessionBroker {
     this.setStatus(session, "idle", { state: "idle" });
     const id = `att-idle-${session.chatId}-${this.genId()}`;
     session.idleAttentionId = id;
-    this.bus.publish({
+    if (!this.slots.pauseFor(session)?.update) this.bus.publish({ // One halted for a plugin update goes on by itself.
       type: "attention-add",
       item: {
         id,
@@ -2785,6 +2786,7 @@ export class SessionBroker {
     this.dropPendingSends(session);
     if (session.switching) {
       session.switching = false;
+      if (session.staysQueued) return;
       this.setStatus(session, "idle", { state: "idle" });
       this.dequeue(session.chatId);
       this.pump();

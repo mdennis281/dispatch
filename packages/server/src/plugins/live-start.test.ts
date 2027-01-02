@@ -141,6 +141,38 @@ describe("an update of a running plugin", () => {
     expect(h.svc.get("user")!.status).toBe("active");
     expect(h.said).toEqual([said("one", "1.0.0"), said("user", "1.0.0")]);
   });
+
+  const broken = async (dir: string, id: string, version: string, yaml: string) => {
+    await write(dir, id, version, yaml);
+    await writeFile(join(dir, "server", "index.js"), "export function activate() { throw new Error('no such luck'); }\n");
+  };
+  const serves = "provides:\n  x: [1]\n";
+
+  it("goes back to the version that ran last, not to one before it", async () => {
+    const h = await updated((dir) => write(dir, "one", "2.0.0", serves));
+    await h.svc.setEnabled("one", false);
+    expect(await h.svc.setEnabled("one", true)).toMatchObject({ version: "2.0.0" });
+    await h.svc.prepareInstall("one", true);
+    await broken(join(h.configDir, "plugins", "one"), "one", "3.0.0", serves);
+    await h.svc.noteInstalled("one");
+    const row = await h.svc.reload("one");
+    expect(row).toMatchObject({ status: "active", version: "2.0.0", updateError: expect.stringContaining("no such luck") });
+    // Said of 3.0.0, and not of the one after it.
+    await h.svc.prepareInstall("one", true);
+    await write(join(h.configDir, "plugins", "one"), "one", "4.0.0", serves);
+    const waiting = await h.svc.noteInstalled("one");
+    expect(waiting).toMatchObject({ updateReady: { version: "4.0.0" } });
+    expect(waiting!.updateError).toBeUndefined();
+  });
+
+  it("takes back one that was waiting for a plugin on top of it, too", async () => {
+    const h = await updated((dir) => write(dir, "one", "2.0.0", serves));
+    await h.svc.prepareInstall("user", true);
+    await broken(join(h.configDir, "plugins", "user"), "user", "2.0.0", "dependencies:\n  one:\n    uses: [x@1]\n");
+    await h.svc.noteInstalled("user");
+    expect(await h.svc.reload("one")).toMatchObject({ status: "active", version: "2.0.0" });
+    expect(h.svc.get("user")).toMatchObject({ status: "active", version: "1.0.0", updateError: expect.stringContaining("no such luck") });
+  });
 });
 
 describe("a plugin switched off and on", () => {

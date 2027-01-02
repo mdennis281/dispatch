@@ -657,6 +657,8 @@ export const PluginInfoSchema = z.object({
   updateReady: z.object({ version: z.string().optional() }).optional(),
   /** Why an update that was applied did not start. The version above runs again. */
   updateError: z.string().optional(),
+  /** The commit it was, when it came from git: a background check does not install that one again. */
+  updateErrorSha: z.string().optional(),
   /** Every capability GRANTED — `optionalCapabilities` this host knows included. */
   capabilities: z.array(PluginCapabilitySchema),
   /** Which of `capabilities` came from `optionalCapabilities`, so the details can mark them. */

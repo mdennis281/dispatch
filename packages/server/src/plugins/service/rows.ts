@@ -84,6 +84,7 @@ export class PluginRows {
         ? { updateReady: { ...(rec.installedManifest?.version ? { version: rec.installedManifest.version } : {}) } }
         : {}),
       ...(rec.updateError ? { updateError: rec.updateError } : {}),
+      ...(rec.updateErrorSha ? { updateErrorSha: rec.updateErrorSha } : {}),
       capabilities: grantedPluginCapabilities(m),
       ...(optional.granted.length ? { optionalCapabilities: optional.granted } : {}),
       hasServer: !!m?.server, tools: this.deps.ctxDeps.tools?.list(rec.id),

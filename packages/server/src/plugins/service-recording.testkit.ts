@@ -209,6 +209,9 @@ export class previousVersions {
       if (!this.kept.has(id)) this.kept.set(id, { spec: current!.disk.get(id)!, ...(source ? { source } : {}) });
     }, "ENOSPC: no space left on device");
   }
+  has(id: string): boolean {
+    return this.kept.has(id);
+  }
   restore(id: string): Promise<{ source?: PluginSource } | undefined> {
     return current!.op(`restore(${show(id)})`, `put-back:${id}`, () => {
       const old = this.kept.get(id);

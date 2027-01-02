@@ -158,6 +158,16 @@ describe("PluginUpdateWatcher", () => {
     expect(h.updated).toHaveLength(2);
   });
 
+  it("does not install again a version that failed when the owner applied it", async () => {
+    const rows = [{ ...row("p", "auto"), updateErrorSha: SHA_B }];
+    const h = harness(rows, { p: available("p") });
+    await h.watcher.applyWaiting();
+    // Gone from the row once the plugin is switched off and on.
+    rows[0] = row("p", "auto") as (typeof rows)[0];
+    await h.watcher.run();
+    expect(h.updated).toEqual([]);
+  });
+
   it("announces an update once, and again only when it moves to a new commit", async () => {
     const checks: Record<string, PluginUpdateCheck> = { p: available("p") };
     const h = harness([row("p")], checks);
