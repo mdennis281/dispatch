@@ -108,7 +108,7 @@ import { spawn } from "node:child_process";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { desktopPaths, localOrigin } from "./paths.mjs";
+import { desktopPaths, dropOwnerTags, localOrigin } from "./paths.mjs";
 import { pruneFailedPayloads } from "./failed-retention.mjs";
 import {
   assertNodeVersion,
@@ -613,7 +613,6 @@ function launcher(script, argv, { cwd, log }) {
   return new Promise((res) => {
     const child = spawn(python(), [script, ...argv], {
       cwd,
-      env: process.env,
       stdio: ["ignore", "pipe", "pipe"],
       // The swap half is detached and console-less, so each of these python
       // invocations (--stop, then the start) would otherwise pop its own
@@ -1402,12 +1401,7 @@ async function printStatus(p) {
 let fatalPaths;
 
 async function main() {
-  // An update started from inside a chat carries that chat's owner tags. They
-  // must not reach the server it starts, or the detached half of this: Kill on
-  // the chat would stop both.
-  for (const name of Object.keys(process.env)) {
-    if (name.toUpperCase().startsWith("DISPATCH_OWNER_")) delete process.env[name];
-  }
+  dropOwnerTags();
   const args = parseArgs(process.argv.slice(2));
   const paths = desktopPaths(
     args.target ? { ...process.env, DISPATCH_HOME: args.target } : process.env,

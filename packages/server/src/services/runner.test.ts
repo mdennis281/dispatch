@@ -1,3 +1,4 @@
+import { MANAGER_ENV_VARS, scrubManagerEnv } from "./manager-env.js";
 import { ownerEnvFor } from "./owner-tags.js";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -12,8 +13,6 @@ import {
   RunnerService,
   substitutePorts,
   detectBoundPort,
-  scrubManagerEnv,
-  MANAGER_ENV_VARS,
   type ChildLike,
   type RunOnceFn,
   type SpawnFn,
@@ -367,7 +366,7 @@ describe("RunnerService — port injection + reconciliation (mocked)", () => {
  * tools/app/launch.py fills with DISPATCH_DATA_DIR & co), this repo's own
  * `dev-server` subApp came up on the INSTALLED instance's data dir — two
  * processes read-modify-writing one `runners.json`, silently losing each
- * other's entries. See MANAGER_ENV_VARS in runner.ts.
+ * other's entries. See MANAGER_ENV_VARS in manager-env.ts.
  */
 const MANAGER_ENV: NodeJS.ProcessEnv = {
   // What launch.py exports, plus the rest of RUNNING.md's "Config (env)" table.

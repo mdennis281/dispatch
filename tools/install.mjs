@@ -778,12 +778,6 @@ function safeRemove(path, root) {
 }
 
 async function main() {
-  // An update started from inside a chat carries that chat's owner tags. They
-  // must not reach the server it starts: Kill on the
-  // chat would stop it.
-  for (const name of Object.keys(process.env)) {
-    if (name.toUpperCase().startsWith("DISPATCH_OWNER_")) delete process.env[name];
-  }
   const args = parseArgs(process.argv.slice(2));
   if (args.help) return usage();
   assertNode();
