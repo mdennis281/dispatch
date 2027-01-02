@@ -471,7 +471,7 @@ export function createServices(
       chatNestingDepth: (chatId) => nestingDepthOf(store, chatId),
     });
   const { procTableReader, refreshKnownChats, processTracker, chatProcesses, resources, resourceHistory } = wireProcesses({
-    store, broker, metricsReader, terminals, processes, runner, overrides,
+    store, bus, broker, metricsReader, terminals, processes, runner, overrides,
     instanceId: () => instance()?.id,
   });
   const title =

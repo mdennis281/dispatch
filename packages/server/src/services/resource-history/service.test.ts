@@ -91,6 +91,7 @@ function machine(start = T0) {
   };
   return {
     add, turns, projects, sweep, pass,
+    sawTurn: (id: string) => history.sawTurn(id),
     now: () => now,
     set: (pid: number, over: Partial<ProcRow & { load: number }>) => Object.assign(table.get(pid)!, over),
     exit: (pid: number) => table.delete(pid),
@@ -228,6 +229,18 @@ describe("parked time", () => {
     const { totals } = find(await m.report({ groupBy: "chat" }), "a");
     // The ten seconds in which the turn ended count as the turn's.
     expect(totals).toMatchObject({ coreMs: 180_000, parkedCoreMs: 110_000 });
+  });
+
+  it("leaves out a turn that began and ended between two sweeps", async () => {
+    const m = machine();
+    m.add(10, { chatId: "a", load: 1 });
+    await m.sweep();
+    await m.run(MINUTE);
+    m.sawTurn("a");
+    await m.run(MINUTE);
+    const { totals } = find(await m.report({ groupBy: "chat" }), "a");
+    // Its own ten seconds, and the ten after: it may have been running when those began.
+    expect(totals).toMatchObject({ coreMs: 120_000, parkedCoreMs: 100_000 });
   });
 
   it("is never counted for what no chat owns", async () => {

@@ -19,7 +19,7 @@ const log = logger("services");
 /** A turn is under way, if only waiting for a tool or a person. `queued` is not: its turn has not begun. */
 const TURN_STATUS: ReadonlySet<ChatStatus | undefined> = new Set<ChatStatus>(["running", "waiting", "awaiting-input"]);
 
-export type ProcessWiringDeps = Pick<Services, "store" | "broker" | "terminals" | "processes" | "runner" | "metricsReader"> & {
+export type ProcessWiringDeps = Pick<Services, "store" | "bus" | "broker" | "terminals" | "processes" | "runner" | "metricsReader"> & {
   instanceId: () => string | undefined;
   overrides: Pick<ServiceOverrides, "processTracker" | "chatProcesses" | "resources">;
 };
@@ -30,7 +30,7 @@ export type ProcessWiring = Pick<Services, "processTracker" | "chatProcesses" | 
 };
 
 export function wireProcesses(
-  { store, broker, terminals, processes, runner, metricsReader, instanceId, overrides }: ProcessWiringDeps,
+  { store, bus, broker, terminals, processes, runner, metricsReader, instanceId, overrides }: ProcessWiringDeps,
 ): ProcessWiring {
   // ONE process table, swept in the background and shared by everything that
   // needs to know what is running: the sidebar's per-chat count, the Resources
@@ -55,6 +55,9 @@ export function wireProcesses(
     store,
     projectOf: (chatId) => knownChats?.get(chatId),
     turnRunning: (chatId) => TURN_STATUS.has(broker.getStatus(chatId)),
+  });
+  bus.on("chat-status", ({ chatId, status }) => {
+    if (TURN_STATUS.has(status)) resourceHistory.sawTurn(chatId);
   });
   const processTracker =
     overrides.processTracker ??

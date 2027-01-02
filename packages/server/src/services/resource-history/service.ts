@@ -78,6 +78,8 @@ interface Track extends Omit<ProcessRecord, "series" | "role"> {
 export class ResourceHistory {
   private readonly deps: Required<ResourceHistoryDeps>;
   private previous?: { snap: ProcessSnapshot; turns: ReadonlySet<string> };
+  /** Chats that had a turn since the last sweep taken in, however short. */
+  private turned = new Set<string>();
   /** The hour under way, and any finished one that is not stored yet. */
   private readonly hours = new Map<number, HourOfMinutes>();
   private tracks?: Map<string, Track>;
@@ -108,6 +110,11 @@ export class ResourceHistory {
       // Held for a retry, but not for ever: past this the time shows as not recorded.
       if (this.hours.size > MAX_HELD) this.hours.clear();
     }
+  }
+
+  /** A turn is under way in this chat. Told as it happens: one can begin and end between two sweeps. */
+  sawTurn(chatId: string): void {
+    this.turned.add(chatId);
   }
 
   async report(query: UsageQuery, signal?: AbortSignal): Promise<UsageReport> {
@@ -145,7 +152,8 @@ export class ResourceHistory {
     if (previous && snap.seq <= previous.snap.seq) return;
     if (previous && ms >= 0 && ms < MIN_GAP_MS) return;
     this.memory = memoryKind(snap);
-    const turns = new Set([...snap.owners.keys()].filter((id) => this.deps.turnRunning(id)));
+    const turns = new Set([...this.turned, ...[...snap.owners.keys()].filter((id) => this.deps.turnRunning(id))]);
+    this.turned = new Set();
     this.previous = { snap, turns };
     if (!previous || ms < 0 || ms > MAX_GAP_MS) return;
 
@@ -164,8 +172,8 @@ export class ResourceHistory {
 
     const take = (p: TrackedProcess, chatId: string): void => {
       const coreMs = Math.min(burned.get(p.pid) ?? 0, limit);
-      // Parked only if no turn was running at either end: one that began or ended
-      // in between may well be what the CPU went on.
+      // Parked only if no turn was running at either end or in between: one that was
+      // may well be what the CPU went on.
       const parked = chatId !== "" && !turns.has(chatId) && !previous.turns.has(chatId);
       const parkedMs = parked ? coreMs : 0;
       // One started during the read would otherwise have no time at all to have used
