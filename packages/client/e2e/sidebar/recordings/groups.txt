@@ -36,8 +36,6 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - heading "Home" [level=2]:
-        - button "Home"
       - heading "Controls" [level=2]:
         - button "Controls"
       - heading "Apps 4" [level=2]:
@@ -119,6 +117,7 @@
   screen:
     -     - button "Controls"
     +     - button "Controls" [disabled] [expanded]
+    +   - button "Home"
     +   - button "Project settings"
     +   - button "Workspace"
     +   - button "MCP tools"
@@ -203,6 +202,7 @@
     + "Docs site" secondary | circle muted, square-terminal secondary, play secondary
   screen:
     -     - button "Controls" [disabled] [expanded]
+    -   - button "Home"
     -   - button "Project settings"
     -   - button "Workspace"
     -   - button "MCP tools"
@@ -381,8 +381,6 @@
     + chat "Oscar everywhere" primary, "Idle" faint, "23h" muted | 10px | dot faint, messages-square faint, square-terminal faint
   screen:
     -   - button "Sidebar fixture C:/work/sidebar-fixture"
-    -   - heading "Home" [level=2]:
-    -     - button "Home"
     +   - button "Global every project · spawn and observe"
     -   - heading "Apps 4" [level=2]:
     -     - button "Apps 4"
@@ -471,8 +469,7 @@
   screen:
     -   - button "Global every project · spawn and observe"
     +   - button "Sidebar fixture C:/work/sidebar-fixture"
-    +   - heading "Home" [level=2]:
-    +     - button "Home"
+    +   - button "Home"
     -   - button "Memory 0"
     +   - button "Memory 2"
     +   - button "Source Control 3"

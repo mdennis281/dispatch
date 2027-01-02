@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { GLOBAL_PROJECT_ID, drawSidebarGroups, readSidebarLayout, type PageDef, type SidebarLayout } from "@dispatch/shared";
 import { allControls, controlsFor, pressControl } from "../lib/controls.js";
 import { isFullWindow } from "../lib/fullWindow.js";
+import { useChats } from "../stores/chats.js";
 import { shownGroup, useSidebarGroups } from "../stores/sidebarGroups.js";
 import { leaveAppSettings, openAppSettings, setView, useView } from "../stores/view.js";
 import { projectRefOf, registerPage, shownCount } from "./pages.js";
@@ -16,6 +17,7 @@ const control = (id: string) => all().find((c) => c.id === id)!;
 const view = () => useView.getState().view;
 
 beforeEach(() => {
+  useChats.setState({ activeChatId: "c1" });
   resetSlots();
   useView.setState({ view: "chat", settingsReturn: "chat" });
   useSidebarGroups.setState({ open: "chats", opened: null });

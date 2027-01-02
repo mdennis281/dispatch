@@ -18,8 +18,6 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - heading "Home" [level=2]:
-        - button "Home"
       - heading "Chats 23 2 waiting for your answer" [level=2]:
         - button "Chats 23 2 waiting for your answer"
       - heading "Repo" [level=2]:
@@ -35,9 +33,6 @@
 
 ## the More sheet
   - dialog "More":
-  - button "Home":
-    - img
-    - text: Home
   - text: Repo
   - button "Source Control 3":
     - img
@@ -49,6 +44,9 @@
   - button "Workspace":
     - img
     - text: Workspace
+  - button "Home":
+    - img
+    - text: Home
   - button "Project settings":
     - img
     - text: Project settings

@@ -37,6 +37,7 @@ import { Button } from "./components/ui/Button.js";
 /** ~1 + 2 + 4s of backoff: long enough that a busy server is not reported as a fault. */
 const HYDRATE_FAILURES_BEFORE_EXPLAINING = 3;
 import { useChats } from "./stores/chats.js";
+import { isGlobalProject } from "@dispatch/shared";
 import { useProjects, useActiveProject } from "./stores/projects.js";
 import { visibleChat } from "./stores/navigation.js";
 import { isPluginView, setView, useView } from "./stores/view.js";
@@ -56,7 +57,6 @@ import { ShellEntranceMark } from "./components/layout/ShellEntranceMark.js";
 import { startViewportTracking } from "./stores/viewport.js";
 import { cn } from "./lib/cn.js";
 import { isFullWindow } from "./lib/fullWindow.js";
-import { useHasProjectHome } from "./lib/sidebarLayout.js";
 import { RegionErrorBoundary } from "./components/ErrorBoundary.js";
 import { ArtifactPaneHost } from "./components/artifacts/ArtifactPaneHost.js";
 import { BrowserPaneHost } from "./components/browser/BrowserPane.js";
@@ -91,10 +91,9 @@ export default function App() {
   // empty state.
   const chat = useChats((s) => visibleChat(s, activeProjectId));
   const wanted = useView((s) => s.view);
-  // Turned off, or moved to the global project, with the page on screen: the chat is
-  // what is under it. The store follows, or the sidebar would go on marking a page that
-  // is not there.
-  const noHome = !useHasProjectHome() && wanted === "project-home";
+  // Moved to the global project, or to none, with the page on screen: the chat is what is
+  // under it. The store follows, or the sidebar would go on marking a page that is not there.
+  const noHome = wanted === "project-home" && (!activeProjectId || isGlobalProject(activeProjectId));
   const view = noHome ? "chat" : wanted;
   useEffect(() => {
     if (noHome) setView("chat");

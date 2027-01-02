@@ -12,15 +12,16 @@
  * id with no control behind it.
  */
 import { useMemo, type ComponentType } from "react";
-import { BarChart3, Blocks, Brain, FileCog, FolderGit2, FolderOpen, GitBranch, Workflow } from "lucide-react";
-import { isGlobalProject, type PageDef } from "@dispatch/shared";
+import { BarChart3, Blocks, Brain, FileCog, FolderGit2, FolderOpen, GitBranch, LayoutDashboard, Workflow } from "lucide-react";
+import { HOME_CONTROL, isGlobalProject, type PageDef } from "@dispatch/shared";
 import type { KeybindId } from "./keybinds.js";
 import { pageControl } from "../plugins/pages.js";
 import { useSlots, type Registered } from "../plugins/slots.js";
+import { useChats } from "../stores/chats.js";
 import { useGitChangeCount } from "../stores/git.js";
 import { useProjectMemories } from "../stores/memory.js";
 import { useProjects } from "../stores/projects.js";
-import { togglePage, type AppView } from "../stores/view.js";
+import { openPage, togglePage, type AppView } from "../stores/view.js";
 
 export interface ControlDef {
   /** Stable, and saved: never rename one. A plugin's is `<pluginId>:<id>`. */
@@ -49,6 +50,18 @@ export interface ControlDef {
 
 /** In the order they are drawn. */
 const BUILTIN: readonly ControlDef[] = [
+  {
+    // First: the overview that the others are the detail of, and where a switch lands.
+    id: HOME_CONTROL,
+    label: "Home",
+    icon: LayoutDashboard,
+    view: "project-home",
+    needsRepo: true,
+    palette: {
+      subtitle: (project) => `what has been happening in ${project}`,
+      keywords: "project home overview dashboard activity changes timeline",
+    },
+  },
   {
     id: "project-settings",
     label: "Project settings",
@@ -173,7 +186,13 @@ export function useControls(): readonly ControlDef[] {
   return useMemo(() => controlsFor(projectId, all), [projectId, all]);
 }
 
-/** What pressing one does: show its page, or go back to the chat from it. */
+/**
+ * What pressing one does: show its page, or go back to the chat from it.
+ *
+ * With no chat open there is none to go back to, and a project switch leaves you so, on
+ * Home. There the page stays, instead of giving way to "no chat selected".
+ */
 export function pressControl(control: ControlDef): void {
-  togglePage(control.view);
+  if (useChats.getState().activeChatId) togglePage(control.view);
+  else openPage(control.view);
 }

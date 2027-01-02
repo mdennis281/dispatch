@@ -9,7 +9,7 @@
  * the loaded config instead would show the app's layout first, on every switch.
  */
 import { useMemo } from "react";
-import { drawSidebarGroups, hasHomePage, isGlobalProject, landsOnHome, type DrawnSidebarGroup, type SidebarLayout } from "@dispatch/shared";
+import { drawSidebarGroups, isGlobalProject, landsOnHome, type DrawnSidebarGroup, type SidebarLayout } from "@dispatch/shared";
 import { useProjects } from "../stores/projects.js";
 import { useSettings } from "../stores/settings.js";
 import { useControls, type ControlDef } from "./controls.js";
@@ -31,14 +31,7 @@ export function useSidebarLayout(): SidebarLayout | undefined {
 export const sidebarLayout = (): SidebarLayout | undefined =>
   ownLayout(useProjects.getState()) ?? useSettings.getState().app.sidebar;
 
-/** Whether the active project has a Home page. The global one has no code to give an overview of. */
-export function useHasProjectHome(): boolean {
-  const layout = useSidebarLayout();
-  const project = useProjects((s) => s.activeProjectId);
-  return project !== null && !isGlobalProject(project) && hasHomePage(layout);
-}
-
-/** Whether switching to the active project opens its Home page. */
+/** Whether switching to the active project opens its Home page. The global one has no code to give an overview of. */
 export function opensProjectHome(): boolean {
   const project = useProjects.getState().activeProjectId;
   return project !== null && !isGlobalProject(project) && landsOnHome(sidebarLayout());
@@ -48,6 +41,6 @@ export function opensProjectHome(): boolean {
 export function useDrawnGroups(): DrawnSidebarGroup<ControlDef>[] {
   const layout = useSidebarLayout();
   const controls = useControls();
-  const hasRepo = useProjects((s) => !isGlobalProject(s.activeProjectId));
-  return useMemo(() => drawSidebarGroups(layout, controls, hasRepo), [layout, controls, hasRepo]);
+  const hasApps = useProjects((s) => !isGlobalProject(s.activeProjectId));
+  return useMemo(() => drawSidebarGroups(layout, controls, hasApps), [layout, controls, hasApps]);
 }

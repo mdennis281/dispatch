@@ -32,8 +32,6 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - heading "Home" [level=2]:
-        - button "Home"
       - heading "Controls" [level=2]:
         - button "Controls"
       - heading "Apps 4" [level=2]:
@@ -246,6 +244,7 @@
   screen:
     -     - button "Controls"
     +     - button "Controls" [disabled] [expanded]
+    +   - button "Home"
     +   - button "Project settings"
     +   - button "Workspace"
     +   - button "MCP tools"
@@ -330,6 +329,7 @@
     + chat "Lima unknown purpose" secondary, "Done" success, "1w" muted | 10px | dot success, messages-square faint, square-terminal faint
   screen:
     -     - button "Controls" [disabled] [expanded]
+    -   - button "Home"
     -   - button "Project settings"
     -   - button "Workspace"
     -   - button "MCP tools"

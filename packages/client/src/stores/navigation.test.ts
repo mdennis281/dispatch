@@ -158,7 +158,7 @@ describe("landing on a project's Home page", () => {
   });
 
   it.each([
-    ["it is turned off", { groups: [{ id: "home", label: "Home", controls: [], hidden: true as const }], hidden: [] }],
+    ["it is turned off", { groups: [], hidden: ["home"] }],
     ["the layout says so", { groups: [], hidden: [], landing: "chat" as const }],
   ])("does not happen where %s", (_, sidebar) => {
     world();
