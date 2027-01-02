@@ -60,6 +60,7 @@ export type ContextBroker = ManagerMcpBroker &
     | "messenger"
     | "wakes"
     | "schedules"
+    | "resources"
     | "plugins"
     | "browserPreviewStatus"
     | "requestSecret"
@@ -279,6 +280,7 @@ export function buildManagerContext(input: ManagerContextInput): ManagerMcpConte
     messaging: messagingFor(input),
     wakes: wakesFor(input),
     schedules: schedulesFor(input),
+    resources: resourcesFor(input),
     signal: session.abortController?.signal,
     onSteer: (listener) => {
       session.steerListeners.add(listener);
@@ -503,6 +505,13 @@ function schedulesFor({ session, project, broker }: ManagerContextInput): Manage
     write: (schedule) => broker.schedules!.write(projectId, schedule),
     remove: (id) => broker.schedules!.remove(projectId, id),
   };
+}
+
+/** What chats use. Any chat can be read; only this one's processes can be stopped. */
+function resourcesFor({ session, broker }: ManagerContextInput): ManagerMcpContext["resources"] {
+  const { resources } = broker;
+  if (!resources) return undefined;
+  return { ...resources, projectId: session.projectId, stop: (ids) => resources.stop(ids, session.chatId) };
 }
 
 /** Registering a project. */

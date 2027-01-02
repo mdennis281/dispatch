@@ -134,8 +134,9 @@ export interface BackgroundEnd {
    * `finished`: the command returned. `shell-exited`: the shell itself died
    * under it — a crash, a lost backend. `closed`: the terminal was closed on
    * purpose (a human, the chat's teardown) — nobody needs telling about that.
+   * `stopped`: a process it was running was, which is no more news than that.
    */
-  outcome: "finished" | "shell-exited" | "closed";
+  outcome: "finished" | "shell-exited" | "closed" | "stopped";
   durationMs: number;
   /** Its last few output lines, at most {@link BACKGROUND_TAIL_LINES}. */
   tail: string;
@@ -147,6 +148,14 @@ export interface BackgroundEnd {
    * tell the agent the same thing twice, the second time after it moved on.
    */
   claimed: boolean;
+}
+
+/** A process in a chat's terminal that is being stopped on purpose. */
+export interface StoppedProcess {
+  chatId: string;
+  terminal: string;
+  pid: number;
+  startedAt?: number;
 }
 
 /** How many trailing output lines a {@link BackgroundEnd} carries. */

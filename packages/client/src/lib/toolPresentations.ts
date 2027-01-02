@@ -259,6 +259,8 @@ const DISPATCH_COPY: Record<string, { title: string; activity: string; category:
   attention_list: { title: "Attention queue", activity: "Reading attention queue", category: "peer" },
   attention_dismiss: { title: "Dismiss attention", activity: "Dismissing attention", category: "peer" },
   attention_answer: { title: "Answer question", activity: "Answering question", category: "peer" },
+  resource_usage: { title: "Resource usage", activity: "Measuring CPU and memory", category: "terminal" },
+  stop_processes: { title: "Stop processes", activity: "Stopping processes", category: "terminal" },
   terminal_output: { title: "Terminal output", activity: "Reading terminal", category: "terminal" },
   create_pr: { title: "Open pull request", activity: "Opening pull request", category: "pr" },
   watch_pr: { title: "Watch pull request", activity: "Watching pull request", category: "pr" },

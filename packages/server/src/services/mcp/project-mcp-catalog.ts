@@ -216,9 +216,10 @@ function toolBindings(
     // `project_create` is bound by the broker for every session — the
     // container always hands it the route's own create.
     projects: true,
-    // Both attached by the container, for every session in a project.
+    // All attached by the container, for every session in a project.
     wakes: true,
     schedules: true,
+    resources: true,
     // `chat_summarize` is bound on the integration mount only — a session
     // reads another chat with chat_read and summarizes it itself.
     summary: false,

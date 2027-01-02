@@ -209,6 +209,8 @@ function everything(over: Partial<Record<number, Partial<ProcRow>>> = {}) {
   ];
   let table = base.map((r): ProcRow => ({ startedAt: r.pid * 1_000, windowed: false, ...r, ...over[r.pid] }));
   let failing = false;
+  /** What the terminals were told was being stopped, and then what was gone. */
+  const told: unknown[] = [];
   let sessions = new Map([["a", 10], ["b", 60]]);
   let shells = [{ chatId: "a", pid: 20, name: "web", terminalId: "t" }];
   let apps = [{ chatId: "a", pid: 30, name: "api" }];
@@ -240,6 +242,10 @@ function everything(over: Partial<Record<number, Partial<ProcRow>>> = {}) {
     },
     killPids: async (pids) => pids.map((pid) => (killTree(pid), { pid, ok: true })),
     killEach: async (pids) => void kill(pids),
+    stopping: (stopped) => {
+      told.push(stopped);
+      return (gone) => told.push([...gone]);
+    },
     alive,
   });
   // A runtime that exits without taking its children with it.
@@ -250,6 +256,7 @@ function everything(over: Partial<Record<number, Partial<ProcRow>>> = {}) {
   return {
     tracker,
     svc,
+    told,
     stop,
     left: () => table.map((r) => r.pid),
     failReads: () => (failing = true),
@@ -448,6 +455,33 @@ describe("stopProcesses", () => {
       stopped: [],
       failed: [{ id: "10:10000", error: "The process list could not be read, so nothing was stopped." }],
     });
+    expect(m.left()).toContain(10);
+  });
+
+  it("tells the terminals which of theirs is going, before and after", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    await m.svc.stopProcesses(["22:22000", "40:40000", "11:11000", "31:31000"]);
+    expect(m.told).toEqual([
+      [
+        { chatId: "a", terminal: "web", pid: 22, startedAt: 22_000 },
+        { chatId: "a", terminal: "web", pid: 40, startedAt: 40_000 },
+      ],
+      [22, 40, 11, 31],
+    ]);
+  });
+
+  it("tells them for a kill by pid too, and lets its failure through", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    await expect(m.svc.onPurpose([22], async () => Promise.reject(new Error("no")))).rejects.toThrow("no");
+    expect(m.told).toEqual([[{ chatId: "a", terminal: "web", pid: 22, startedAt: 22_000 }], []]);
+  });
+
+  it("does not let an agent stop the runtime it is asking from", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    expect(await m.svc.stopProcesses(["10:10000"], "a")).toEqual({ stopped: [], failed: [{ id: "10:10000", error: "It is the agent itself." }] });
     expect(m.left()).toContain(10);
   });
 

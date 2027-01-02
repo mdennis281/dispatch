@@ -95,6 +95,7 @@ export function wireProcesses(
       killShells: (chatId, killTreeFor) => terminals.killChat(chatId, killTreeFor),
       stopSubApps: (chatId, killTreeFor) => runner.stopChat(chatId, killTreeFor),
       killPids: (pids) => processes.killPids(pids),
+      stopping: (stopped) => terminals.stopping(stopped),
     });
 
   // What each chat is COSTING, as opposed to how many processes it holds.

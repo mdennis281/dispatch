@@ -669,6 +669,56 @@ describe("TerminalService — a background command ending", () => {
     expect(heard[0].outcome).toBe("closed");
   });
 
+  describe("because something it runs was stopped on purpose", () => {
+    /** One command in `bake`, started at 100 s, and what it ended as. */
+    async function baking() {
+      let clock = 100_000;
+      const { svc, shells } = makeService({ now: () => clock });
+      const heard: BackgroundEnd[] = [];
+      svc.onBackgroundEnd((e) => heard.push(e));
+      const end = await startServe(svc, shells);
+      const stop = (over: { terminal?: string; startedAt?: number } = {}) =>
+        svc.stopping([{ chatId: "c1", terminal: "bake", pid: 77, startedAt: 100_200, ...over }]);
+      return { end, stop, pass: (ms: number) => (clock += ms), outcome: () => heard.map((e) => e.outcome) };
+    }
+
+    it("is stopped, whether it ends during the kill or just after", async () => {
+      const during = await baking();
+      during.stop();
+      await during.end(1);
+      expect(during.outcome()).toEqual(["stopped"]);
+
+      const after = await baking();
+      after.stop()(new Set([77]));
+      after.pass(1_500);
+      await after.end(1);
+      expect(after.outcome()).toEqual(["stopped"]);
+    });
+
+    it("is not, when it outlived the stop and ends later", async () => {
+      const t = await baking();
+      t.stop()(new Set([77]));
+      t.pass(60_000);
+      await t.end(1);
+      expect(t.outcome()).toEqual(["finished"]);
+    });
+
+    it("is not, when the process would not stop", async () => {
+      const t = await baking();
+      t.stop()(new Set());
+      await t.end(1);
+      expect(t.outcome()).toEqual(["finished"]);
+    });
+
+    it("is not, when what was stopped was another terminal's, or left by an earlier command", async () => {
+      const t = await baking();
+      t.stop({ terminal: "web" })(new Set([77]));
+      t.stop({ startedAt: 20_000 })(new Set([77]));
+      await t.end(1);
+      expect(t.outcome()).toEqual(["finished"]);
+    });
+  });
+
   it("hands the end to a parked waiter first, and marks it claimed", async () => {
     const { svc, shells } = makeService();
     const heard: BackgroundEnd[] = [];

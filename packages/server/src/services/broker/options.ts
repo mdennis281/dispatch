@@ -40,6 +40,7 @@ import type {
 } from "../inspect.js";
 import type { GitHubService, PrPollSnapshot } from "../github.js";
 import type { ChatMessenger } from "../chat-messenger.js";
+import type { AgentResources } from "../agent-resources.js";
 import type { ChatWakes } from "../chat-wakes.js";
 import type { ScheduleEditor } from "../schedule-editor.js";
 import type { SpawnChatRequest, SpawnChatTarget, SpawnedChat } from "../mcp/spawn-chat-tool.js";
@@ -347,6 +348,8 @@ export interface SessionBrokerAttachments {
   wakes: Pick<ChatWakes, "queue" | "visibleTo" | "cancel">;
   /** The schedules of any project. Late because the runner it reports from starts chats. */
   schedules: ScheduleEditor;
+  /** What every chat uses. Late because attributing a process needs the broker's own session pids. */
+  resources: AgentResources;
   /**
    * The plugin host's contributions — modes and MCP servers. The host adapts
    * over the services the container builds AROUND this broker, so it cannot

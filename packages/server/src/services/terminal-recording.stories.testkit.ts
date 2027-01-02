@@ -306,6 +306,12 @@ export const STORIES: Record<string, Record<string, Story>> = {
       await r.out("half baked\n");
       await r.exit();
     },
+    "what it runs is stopped": async (r) => {
+      r.open({ pids: true });
+      await r.run("serve", { background: true });
+      await r.call("stopping", [{ chatId: "c1", terminal: "main", pid: 4_242 }]);
+      await r.done(1);
+    },
     "its terminal is closed": async (r) => {
       r.open({ pids: true, killTree: HOLD });
       await r.run("bake", { background: true });

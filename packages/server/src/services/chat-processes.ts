@@ -24,6 +24,7 @@ import { pidAlive } from "@dispatch/cli/core";
 import { isUpdater } from "./process-ownership.js";
 import { descendantsOf, sameProcess, type ProcessSnapshot, type ProcessTracker } from "./process-tracker.js";
 import { readingOf } from "./resources.js";
+import type { StoppedProcess } from "./terminal.js";
 
 /** What one chat is holding, split as `ChatOwnership` splits it. */
 export interface ChatProcessTally {
@@ -69,6 +70,8 @@ export interface ChatProcessDeps {
   killPids: (pids: number[]) => Promise<KillResult[]>;
   /** Kill exactly these, and nothing under them. */
   killEach?: (pids: number[]) => Promise<void>;
+  /** Told before one is killed on purpose, and again with what is gone. See `TerminalService.stopping`. */
+  stopping?: (processes: StoppedProcess[]) => (gone: ReadonlySet<number>) => void;
   /** Is this pid still running? Defaults to a signal-0 probe. */
   alive?: (pid: number) => boolean;
 }
@@ -79,6 +82,7 @@ export class ChatProcessService {
   private readonly stopSubApps: NonNullable<ChatProcessDeps["stopSubApps"]>;
   private readonly killPids: ChatProcessDeps["killPids"];
   private readonly killEach: NonNullable<ChatProcessDeps["killEach"]>;
+  private readonly stopping: ChatProcessDeps["stopping"];
   private readonly alive: (pid: number) => boolean;
 
   constructor(deps: ChatProcessDeps) {
@@ -86,6 +90,7 @@ export class ChatProcessService {
     this.killShells = deps.killShells;
     this.stopSubApps = deps.stopSubApps ?? (async () => {});
     this.killPids = deps.killPids;
+    this.stopping = deps.stopping;
     this.alive = deps.alive ?? pidAlive;
     this.killEach = deps.killEach ?? ((pids) => killEachPid(pids, this.alive));
   }
@@ -260,7 +265,8 @@ export class ChatProcessService {
 
   /**
    * Stop single processes, each named by its `TrackedProcess.id`, and nothing
-   * under them. `onlyOf` limits it to what one chat holds.
+   * under them. `onlyOf` is for a chat's own agent: only what that chat holds, and
+   * not the runtime the agent is asking from.
    *
    * READS FIRST, for the reason above and for identity: an id carries the start
    * time, so a pid that is another process by now matches nothing. Without a new
@@ -287,8 +293,9 @@ export class ChatProcessService {
     const refusal = (id: string): string | undefined => {
       const pid = byId.get(id);
       if (pid === undefined) return "It is not running any more.";
-      const { chatId } = snap.attributions.get(pid)!;
+      const { chatId, role } = snap.attributions.get(pid)!;
       if (onlyOf !== undefined && chatId !== onlyOf) return "It does not belong to this chat.";
+      if (onlyOf !== undefined && role === "runtime") return "It is the agent itself.";
       // With no start time the id is a bare pid, which names whoever has it now.
       if (snap.byPid.get(pid)!.startedAt === undefined) return "This system does not say when it started, so it cannot be told from another process.";
       if (chatId === undefined && isDispatchs(snap, pid)) return "It is part of Dispatch itself.";
@@ -303,11 +310,28 @@ export class ChatProcessService {
       if (error) failed.push({ id, error });
       else targets.set(byId.get(id)!, id);
     }
-    if (targets.size > 0) await this.killEach([...targets.keys()]).catch(() => undefined);
+    if (targets.size > 0) await this.onPurpose([...targets.keys()], () => this.killEach([...targets.keys()]), snap).catch(() => undefined);
     const dead = [...targets.keys()].filter((pid) => !this.alive(pid));
     this.tracker.forget(dead);
     for (const [pid, id] of targets) if (!dead.includes(pid)) failed.push({ id, error: "It did not stop." });
     return { stopped: dead.map((pid) => targets.get(pid)!), failed };
+  }
+
+  /**
+   * Run a kill somebody asked for by pid. A terminal command that ends because of
+   * it does not wake its chat: whoever did this knows.
+   */
+  async onPurpose<T>(pids: readonly number[], kill: () => Promise<T>, snap = this.tracker.latest()): Promise<T> {
+    const done = this.stopping?.(pids.flatMap((pid) => {
+      const { chatId, role, label, heldBy } = snap?.attributions.get(pid) ?? {};
+      if (chatId === undefined || label === undefined || (heldBy !== "terminal" && role !== "terminal")) return [];
+      return [{ chatId, terminal: label, pid, startedAt: snap!.byPid.get(pid)?.startedAt }];
+    }));
+    try {
+      return await kill();
+    } finally {
+      done?.(new Set(pids.filter((pid) => !this.alive(pid))));
+    }
   }
 }
 

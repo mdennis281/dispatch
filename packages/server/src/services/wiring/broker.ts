@@ -4,6 +4,7 @@
  */
 import type { Chat } from "@dispatch/shared";
 import { logger } from "../../log.js";
+import { createAgentResources } from "../agent-resources.js";
 import type { ChatCompletionNotices } from "../chat-completion-notice.js";
 import type { CreateChatInput } from "../chat-creation.js";
 import { spawnChat } from "../chat-spawn.js";
@@ -17,7 +18,7 @@ const log = logger("services");
 export type BrokerAttachDeps = Pick<
   Services,
   "store" | "broker" | "resume" | "prRegistry" | "prReviewWatcher" | "chatMessenger" | "plugins" | "browserPreview"
-  | "projectConfig" | "scheduleRunner"
+  | "projectConfig" | "scheduleRunner" | "resources" | "resourceHistory" | "chatProcesses"
 > & {
   chatCompletionNotices: ChatCompletionNotices;
   chatWakes: ChatWakes;
@@ -28,7 +29,7 @@ export type BrokerAttachDeps = Pick<
 export function attachToBroker(
   {
     store, broker, resume, prRegistry, prReviewWatcher, chatMessenger, plugins, browserPreview,
-    projectConfig, scheduleRunner, chatCompletionNotices, chatWakes, createChat, ensureSession,
+    projectConfig, scheduleRunner, resources, resourceHistory, chatProcesses, chatCompletionNotices, chatWakes, createChat, ensureSession,
   }: BrokerAttachDeps,
 ): void {
   broker.attach({
@@ -41,6 +42,7 @@ export function attachToBroker(
     messenger: chatMessenger,
     wakes: chatWakes,
     schedules: createScheduleEditor({ store, projectConfig, scheduleRunner }),
+    resources: createAgentResources({ store, resources, resourceHistory, chatProcesses }),
     // Read live, so a toggle in Settings takes effect on the next session
     // without a restart.
     plugins,

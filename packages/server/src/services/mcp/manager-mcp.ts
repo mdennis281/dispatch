@@ -9,10 +9,7 @@
  * category. Registered on EVERY live session (see `SessionBroker.buildOptions`),
  * so the tools appear to the agent as `mcp__dispatch-<category>__<tool>` —
  * `mcp__dispatch-session__wait`, `mcp__dispatch-github__create_pr`.
- *
- * They were a single `manager` server until the split, which is why the names
- * below appear under the retired single-server name in older transcripts; see
- * `@dispatch/shared`'s manager-tools.ts for the registry and the migration.
+ * The registry is `@dispatch/shared`'s manager-tools.ts.
  *
  * The tools let a chat pace ITSELF against the manager's own state:
  *
@@ -127,6 +124,7 @@ import { createMemoryTools, type ManagerMcpMemory } from "./memory-tools.js";
 import { createAuthoringTools, type ManagerMcpAuthoring } from "./authoring-tools.js";
 import { createModeTools } from "./mode-tools.js";
 import { createScheduleTools, type ManagerMcpSchedules } from "./schedule-tools.js";
+import { createResourceTools, type ManagerMcpResources } from "./resource-tools.js";
 import { createWakeTools, type ManagerMcpWakes } from "./wake-tools.js";
 import { laterToolsBound, LATER_TOOL_GATES, LATER_TOOL_WIRE_NAMES } from "./later-tool-names.js";
 import {
@@ -406,6 +404,8 @@ export interface ManagerMcpContext {
   wakes?: ManagerMcpWakes;
   /** This project's scheduled chats (omitted → no `schedule_*`). */
   schedules?: ManagerMcpSchedules;
+  /** What chats use (omitted → no `resource_usage`/`stop_processes`). */
+  resources?: ManagerMcpResources;
   /** Registering a new project (omitted → no `project_create` tool). */
   projects?: ManagerMcpProjects;
   /**
@@ -483,6 +483,7 @@ export function createManagerTools(ctx: ManagerMcpContext) {
     chatSetPersona,
     ...createWakeTools(ctx),
     ...createScheduleTools(ctx),
+    ...createResourceTools(ctx),
     projectInfo,
     projectList,
     ...createProjectCreateTools(ctx),
@@ -717,8 +718,7 @@ export type ManagerToolBinding =
   | "authoring"
   | "inspect"
   | "messaging"
-  | "wakes"
-  | "schedules"
+  | "wakes" | "schedules" | "resources"
   | "summary"
   | "control"
   | "personas"

@@ -104,6 +104,7 @@ describe("mcp-catalog — builder", () => {
         projects: true,
         wakes: true,
         schedules: true,
+        resources: true,
       },
     });
 
@@ -597,6 +598,8 @@ describe("GET /api/projects/:projectId/mcp", () => {
       "secret_request",
       "chat_wake",
       "schedule_write",
+      "resource_usage",
+      "stop_processes",
     ]) {
       expect(manager.tools.find((t) => t.name === name)).toMatchObject({ name, available: true });
     }
