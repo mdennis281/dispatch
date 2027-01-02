@@ -620,7 +620,7 @@ describe("POST /api/plugins/inspect + /install", () => {
     const { instance } = await app(fakeDeps(exampleRepoTar), seed);
     await instance.services.plugins.activateAll();
     const before = ((await instance.inject({ url: "/api/plugins" })).json() as PluginInfo[]).find((p) => p.id === "hello-server")!;
-    expect(before).toMatchObject({ status: "active", clientUrl: "/plugins/hello-server/index.js" });
+    expect(before).toMatchObject({ status: "active", clientUrl: expect.stringMatching(/^\/plugins\/hello-server\/@v-[0-9a-f]+\/index\.js$/) });
     expect((await instance.inject({ url: "/plugins/hello-server/index.js" })).statusCode).toBe(200);
 
     const upd = await instance.inject({ method: "POST", url: "/api/plugins/install", payload: { url, sha: SHA_MAIN, replace: true } });

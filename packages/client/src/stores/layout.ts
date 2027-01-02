@@ -193,3 +193,14 @@ export function dismissLeftDrawer(): void {
 // Registered at module load — the mode has to be right on the first render, and
 // nothing but this module should be listening to the queries.
 watchBreakpoint((mode) => useLayout.getState().setMode(mode));
+
+/**
+ * A plugin's tab that is about to go. Left selected, the panel would be empty, and a Ship
+ * tab's would turn into Run. Not through `setPanelTab`, which on a phone also opens the panel.
+ */
+export function forgetPanelTab(tab: FocusPanelTab, group: PanelGroup): void {
+  if (useLayout.getState().panelTab !== tab) return;
+  const home = GROUP_HOME[group];
+  persistTab(home);
+  useLayout.setState({ panelTab: home });
+}

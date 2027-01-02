@@ -51,7 +51,7 @@ export interface PluginRecord extends DiscoveredPlugin {
    * It is still installed, unless `folderGone`: then its files are deleted, and
    * only something it left behind is not. `error` is what the row tells the
    * owner. `wasRunning` is for the answer of the run that finishes: that one
-   * finds the plugin stopped, while open tabs still have its browser code.
+   * finds the plugin stopped, and yet it is what took it down.
    * `purge`: it was asked to delete the data too, so the next run does as well.
    */
   uninstallFailed?: { error: string; wasRunning: boolean; folderGone?: boolean; purge?: boolean };
@@ -77,6 +77,8 @@ export interface PluginRecord extends DiscoveredPlugin {
   reconcileAbort?: AbortController;
   /** The post-activation reconcile + cleanup retry, so tests (and nothing else) can wait for it. */
   reconciling?: Promise<void>;
+  /** Of its browser files as they were when it was read. In their URL, see client-files.ts. */
+  clientVersion?: string;
   /** Snapshot of the plugin's static contributions, read once at `load()`. */
   contributions: PluginContributions;
   /**

@@ -329,8 +329,8 @@ describe("an uninstall that cannot delete the folder", () => {
     expect(row).toMatchObject({ status: "disabled", enabled: true, needsRestart: true });
     expect(row.error).toMatch(/^Uninstall did not finish: could not remove .*EBUSY.*Uninstall it again to finish\.$/);
 
-    // It was running when the uninstall began, and open tabs keep its browser code.
-    expect(await h.svc.uninstall("one")).toMatchObject({ deactivated: true, needsRestart: true, note: expect.stringMatching(/until they reload/) });
+    // It was running when the uninstall began.
+    expect(await h.svc.uninstall("one")).toMatchObject({ deactivated: true, needsRestart: false });
     expect(h.svc.get("one")).toBeUndefined();
     expect(existsSync(join(base.configDir, "plugins", "one"))).toBe(false);
     // The hook that destroys what the plugin made has had its one call.
@@ -473,7 +473,7 @@ describe("an uninstall that fails once the folder is gone", () => {
     expect(await h.svc.uninstall("one")).toMatchObject({
       removed: "directory",
       deactivated: true,
-      note: expect.stringMatching(/until they reload/),
+      needsRestart: false,
       purged: { secrets: left?.secrets ?? [] },
     });
     expect(h.svc.list()).toEqual([]);

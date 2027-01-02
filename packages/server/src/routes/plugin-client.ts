@@ -25,6 +25,7 @@ import { realpath, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { HttpError } from "@dispatch/shared";
+import { withoutVersion } from "../plugins/service/client-files.js";
 
 /**
  * The types a plugin bundle plausibly ships. Anything else is
@@ -94,7 +95,7 @@ export function registerPluginClientRoutes(app: FastifyInstance): void {
   app.get<{ Params: { id: string; "*": string } }>("/plugins/:id/*", async (req, reply) => {
     const root = plugins.clientRoot(req.params.id);
     if (!root) throw new HttpError(404, `no plugin "${req.params.id}" serves a client`);
-    const file = await resolveInside(root, req.params["*"] ?? "");
+    const file = await resolveInside(root, withoutVersion(req.params["*"] ?? ""));
     if (!file) throw new HttpError(404, "not found");
     const info = await stat(file).catch(() => undefined);
     // A directory is never listed: the entry module is named by the manifest
@@ -104,9 +105,9 @@ export function registerPluginClientRoutes(app: FastifyInstance): void {
     return reply
       .header("content-type", contentTypeFor(file))
       .header("content-length", String(info.size))
-      // `no-cache`, not `immutable`: the URL is the manifest's path, which is
-      // stable across rebuilds of the plugin, so a long max-age would pin a
-      // tab to the bundle it first loaded until the cache was cleared by hand.
+      // `no-cache`, not `immutable`, although the URL has a version in it: that is of
+      // the files as they were when the plugin started, and a linked plugin is
+      // rebuilt under the same one. A long max-age would pin a tab to the first.
       // Revalidation is one conditional request per load; the bytes stream
       // only when they changed.
       .header("cache-control", "no-cache")

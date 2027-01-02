@@ -13,10 +13,16 @@ plugin whose `status` is `active` AND has a `clientUrl`, `import()`s that URL an
 loaded — its routes would 404. An import or `activate` that throws shows a toast naming
 the plugin and is skipped; the next plugin still loads.
 
-`clientUrl` is `/plugins/<id>/<entry file>`; the directory holding the entry is served
-publicly, path-confined, `no-cache`. There is no deactivate hook on the client side —
-switching a plugin off pulls the bundle on the next load; the current tab keeps what it
-registered until reload.
+`clientUrl` is `/plugins/<id>/@v-<hash of the files>/<entry file>`; the directory holding
+the entry is served publicly, path-confined, `no-cache`, with or without the version. Ask
+for your own assets relative to the bundle (`new URL("x.svg", import.meta.url)`).
+
+**Open tabs follow.** Switched off, removed or updated, the plugin is taken out of every
+open tab: all it registered through `host` is undone by the host, then the optional
+`deactivate()` export runs. Clear there what the host cannot see: timers, listeners on
+`window`, elements you added to the page. It is not waited for. An update then activates
+the new bundle. Switched off and on with the same files, the SAME module is activated
+again, so set module state up in `activate`.
 
 ## Building the bundle
 

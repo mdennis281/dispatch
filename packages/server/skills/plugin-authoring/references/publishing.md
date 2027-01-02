@@ -118,8 +118,8 @@ It starts at boot, when it is switched on in Settings → Plugins, when it is in
 there, and when an update is applied there. So after `update`, or editing a linked plugin's
 files or contributions, switch it **off and on** in the instance that should see it — both,
 if both should. A directory that `add` or `link` put there while the server ran is found at
-the next boot; installing from Settings needs none. Open tabs load client bundles when the
-page opens, so reload them.
+the next boot; installing from Settings needs none. Open tabs load the new client bundle
+by themselves when it has changed.
 
 Updating from Settings restarts the plugin alone: at once if nobody uses it, otherwise
 with **Apply now**, which halts the chats at work with it and continues them after. If the

@@ -4,6 +4,7 @@
  * `type` and tagged with `chatId` where a chat is involved. Zod schemas double
  * as the inbound validator at the WS boundary.
  */
+import { PluginEventSchema, PluginsChangedEventSchema, PluginSettingsEventSchema } from "./plugin-events.js";
 import * as z from "zod";
 import { ConnectionLostActionSchema, PingActionSchema } from "./socket-actions.js";
 import {
@@ -567,37 +568,6 @@ export const NoticeEventSchema = z.object({
 });
 
 /**
- * A plugin's own event, published by `ctx.emit` on the server and consumed by
- * that plugin's client half (`host.events.onPlugin`, workstream E).
- *
- * ONE generic member instead of a schema per plugin keeps the wire closed and
- * typed — every frame still parses against `WsServerEventSchema` — while
- * leaving `payload` as the plugin's own contract with itself. `plugin` is the
- * discriminator a client host routes on; `chatId` lets the usual per-chat
- * tagging apply when the event is about one chat.
- */
-export const PluginEventSchema = z.object({
-  type: z.literal("plugin-event"),
-  plugin: z.string(),
-  chatId: z.string().optional(),
-  payload: z.unknown(),
-});
-
-/**
- * A plugin's stored settings changed — saved from the Settings pane, written
- * by the plugin itself (`ctx.settings.set` / `host.settings.set`), or noticed
- * on disk after the OTHER instance wrote them (both share config/). Carries
- * the whole blob, which every signed-in client can already read from
- * `GET /api/plugins`; it is how `host.settings.get()` stays current without a
- * poll, and how an open Settings pane sees a key the plugin just wrote.
- */
-export const PluginSettingsEventSchema = z.object({
-  type: z.literal("plugin-settings"),
-  plugin: z.string(),
-  settings: z.record(z.string(), z.unknown()),
-});
-
-/**
  * The server finished handling a `send-message` that carried a `clientId`.
  *
  * Needed beside the user row's own echo because not every accepted send writes
@@ -719,6 +689,7 @@ export const WsServerEventSchema = z.discriminatedUnion("type", [
   SchedulerEventSchema,
   PluginEventSchema,
   PluginSettingsEventSchema,
+  PluginsChangedEventSchema,
   ProvidersChangedEventSchema,
   SshKeysChangedEventSchema,
 ]);

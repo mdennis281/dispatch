@@ -95,6 +95,8 @@ export function PluginsSection() {
       .catch(() => setCatalogs(null));
   }, [canManage]);
   useEffect(load, [load]);
+  // Switched or updated in another tab, or by the background check.
+  useEffect(() => onServerEvent("plugins-changed", load), [load]);
   // A plugin writes its own settings too (`ctx.settings.set`), and so does the
   // other instance; the row follows, so the form shows what is stored now.
   useEffect(

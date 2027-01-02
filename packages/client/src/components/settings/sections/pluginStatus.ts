@@ -47,7 +47,5 @@ export function afterInstall(rows: ReadonlyArray<PluginInfo | undefined>): strin
   if (undone) return `The new version of ${undone.name} did not start: ${undone.updateError}. The one before it is running again.`;
   if (plugins.some((p) => p.updateReady)) return "Something is using the old version, which keeps running until you press Apply now.";
   if (plugins.some((p) => p.needsRestart)) return `Switch ${them} off and on to load the new version.`;
-  // A page loads plugins' browser halves once, when it opens.
-  if (plugins.some((p) => p.status === "active" && p.clientUrl)) return `Reload this page to see what ${plugins.length === 1 ? "it adds" : "they add"} to it.`;
   return "";
 }

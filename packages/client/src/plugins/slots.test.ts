@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { registerPanelTab } from "./panelTabs.js";
 import {
   pluginPanelTabGroup,
   registerChatBadge,
-  registerPanelTab,
   registerSettingsSection,
   resetSlots,
   slotKey,

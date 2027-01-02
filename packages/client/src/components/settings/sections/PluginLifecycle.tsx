@@ -528,7 +528,7 @@ export function PluginUninstallDialog({
               {preview.active && (
                 <Bullet>
                   its running code, now: routes, event listeners, processes and contributions stop
-                  {preview.hasClient ? "; its browser half stays loaded in open tabs until they reload" : ""}
+                  {preview.hasClient ? ", and what it adds to this app goes from every open tab" : ""}
                 </Bullet>
               )}
             </ul>

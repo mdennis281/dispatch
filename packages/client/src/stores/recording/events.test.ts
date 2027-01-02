@@ -207,9 +207,10 @@ const APP = {
   "update-available": [on("update-available", { type: "update-available", status: fx.release })],
   "restart-resume": [on("restart-resume", { type: "restart-resume", status: null })],
   scheduler: [on("scheduler", { type: "scheduler", snapshot: fx.schedule })],
-  // No store reads these three. The recording shows they still reach the tap.
+  // No store reads these four. The recording shows they still reach the tap.
   pong: [on("pong", { type: "pong", nonce: "n" })],
   "plugin-event": [on("plugin-event", { type: "plugin-event", plugin: "x", payload: { a: 1 } })],
+  "plugins-changed": [on("plugins-changed", { type: "plugins-changed" })],
   "plugin-settings": [
     on("plugin-settings", { type: "plugin-settings", plugin: "x", settings: { a: 1 } }),
     // Filed here for want of a type of its own. `ws.ts` drops these before the reducer.

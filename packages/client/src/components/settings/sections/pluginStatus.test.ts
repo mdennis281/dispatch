@@ -5,15 +5,11 @@ import { afterInstall, applied } from "./pluginStatus.js";
 const row = (over: Partial<PluginInfo> = {}) => ({ id: "a", name: "A", status: "active", enabled: true, ...over }) as PluginInfo;
 
 describe("what is said after an install", () => {
-  it("is nothing more when it runs and adds nothing to the page", () => {
+  it("is nothing more when it runs: open tabs load its browser half by themselves", () => {
     expect(afterInstall([row()])).toBe("");
+    expect(afterInstall([row({ clientUrl: "/x.js" })])).toBe("");
     expect(afterInstall([row({ enabled: false, status: "disabled", clientUrl: "/x.js" })])).toBe("");
     expect(afterInstall([undefined])).toBe("");
-  });
-
-  it("is to reload the page for its browser half", () => {
-    expect(afterInstall([row({ clientUrl: "/x.js" })])).toBe("Reload this page to see what it adds to it.");
-    expect(afterInstall([row(), row({ clientUrl: "/x.js" })])).toMatch(/what they add/);
   });
 
   it("is how to get the new version of one that runs", () => {

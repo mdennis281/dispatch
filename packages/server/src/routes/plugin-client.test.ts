@@ -111,12 +111,35 @@ describe("GET /plugins/:id/*", () => {
     expect((await instance.inject({ url: "/plugins/nobody/index.js" })).statusCode).toBe(404);
   });
 
+  it("has a version in that URL, which changes with the browser files and with nothing else", async () => {
+    const r = await root();
+    const dir = await installSlotty(r.configDir);
+    const { instance, plugins } = await app(r);
+    const url = () => plugins.get(ID)!.clientUrl!;
+    const first = url();
+    expect((await instance.inject({ url: first })).body).toContain("export function activate");
+    // What the bundle imports is asked for under the same version.
+    expect((await instance.inject({ url: first.replace("index.js", "style.css") })).statusCode).toBe(200);
+    expect((await instance.inject({ url: first.replace("index.js", "../plugin.yaml") })).statusCode).toBe(404);
+
+    const again = async () => {
+      await plugins.setEnabled(ID, false);
+      await plugins.setEnabled(ID, true);
+    };
+    await writeFile(join(dir, "server", "index.js"), "export async function activate() { /* new */ }\n");
+    await again();
+    expect(url()).toBe(first);
+    await writeFile(join(dir, "client", "chunk.js"), "export {};\n");
+    await again();
+    expect(url()).not.toBe(first);
+  });
+
   it("lists the entry module's URL on the plugin row, and stops serving when the plugin is toggled off", async () => {
     const r = await root();
     await installSlotty(r.configDir);
     const { instance, plugins } = await app(r);
     const rows = (await instance.inject({ url: "/api/plugins" })).json() as PluginInfo[];
-    expect(rows.find((p) => p.id === ID)?.clientUrl).toBe(`/plugins/${ID}/index.js`);
+    expect(rows.find((p) => p.id === ID)?.clientUrl).toMatch(new RegExp(`^/plugins/${ID}/@v-[0-9a-f]{12}/index\\.js$`));
     await plugins.setEnabled(ID, false);
     expect((await instance.inject({ url: `/plugins/${ID}/index.js` })).statusCode).toBe(404);
   });

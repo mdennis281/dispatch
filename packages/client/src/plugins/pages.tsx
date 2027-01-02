@@ -14,6 +14,7 @@ import type { ControlDef } from "../lib/controls.js";
 import { useProjects } from "../stores/projects.js";
 import { forgetPage, pluginView } from "../stores/view.js";
 import { PluginSlot } from "./PluginSlot.js";
+import { leaving } from "./replacing.js";
 import { add, slotKey, useSlots, type Registered } from "./slots.js";
 
 /** A page's key is its control's id, which is what a saved layout holds. */
@@ -28,7 +29,10 @@ export function registerPage(pluginId: string, def: PageDef): () => void {
   return () => {
     // Called twice, it must not send somebody away from a page registered since.
     if (!useSlots.getState().pages.includes(entry)) return;
-    forgetPage(pluginView(entry.key));
+    leaving(
+      () => forgetPage(pluginView(entry.key)),
+      () => useSlots.getState().pages.some((p) => p.key === entry.key),
+    );
     remove();
   };
 }

@@ -142,17 +142,13 @@ export class PluginUninstaller {
       throw new PluginLifecycleError(error, 500);
     }
     this.unfinished.delete(id);
-    // The server half is gone. The browser half is not: a bundle an open tab
-    // already imported has no unload hook (the same limit a toggle-off has),
-    // so it lingers there until the tab reloads.
-    const clientLoaded = preview.hasClient && rec.enabled && wasRunning;
     const { sharedSecrets: _kept, ...purged } = preview.data;
     return {
       id,
       removed: preview.removes,
       deactivated: wasRunning,
-      needsRestart: clientLoaded,
-      ...(clientLoaded ? { note: "Its browser code stays loaded in tabs that are already open until they reload." } : {}),
+      // Nothing of it outlives this: open tabs unload its browser half when told.
+      needsRestart: false,
       ...(purge ? { purged } : {}),
     };
   }

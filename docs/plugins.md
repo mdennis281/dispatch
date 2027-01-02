@@ -52,8 +52,8 @@ Settled with the owner on 2026-10-21; the implementation kept every one:
 - **Installing a plugin, updating one and switching one on or off need no
   restart.** An update of a running plugin restarts that plugin alone: at once
   when nobody is using it, otherwise with **Apply now** (see "Applying an
-  update"). Browser code loads when a page opens, so an open tab shows what a
-  plugin adds to it after a reload.
+  update"). Open tabs follow: they load, replace or drop a plugin's browser half
+  by themselves (see "Client host").
 - **Workstreams landed on green** under the project's normal review workflow.
 
 ## Anatomy of a plugin
@@ -1064,9 +1064,8 @@ never touches the directory it points at. The recorded source always goes. The
 `plugins.<id>` entry, this instance's `plugin_kv` rows and `plugin_oauth_token` rows,
 and the global secrets its manifest lists — a `PREFIX*` entry expanded against what
 is stored — except any another installed plugin also covers, which are kept and named. kv rows and OAuth tokens are per instance (they
-live in `state.db`); the CLI reaches them only with `--data-dir`. A browser bundle an
-open tab already imported has no unload hook, so the result says those tabs keep it
-until they reload.
+live in `state.db`); the CLI reaches them only with `--data-dir`. Open tabs
+unload its browser half.
 
 When the directory cannot be deleted (Windows, while something has it open), the
 request fails with the reason, but the plugin has been stopped by then. Its row says
@@ -2267,6 +2266,20 @@ server half is in `error` does not get its client loaded — its routes would
 naming the plugin and is skipped. The deps shim is imported lazily, only when
 some plugin has a client entry: the full `lucide-react` namespace would
 otherwise cost every install a megabyte for a feature most have no plugin for.
+
+**An open tab follows what the server has.** When plugins were installed, switched,
+updated or removed, the server sends `plugins-changed`, once everything that restarts
+is back, and each tab reads the list again. It does so too when its socket returns. A
+plugin that is gone or off is unloaded: everything it registered through `host` is
+undone, then its optional `deactivate()` runs, for timers, `window` listeners and
+elements of its own. An update is unloaded and loaded in one go, and somebody on a page
+of the plugin stays on it. `clientUrl` is `/plugins/<id>/@v-<hash>/<file>`, with a hash
+of the folder's files, because a browser never imports the same URL twice. The files a
+bundle imports by a relative path get the version with it. When the hash is the same, as
+after a restart or an update of the server half alone, the tab keeps what it has. While
+an update waits for Apply now, a tab keeps the version that runs. A plugin switched off
+and on with the same files is activated again in the same module, so `activate` must not
+count on fresh module state.
 
 **React is a singleton.** Plugins must not bundle their own. The host exposes
 `window.__dispatch.deps = { react, reactDom, jsxRuntime, zustand, lucide }`

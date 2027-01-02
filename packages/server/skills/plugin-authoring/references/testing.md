@@ -121,7 +121,7 @@ Stop it cleanly with `POST /api/shutdown` (or Ctrl-C in its terminal) — never
 - `GET /api/plugins` says `active`, no `warnings`.
 - Every route answers; a 503 means you are still activating, a 404 that the table is
   empty (threw before `ctx.routes`?) or the plugin is off.
-- Toggle it off in Settings: routes 404, the control disappears on reload, processes
+- Toggle it off in Settings: routes 404, the control disappears from open tabs, processes
   stop. Toggle on: it is back, and nothing runs twice.
 - The composer control survives a narrow window (resize to 360 px): it must move into
   the options menu, not break the row.
