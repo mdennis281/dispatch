@@ -134,8 +134,11 @@ describe("what is never a chat's", () => {
       row(30, SERVER, { name: "codex.exe", commandLine: "codex.exe app-server" }),
       row(31, 30, { owner: mine("a", "mcp:ssh") }),
       row(32, 30),
+      row(33, 31),
     ]);
-    expect(of(31)).toMatchObject({ chatId: "a", match: "tag", role: "mcp-server", label: "ssh" });
+    const held = { chatId: "a", role: "mcp-server", label: "ssh", heldBy: "session", bySession: true };
+    expect(of(31)).toMatchObject({ ...held, match: "tag" });
+    expect(of(33)).toMatchObject({ ...held, match: "ancestor" });
     expect(of(32).chatId).toBeUndefined();
   });
 
@@ -166,7 +169,12 @@ describe("isUpdater", () => {
   it.each([
     ["node.exe", "node tools\\app\\upgrade.mjs", true],
     ["node", "/usr/bin/node /home/a/repo/tools/app/upgrade.mjs --swap --parent-pid 4", true],
-    ["node.exe", 'node "C:\\Temp\\dispatch-update\\install.mjs" --version v1', true],
+    ["node.exe", 'node "C:\\Temp\\dispatch-update-a1B2c3\\install.mjs" --version v1', true],
+    ["node.exe", "node C:\\Temp\\dispatch-installer-0f8fad5b-d9cb-469f-a165-70867728950e.mjs", true],
+    ["node", "node /tmp/dispatch-installer.k3Jd9a.mjs --unstable", true],
+    ["node", "node tools/install.mjs", true],
+    ["node", "node scripts/install.mjs", false],
+    ["node", "node install.mjs", false],
     ["node.exe", "node tools/app/upgrade.mjs.bak", false],
     ["node.exe", "node scripts/reinstall.mjs", false],
     ["rg.exe", "rg foo tools/app/upgrade.mjs", false],

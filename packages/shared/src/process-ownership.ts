@@ -54,8 +54,9 @@ export interface OwnedProcess extends TrackedProcess {
   chatId: string;
   match: ProcessMatch;
   /**
-   * What it was reached from. Absent for a process nothing live leads to: a
-   * detached leftover, or one started by a runtime that chats share.
+   * What it was reached from. Absent for a process nothing live leads to, which
+   * is a detached leftover. What a runtime that chats share started for this
+   * chat counts as its session's.
    */
   heldBy?: ProcessHolder;
 }

@@ -355,4 +355,21 @@ describe("release: attached", () => {
     expect(m.left()).toEqual(expect.arrayContaining([30, 31, 40, 50, 51, 60]));
     for (const pid of [10, 11, 20, 22]) expect(m.left()).not.toContain(pid);
   });
+
+  it("stops a Codex chat's MCP servers, and not the app-server or another chat's", async () => {
+    const m = everything();
+    const mcp = (pid: number, chatId: string): ProcRow => ({
+      pid,
+      ppid: 70,
+      name: "node.exe",
+      startedAt: pid * 1_000,
+      owner: { chatId, instanceId: "me", origin: "mcp:ssh" },
+    });
+    m.add({ pid: 70, ppid: 1, name: "codex.exe", commandLine: "codex.exe app-server", startedAt: 70_000 });
+    m.add(mcp(71, "a"));
+    m.add(mcp(72, "b"));
+    await m.svc.release(["a"], m.stop);
+    expect(m.left()).toEqual(expect.arrayContaining([70, 72]));
+    expect(m.left()).not.toContain(71);
+  });
 });

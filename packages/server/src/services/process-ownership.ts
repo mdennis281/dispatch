@@ -106,7 +106,11 @@ export function attribute(input: AttributionInput): Map<number, Attribution> {
     const named = browserMcpOwner(row.commandLine);
     const marker = named !== undefined && input.ownsChat(named) ? named : undefined;
     if (tag) {
-      const heldBy = up.chatId === tag.chatId ? up.heldBy : marker === tag.chatId ? "session" : undefined;
+      // Codex starts each chat's MCP servers under the app-server they all share,
+      // which is nobody's. Left unheld they would pass for leftovers, and an
+      // automatic release would never stop them.
+      const fromShared = up.role === "runtime" && up.chatId === undefined;
+      const heldBy = up.chatId === tag.chatId ? up.heldBy : fromShared || marker === tag.chatId ? "session" : undefined;
       // Terminals and sub-apps always say so; the runtime's own tag has no origin.
       const bySession = heldBy ? heldBy === "session" : !origin || origin.role === "mcp-server";
       return { ...part, chatId: tag.chatId, match: "tag", heldBy, bySession };
@@ -189,10 +193,19 @@ function isLauncher(row: ProcRow): boolean {
   return /python/i.test(row.name ?? "") && /(?:^|[\\/\s"'])tools[\\/]app[\\/]launch\.py\b/i.test(row.commandLine ?? "");
 }
 
-/** Dispatch's updater or installer. A kill that stopped one would leave a half-swapped install. */
+/**
+ * Dispatch's updater or installer. A kill that stopped one would leave a
+ * half-swapped install. The installer is matched by where it runs from (a
+ * `dispatch-update-*` folder from Settings, a `dispatch-installer*` file from
+ * `install.ps1` and `install.sh`), because plenty of projects have an
+ * `install.mjs` of their own.
+ */
 export function isUpdater(row: ProcRow): boolean {
   return (
     /node/i.test(row.name ?? "") &&
-    /(?:^|[\\/\s"'])(?:tools[\\/]app[\\/](?:upgrade|publish|migrate-home)|install)\.mjs(?:["'\s]|$)/i.test(row.commandLine ?? "")
+    UPDATER.test(row.commandLine ?? "")
   );
 }
+
+const UPDATER =
+  /(?:^|[\\/\s"'])(?:tools[\\/](?:app[\\/](?:upgrade|publish|migrate-home)|install)|dispatch-update-[^\\/\s"']+[\\/]install|dispatch-installer[-.][\w-]+)\.mjs(?:["'\s]|$)/i;
