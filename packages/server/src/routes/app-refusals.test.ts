@@ -91,6 +91,38 @@ describe("reading the app", () => {
   });
 });
 
+describe("resource history", () => {
+  it("answers a window or grouping it cannot take, and a stop that names nothing", async () => {
+    vi.spyOn(app.services.chatProcesses, "stopProcesses").mockResolvedValue({} as never);
+    expect(await ask([
+      "GET /api/resources/history",
+      "GET /api/resources/history?from=1&to=2&groupBy=pid",
+      "GET /api/resources/history?from=5&to=5&groupBy=chat",
+      "GET /api/resources/history?from=1&to=2&groupBy=chat&buckets=9999",
+      ["POST /api/resources/processes/stop"],
+      ["POST /api/resources/processes/stop", { ids: [] }],
+      ["POST /api/resources/processes/stop", { ids: [5] }],
+    ])).toMatchInlineSnapshot(`
+      "400 GET /api/resources/history | from, to and groupBy required
+      400 GET /api/resources/history?from=1&to=2&groupBy=pid | groupBy must be one of project, chat, role, process
+      400 GET /api/resources/history?from=5&to=5&groupBy=chat | to must be after from
+      400 GET /api/resources/history?from=1&to=2&groupBy=chat&buckets=9999 | buckets must be at most 500
+      400 POST /api/resources/processes/stop | ids required
+      400 POST /api/resources/processes/stop {"ids":[]} | ids required
+      400 POST /api/resources/processes/stop {"ids":[5]} | ids[0] must be text"
+    `);
+  });
+
+  it("reads one chat or several, however they are listed", async () => {
+    const report = vi.spyOn(app.services.resourceHistory, "report");
+    for (const ids of ["chatIds=a&chatIds=b", "chatIds=a,b"]) {
+      const res = await app.inject(`/api/resources/history?from=60000&to=7260000&groupBy=chat&buckets=2&${ids}`);
+      expect(res.json()).toMatchObject({ from: 0, to: 7_260_000, groups: [], recordedSince: null });
+      expect(report.mock.lastCall![0]).toMatchObject({ chatIds: ["a", "b"], groupBy: "chat", buckets: 2 });
+    }
+  });
+});
+
 describe("usage", () => {
   it("answers an account it cannot read or reset", async () => {
     vi.spyOn(app.services.harnesses, "find").mockReturnValue({

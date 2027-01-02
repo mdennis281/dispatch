@@ -32,6 +32,7 @@ import { join } from "node:path";
 import { TRANSCRIPT_CLAIMS_DDL } from "./transcript-claims.js";
 import { CHAT_WAKE_DDL } from "./chat-wake-ddl.js";
 import { PR_FLOW_DDL } from "./pr-flow.js";
+import { RESOURCE_HISTORY_DDL } from "./resource-history.js";
 
 /** The database file, inside the STATE root. WAL adds `-wal` / `-shm` beside it. */
 export const STATE_DB_FILENAME = "state.db";
@@ -808,6 +809,7 @@ const MIGRATIONS: ReadonlyArray<string> = [
   TRANSCRIPT_CLAIMS_DDL, // 22 — see store/transcript-claims.ts
   PR_FLOW_DDL, // 23 — see store/pr-flow.ts
   CHAT_WAKE_DDL, // 24 — see store/chat-wake-ddl.ts
+  RESOURCE_HISTORY_DDL, // 25 — see store/resource-history.ts
 ];
 
 /** Schema version a database must be at for this build to use it. */
@@ -1053,13 +1055,11 @@ export class StateDb {
     if (this.opts.optimizeOnClose && !this.opts.readOnly) {
       // SQLite's own advice: optimize as a connection closes, when it knows
       // which tables this workload actually queried. The live store had NO
-      // sqlite_stat1 at all, so the planner guessed — and guessed wrong on the
-      // metrics reads (see metric-span-window-reads-need-subselect-not-or).
-      // Once stats exist this is ~0 ms; the first time it samples (~1 s on the
-      // live ledger), which is why it is here on shutdown and not on open,
-      // where it would sit on the boot path. The metrics worker separately
-      // runs a FULL analyze of the metric tables once, because a sampled
-      // estimate of `metric_span_state` came out 150x too selective.
+      // sqlite_stat1 at all, so the planner guessed — and wrongly on the metrics
+      // reads (see metric-span-window-reads-need-subselect-not-or). ~0 ms once
+      // stats exist, ~1 s the first time, so it is here and not on the boot path.
+      // The metrics worker also runs a FULL analyze of the metric tables once: a
+      // sampled estimate of `metric_span_state` came out 150x too selective.
       try {
         this.db.exec("PRAGMA optimize");
       } catch {

@@ -81,6 +81,7 @@ const methods = createReadMethods({
   tokens: new TokenLedger(reads),
   limits: new LimitLedger(reads),
   prFlow: new PrFlowLedger(reads),
+  db: reads,
 });
 
 const rollupDb = data.rollups ? new StateDb(data.root) : null;

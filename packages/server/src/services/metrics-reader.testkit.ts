@@ -12,7 +12,7 @@ import { PrFlowLedger } from "./pr-flow-ledger.js";
 import { MetricsReader } from "./metrics-reader.js";
 
 let dir: string;
-let db: StateDb;
+export let db: StateDb;
 export let metrics: MetricsService;
 export let limits: LimitLedger;
 export let reader: MetricsReader;

@@ -60,6 +60,7 @@ import type { ProcessService } from "./processes.js";
 import type { ChatProcessService } from "./chat-processes.js";
 import type { ProcessTracker } from "./process-tracker.js";
 import type { ResourceService } from "./resources.js";
+import type { ResourceHistory } from "./resource-history/service.js";
 import type { GitHubService } from "./github.js";
 import type { CiService } from "./ci.js";
 import type { IssueService } from "./issues/service.js";
@@ -278,6 +279,8 @@ export interface Services extends ServiceBase {
   chatProcesses: ChatProcessService;
   processTracker: ProcessTracker;
   resources: ResourceService;
+  /** What each chat cost over time: recorded from every sweep, read by `GET /api/resources/history`. */
+  resourceHistory: ResourceHistory;
   github: GitHubService;
   /** The CI/CD page's provider-neutral read/act layer (GitHub Actions today). */
   ci: CiService;
@@ -467,8 +470,8 @@ export function createServices(
       prRegistry: brokerPrCatalog(prRegistry),
       chatNestingDepth: (chatId) => nestingDepthOf(store, chatId),
     });
-  const { procTableReader, refreshKnownChats, processTracker, chatProcesses, resources } = wireProcesses({
-    store, broker, terminals, processes, runner, overrides,
+  const { procTableReader, refreshKnownChats, processTracker, chatProcesses, resources, resourceHistory } = wireProcesses({
+    store, broker, metricsReader, terminals, processes, runner, overrides,
     instanceId: () => instance()?.id,
   });
   const title =
@@ -573,7 +576,7 @@ export function createServices(
   const lifecycle = createLifecycle({
     store, bus, harnesses, accountLogins, broker, secrets, sshKeys, terminals, terminalBackends,
     memory, memoryCommitter, projectConfig, title, checkpoints, worktreeDetector, worktreeReaper,
-    retention, runner, processTracker, notifier, webhooks, eventFeed, chatStream, push, attention,
+    retention, runner, processTracker, resourceHistory, notifier, webhooks, eventFeed, chatStream, push, attention,
     home, release, resume, restartResume, pause, chatMessenger, chatCompletionNotices,
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
     limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, chatWakes, prRegistry, mcpPlacement,
@@ -622,6 +625,7 @@ export function createServices(
     chatProcesses,
     processTracker,
     resources,
+    resourceHistory,
     github,
     ci,
     notifier,

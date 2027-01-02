@@ -380,6 +380,8 @@ const CLASSES: Record<string, string[]> = {
   "./provider-logins.js": ["ProviderLogins"],
   "./push.js": ["PushService"],
   "./release.js": ["ReleaseService"],
+  "./resource-history/ledger.js": ["ResourceLedger"],
+  "./resource-history/service.js": ["ResourceHistory"],
   "./resources.js": ["ResourceService"],
   "./restart-resume.js": ["RestartResumeService"],
   "./resume-scheduler.js": ["ResumeScheduler"],
@@ -658,6 +660,8 @@ describe("the order start(), warm() and dispose() do things in", () => {
     ["MetricsService.dispose", "MetricsReader.dispose"],
     // A sweep mid-teardown would run the idle reaper over shells being shut down.
     ["ProcessTracker.stop", "TerminalService.reap"],
+    // A sweep after the last write would be lost.
+    ["ProcessTracker.stop", "ResourceHistory.stop"],
   ])("dispose: %s, then %s", (a, b) => {
     expectBefore(during("dispose"), a, b);
   });
@@ -700,7 +704,7 @@ describe("overrides", () => {
     expect([...built].sort()).toEqual([
       "AccountLogins", "ArtifactService", "BrowserPreviewService", "ChannelChatService", "ChatSummaryService",
       "LimitLedger", "LimitSampler", "McpPlacementService", "MetricsReader", "PauseService", "PluginCleanupQueue",
-      "PluginSharedStore", "PluginToolRegistry", "PrFlowCollector", "PrFlowLedger", "SecretRefresher",
+      "PluginSharedStore", "PluginToolRegistry", "PrFlowCollector", "PrFlowLedger", "ResourceHistory", "ResourceLedger", "SecretRefresher",
       "TerminalExitNotices", "TokenBackfill", "WorkflowRunWatcher",
     ]);
   });
@@ -780,6 +784,7 @@ const PROBES: [RegExp, unknown[][]][] = [
   [/^ProcessTracker\[0\]\.read$/, [[]]],
   [/^ProcessTracker\[0\]\.ownsChat$/, [["c1"], ["someone-elses"]]],
   [/^ProcessTracker\[0\]\.onSweep$/, [[{ snap: true }]]],
+  [/^ResourceHistory\[0\]\.(projectOf|turnRunning)$/, [["c1"], ["missing"]]],
   [/^ChatProcessService\[0\]\.killShells$/, [["c1"]]],
   [/^ChatProcessService\[0\]\.killPids$/, [[[1, 2]]]],
   [/^WorktreeService\.onWorktreeRemoved$/, [["/wt"]]],

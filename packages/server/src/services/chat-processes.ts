@@ -18,10 +18,12 @@
  *   • everything else: its terminals and its sub-apps, which are spawned off the
  *     SERVER, not off the session
  */
+import type { StopProcessesResult } from "@dispatch/shared";
 import type { KillResult, KillTreeFor, ProcRow } from "./processes.js";
 import { pidAlive } from "@dispatch/cli/core";
 import { isUpdater } from "./process-ownership.js";
 import { descendantsOf, sameProcess, type ProcessSnapshot, type ProcessTracker } from "./process-tracker.js";
+import { readingOf } from "./resources.js";
 
 /** What one chat is holding, split as `ChatOwnership` splits it. */
 export interface ChatProcessTally {
@@ -255,6 +257,56 @@ export class ChatProcessService {
     this.tracker.forget(gone);
     return { freed: gone.length, orphans, spared: [...spared].filter((pid) => this.alive(pid)).length };
   }
+
+  /**
+   * Stop single processes, each named by its `TrackedProcess.id`, and nothing
+   * under them. `onlyOf` limits it to what one chat holds.
+   *
+   * READS FIRST, for the reason above and for identity: an id carries the start
+   * time, so a pid that is another process by now matches nothing. Without a new
+   * table there is no telling, and then nothing is killed.
+   */
+  async stopProcesses(ids: readonly string[], onlyOf?: string): Promise<StopProcessesResult> {
+    const wanted = [...new Set(ids)];
+    const seqBefore = this.tracker.latest()?.seq ?? 0;
+    const snap = await this.tracker.sweep();
+    if (snap.seq <= seqBefore) {
+      return { stopped: [], failed: wanted.map((id) => ({ id, error: "The process list could not be read, so nothing was stopped." })) };
+    }
+    const { owned, unowned } = readingOf(snap, this.tracker.serverPid);
+    const byId = new Map([...owned, ...unowned].map((p) => [p.id, p.pid]));
+    const spared = sparedIn(snap, [...new Set(owned.map((p) => p.chatId))]);
+    const refusal = (id: string): string | undefined => {
+      const pid = byId.get(id);
+      if (pid === undefined) return "It is not running any more.";
+      const { chatId } = snap.attributions.get(pid)!;
+      if (onlyOf !== undefined && chatId !== onlyOf) return "It does not belong to this chat.";
+      // With no start time the id is a bare pid, which names whoever has it now.
+      if (snap.byPid.get(pid)!.startedAt === undefined) return "This system does not say when it started, so it cannot be told from another process.";
+      if (chatId === undefined && isDispatchs(snap, pid)) return "It is part of Dispatch itself.";
+      if (isUpdater(snap.byPid.get(pid)!)) return "It is updating Dispatch.";
+      if (spared.has(pid) || snap.byPid.get(pid)!.windowed) return "It has a window open, or was started by something that does.";
+      return killable([pid], snap, spared).length === 0 ? "It is a console that other programs are running in." : undefined;
+    };
+    const failed: StopProcessesResult["failed"] = [];
+    const targets = new Map<number, string>();
+    for (const id of wanted) {
+      const error = refusal(id);
+      if (error) failed.push({ id, error });
+      else targets.set(byId.get(id)!, id);
+    }
+    if (targets.size > 0) await this.killEach([...targets.keys()]).catch(() => undefined);
+    const dead = [...targets.keys()].filter((pid) => !this.alive(pid));
+    this.tracker.forget(dead);
+    for (const [pid, id] of targets) if (!dead.includes(pid)) failed.push({ id, error: "It did not stop." });
+    return { stopped: dead.map((pid) => targets.get(pid)!), failed };
+  }
+}
+
+/** Dispatch and its helpers, and the runtime every Codex chat shares: stopping one breaks more than it frees. */
+function isDispatchs(snap: ProcessSnapshot, pid: number): boolean {
+  const { role } = snap.attributions.get(pid)!;
+  return role === "dispatch" || role === "runtime";
 }
 
 /** Every row these chats own in one snapshot. */

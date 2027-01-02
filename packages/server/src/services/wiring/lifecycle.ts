@@ -28,7 +28,7 @@ export type LifecycleDeps = Pick<
   | "store" | "bus" | "harnesses" | "accountLogins" | "broker" | "secrets" | "sshKeys"
   | "terminals" | "terminalBackends" | "memory" | "memoryCommitter" | "projectConfig" | "title"
   | "checkpoints" | "worktreeDetector" | "worktreeReaper" | "retention" | "runner"
-  | "processTracker" | "notifier" | "webhooks" | "eventFeed" | "chatStream" | "push" | "attention"
+  | "processTracker" | "resourceHistory" | "notifier" | "webhooks" | "eventFeed" | "chatStream" | "push" | "attention"
   | "home" | "release" | "resume" | "restartResume" | "pause" | "chatMessenger"
   | "chatCompletionNotices" | "browserPreview" | "plugins" | "pluginUpdates" | "pluginCatalogs"
   | "metrics" | "metricsBackfill" | "metricsReader" | "limitSampler" | "prReviewWatcher"
@@ -69,7 +69,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
   const {
     store, bus, harnesses, accountLogins, broker, secrets, sshKeys, terminals, terminalBackends,
     memory, memoryCommitter, projectConfig, title, checkpoints, worktreeDetector, worktreeReaper,
-    retention, runner, processTracker, notifier, webhooks, eventFeed, chatStream, push, attention,
+    retention, runner, processTracker, resourceHistory, notifier, webhooks, eventFeed, chatStream, push, attention,
     home, release, resume, restartResume, pause, chatMessenger, chatCompletionNotices,
     browserPreview, plugins, pluginUpdates, pluginCatalogs, metrics, metricsBackfill, metricsReader,
     limitSampler, prReviewWatcher, issueWatcher, scheduleRunner, chatWakes, prRegistry, mcpPlacement,
@@ -603,6 +603,8 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
       // Before the shells are reaped below: a sweep landing mid-teardown would
       // run the idle reaper against a terminal service that is shutting down.
       step("processTracker.stop", () => processTracker.stop());
+      // No sweep comes after that one, so this is the last there is to write.
+      step("resourceHistory.stop", () => resourceHistory.stop());
       step("procTableReader.dispose", () => procTableReader.dispose());
       // Kill any lingering persistent shells after the broker unwinds — flushing
       // their queued output first, because the tail of a transcript is usually
