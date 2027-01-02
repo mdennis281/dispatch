@@ -32,8 +32,6 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - heading "Home" [level=2]:
-        - button "Home"
       - heading "Chats 23" [level=2]:
         - button "Chats 23" [disabled] [expanded]
       - text: New
@@ -209,19 +207,9 @@
     - img
     - text: Copy details
 
-## press it again: back to the chat
-  in the main area:
-    (no chat open)
-  selected:
-    (nothing)
+## press it again, with no chat open to go back to: it stays
   focus:
     sidebar: Notes
-
-## and once more
-  in the main area:
-    Notes
-  selected:
-    Notes
 
 ## the global project, which has no repo for it
   GET /api/chats/chat_oscar/messages?limit=150 -> 200
@@ -238,8 +226,6 @@
     + chat "Oscar everywhere" primary, "Idle" faint, "23h" muted | 10px | dot faint, messages-square faint, square-terminal faint
   screen:
     -   - button "Other repo C:/work/other-repo"
-    -   - heading "Home" [level=2]:
-    -     - button "Home"
     -   - heading "Mine" [level=2]:
     -     - button "Mine" [disabled] [expanded]
     -   - button "Notes"
@@ -285,8 +271,6 @@
     -   - heading "Chats 1" [level=2]:
     -     - button "Chats 1" [disabled] [expanded]
     +   - button "Sidebar fixture C:/work/sidebar-fixture"
-    +   - heading "Home" [level=2]:
-    +     - button "Home"
     +   - heading "Chats 23" [level=2]:
     +     - button "Chats 23" [disabled] [expanded]
     +   - text: New

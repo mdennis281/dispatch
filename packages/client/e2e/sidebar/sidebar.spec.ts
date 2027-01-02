@@ -683,8 +683,7 @@ scenario("plugin-page", "a plugin's page, from arriving late to going away", { p
   rig.note("the page", await main.ariaSnapshot());
   await main.getByRole("button", { name: "Retry" }).click();
   await expect(note).toBeVisible();
-  await rig.step("press it again: back to the chat", () => rig.nav(/^Notes/).click());
-  await rig.step("and once more", () => rig.nav(/^Notes/).click());
+  await rig.step("press it again, with no chat open to go back to: it stays", () => rig.nav(/^Notes/).click());
   await rig.step("the global project, which has no repo for it", async () => {
     await rig.rail.locator('button[aria-haspopup="menu"]').first().click();
     await rig.menu.getByRole("button", { name: "Global chat" }).click();

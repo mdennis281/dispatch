@@ -33,8 +33,6 @@
   screen:
     - complementary:
       - button "Sidebar fixture C:/work/sidebar-fixture"
-      - heading "Home" [level=2]:
-        - button "Home"
       - heading "Controls" [level=2]:
         - button "Controls"
       - heading "Apps 4" [level=2]:
@@ -109,6 +107,7 @@
   screen:
     -     - button "Controls"
     +     - button "Controls" [disabled] [expanded]
+    +   - button "Home"
     +   - button "Project settings"
     +   - button "Workspace"
     +   - button "MCP tools"
@@ -245,6 +244,7 @@
     + chat "Lima unknown purpose" secondary, "Done" success, "1w" muted | 10px | dot success, messages-square faint, square-terminal faint
   screen:
     -     - button "Controls" [disabled] [expanded]
+    -   - button "Home"
     -   - button "Project settings"
     -   - button "Workspace"
     -   - button "MCP tools"
@@ -303,7 +303,7 @@
   in the main area:
     Home
   selected:
-    Home
+    Controls
   focus:
     nothing
   rows:
@@ -390,7 +390,7 @@
   in the main area:
     Home
   selected:
-    Home
+    Controls
   focus:
     nothing
   rows:
@@ -427,8 +427,6 @@
     + chat "Oscar everywhere" primary, "Idle" faint, "23h" muted | 10px | dot faint, messages-square faint, square-terminal faint
   screen:
     -   - button "Empty repo C:/work/empty-repo"
-    -   - heading "Home" [level=2]:
-    -     - button "Home"
     +   - button "Global every project · spawn and observe"
     -   - heading "Apps 0" [level=2]:
     -     - button "Apps 0"
@@ -447,7 +445,7 @@
   in the main area:
     Home
   selected:
-    Home
+    Controls
   focus:
     nothing
   rows:
@@ -470,8 +468,6 @@
   screen:
     -   - button "Global every project · spawn and observe"
     +   - button "Sidebar fixture C:/work/sidebar-fixture"
-    +   - heading "Home" [level=2]:
-    +     - button "Home"
     -   - heading "Chats 1" [level=2]:
     -     - button "Chats 1" [disabled] [expanded]
     +   - heading "Apps 4" [level=2]:
@@ -520,8 +516,6 @@
   screen:
     - - complementary:
     -   - button "Sidebar fixture C:/work/sidebar-fixture"
-    -   - heading "Home" [level=2]:
-    -     - button "Home"
     -   - heading "Controls" [level=2]:
     -     - button "Controls"
     -   - heading "Apps 4" [level=2]:
