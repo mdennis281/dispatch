@@ -43,8 +43,9 @@ import type {
   HarnessSessionSpec,
 } from "@dispatch/shared";
 import { ChildTurns } from "./child-turns.js";
-import { ownerTags, tagMcpServers } from "./owner-tags.js";
+import { withOwnerTags } from "./owner-tags.js";
 import { CodexStreamDecoder, codexToolCall, legacySubagentToolUseId, questionsOf } from "./stream.js";
+import { threadConfig } from "./thread-config.js";
 import { toCodexPosture, toDeveloperInstructions, clampEffort } from "./options.js";
 import { HarnessEventQueue, catchToolGuard, codexCompactNote, normalizeCompactFocus, runtimeDeath } from "@dispatch/shared";
 import type { CodexConnection, RpcFrame, ServerRequest } from "./rpc.js";
@@ -74,23 +75,6 @@ export function isNotSteerable(err: unknown): boolean {
 
 /** A dead app-server must not make session disposal wait forever. */
 const DISPOSE_RPC_TIMEOUT_MS = 250;
-
-/**
- * Codex's per-call deadline for Dispatch's own MCP servers, in seconds.
- *
- * Left unset, Codex cuts every `tools/call` off at 300s. `watch_pr` and
- * `wait_for_chat` then error at five minutes, when they should return their
- * documented "timed out, call again" result. A review card answered after that
- * cutoff lost its verdict on 2026-09-12.
- *
- * One minute past the longest any bounded Dispatch tool waits on its own (the
- * hour `WAIT_CAP_SECONDS` / `ASK_USER_TIMEOUT_CAP_SECONDS` allow). Every one
- * of them returns normally, and nothing blocks longer than about an hour. It
- * was a day in #212, and Michael rejected that as far too long. A review or
- * question card still open past the deadline doesn't lose its answer: the
- * broker delivers it as a message.
- */
-export const MANAGER_TOOL_TIMEOUT_SEC = 61 * 60;
 
 async function settleForDisposal(work: (signal: AbortSignal) => Promise<unknown>): Promise<void> {
   const controller = new AbortController();
@@ -277,7 +261,7 @@ export class CodexSession implements HarnessSession {
   /** Open (or resume/fork) the thread, then drain whatever is queued. */
   private async open(): Promise<void> {
     const posture = toCodexPosture(this.spec.permissionMode);
-    const config = await this.withOwnerTags(this.threadConfig());
+    const config = await withOwnerTags(threadConfig(this.spec, this.opts.threadConfig), this.spec, this.conn);
     if (this.disposed) return;
     const base = {
       cwd: this.spec.cwd,
@@ -955,82 +939,6 @@ export class CodexSession implements HarnessSession {
 
   async contextWindow(): Promise<number | undefined> {
     return this.decoder.contextWindow;
-  }
-
-  /** Translate Dispatch MCP/config vocabulary to Codex's config.toml keys. */
-  private threadConfig(): Record<string, unknown> {
-    const configured = { ...(this.opts.threadConfig ?? {}) };
-    const servers: Record<string, Record<string, unknown>> = {};
-    for (const [name, raw] of Object.entries(this.spec.mcpServers)) {
-      if (raw.url) {
-        servers[name] = {
-          url: raw.url,
-          ...(raw.headers ? { http_headers: raw.headers } : {}),
-        };
-      } else if (raw.command) {
-        servers[name] = {
-          command: raw.command,
-          ...(raw.args ? { args: raw.args } : {}),
-          ...(raw.cwd ? { cwd: raw.cwd } : {}),
-          ...(raw.env ? { env: raw.env } : {}),
-        };
-      }
-    }
-    if (this.spec.managerMcp?.transport === "http") {
-      // One entry per category server. Codex has no notion of an in-process MCP,
-      // so each gets its own streamable-HTTP endpoint on the bridge — same token,
-      // different path.
-      const { token } = this.spec.managerMcp;
-      for (const [name, url] of Object.entries(this.spec.managerMcp.urls)) {
-        servers[name] = {
-          url,
-          http_headers: { Authorization: `Bearer ${token}` },
-          tool_timeout_sec: MANAGER_TOOL_TIMEOUT_SEC,
-        };
-      }
-    }
-    if (Object.keys(servers).length) {
-      configured.mcp_servers = {
-        ...((configured.mcp_servers as Record<string, unknown> | undefined) ?? {}),
-        ...servers,
-      };
-    }
-    if (this.spec.autoCompact !== false && this.spec.contextTokenLimit) {
-      configured.model_auto_compact_token_limit = this.spec.contextTokenLimit;
-    }
-    if (this.spec.env && Object.keys(this.spec.env).length) {
-      // One app-server serves every chat on this account, so the chat's own
-      // env (its ssh-agent's SSH_AUTH_SOCK) can't ride the process — it goes
-      // on the thread instead, as `shell_environment_policy.set`, which Codex
-      // applies to every command the thread runs. Only `set` is touched; the
-      // operator's `inherit`/`exclude` stay theirs.
-      const policy = (configured.shell_environment_policy as Record<string, unknown> | undefined) ?? {};
-      configured.shell_environment_policy = {
-        ...policy,
-        set: { ...((policy.set as Record<string, string> | undefined) ?? {}), ...this.spec.env },
-      };
-    }
-    return configured;
-  }
-
-  /** Tag the MCP servers this thread will start with the chat they serve. See `owner-tags.ts`. */
-  private async withOwnerTags(config: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const tags = ownerTags(this.spec.env);
-    if (!tags) return config;
-    type Servers = Parameters<typeof tagMcpServers>[0];
-    let user: Servers = {};
-    try {
-      // With the thread's cwd, or a server from the project's own `.codex/config.toml` is missed.
-      const read = await this.conn.call<{ config?: { mcp_servers?: Servers | null } }>("config/read", {
-        cwd: this.spec.cwd,
-        excludeOrigins: true,
-      });
-      user = read.config?.mcp_servers ?? {};
-    } catch {
-      // A tag is bookkeeping. A chat opens without it, and Dispatch's own servers are tagged all the same.
-    }
-    const servers = tagMcpServers((config.mcp_servers as Servers | undefined) ?? {}, user, tags);
-    return Object.keys(servers).length ? { ...config, mcp_servers: servers } : config;
   }
 
   private fail(err: unknown): void {

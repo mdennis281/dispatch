@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CodexSession, MANAGER_TOOL_TIMEOUT_SEC, isNotSteerable } from "./session.js";
+import { CodexSession, isNotSteerable } from "./session.js";
+import { MANAGER_TOOL_TIMEOUT_SEC } from "./thread-config.js";
 import {
   ASK_USER_TIMEOUT_CAP_SECONDS,
   WAIT_CAP_SECONDS,
