@@ -35,6 +35,20 @@ describe("addStretch", () => {
     expect(list.find((s) => s.peakCores === 9)!.peakCoresAt).toBe(BASE + 1_234 * SWEEP);
   });
 
+  it("still tells one hour from another late in a long life", () => {
+    const list: Stretch[] = [];
+    const hour = 360;
+    // A day: one core for the first hour, next to nothing after it.
+    for (let i = 0; i < 24 * hour; i++) addStretch(list, stretch(i, { coreMs: i < hour ? 10_000 : 10 }));
+    const used = (from: number, to: number): number =>
+      sum(list.flatMap((s) => clip(s, BASE + from * hour * SWEEP, BASE + to * hour * SWEEP) ?? [])) / 1_000;
+    expect(used(0, 2)).toBeCloseTo(3_603.6, 0);
+    expect(used(0, 1)).toBeGreaterThan(2_700);
+    expect(used(12, 13)).toBeCloseTo(3.6, 1);
+    const older = list.slice(0, -60).map((s) => s.to - s.from);
+    expect(Math.max(...older)).toBeLessThan(3_600_000);
+  });
+
   it("never joins across time that was not recorded", () => {
     const list: Stretch[] = [];
     for (let i = 0; i < 400; i++) addStretch(list, stretch(i < 200 ? i : i + 1_000));

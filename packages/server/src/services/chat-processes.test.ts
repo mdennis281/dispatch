@@ -421,6 +421,25 @@ describe("stopProcesses", () => {
     expect(m.left()).toEqual(expect.arrayContaining([1, 50, 70, 71]));
   });
 
+  it("spares what runs under a window or an update no chat owns", async () => {
+    const m = everything();
+    m.add({ pid: 80, ppid: 1, name: "node.exe", startedAt: 80_000, commandLine: "node tools/app/upgrade.mjs" });
+    m.add({ pid: 81, ppid: 80, name: "node.exe", startedAt: 81_000 });
+    m.add({ pid: 90, ppid: 1, name: "electron.exe", startedAt: 90_000, windowed: true });
+    m.add({ pid: 91, ppid: 90, name: "electron.exe", startedAt: 91_000 });
+    m.add({ pid: 95, ppid: 1, name: "node.exe", startedAt: 95_000 });
+    await m.tracker.sweep();
+    const res = await m.svc.stopProcesses(["80:80000", "81:81000", "90:90000", "91:91000", "95:95000"]);
+    expect(res.stopped).toEqual(["95:95000"]);
+    expect(m.left()).toEqual(expect.arrayContaining([80, 81, 90, 91]));
+  });
+
+  it("stops a leftover somebody picked where nothing says what has a window", async () => {
+    const m = everything({ 40: { windowed: undefined } });
+    await m.tracker.sweep();
+    expect(await m.svc.stopProcesses(["40:40000"])).toEqual({ stopped: ["40:40000"], failed: [] });
+  });
+
   it("stops nothing when the process table cannot be read", async () => {
     const m = everything();
     await m.tracker.sweep();

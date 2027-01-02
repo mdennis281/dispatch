@@ -4,8 +4,9 @@
  * BOUNDED, AND STILL ITS WHOLE LIFE. About 400 processes are live at once, and a
  * reading each every sweep would be 3 million a day. Two things keep a list
  * short: an idle process extends its last stretch instead of adding one, and a
- * full list halves the detail of its older half. So the last quarter of an hour
- * is always one stretch per sweep, and last week is there, coarser.
+ * full list joins two of its older ones. So the last ten minutes are always one
+ * stretch per sweep, and everything before is there in steps of roughly equal
+ * length: half an hour or so for a process a day old, a few hours after a week.
  */
 
 /** What a process used between two moments. Consecutive stretches that do not touch were not recorded between. */
@@ -23,6 +24,8 @@ export interface Stretch {
 }
 
 export const MAX_STRETCHES = 120;
+/** The latest ones, never joined. */
+const FINE = 60;
 /** Memory this close to the last stretch's is the same. */
 const SAME_MEMORY = 0.02;
 
@@ -34,18 +37,18 @@ export function addStretch(list: Stretch[], next: Stretch): void {
   }
   list.push(next);
   if (list.length <= MAX_STRETCHES) return;
-  const older = list.splice(0, MAX_STRETCHES / 2);
-  const halved: Stretch[] = [];
-  for (let i = 0; i < older.length; i++) {
-    const a = older[i]!;
-    const b = older[i + 1];
+  // The shortest pair, so none outgrows the rest. Halving the older half instead
+  // joined its first stretch every time, until that one held nearly the whole life
+  // and its average stood in for every hour of it.
+  let best = -1;
+  let shortest = Infinity;
+  for (let i = 0; i + 1 < list.length - FINE; i++) {
+    const a = list[i]!;
+    const b = list[i + 1]!;
     // Never across a gap, which would claim the time between was measured.
-    if (b && a.to === b.from) {
-      halved.push(merge(a, b));
-      i++;
-    } else halved.push(a);
+    if (a.to === b.from && b.to - a.from < shortest) [best, shortest] = [i, b.to - a.from];
   }
-  list.unshift(...halved);
+  if (best >= 0) list.splice(best, 2, merge(list[best]!, list[best + 1]!));
 }
 
 function idleAlike(a: Stretch, b: Stretch): boolean {

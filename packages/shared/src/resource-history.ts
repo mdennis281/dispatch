@@ -78,6 +78,10 @@ export interface UsageGroup {
   /** When it was last seen, for a process that has exited. Absent while it runs. */
   endedAt?: number;
   totals: UsageTotals;
+  /**
+   * For a process, its last ten minutes are as read, and the rest of its life is in
+   * up to 60 even steps, so a day-old one has nothing finer than about half an hour.
+   */
   series: UsagePoint[];
 }
 

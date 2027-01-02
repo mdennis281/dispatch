@@ -275,7 +275,15 @@ export class ChatProcessService {
     }
     const { owned, unowned } = readingOf(snap, this.tracker.serverPid);
     const byId = new Map([...owned, ...unowned].map((p) => [p.id, p.pid]));
-    const spared = sparedIn(snap, [...new Set(owned.map((p) => p.chatId))]);
+    // Whoever owns them, and with everything under them: an update started from
+    // Settings has no chat, and stopping the build it runs fails it all the same.
+    // Not `sparedIn`, which also keeps what MIGHT have a window where nobody can
+    // tell. That is for a kill nobody picks through; here a person picked this one.
+    const rows = [...owned, ...unowned].filter((p) => p.pid !== this.tracker.serverPid);
+    const under = (is: (row: ProcRow) => boolean | undefined): Set<number> =>
+      descendantsOf(rows.map((p) => p.pid).filter((pid) => is(snap.byPid.get(pid)!)), snap.children);
+    const updating = under(isUpdater);
+    const windowed = under((row) => row.windowed);
     const refusal = (id: string): string | undefined => {
       const pid = byId.get(id);
       if (pid === undefined) return "It is not running any more.";
@@ -284,9 +292,9 @@ export class ChatProcessService {
       // With no start time the id is a bare pid, which names whoever has it now.
       if (snap.byPid.get(pid)!.startedAt === undefined) return "This system does not say when it started, so it cannot be told from another process.";
       if (chatId === undefined && isDispatchs(snap, pid)) return "It is part of Dispatch itself.";
-      if (isUpdater(snap.byPid.get(pid)!)) return "It is updating Dispatch.";
-      if (spared.has(pid) || snap.byPid.get(pid)!.windowed) return "It has a window open, or was started by something that does.";
-      return killable([pid], snap, spared).length === 0 ? "It is a console that other programs are running in." : undefined;
+      if (updating.has(pid)) return "It is updating Dispatch.";
+      if (windowed.has(pid)) return "It has a window open, or was started by something that does.";
+      return killable([pid], snap, windowed).length === 0 ? "It is a console that other programs are running in." : undefined;
     };
     const failed: StopProcessesResult["failed"] = [];
     const targets = new Map<number, string>();
