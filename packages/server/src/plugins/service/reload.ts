@@ -48,7 +48,8 @@ export class PluginReloader {
     if (this.deps.disposed()) return rec;
 
     let now = await this.deps.start(rec);
-    if (now.phase !== "active") now = await this.putBack(now);
+    // Cut short by the server going down, it did not fail: the next start has it.
+    if (now.phase !== "active" && !this.deps.disposed()) now = await this.putBack(now);
 
     // And those that the old version did not suit, which had been waiting for this one.
     const waiting = dependencies.requiredDependentsOf(id).filter((r) => !users.some((u) => u.id === r.id));

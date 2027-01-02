@@ -881,6 +881,17 @@ update: over while the server goes down
   alpha.deactivate answers undefined: clear = alpha active = undefined
   dispose(): = undefined (1 timers left)
 
+update: cut short by the server going down while it starts
+  load(): read discover:shipped discover = undefined [alpha active] host(loaded) nodes(alpha@1.0.0)
+  activateShipped(): = undefined
+  activateAll(): import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref clear log:info([plugin:alpha] active (v1.0.0)) timer:120000 unref chats timer:120000 unref alpha.reconcile(2 chats,120000ms) clear = undefined clear cleanups.retry
+  prepareInstall("alpha", true): keep:alpha = undefined
+  noteInstalled("alpha"): read discover = alpha active [alpha active needsRestart] nodes(alpha@2.0.0)
+  reload("alpha"): timer:5000 unref timer:5000 unref alpha.onShutdown(restart,5000ms) clear×2 abort:alpha.onShutdown alpha.deactivate timer:10000 unref clear discover read import:alpha/server/index.js timer:30000 unref clear alpha.activate(instance) timer:30000 unref [alpha active]
+  dispose(): = undefined
+  alpha.activate answers undefined: clear = alpha active
+  dispose(): = undefined
+
 update: of one that is off, coming up, built in or not there
   load(): read discover:shipped discover = undefined [codex active] [off disabled] [slow active] host(loaded) nodes(codex@1.0.0,off@1.0.0,slow@1.0.0)
   activateShipped(): there import:codex/server/index.js timer:30000 unref clear codex.activate(instance) timer:30000 unref clear log:info([plugin:codex] active (v1.0.0)) cleanups.retry = undefined

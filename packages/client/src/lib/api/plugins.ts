@@ -53,9 +53,9 @@ export const plugins = {
       patch: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v === undefined ? null : v])),
     }, PluginInfoSchema),
   /** Who is using it, and what applying its update would cut short. Owner only. */
-  usage: (id: string) => get<PluginUsage>(route`/api/plugins/${encodeURIComponent(id)}/usage`, PluginUsageSchema),
+  usage: (id: string) => get<PluginUsage>(route`/api/plugins/${encodeURIComponent(id)}/update/usage`, PluginUsageSchema),
   /** Start the update that is on disk. Halts the chats at work with the plugin and continues them after. Owner only. */
-  apply: (id: string) => post<PluginApplyResult>(route`/api/plugins/${encodeURIComponent(id)}/apply`, undefined, PluginApplyResultSchema),
+  apply: (id: string) => post<PluginApplyResult>(route`/api/plugins/${encodeURIComponent(id)}/update/apply`, undefined, PluginApplyResultSchema),
   /** Open the plugin's directory in the file manager of the machine Dispatch runs on. */
   reveal: (id: string) => post<{ ok: boolean; dir: string }>(`/api/plugins/${encodeURIComponent(id)}/reveal`),
   retryCleanups: (id: string) => post<PluginInfo>(

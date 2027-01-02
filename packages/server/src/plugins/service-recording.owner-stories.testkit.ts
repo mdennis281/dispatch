@@ -406,6 +406,16 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.call("dispose");
       await r.answer("alpha.deactivate");
     },
+    "cut short by the server going down while it starts": async (r) => {
+      r.plugin("alpha", { hooks: quiet });
+      await r.boot();
+      await r.call("prepareInstall", "alpha", true);
+      r.plugin("alpha", { manifest: { version: "2.0.0" }, hooks: { ...quiet, activate: HOLD } });
+      await r.call("noteInstalled", "alpha");
+      await r.call("reload", "alpha");
+      await r.call("dispose");
+      await r.answer("alpha.activate");
+    },
     "of one that is off, coming up, built in or not there": async (r) => {
       r.plugin("off").plugin("codex", { builtin: true }).plugin("slow", { hooks: { activate: HOLD } });
       r.config_({ off: { enabled: false } });

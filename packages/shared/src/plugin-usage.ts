@@ -21,7 +21,7 @@ export const PluginChatUseSchema = z.object({
 });
 export type PluginChatUse = z.infer<typeof PluginChatUseSchema>;
 
-/** `GET /api/plugins/:id/usage` */
+/** `GET /api/plugins/:id/update/usage` */
 export const PluginUsageSchema = z.object({
   chats: z.array(PluginChatUseSchema),
   /** What the plugin says it is doing that belongs to no chat, in its own words. */
@@ -38,7 +38,7 @@ export function pluginIdle(usage: PluginUsage): boolean {
   return !usage.other.length && !usage.silent.length && !usage.chats.some((c) => c.working || c.loses.length);
 }
 
-/** `POST /api/plugins/:id/apply` */
+/** `POST /api/plugins/:id/update/apply` */
 export const PluginApplyResultSchema = z.object({
   plugin: PluginInfoSchema,
   /** Why the new version did not start. `plugin` is then the old one, running again, if that could be done. */

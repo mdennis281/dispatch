@@ -1008,7 +1008,7 @@ An update is files on disk until the plugin restarts. `PluginApply`
 (`packages/server/src/services/plugin-apply.ts`) decides when, and looks after the
 chats; `PluginService.reload` restarts the plugin.
 
-**Who is using it** (`GET /api/plugins/:id/usage`) covers the plugin and every plugin
+**Who is using it** (`GET /api/plugins/:id/update/usage`) covers the plugin and every plugin
 that depends on it, optionally or not, because they restart with it:
 
 | a chat uses it when | what the update does to it |
@@ -1035,7 +1035,7 @@ servers itself. `[]` means "go ahead". Answer from memory: there are 2 seconds. 
 with server code and **no** `inUse` is never taken for idle, so its updates always wait
 for Apply now.
 
-**Apply now** (`POST /api/plugins/:id/apply`, owner only):
+**Apply now** (`POST /api/plugins/:id/update/apply`, owner only):
 
 1. Every working chat that uses it is paused, as Pause chat does it, and its runtime is
    ended so that the next one has the new tools. Messages sent meanwhile are kept.
