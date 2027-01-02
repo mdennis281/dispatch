@@ -625,7 +625,7 @@ export function createMessagingTools(ctx: ManagerMcpContext) {
         const target = location ?? now.inherited;
         const hit = now.options.find((o) => o.id === target);
         if (!hit || hit.unavailable) {
-          const why = hit ? `is not available right now: ${hit.unavailable}` : "is not a location here";
+          const why = hit ? `is not available right now: ${hit.unavailable}` : "is not a location this chat may use";
           return textResult(`\`${target}\` ${why}. Nothing was changed.\nLocations:\n${list}`, true);
         }
         const move = await setTerminalLocation(chatId, location);

@@ -287,6 +287,8 @@ export class PostureSetters {
     const id = await this.terminalHome(session);
     const label = this.terminals()?.labelOf?.(id) ?? id;
     if (id === before) return { id, label, changed: false, restart: "none" };
+    // An earlier note would now name the wrong place.
+    session.terminalMoved = undefined;
     if (by.kind !== "self") {
       const who = by.kind === "user" ? "The user" : `Another chat (${by.title ? `"${by.title}", ` : ""}${by.chatId})`;
       session.terminalMoved =
@@ -593,11 +595,16 @@ export class PostureSetters {
     if (session.turnOpen || ACTIVE_STATUSES.has(session.status)) return;
     session.pendingPolicyRestart = false;
     session.switching = true;
-    void this.stop(session.chatId).catch((err: unknown) => {
+    const stopping = this.stop(session.chatId).catch((err: unknown) => {
       // The transcript is resumed on the next send either way, so a failed
       // teardown costs the catalogue refresh and nothing else.
       log.warn("policy restart stop failed", { chatId: session.chatId, err });
       session.switching = false;
+    }).finally(() => {
+      if (session.personaChange === stopping) session.personaChange = undefined;
     });
+    // A message that was queued behind the turn is being prepared right now, and
+    // must wait for the new runtime rather than go into the one being stopped.
+    session.personaChange = stopping;
   }
 }

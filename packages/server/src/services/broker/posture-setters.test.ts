@@ -680,4 +680,37 @@ describe("setTerminalLocation", () => {
     await expect.poll(() => t.specs.length).toBe(before + 1);
     await expect.poll(() => JSON.stringify(t.runtime().sent)).toContain("quick");
   });
+
+  it("drops an earlier note when the chat then moves itself", async () => {
+    await traced({ terminalBackends: machines() });
+    await t.start();
+    await t.broker.setTerminalLocation("c1", MAC, { kind: "user" });
+    expect(live().terminalMoved).toContain("Mac");
+    await t.broker.setTerminalLocation("c1", "local", { kind: "self" });
+    expect(live().terminalMoved).toBeUndefined();
+  });
+
+  it("registers a dormant chat that has a conversation, so its agent is still told", async () => {
+    await traced({ terminalBackends: machines() });
+    await t.store.saveChat({
+      id: "old", projectId: "p1", title: "T", harness: "codex", sessionId: "s9", worktrees: [], prs: [], createdAt: 1,
+    } as never);
+    await t.broker.terminalPinSaved("old", MAC);
+    expect(live("old").terminalMoved).toContain("this computer");
+    expect(live("old").started).toBe(false);
+  });
+
+  it("holds a message that was queued behind the turn until the deferred restart is over", async () => {
+    await traced({ terminalBackends: machines() });
+    await t.start();
+    t.runtime().emit(init);
+    await t.broker.setTerminalLocation("c1", MAC, { kind: "user" });
+    const before = t.specs.length;
+    const old = t.runtime();
+    await t.broker.sendMessage("c1", "run it there", { sendMode: "queue" });
+    old.emit({ type: "turn-end", ok: true, subtype: "success" });
+    await expect.poll(() => t.specs.length).toBe(before + 1);
+    await expect.poll(() => JSON.stringify(t.runtime().sent)).toContain("run it there");
+    expect(JSON.stringify(old.sent)).not.toContain("run it there");
+  });
 });

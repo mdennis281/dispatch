@@ -604,18 +604,23 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
 
   /**
    * Everywhere a chat's DEFAULT can be pointed, for `chat_set_terminal_location`.
-   * Every registered backend, like the picker in the Terminals panel, and not
-   * only the per-terminal `allowed` list: that one is empty on most installs,
-   * which would leave the tool nothing to offer.
+   * Every registered backend while no `terminalLocations` list is set, which is
+   * most installs. A list that IS set (`[]` included) is the owner's limit on
+   * where the agent may go, and holds here too: a new pin is always pickable per
+   * terminal, so it would otherwise be a way around the list.
    */
   async chatLocation(ident: { chatId: string; projectId?: string }): Promise<ChatTerminalLocation> {
     await this.opts.settled?.().catch(() => {});
     const chat = await this.opts.chat(ident.chatId);
     const projectId = ident.projectId ?? chat?.projectId;
     const project = projectId ? this.opts.projectDefault(projectId) : undefined;
+    const current = resolveTerminalBackend({ chat: chat?.terminalBackend, project }).id;
+    const inherited = resolveTerminalBackend({ project }).id;
+    const layers = (await this.opts.allowedLocations?.(projectId)) ?? {};
+    const limit = (layers.project ?? layers.app) && new Set([current, inherited, ...resolveTerminalLocations(layers).effective]);
     return {
-      current: resolveTerminalBackend({ chat: chat?.terminalBackend, project }).id,
-      inherited: resolveTerminalBackend({ project }).id,
+      current,
+      inherited,
       pinned: chat?.terminalBackend !== undefined,
       options: [
         { id: LOCAL_TERMINAL_BACKEND, label: LOCAL_LABEL },
@@ -623,7 +628,7 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
           const unavailable = this.offlineReason(entry);
           return { id: entry.backend.id, label: entry.label, ...(unavailable ? { unavailable } : {}) };
         }),
-      ],
+      ].filter((o) => !limit || limit.has(o.id)),
     };
   }
 

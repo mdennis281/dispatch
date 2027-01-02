@@ -677,10 +677,12 @@ export class SessionBroker {
   }
 
   /**
-   * A person saved another `terminalBackend` on the chat record. Only a chat
-   * with a session has anything to catch up: any other reads it when it starts.
+   * A person saved another `terminalBackend` on the chat record. A chat with a
+   * conversation is registered for it even when dormant: its history may say
+   * where terminals ran, and the note that corrects it is kept on the session.
    */
   async terminalPinSaved(chatId: string, previousPin: string | undefined): Promise<void> {
+    if ((await this.store.getChat(chatId))?.sessionId) await this.ensureRegistered(chatId);
     const session = this.sessions.get(chatId);
     if (!session) return;
     const before =

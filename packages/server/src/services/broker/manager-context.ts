@@ -581,7 +581,12 @@ function messagingFor(input: ManagerContextInput): ManagerMcpContext["messaging"
     },
     ...(services.terminalBackends?.chatLocation
       ? {
-          terminalLocation: (chatId: string) => services.terminalBackends!.chatLocation!({ chatId }),
+          terminalLocation: async (chatId: string) => {
+            if (!(await services.store.getChat(chatId))) {
+              throw new Error(`No chat "${chatId}" exists. Find the right id with chat_find.`);
+            }
+            return services.terminalBackends!.chatLocation!({ chatId });
+          },
           setTerminalLocation: async (chatId: string, location: string | null) => {
             await own.ensureRegistered(chatId);
             const self = chatId === session.chatId;
