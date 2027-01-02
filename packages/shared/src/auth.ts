@@ -102,7 +102,7 @@ export interface AuthSessionSummary {
 }
 
 export interface AuthEndedSession extends AuthSessionSummary {
-  /** Absent when a credential change ended it, which records no time. */
+  /** Absent when it is not known: a credential change the session file never heard of ended it. */
   endedAt?: number;
 }
 

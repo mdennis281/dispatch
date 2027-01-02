@@ -52,6 +52,13 @@ export interface RefreshFamily {
   expiresAt: number;
   absoluteExpiresAt: number;
   revokedAt?: number;
+  /**
+   * When it stopped being let in, where `revokedAt` does not say: that is when
+   * somebody marked the row, and a session ended by a new password is marked
+   * weeks later, when its browser next comes back. `null` is "nobody knows".
+   * For showing only. Whether a session is let in never depends on it.
+   */
+  endedAt?: number | null;
 }
 
 /**
@@ -105,15 +112,25 @@ export function sessionSummary(row: RefreshFamily, network: SessionNetwork, curr
 }
 
 /**
- * When an ended session ended. Unknown if what ended it was a credential
- * change, which leaves no time behind. Its expiry, once past, is not the
- * answer: that would say it had access for weeks after the password changed.
+ * When a session that is over, or is about to be, ended. Null if the account's
+ * credentials moved on without the row hearing of it: the other instance
+ * changed them, or a build from before {@link markEnded} did. Its expiry is not
+ * the answer then, that would claim access for weeks after the password changed.
  */
-function endedAt(row: RefreshFamily, version: number, epoch: number, now: number): number | undefined {
+function endOf(row: RefreshFamily, version: number, epoch: number, now: number): number | null {
+  if (row.endedAt !== undefined) return row.endedAt;
   if (row.revokedAt) return row.revokedAt;
-  if (row.securityVersion !== version || row.authEpoch !== epoch) return undefined;
-  const expiry = Math.min(row.expiresAt, row.absoluteExpiresAt);
-  return expiry <= now ? expiry : undefined;
+  if (row.securityVersion !== version || row.authEpoch !== epoch) return null;
+  return Math.min(now, row.expiresAt, row.absoluteExpiresAt);
+}
+
+/**
+ * Write down when a session ended, for something that ends it now. One that was
+ * over already keeps its own time. Call it BEFORE moving the account's version
+ * or the epoch, which are how it tells.
+ */
+export function markEnded(row: RefreshFamily, version: number, epoch: number, now = Date.now()): void {
+  row.endedAt = endOf(row, version, epoch, now);
 }
 
 export async function accountActivity(input: {
@@ -134,7 +151,7 @@ export async function accountActivity(input: {
     ...(mine[0] ? { lastSeenAt: seenAt(mine[0]) } : {}),
     sessions: await Promise.all(live.map(summarize)),
     ended: await Promise.all(ended.slice(0, MAX_ENDED).map(async (row) => {
-      const at = endedAt(row, input.version, input.epoch, now);
+      const at = endOf(row, input.version, input.epoch, now);
       return { ...await summarize(row), ...(at ? { endedAt: at } : {}) };
     })),
     endedCount: ended.length,

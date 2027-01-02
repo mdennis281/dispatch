@@ -146,7 +146,7 @@ export function SessionDetail({ session, account, ended, onClose, onRevoke }: {
         <Row label="Last sign-in refresh" value={when(session.lastUsedAt)} />
         <Row label="Signed in" value={when(session.createdAt)} />
         {ended
-          ? <Row label="Ended" value={session.endedAt ? when(session.endedAt) : "When the account's credentials or sign-in changed"} />
+          ? <Row label="Ended" value={session.endedAt ? when(session.endedAt) : "Unknown — the account's credentials or sign-in changed"} />
           : <>
             <Row label="Idle expiry" value={`in ${untilShort(session.expiresAt)} · ${new Date(session.expiresAt).toLocaleString()}`} />
             <Row label="Hard expiry" value={`in ${untilShort(session.absoluteExpiresAt)} · ${new Date(session.absoluteExpiresAt).toLocaleString()}`} />

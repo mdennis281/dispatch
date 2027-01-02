@@ -26,7 +26,7 @@ import type {
 } from "@dispatch/shared";
 import { HttpError, isUserRole } from "@dispatch/shared";
 import { IpGeo } from "./ip-geo.js";
-import { accountActivity, isLive, noteAddress, sessionSummary, type RefreshFamily } from "./account-sessions.js";
+import { accountActivity, isLive, markEnded, noteAddress, sessionSummary, type RefreshFamily } from "./account-sessions.js";
 import { describeTrustProxy, trustProxyError } from "../trust-proxy.js";
 import type { Store } from "../store/index.js";
 import { readJson, writeJsonAtomic } from "../store/fsq.js";
@@ -770,14 +770,13 @@ export class AuthService {
   }
 
   private async bumpSecurity(user: StoredUser, currentSessionId?: string): Promise<void> {
-    user.securityVersion = securityVersion(user) + 1;
-    if (currentSessionId) {
-      const current = this.sessionData!.sessions.find((row) => row.id === currentSessionId && !row.revokedAt);
-      if (current) {
-        current.securityVersion = user.securityVersion;
-        await this.persistSessions();
-      }
+    const before = securityVersion(user);
+    user.securityVersion = before + 1;
+    for (const row of this.sessionData!.sessions) if (row.userId === user.id) {
+      if (row.id === currentSessionId && !row.revokedAt) row.securityVersion = user.securityVersion;
+      else markEnded(row, before, authEpoch(this.data!));
     }
+    await this.persistSessions();
   }
 
   // A shared mutation, not just `exclusive`: accepting a TOTP code writes its
@@ -879,6 +878,7 @@ export class AuthService {
     const version = securityVersion(user);
     const epoch = authEpoch(data);
     if (family.securityVersion !== version || family.authEpoch !== epoch) {
+      markEnded(family, version, epoch, now);
       throw await end("the account's credentials or sign-in changed");
     }
     const next = `${family.id}.${b64url(randomBytes(32))}`;
@@ -936,6 +936,8 @@ export class AuthService {
     const data = await this.load();
     const now = Date.now();
     for (const row of this.sessionData!.sessions) if (!row.revokedAt) {
+      const owner = data.users.find((u) => u.id === row.userId);
+      markEnded(row, owner ? securityVersion(owner) : -1, authEpoch(data), now);
       row.revokedAt = now;
       this.notifyRevoked(row.id);
     }
@@ -1211,10 +1213,9 @@ export class AuthService {
     const user = data.users.find((u) => u.id === userId);
     if (!user) throw new AuthFailure(404, "Account not found.");
     const hash = await this.hashPassword(password);
-    // Only the live ones: the rest are refused already, and stamping them too
-    // told the owner that sessions from weeks ago had ended just now.
-    for (const row of this.sessionData!.sessions) if (row.userId === userId && isLive(row, securityVersion(user), authEpoch(data))) {
-      row.revokedAt = Date.now(); this.notifyRevoked(row.id);
+    for (const row of this.sessionData!.sessions) if (row.userId === userId) {
+      markEnded(row, securityVersion(user), authEpoch(data));
+      row.revokedAt ??= Date.now(); this.notifyRevoked(row.id);
     }
     await this.persistSessions();
     user.password = { hash };

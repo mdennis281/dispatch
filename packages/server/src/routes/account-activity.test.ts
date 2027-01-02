@@ -87,10 +87,16 @@ describe("account activity", () => {
     expect(changed.statusCode).toBe(200);
     const mel = await of(member.user.id);
     expect(mel.sessions).toHaveLength(1);
-    expect(mel.ended.map((s) => [s.ip, s.endedAt])).toEqual([["127.0.0.1", undefined]]);
+    const [old] = mel.ended;
+    expect(old!.ip).toBe("127.0.0.1");
+    expect(Date.now() - old!.endedAt!).toBeLessThan(60_000);
     // The change retires the access token too; a browser refreshes, so this does.
     const refreshed = await app.inject({ method: "POST", url: "/api/auth/refresh", remoteAddress: "10.0.0.7",
       headers: { ...sessionHeaders, cookie } });
+    // The ended one's browser coming back later does not move when it ended.
+    const back = await app.inject({ method: "POST", url: "/api/auth/refresh", headers: { ...sessionHeaders, cookie: member.cookie } });
+    expect(back.statusCode).toBe(401);
+    expect((await of(member.user.id)).ended[0]!.endedAt).toBe(old!.endedAt);
     const own = (await app.inject({ url: "/api/auth/security",
       headers: bearer((refreshed.json() as { accessToken: string }).accessToken) })).json() as AuthSecurityOverview;
     expect(own.sessions).toHaveLength(1);

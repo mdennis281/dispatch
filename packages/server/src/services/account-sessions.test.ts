@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountActivity, noteAddress, type RefreshFamily } from "./account-sessions.js";
+import { accountActivity, markEnded, noteAddress, type RefreshFamily } from "./account-sessions.js";
 
 const DAY = 86_400_000;
 const row = (over: Partial<RefreshFamily>): RefreshFamily => ({
@@ -14,7 +14,17 @@ describe("when a session ended", () => {
     const expired = row({});
     expect((await activity([expired])).ended[0]!.endedAt).toBe(expired.expiresAt);
   });
-  it("is not its expiry if a credential change had already ended it", async () => {
+  it("is when the credentials changed, or its expiry if it was over by then", async () => {
+    const now = Date.now();
+    const live = row({ id: "live", expiresAt: now + DAY });
+    const expired = row({ id: "expired" });
+    for (const r of [live, expired]) { markEnded(r, 1, 0, now); r.securityVersion = 0; }
+    // Marked again, by sign-in being turned off a week later say.
+    for (const r of [live, expired]) { markEnded(r, 1, 0, now + 7 * DAY); r.revokedAt = now + 7 * DAY; }
+    const ended = Object.fromEntries((await activity([live, expired])).ended.map((s) => [s.id, s.endedAt]));
+    expect(ended).toEqual({ live: now, expired: expired.expiresAt });
+  });
+  it("is unknown if the credentials changed without the row hearing of it", async () => {
     for (const over of [{ securityVersion: 0 }, { authEpoch: -1 }]) {
       expect((await activity([row(over)])).ended[0]!.endedAt).toBeUndefined();
     }
