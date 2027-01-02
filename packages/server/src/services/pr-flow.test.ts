@@ -247,12 +247,12 @@ describe("ledger and collector", () => {
     reviewedAt: null, readyAt: null, mergedAt: at(mergedMin),
   });
 
-  it("buckets by merge, leaves gaps null, and compares with the window before", () => {
+  it("buckets by merge, keeps quiet buckets at both ends, and compares with the window before", () => {
     const day = 24 * 60;
     ledger.write([row(1, 0, 10), row(2, 0, 30), row(3, 2 * day, 2 * day + 60, "p2"), row(4, -3 * day, -3 * day + 5)]);
     const r = ledger.report({ from: at(-day), to: at(3 * day), bucket: "day", stat: "average" });
-    expect(r.totals).toEqual([20 * MIN, null, 60 * MIN]);
-    expect(r.merged).toEqual([2, 0, 1]);
+    expect(r.totals).toEqual([null, 20 * MIN, null, 60 * MIN, null]);
+    expect(r.merged).toEqual([0, 2, 0, 1, 0]);
     expect(r.summary.merged).toBe(3);
     expect(r.summary.previousTotal).toMatchObject({ n: 1, median: 5 * MIN });
     expect(r.slowest.map((s) => s.number)).toEqual([3, 2, 1]);
@@ -260,6 +260,14 @@ describe("ledger and collector", () => {
     const one = ledger.report({ projectIds: ["p2"] });
     expect(one.summary.merged).toBe(1);
     expect(one.projects).toEqual([{ value: "p1", count: 3 }, { value: "p2", count: 1 }]);
+  });
+
+  it("does not reach back before the first measured PR", () => {
+    const day = 24 * 60;
+    ledger.write([row(1, 0, 10)]);
+    const r = ledger.report({ from: at(-30 * day), to: at(day), bucket: "day" });
+    expect(r.from).toBe(at(10));
+    expect(r.merged).toEqual([1, 0]);
   });
 
   it("answers an empty ledger", () => {

@@ -207,6 +207,7 @@ interface TimeProps {
   formatTick: ChartFormatter;
   ticker?: ChartTicker;
   color: ChartColorer;
+  faded?: ReadonlySet<number>;
 }
 
 /**
@@ -225,6 +226,7 @@ const TimeChart = memo(function TimeChart({
   formatTick,
   ticker,
   color,
+  faded,
 }: TimeProps) {
   const rows = useMemo(() => toRows(data), [data]);
   const tick = useMemo(() => tickFor(data.bucket), [data.bucket]);
@@ -296,7 +298,16 @@ const TimeChart = memo(function TimeChart({
       {/* Horizontal only, hairline, solid. Vertical rules would fight the
           crosshair for the same job. */}
       <CartesianGrid stroke={palette.grid} strokeWidth={1} vertical={false} />
-      <XAxis dataKey="ts" type="number" domain={["dataMin", "dataMax"]} tickFormatter={tick} {...axis} />
+      {/* A bar is centred on its bucket, so without half a bar of room the first
+          one is drawn over the value axis's "0". */}
+      <XAxis
+        dataKey="ts"
+        type="number"
+        domain={["dataMin", "dataMax"]}
+        padding={bars ? { left: MAX_BAR / 2, right: MAX_BAR / 2 } : undefined}
+        tickFormatter={tick}
+        {...axis}
+      />
       {/* 52px of gutter rather than 44: a duration tick ("990ms") is wider than
           a count tick, and a clipped axis label costs more than the 8px does. */}
       {/* With a ticker the tick VALUES are chosen for the measure, and the top
@@ -336,7 +347,12 @@ const TimeChart = memo(function TimeChart({
               // ≥8px, and ringed in the surface colour so it stays legible where
               // it crosses another line. The ring is part of the hit target too.
               activeDot: { r: 4, fill: hue, stroke: palette.surface, strokeWidth: GAP },
-              dot: false as const,
+              // A lone value has no neighbour to draw a segment to, so without a
+              // dot the chart looks empty while its legend shows a number.
+              dot:
+                s.values.filter((v) => v !== null).length === 1
+                  ? { r: 4, fill: hue, stroke: palette.surface, strokeWidth: GAP }
+                  : (false as const),
             };
             return filled ? (
               <Area
@@ -384,7 +400,10 @@ const TimeChart = memo(function TimeChart({
             // Rounded data-end, square at the baseline. Only the topmost segment
             // of a stack has a free end to round.
             radius={stacked && i < keys.length - 1 ? 0 : [4, 4, 0, 0]}
-          />
+          >
+            {faded &&
+              data.buckets.map((ts) => <Cell key={ts} fillOpacity={faded.has(ts) ? 0.4 : 1} />)}
+          </Bar>
         ))}
       </BarChart>
     </ResponsiveContainer>
@@ -562,6 +581,7 @@ export const MetricsChart = memo(function MetricsChart({
   formatTick = format,
   ticker,
   color,
+  faded,
   height = 280,
 }: {
   kind: ChartKind;
@@ -574,6 +594,9 @@ export const MetricsChart = memo(function MetricsChart({
   formatTick?: ChartFormatter;
   ticker?: ChartTicker;
   color: ChartColorer;
+  /** Buckets a bar form draws faint, because their number is not the whole
+   *  bucket's. The caller says why in its caption. */
+  faded?: ReadonlySet<number>;
   height?: number;
 }) {
   const palette = useChartPalette();
@@ -599,6 +622,7 @@ export const MetricsChart = memo(function MetricsChart({
           formatTick={formatTick}
           ticker={ticker}
           color={color}
+          faded={faded}
         />
       ) : (
         <ShareChart

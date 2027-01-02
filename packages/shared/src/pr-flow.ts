@@ -135,7 +135,13 @@ export interface PrFlowRow {
 
 export interface PrFlowReport {
   bucket: "hour" | "day" | "week" | "month";
-  /** Bucket starts, ascending and gap-filled. A PR counts where it MERGED. */
+  /** The time actually covered: the window asked for, but never starting before
+   *  the first measured PR. Rates divide by this, or time nobody was measuring
+   *  would count as time nothing merged. */
+  from: number;
+  to: number;
+  /** Bucket starts over the whole of `from`..`to`, ascending, quiet ones
+   *  included. A PR counts where it MERGED. */
   buckets: number[];
   /** The chosen stat per stage per bucket. Null = no PR to measure. */
   stages: { stage: PrStage; values: (number | null)[] }[];
