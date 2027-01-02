@@ -868,6 +868,8 @@ export interface HarnessSession {
    * share ONE `app-server`, so its pid would give one chat everyone's tree.
    */
   pid?(): number | undefined;
+  /** What runs on in it between turns (a background command, a subagent), in a few words each. Ends with the runtime. */
+  backgroundTasks?(): readonly string[];
   /** MCP servers the runtime loaded from the user's own settings, to name their processes by. */
   mcpCommands?(): readonly McpCommand[];
   /**

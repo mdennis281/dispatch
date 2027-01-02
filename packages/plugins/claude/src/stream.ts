@@ -76,6 +76,9 @@ export interface ClaudeStreamDecoderOpts {
 }
 
 export class ClaudeStreamDecoder {
+  /** The background tasks that are live, by id, and those of the CLI itself. */
+  private tasks = new Map<string, string>();
+  private readonly ambient = new Set<string>();
   private readonly genId: () => string;
   private readonly effortOf: EffortResolver;
   private readonly onToolThread?: (id: string, parent: string | null) => void;
@@ -146,6 +149,11 @@ export class ClaudeStreamDecoder {
     }
   }
 
+  /** See `HarnessSession.backgroundTasks`. Without the CLI's own housekeeping, which nobody asked for. */
+  backgroundTasks(): string[] {
+    return [...this.tasks].filter(([id]) => !this.ambient.has(id)).map(([, what]) => what);
+  }
+
   private decodeSystem(m: Record<string, unknown>): HarnessEvent[] {
     const subtype = String((m as { subtype?: unknown }).subtype ?? "system");
     const out: HarnessEvent[] = [];
@@ -172,6 +180,13 @@ export class ClaudeStreamDecoder {
       );
       if (event.postTokens !== undefined) this.lastContextTokens = event.postTokens;
       out.push(event);
+    }
+
+    if (subtype === "task_started" && m.skip_transcript === true) this.ambient.add(String(m.task_id));
+    // Each time all that are live, so what is not in it has ended.
+    if (subtype === "background_tasks_changed" && Array.isArray(m.tasks)) {
+      const live = m.tasks as Array<{ task_id?: unknown; description?: unknown }>;
+      this.tasks = new Map(live.map((t) => [String(t.task_id), String(t.description || "a background task")]));
     }
 
     // A backgrounded task (async `Agent` spawn, backgrounded `Bash`) settled.

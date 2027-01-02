@@ -163,13 +163,13 @@ export function pauseResumeNote(
 /** What a chat that was halted for a plugin update is told when it goes on. */
 function pluginUpdateNote({ plugin, failed }: NonNullable<PauseState["update"]>): string {
   return [
-    `Dispatch halted this chat to update the plugin "${plugin}", which it was using. Your previous turn was cut short by that, ` +
+    `Dispatch halted this chat to update the plugin "${plugin}", which it was using. What you were doing was cut short by that, ` +
       "not by an error, and not by anything you did.",
     failed
       ? "The update did not go through. Check that the plugin works before you rely on it."
       : "The plugin is running again in its new version. Its tools may have changed.",
     "Pick up where you left off. A tool call that was running may or may not have completed, so check its effect " +
       "(files, git state, PRs) before repeating it. Shells on the plugin's machines, background commands and subagents " +
-      "of that turn have ended: start again what you still need.",
+      "you had running have ended and will not report back: start again what you still need.",
   ].join("\n\n");
 }

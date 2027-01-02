@@ -1019,6 +1019,9 @@ that depends on it, optionally or not, because they restart with it:
 | its session has one of the plugin's MCP servers | the same |
 | the plugin says so (`inUse`) | the same, and what it names is lost |
 
+Ending a chat's runtime also ends what it runs between turns, such as a background
+command. That counts as something lost, and the chat is told.
+
 The plugin is *idle* when no chat is working with it, nothing would be lost, and every
 plugin that restarts says what it is doing. Then an update is applied without asking.
 

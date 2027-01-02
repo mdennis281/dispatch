@@ -3204,7 +3204,7 @@ ${placedNote}`);
       agentId: s.agentId,
       personaId: s.personaId,
       sessionId: s.sessionId, model: s.modelOverride ?? s.model,
-      started: s.started, harness: s.harnessKind, working: this.slots.isTurnLive(s), mcpServers: s.mcpNames ?? [],
+      started: s.started, harness: s.harnessKind, working: this.slots.isTurnLive(s), mcpServers: s.mcpNames ?? [], background: s.harnessSession?.backgroundTasks?.() ?? [],
       pendingPermissionIds: this.cards.openIds(s),
     };
   }

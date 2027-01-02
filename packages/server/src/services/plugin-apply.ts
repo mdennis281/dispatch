@@ -38,10 +38,10 @@ export interface PluginApplyDeps {
     readonly goingDown: boolean;
   };
   pause: {
-    haltForUpdate(chatId: string, plugin: string): Promise<boolean>;
+    haltForUpdate(chatId: string, plugin: string, tell?: boolean): Promise<boolean>;
     resumeAfterUpdate(chatIds: string[], failed: boolean): Promise<string[]>;
   };
-  sessions: () => Pick<SessionView, "chatId" | "projectId" | "harness" | "working" | "started" | "mcpServers">[];
+  sessions: () => Pick<SessionView, "chatId" | "projectId" | "harness" | "working" | "started" | "mcpServers" | "background">[];
   terminals: () => TerminalInfo[];
   backends: () => TerminalBackendInfo[];
   /** Chats that called one of a plugin's tools since it started. */
@@ -50,6 +50,13 @@ export interface PluginApplyDeps {
 }
 
 const plural = (n: number, one: string): string => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
+
+/**
+ * Whether the update ends the chat's runtime. At rest, a chat on the plugin's provider would
+ * lose a message it is sent while the plugin is away, and one with its MCP server keep the old one.
+ */
+const losesRuntime = (chat: { working: boolean; uses: PluginUseKind[] }): boolean =>
+  chat.working || chat.uses.includes("provider") || chat.uses.includes("mcp");
 
 export class PluginApply {
   /** One at a time: two updates can need the same chat halted, and the first one done would let it go. */
@@ -105,15 +112,25 @@ export class PluginApply {
 
     for (const pluginId of ids) for (const chatId of this.deps.toolCallers(pluginId)) note(chatId, "tool");
 
+    for (const s of sessions) {
+      const use = uses.get(s.chatId);
+      if (use && losesRuntime({ working: s.working, uses: [...use.kinds] })) use.loses.push(...s.background);
+    }
+
     const live = new Map(sessions.map((s) => [s.chatId, s]));
+    const chats = [...uses].flatMap(([chatId, { kinds, loses }]) => {
+      // Made since the list was read, it is only live. In neither, it is gone, and what it left
+      // behind is work of the plugin.
+      const chat = saved.get(chatId) ?? live.get(chatId);
+      if (!chat) {
+        other.push(...loses);
+        return [];
+      }
+      const title = "title" in chat ? chat.title : "New chat";
+      return [{ id: chatId, title, projectId: chat.projectId, uses: [...kinds], working: !!live.get(chatId)?.working, loses }];
+    });
     return {
-      chats: [...uses].flatMap(([chatId, { kinds, loses }]) => {
-        // Made since the list was read, when it is only live. In neither, it is gone and has nothing to lose.
-        const chat = saved.get(chatId) ?? live.get(chatId);
-        if (!chat) return [];
-        const title = "title" in chat ? chat.title : "New chat";
-        return [{ id: chatId, title, projectId: chat.projectId, uses: [...kinds], working: !!live.get(chatId)?.working, loses }];
-      }),
+      chats,
       other,
       silent: silent.sort(),
       restarts: group.filter((p) => p.id !== id).map((p) => p.name),
@@ -143,7 +160,7 @@ export class PluginApply {
     const { plugins, pause } = this.deps;
     const group = plugins.restartsWith(id).map((p) => p.id);
     const looked = new Set<string>();
-    /** Those to let go on, and those of them that had a turn to cut short. */
+    /** Those to let go on, and those of them that had something to cut short. */
     const held: string[] = [];
     const halted: string[] = [];
     let plugin: PluginInfo | undefined;
@@ -152,15 +169,15 @@ export class PluginApply {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const now = await this.usage(id);
         if (!mayGoOn(now)) return undefined;
-        // At rest, a chat on its provider would lose a message it is sent while the plugin
-        // is away, and one with its MCP server would keep the old one.
-        const next = now.chats.filter((c) => !looked.has(c.id) && (c.working || c.uses.includes("provider") || c.uses.includes("mcp")));
+        const next = now.chats.filter((c) => !looked.has(c.id) && losesRuntime(c));
         if (!next.length) break;
         await Promise.all(next.map(async (c) => {
           looked.add(c.id);
-          if (!(await pause.haltForUpdate(c.id, id))) return;
+          // One that waits for a command it left running has to hear that it will not report back.
+          const tell = c.working || c.loses.length > 0;
+          if (!(await pause.haltForUpdate(c.id, id, tell))) return;
           held.push(c.id);
-          if (c.working) halted.push(c.id);
+          if (tell) halted.push(c.id);
         }));
       }
       plugin = await plugins.reload(id);

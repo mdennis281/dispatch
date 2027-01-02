@@ -123,6 +123,8 @@ export interface SessionView {
   working: boolean;
   /** The MCP servers it was started with, by name. */
   mcpServers: string[];
+  /** What runs on in its runtime between turns. */
+  background: readonly string[];
   pendingPermissionIds: string[];
 }
 

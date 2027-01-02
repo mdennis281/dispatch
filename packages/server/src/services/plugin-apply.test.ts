@@ -188,6 +188,28 @@ describe("applying an update", () => {
     expect(t.specs[0]!.abortSignal!.aborted).toBe(true);
   });
 
+  it("counts a command left running between turns as something to lose, and says when it is gone", async () => {
+    const reload = vi.fn(async () => plugin({ updateReady: undefined }));
+    const { apply } = await setup({ providers: ["codex"], reload });
+    await answering();
+    await t.finish("c1");
+    Object.assign(t.runtime(), { backgroundTasks: () => ["pnpm build"] });
+    expect((await apply.usage("mac")).chats).toMatchObject([{ id: "c1", working: false, loses: ["pnpm build"] }]);
+    expect(await apply.whenIdle("mac")).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
+    expect(t.specs[0]!.abortSignal!.aborted).toBe(false);
+    expect(await apply.apply("mac")).toMatchObject({ halted: ["c1"], notResumed: [] });
+    await expect.poll(() => t.specs.length).toBe(2);
+    await expect.poll(() => sent().join("\n")).toContain("will not report back");
+  });
+
+  it("keeps what a plugin does for a chat that is gone", async () => {
+    const { apply } = await setup({ inUse: [{ what: "an upload", chatId: "deleted" }] });
+    const usage = await apply.usage("mac");
+    expect(usage).toMatchObject({ chats: [], other: ["an upload"] });
+    expect(pluginIdle(usage)).toBe(false);
+  });
+
   it("halts nobody when there is no update to apply", async () => {
     const reload = vi.fn(async () => plugin());
     const { apply } = await setup({ providers: ["codex"], ready: false, reload });

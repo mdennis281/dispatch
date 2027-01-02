@@ -171,16 +171,19 @@ export function wirePlugins(
       toolCallers: (id) => pluginTools.callersOf(id),
       chats: () => store.listChats(),
     });
+  // An update of a plugin that nobody is using needs no button. It is installed whatever comes
+  // of this (a plugin on top of it may still be starting), so a refusal leaves it to be applied later.
+  const applyWhenIdle = async (id: string) =>
+    (await pluginApply.whenIdle(id).catch(log.swallow("plugin update not applied yet", { plugin: id })))?.plugin;
   const pluginInspector: PluginInspector =
     overrides.pluginInspector ??
     new PluginInspector({
       configDir: config.configDir ?? config.dataDir,
       hostInfo: (id) => plugins.get(id),
       prepareInstall: (id, over) => plugins.prepareInstall(id, over),
-      // An update of a plugin that nobody is using needs no button.
       noteInstalled: async (id) => {
         const info = await plugins.noteInstalled(id);
-        return info?.updateReady ? ((await pluginApply.whenIdle(id))?.plugin ?? info) : info;
+        return info?.updateReady ? ((await applyWhenIdle(id)) ?? info) : info;
       },
       recordSource: (id, source) => plugins.recordSource(id, source),
       dependencyNodes: () => plugins.dependencyNodes(),
@@ -190,7 +193,7 @@ export function wirePlugins(
     new PluginUpdateWatcher({
       inspector: pluginInspector,
       list: () => plugins.list(),
-      applyWhenIdle: async (id) => (await pluginApply.whenIdle(id))?.plugin,
+      applyWhenIdle,
       notice: (level, text) => bus.publish({ type: "notice", level, text }),
       intervalHours: pluginUpdateHours(),
     });
