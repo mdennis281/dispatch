@@ -105,6 +105,7 @@ export * from "./plugin-inspection.js";
 export * from "./plugin-collection.js";
 export * from "./plugin-catalog.js";
 export * from "./plugin-lifecycle.js";
+export * from "./plugin-usage.js";
 export * from "./webhooks.js";
 export * from "./checks.js";
 export * from "./chat-pr-status.js";

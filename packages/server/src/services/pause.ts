@@ -33,6 +33,8 @@ import { logger } from "../log.js";
 
 const log = logger("pause");
 
+const HALT_POLL_MS = 50;
+
 export interface PauseServiceDeps {
   broker: SessionBroker;
   /** `<dataDir>/pause.json`. */
@@ -46,6 +48,8 @@ export interface PauseServiceDeps {
   /** Send to a chat, lazily re-creating its session (it may be long gone). */
   send: (chatId: string, text: string, opts: { parts: MessagePart[] }) => Promise<void>;
   now?: () => number;
+  /** How long a halted turn has to end by itself before its runtime is ended under it. */
+  haltWaitMs?: number;
 }
 
 export class PauseService {
@@ -112,6 +116,44 @@ export class PauseService {
     return this.deps.broker.pauseChat(chatId, () => this.persist());
   }
 
+  /**
+   * Halt a working chat while a plugin it uses is updated, and let go of its runtime:
+   * the next one is started with the tools and servers of the new version. Answers
+   * whether it was halted; one that somebody paused already is theirs.
+   */
+  async haltForUpdate(chatId: string, plugin: string): Promise<boolean> {
+    const { broker } = this.deps;
+    const state = await broker.pauseChat(chatId, () => this.persist(), { plugin });
+    if (state.update?.plugin !== plugin) return false;
+    // The interrupt is accepted before the turn has ended. Ending the runtime in
+    // between would end the chat as `done` instead of leaving it parked.
+    const { haltWaitMs = 5_000 } = this.deps;
+    for (let waited = 0; broker.getSession(chatId)?.working && waited < haltWaitMs; waited += HALT_POLL_MS) {
+      await new Promise<void>((resolve) => setTimeout(resolve, HALT_POLL_MS));
+    }
+    await broker.stopKeepingQueued(chatId).catch(log.swallow("runtime of a halted chat not stopped", { chatId }));
+    return true;
+  }
+
+  /** Let the chats halted for an update go on, telling each what happened. Answers those that could not be told. */
+  async resumeAfterUpdate(chatIds: string[], failed: boolean): Promise<string[]> {
+    const missed = await Promise.all(chatIds.map(async (chatId) => {
+      const state = this.deps.broker.chatPauseStates[chatId];
+      // Paused by somebody meanwhile, which makes it theirs to resume.
+      if (!state?.update) return [];
+      if (failed) state.update.failed = true;
+      const { notified } = await this.resumeOne("chat", chatId);
+      return state.interrupted.includes(chatId) && !notified.includes(chatId) ? [chatId] : [];
+    }));
+    return missed.flat();
+  }
+
+  /** Boot, once the plugins are up: an update that the last process did not live to finish halted these. */
+  async resumeLeftHalted(): Promise<void> {
+    const halted = Object.entries(this.deps.broker.chatPauseStates).filter(([, state]) => state.update);
+    await this.resumeAfterUpdate(halted.map(([id]) => id), false);
+  }
+
   /** Lift one project's pause, briefing the chats it cut off. */
   resumeProject(projectId: string): Promise<{ notified: string[] }> {
     return this.resumeScoped("project", projectId);
@@ -136,6 +178,12 @@ export class PauseService {
   }
 
   private resumeScoped(scope: "project" | "chat", id: string): Promise<{ notified: string[] }> {
+    // Halted for an update, a chat goes on when that is done. Before it, it would find its plugin gone.
+    if (scope === "chat" && this.deps.broker.chatPauseStates[id]?.update) return Promise.resolve({ notified: [] });
+    return this.resumeOne(scope, id);
+  }
+
+  private resumeOne(scope: "project" | "chat", id: string): Promise<{ notified: string[] }> {
     const key = `${scope}:${id}`;
     let pending = this.resumingScoped.get(key);
     if (!pending) {
@@ -219,7 +267,7 @@ export class PauseService {
         // A `brief`, not bare text: nobody typed this, and rendered flat it
         // would sit in the human's speech bubble as though they wrote it.
         await this.deps.send(chatId, text, {
-          parts: [{ kind: "brief", label: "Resumed after pause", text }],
+          parts: [{ kind: "brief", label: state.update ? "Resumed after plugin update" : "Resumed after pause", text }],
         });
         notified.push(chatId);
       } catch (err) {

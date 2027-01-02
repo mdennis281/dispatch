@@ -117,6 +117,12 @@ export interface SessionView {
   /** What the session runs as: the pick or the inherited default, else what the runtime reported. */
   model?: string;
   started: boolean;
+  /** The provider it runs on. */
+  harness: HarnessKind | undefined;
+  /** It has a turn under way, blocked on somebody or not. */
+  working: boolean;
+  /** The MCP servers it was started with, by name. */
+  mcpServers: string[];
   pendingPermissionIds: string[];
 }
 
@@ -277,6 +283,8 @@ export interface LiveSession {
    * hand-edited row rather than a legacy one.
    */
   harnessKind: HarnessKind | undefined;
+  /** The declared MCP servers its runtime was started with. */
+  mcpNames?: string[];
   /** The chat's pinned subscription id, as of this session's creation. */
   subscriptionId?: string;
   /**

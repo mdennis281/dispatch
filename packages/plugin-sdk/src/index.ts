@@ -46,6 +46,7 @@ export type {
   PluginShutdownReason,
   PluginReconcileEvent,
   PluginLiveChat,
+  PluginUse,
   PluginRouter,
   PluginRouteHandler,
   PluginChatSummary,
@@ -239,6 +240,7 @@ export function definePlugin(mod: {
   deactivate?(): Promise<void> | void;
   onShutdown?: PluginModule["onShutdown"];
   reconcile?: PluginModule["reconcile"];
+  inUse?: PluginModule["inUse"];
 }): PluginModule {
   // The widening to the shared generic is sound: the host passes Fastify's
   // request and reply, which satisfy the structural subset above.

@@ -80,11 +80,20 @@ export class PauseGate {
    * back unpaused and have `RestartResumeService` restart everything. Each
    * interrupt is also bounded so the request itself cannot hang.
    */
-  async pause(target: PauseTarget, onArmed?: SavePause): Promise<PauseState> {
+  async pause(target: PauseTarget, onArmed?: SavePause, update?: PauseState["update"]): Promise<PauseState> {
     const existing = this.get(target);
-    if (existing) return existing;
+    if (existing) {
+      // A human pauses a chat that is halted for a plugin update: theirs now, or it
+      // would go on by itself when the update is done.
+      if (existing.update && !update) {
+        delete existing.update;
+        this.deps.publish();
+        await onArmed?.(existing).catch(log.swallow("pause not saved; a restart will not know of it", { ...target }));
+      }
+      return existing;
+    }
     const live = [...this.deps.sessions.values()].filter((s) => covers(target, s) && this.deps.slots.isTurnLive(s));
-    const state: PauseState = { since: this.deps.now(), interrupted: live.map((s) => s.chatId) };
+    const state: PauseState = { since: this.deps.now(), interrupted: live.map((s) => s.chatId), ...(update ? { update } : {}) };
     this.set(target, state);
     this.deps.publish();
     await onArmed?.(state).catch(log.swallow("pause not saved; a restart will not know of it", { ...target }));

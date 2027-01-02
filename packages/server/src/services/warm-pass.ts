@@ -22,6 +22,8 @@ export interface WarmPassDeps {
   prRegistry: { backfill(): Promise<unknown> };
   runner: { reconcile(): Promise<unknown> };
   plugins: { activateAll(): Promise<unknown> };
+  /** Chats that a plugin update halted and the last process never let go. */
+  pause: { resumeLeftHalted(): Promise<unknown> };
   /** Arm the hourly terminal sweep. The caller owns the timer. */
   armTerminalSweep(): void;
   /** Start the PR, preview, issue and schedule services. Must not throw. */
@@ -104,7 +106,9 @@ export async function runWarmPass(d: WarmPassDeps): Promise<void> {
     // NOT awaited: the plugins run serially, so one hung `activate` is a
     // minute, and nothing in boot should wait a minute for it.
     // `plugins.dispose()` joins whatever is still in flight.
-    void step("plugin activation", () => d.plugins.activateAll());
+    void step("plugin activation", () => d.plugins.activateAll()).then(async () => {
+      if (!d.isDisposed()) await step("chats halted for a plugin update", () => d.pause.resumeLeftHalted());
+    });
   })();
 
   // Settled, not `all`: if one half threw past its guards, returning while the

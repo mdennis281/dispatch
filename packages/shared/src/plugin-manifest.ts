@@ -653,6 +653,10 @@ export const PluginInfoSchema = z.object({
    * and so does switching it off and on.
    */
   needsRestart: z.boolean().optional(),
+  /** An update is on disk while the version above runs. Applying it restarts the plugin. */
+  updateReady: z.object({ version: z.string().optional() }).optional(),
+  /** Why an update that was applied did not start. The version above runs again. */
+  updateError: z.string().optional(),
   /** Every capability GRANTED — `optionalCapabilities` this host knows included. */
   capabilities: z.array(PluginCapabilitySchema),
   /** Which of `capabilities` came from `optionalCapabilities`, so the details can mark them. */

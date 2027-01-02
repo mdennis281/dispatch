@@ -35,6 +35,8 @@
  *   consults the plugin's own find-my-way table (`OwnedResources.routes`),
  *   which deactivate empties. See `routes/plugins.ts` for the wildcard.
  */
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   errorMessage,
@@ -50,6 +52,7 @@ import {
   type PluginLiveChat,
   type PluginShutdownReason,
   type PluginSource,
+  type PluginUse,
   type PluginAutoUpdate,
   type PluginUninstallPreview,
   type PluginUninstallResult,
@@ -82,6 +85,7 @@ import {
 import { PluginProcessHost, type PluginProcessRunner } from "./processes.js";
 import type { PluginCleanupQueue } from "./cleanup.js";
 import { logger } from "../log.js";
+import { withBudget } from "./service/budget.js";
 import { PluginActivator } from "./service/activation.js";
 import { PluginCode, type ImportPluginModule } from "./service/code.js";
 import { PluginsContributed } from "./service/contributed.js";
@@ -89,6 +93,8 @@ import { PluginDependencies } from "./service/dependencies.js";
 import { PluginLifecycleError, PluginNotFound } from "./service/errors.js";
 import { PluginLinks } from "./service/links.js";
 import { isDown, type PluginRecord } from "./service/record.js";
+import { PreviousVersions } from "./service/previous.js";
+import { PluginReloader } from "./service/reload.js";
 import { PluginRows } from "./service/rows.js";
 import { PluginSettingsFile } from "./service/settings.js";
 import { PluginStopper } from "./service/stopping.js";
@@ -114,6 +120,8 @@ export interface PluginServiceOptions {
    */
   shippedRoot?: string;
   store: Store;
+  /** Where the running version of a plugin is kept while an update waits to be applied. A temporary folder when absent. */
+  previousDir?: string;
   /** Everything the context adapts over, minus what the service supplies itself. */
   context: Omit<PluginContextDeps, "log" | "settings" | "store" | "processes" | "runner">;
   /**
@@ -149,6 +157,11 @@ export interface PluginServiceOptions {
   log?: (line: string) => void;
 }
 
+/** Answered from memory, and asked while somebody waits for the dialog. */
+const IN_USE_BUDGET_MS = 2_000;
+
+const canStart = (rec: PluginRecord): boolean => rec.enabled && !!rec.manifest && !rec.incompatible;
+
 export class PluginService implements PluginContributionSource {
   private readonly records = new Map<string, PluginRecord>();
   private readonly dependencies = new PluginDependencies(this.records);
@@ -159,6 +172,10 @@ export class PluginService implements PluginContributionSource {
   private readonly rows: PluginRows;
   private readonly contributed = new PluginsContributed(this.records);
   private readonly uninstaller: PluginUninstaller;
+  private readonly previous: PreviousVersions;
+  private readonly reloader: PluginReloader;
+  /** Updates being applied: until each is done, a provider it registers is only away for a moment. */
+  private readonly reloading = new Set<Promise<unknown>>();
   private readonly configDir: string;
   private readonly shippedRoot: string | undefined;
   private readonly store: Store;
@@ -273,6 +290,25 @@ export class PluginService implements PluginContributionSource {
       dependencies: this.dependencies,
       cleanups: this.cleanups,
       ctxDeps: this.ctxDeps,
+    });
+    this.previous = new PreviousVersions(
+      opts.previousDir ?? join(tmpdir(), `dispatch-plugin-previous-${process.pid}`),
+      this.configDir,
+    );
+    this.reloader = new PluginReloader({
+      records: this.records,
+      dependencies: this.dependencies,
+      stopper: this.stopper,
+      previous: this.previous,
+      start: async (rec) => {
+        const fresh = (await this.reread(rec)) ?? rec;
+        if (canStart(fresh)) await this.startUnlessBlocked(fresh);
+        return fresh;
+      },
+      startWaiting: (id) => this.startWaiting(id),
+      recordSource: (id, source) => this.writeSource(id, source),
+      disposed: () => this.disposed,
+      log: (line) => this.log(line),
     });
     this.uninstaller = new PluginUninstaller({
       configDir: this.configDir,
@@ -426,7 +462,8 @@ export class PluginService implements PluginContributionSource {
    * Never rejects.
    */
   activationSettled(): Promise<void> {
-    return this.providersSettled.promise;
+    const { promise } = this.providersSettled;
+    return this.reloading.size ? Promise.allSettled([promise, ...this.reloading]).then(() => undefined) : promise;
   }
 
   /**
@@ -668,7 +705,7 @@ export class PluginService implements PluginContributionSource {
    * they may have been updated along with it, or while they were down.
    */
   private async startNow(rec: PluginRecord): Promise<void> {
-    if (!rec.enabled || !rec.manifest || rec.incompatible) return;
+    if (!canStart(rec)) return;
     rec.needsRestart = false;
     rec.phase = "pending";
     // Before `warm()`: `activateAll` is still to come, and takes every pending one.
@@ -679,14 +716,83 @@ export class PluginService implements PluginContributionSource {
     await this.startUnlessBlocked(rec);
     const mayGoOn = () => rec.phase === "active" && !this.disposed;
     for (const { id } of this.dependencies.requiredDependentsOf(rec.id).reverse()) {
-      // In turn with its own switch. Waiting on it while holding this plugin's cannot
-      // come round in a circle: plugins that need each other never get to run.
-      await this.switching.run(id, async () => {
-        const waiting = this.records.get(id);
-        if (!mayGoOn() || waiting?.phase !== "blocked") return;
-        const dep = (await this.reread(waiting)) ?? waiting;
-        if (dep.enabled && dep.manifest && !dep.incompatible) await this.startUnlessBlocked(dep);
-      });
+      if (!mayGoOn()) return;
+      await this.startWaiting(id);
+    }
+  }
+
+  /**
+   * Start a plugin that was blocked, now that what it waited for may be there. In turn
+   * with its own switch. Waiting on that while holding the other plugin's cannot come
+   * round in a circle: plugins that need each other never get to run.
+   */
+  private startWaiting(id: string): Promise<void> {
+    return this.switching.run(id, async () => {
+      const waiting = this.records.get(id);
+      if (this.disposed || waiting?.phase !== "blocked") return;
+      const dep = (await this.reread(waiting)) ?? waiting;
+      if (canStart(dep)) await this.startUnlessBlocked(dep);
+    });
+  }
+
+  /* ------------------------------------------------------------- updates */
+
+  /** The running plugins that restart when `id` does, itself last. Empty when it is not running. */
+  restartsWith(id: string): PluginInfo[] {
+    const rec = this.records.get(id);
+    return rec?.phase === "active" ? [...this.reloader.runningWith(rec), rec].map((r) => this.info(r)) : [];
+  }
+
+  /** The providers a running plugin registered. */
+  providersOf(id: string): string[] {
+    return [...(this.records.get(id)?.owned?.providers ?? [])];
+  }
+
+  /**
+   * What a running plugin says it is busy with (`inUse`), or undefined when it does not
+   * say: it has no such hook, or the hook failed or took too long. One without server
+   * code has nothing to be busy with.
+   */
+  async inUse(id: string): Promise<PluginUse[] | undefined> {
+    const rec = this.records.get(id);
+    if (!rec?.manifest?.server) return [];
+    const ask = rec.module?.inUse;
+    if (!ask) return undefined;
+    try {
+      const said = await withBudget(Promise.resolve().then(() => ask.call(rec.module)), IN_USE_BUDGET_MS, "inUse()");
+      return said.map(({ what, chatId }) => ({ what: String(what), ...(typeof chatId === "string" ? { chatId } : {}) }));
+    } catch (err) {
+      this.log(`[dispatch] plugin "${id}" inUse failed: ${errorMessage(err)}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * Restart a running plugin from what is on disk: an update, or a linked working tree.
+   * When the new version does not start the old one is put back, and the row has the
+   * reason as `updateError`. Ends nothing of the chats that use it; `PluginApply` does.
+   */
+  async reload(id: string): Promise<PluginInfo> {
+    if (!this.records.has(id)) throw new PluginNotFound(id);
+    const run = this.switching.run(id, async () => {
+      const rec = this.records.get(id);
+      if (!rec) throw new PluginNotFound(id);
+      if (rec.builtin) throw new PluginLifecycleError(`"${id}" is built into Dispatch and updates with it`, 409);
+      const busy = [rec, ...this.dependencies.allDependentsOf(id)].find((r) => this.starting(r));
+      if (busy) throw new PluginLifecycleError(`"${busy.id}" is still starting — try again in a moment`, 409);
+      if (rec.phase !== "active") throw new PluginLifecycleError(`"${id}" is not running`, 409);
+      this.ctxDeps.tools?.setRestarting?.(id, true);
+      try {
+        return this.info(await this.reloader.reload(rec));
+      } finally {
+        this.ctxDeps.tools?.setRestarting?.(id, false);
+      }
+    });
+    this.reloading.add(run);
+    try {
+      return await run;
+    } finally {
+      this.reloading.delete(run);
     }
   }
 
@@ -760,7 +866,13 @@ export class PluginService implements PluginContributionSource {
    */
   async prepareInstall(id: string, over: boolean): Promise<void> {
     const rec = this.records.get(id);
-    if (rec && over && !rec.uninstallFailed) return;
+    if (rec && over && !rec.uninstallFailed) {
+      if (rec.phase === "active" && !rec.linked) {
+        // Without it the update can still be applied, and only not be taken back.
+        await this.previous.keep(rec).catch(pluginLog.swallow("the running version was not kept for an update to fall back on", { plugin: id }));
+      }
+      return;
+    }
     let keys: string[] | undefined;
     try {
       keys = await this.ctxDeps.ssh?.pluginRemoved(id);
@@ -809,7 +921,11 @@ export class PluginService implements PluginContributionSource {
    * by the CLI — see `PluginSourceSchema` for why never the plugin dir. Every
    * other key of the entry (toggle, settings) is left as it is.
    */
-  async recordSource(id: string, source: PluginSource): Promise<void> {
+  recordSource(id: string, source: PluginSource): Promise<void> {
+    return this.writeSource(id, source);
+  }
+
+  private async writeSource(id: string, source: PluginSource | undefined): Promise<void> {
     await this.store.updateSettings((current) => ({
       ...current,
       plugins: { ...current.plugins, [id]: { ...current.plugins?.[id], source } },

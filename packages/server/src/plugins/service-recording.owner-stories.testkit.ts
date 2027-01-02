@@ -7,7 +7,7 @@
 import type { PluginSource } from "@dispatch/shared";
 import type { ServerPluginContext } from "./context.js";
 import { HOLD, type Rig, type Story } from "./service-recording.testkit.js";
-import { declares, quiet, serving } from "./service-recording.stories.testkit.js";
+import { declares, EMPTY, quiet, serving } from "./service-recording.stories.testkit.js";
 
 const GIT: PluginSource = {
   type: "git", url: "https://me:token@example.com/x/tree/main", cloneUrl: "https://me:token@example.com/x.git", ref: "main", refKind: "branch",
@@ -357,6 +357,73 @@ export const OWNER_STORIES: Record<string, Record<string, Story>> = {
       await r.call("recordSource", "alpha", LOCAL);
       await r.call("recordSource", "alpha", GIT);
       await r.call("recordSource", "not-there-yet", GIT);
+    },
+  },
+
+  update: {
+    "applied to one that runs, and to what uses it": async (r) => {
+      r.plugin("base", { provides: { x: [1] }, hooks: { ...quiet, activate: serving({ "x@1": EMPTY }) } });
+      r.plugin("needs", { uses: { base: { uses: ["x@1"] } }, hooks: quiet });
+      r.plugin("likes", { uses: { base: { uses: ["x@1"], optional: true } }, hooks: quiet });
+      r.config_({ base: { source: LOCAL } });
+      await r.boot();
+      await r.call("restartsWith", "base");
+      await r.call("prepareInstall", "base", true);
+      r.plugin("base", { manifest: { version: "2.0.0" }, provides: { x: [1] }, hooks: { ...quiet, activate: serving({ "x@1": EMPTY }) } });
+      await r.call("recordSource", "base", GIT);
+      await r.call("noteInstalled", "base");
+      await r.call("reload", "base");
+      await r.call("restartsWith", "needs");
+    },
+    "that does not start": async (r) => {
+      r.plugin("alpha", { hooks: quiet });
+      r.config_({ alpha: { source: LOCAL } });
+      await r.boot();
+      await r.call("prepareInstall", "alpha", true);
+      r.plugin("alpha", { manifest: { version: "2.0.0" }, hooks: { ...quiet, activate: new Error("no") } });
+      await r.call("recordSource", "alpha", GIT);
+      await r.call("noteInstalled", "alpha");
+      await r.call("reload", "alpha");
+      // Nothing was kept of it this time.
+      r.plugin("alpha", { manifest: { version: "3.0.0" }, hooks: { ...quiet, activate: new Error("no") } });
+      await r.call("noteInstalled", "alpha");
+      await r.call("reload", "alpha");
+    },
+    "that does not start, and the one before it cannot be put back": async (r) => {
+      r.plugin("alpha", { hooks: quiet });
+      await r.boot();
+      await r.call("prepareInstall", "alpha", true);
+      r.plugin("alpha", { manifest: { version: "2.0.0" }, hooks: { activate: new Error("no") } });
+      await r.call("noteInstalled", "alpha");
+      r.breaks("restore");
+      await r.call("reload", "alpha");
+    },
+    "over while the server goes down": async (r) => {
+      r.plugin("alpha", { hooks: { ...quiet, deactivate: HOLD } });
+      await r.boot();
+      await r.call("reload", "alpha");
+      await r.call("activationSettled");
+      await r.call("dispose");
+      await r.answer("alpha.deactivate");
+    },
+    "of one that is off, coming up, built in or not there": async (r) => {
+      r.plugin("off").plugin("codex", { builtin: true }).plugin("slow", { hooks: { activate: HOLD } });
+      r.config_({ off: { enabled: false } });
+      r.open();
+      await r.call("load");
+      await r.call("activateShipped");
+      await r.call("activateAll");
+      for (const id of ["off", "codex", "slow", "nobody"]) await r.call("reload", id);
+      await r.answer("slow.activate");
+    },
+    "what they are busy with": async (r) => {
+      r.plugin("says", { hooks: { inUse: () => [{ what: "2 shells", chatId: "c1" }, { what: "an upload" }] } });
+      r.plugin("idle", { hooks: { inUse: () => [] } });
+      r.plugin("silent").plugin("fails", { hooks: { inUse: new Error("no") } }).plugin("nonsense", { hooks: { inUse: () => 7 } });
+      r.plugin("client", { manifest: { server: undefined, client: "./client/index.js" } });
+      await r.boot();
+      for (const id of ["says", "idle", "silent", "fails", "nonsense", "client", "nobody"]) await r.call("inUse", id);
+      for (const id of ["says", "nobody"]) await r.call("providersOf", id);
     },
   },
 

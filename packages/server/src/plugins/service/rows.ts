@@ -80,6 +80,10 @@ export class PluginRows {
       ...(error ? { error } : {}),
       enabled: rec.enabled,
       ...(rec.needsRestart ? { needsRestart: true } : {}),
+      ...(rec.filesReplaced && rec.phase === "active"
+        ? { updateReady: { ...(rec.installedManifest?.version ? { version: rec.installedManifest.version } : {}) } }
+        : {}),
+      ...(rec.updateError ? { updateError: rec.updateError } : {}),
       capabilities: grantedPluginCapabilities(m),
       ...(optional.granted.length ? { optionalCapabilities: optional.granted } : {}),
       hasServer: !!m?.server, tools: this.deps.ctxDeps.tools?.list(rec.id),

@@ -15,6 +15,7 @@ import { PluginSharedStore, pluginSharedDbPath } from "../../plugins/shared-stat
 import { findShippedPluginsRoot } from "../../plugins/shipped.js";
 import type { PluginToolRegistry } from "../../plugins/tools.js";
 import { logger } from "../../log.js";
+import { PluginApply } from "../plugin-apply.js";
 import type { ServiceOverrides, Services } from "../container.js";
 import { installedRootPaths } from "../inspect.js";
 import { resolveInstance } from "../instance.js";
@@ -22,10 +23,10 @@ import { providerHost } from "./provider-host.js";
 
 const log = logger("services");
 
-type Built = "plugins" | "pluginInspector" | "pluginUpdates" | "pluginCatalogs" | "pluginOAuth";
+type Built = "plugins" | "pluginApply" | "pluginInspector" | "pluginUpdates" | "pluginCatalogs" | "pluginOAuth";
 type Needed =
   | "config" | "store" | "bus" | "broker" | "harnesses" | "logins" | "secrets" | "sshKeys" | "terminals"
-  | "terminalBackends" | "authored" | "inspect" | "memory" | "attention" | "chatMessenger" | "runner";
+  | "terminalBackends" | "authored" | "inspect" | "memory" | "attention" | "chatMessenger" | "runner" | "pause";
 
 export type PluginWiringDeps = Pick<Services, Needed> & {
   /** Started by `pnpm dev`. */
@@ -78,7 +79,7 @@ export async function reservedDispatchPorts(ownPort: number): Promise<ReturnType
 export function wirePlugins(
   {
     config, store, bus, broker, harnesses, logins, secrets, sshKeys, terminals, terminalBackends, authored,
-    inspect, memory, attention, chatMessenger, runner, instance, overrides, pluginTools, pluginCleanups, secretRefresher,
+    inspect, memory, attention, chatMessenger, runner, pause, instance, overrides, pluginTools, pluginCleanups, secretRefresher,
   }: PluginWiringDeps,
 ): PluginWiring {
   // The plugin host. Plugins live in the CONFIG root (shared by both instances,
@@ -112,6 +113,8 @@ export function wirePlugins(
       // builds its own `PluginService` override never loads them by accident.
       shippedRoot: findShippedPluginsRoot(),
       store,
+      // Per instance: what runs in this one can be older than what runs in the other.
+      ...(config.dataDir ? { previousDir: join(config.dataDir, "plugin-previous") } : {}),
       context: {
         bus,
         secrets,
@@ -157,13 +160,28 @@ export function wirePlugins(
   // plugin were installed. The broker, for the plugin mode/MCP homes, is the
   // other one (see broker.ts).
   authored.setPluginSource(plugins);
+  const pluginApply =
+    overrides.pluginApply ??
+    new PluginApply({
+      plugins,
+      pause,
+      sessions: () => broker.list(),
+      terminals: () => terminals.list(),
+      backends: () => terminalBackends.list(),
+      toolCallers: (id) => pluginTools.callersOf(id),
+      chats: () => store.listChats(),
+    });
   const pluginInspector: PluginInspector =
     overrides.pluginInspector ??
     new PluginInspector({
       configDir: config.configDir ?? config.dataDir,
       hostInfo: (id) => plugins.get(id),
       prepareInstall: (id, over) => plugins.prepareInstall(id, over),
-      noteInstalled: (id) => plugins.noteInstalled(id),
+      // An update of a plugin that nobody is using needs no button.
+      noteInstalled: async (id) => {
+        const info = await plugins.noteInstalled(id);
+        return info?.updateReady ? ((await pluginApply.whenIdle(id))?.plugin ?? info) : info;
+      },
       recordSource: (id, source) => plugins.recordSource(id, source),
       dependencyNodes: () => plugins.dependencyNodes(),
     });
@@ -172,6 +190,7 @@ export function wirePlugins(
     new PluginUpdateWatcher({
       inspector: pluginInspector,
       list: () => plugins.list(),
+      applyWhenIdle: async (id) => (await pluginApply.whenIdle(id))?.plugin,
       notice: (level, text) => bus.publish({ type: "notice", level, text }),
       intervalHours: pluginUpdateHours(),
     });
@@ -187,5 +206,5 @@ export function wirePlugins(
       // fetch from plugin hosts".
       intervalHours: pluginUpdateHours(),
     });
-  return { pluginOAuth, pluginShared, plugins, pluginInspector, pluginUpdates, pluginCatalogs };
+  return { pluginOAuth, pluginShared, plugins, pluginApply, pluginInspector, pluginUpdates, pluginCatalogs };
 }

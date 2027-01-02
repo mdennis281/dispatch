@@ -114,12 +114,21 @@ export class PluginDependencies {
    * cascade takes each one down before what it stands on.
    */
   requiredDependentsOf(id: string): PluginRecord[] {
+    return this.onTopOf(id, (dep) => !dep.optional);
+  }
+
+  /** The same with those that only use it when it is there. */
+  allDependentsOf(id: string): PluginRecord[] {
+    return this.onTopOf(id, () => true);
+  }
+
+  private onTopOf(id: string, counts: (dep: { optional?: boolean }) => boolean): PluginRecord[] {
     const needs = new Set<string>();
     const walk = (provider: string): void => {
       for (const r of this.records.values()) {
         if (needs.has(r.id) || r.id === id) continue;
         const spec = r.manifest?.dependencies?.[provider];
-        if (!spec || spec.optional) continue;
+        if (!spec || !counts(spec)) continue;
         needs.add(r.id);
         walk(r.id);
       }

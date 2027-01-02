@@ -1121,8 +1121,8 @@ export class SessionBroker {
     return this.pauses.pause({ kind: "project", id }, onArmed);
   }
   /** {@link pauseAll} for one chat, which also holds whatever it is sent next. */
-  pauseChat(id: string, onArmed?: SavePause): Promise<PauseState> {
-    return this.pauses.pause({ kind: "chat", id }, onArmed);
+  pauseChat(id: string, onArmed?: SavePause, update?: PauseState["update"]): Promise<PauseState> {
+    return this.pauses.pause({ kind: "chat", id }, onArmed, update);
   }
   /**
    * Lift the pause. `first` jumps those chats to the head of the queue — the
@@ -1626,6 +1626,7 @@ export class SessionBroker {
         // denied by the mode) and pass for it.
         Object.entries(setup.mcpServers).filter(([name]) => !isReservedServerName(name)),
       );
+      session.mcpNames = Object.keys(mcpServers);
 
       let managerMcp: HarnessSessionSpec["managerMcp"];
       if (
@@ -3201,7 +3202,7 @@ ${placedNote}`);
       agentId: s.agentId,
       personaId: s.personaId,
       sessionId: s.sessionId, model: s.modelOverride ?? s.model,
-      started: s.started,
+      started: s.started, harness: s.harnessKind, working: this.slots.isTurnLive(s), mcpServers: s.mcpNames ?? [],
       pendingPermissionIds: this.cards.openIds(s),
     };
   }

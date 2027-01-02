@@ -82,6 +82,9 @@ const EMPTY_SCHEMA: PluginToolInputSchema = { type: "object", properties: {} };
 
 export class PluginToolRegistry {
   private readonly plugins = new Map<string, PluginEntry>();
+  /** Chats that called a tool of a plugin since it registered its tools, by plugin. */
+  private readonly callers = new Map<string, Set<string>>();
+  private readonly restarting = new Set<string>();
 
   /**
    * Add one tool. Throws on a bad definition — synchronously, from the
@@ -113,6 +116,17 @@ export class PluginToolRegistry {
   /** Drop every tool a plugin registered (its deactivation). */
   unregisterAll(pluginId: string): void {
     this.plugins.delete(pluginId);
+    this.callers.delete(pluginId);
+  }
+
+  callersOf(pluginId: string): ReadonlySet<string> {
+    return this.callers.get(pluginId) ?? new Set();
+  }
+
+  /** While an update is applied, a tool that is missing is about to be back. */
+  setRestarting(pluginId: string, on: boolean): void {
+    if (on) this.restarting.add(pluginId);
+    else this.restarting.delete(pluginId);
   }
 
   /** The tools a plugin has registered now, by name (diagnostics, tests). */
@@ -178,6 +192,9 @@ export class PluginToolRegistry {
     const tool = entry?.tools.get(name);
     // Looked up NOW. The session may predate a disable or an update.
     if (!entry || !tool) {
+      if (this.restarting.has(pluginId)) {
+        return errorResult(`The plugin ${pluginId} is being updated. Try ${name} again in a few seconds.`);
+      }
       return errorResult(
         `The tool ${name} is no longer available: the plugin ${pluginId} is not active, or no longer offers it. Do not retry.`,
       );
@@ -190,6 +207,8 @@ export class PluginToolRegistry {
     if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args))) {
       return errorResult(`${name}: arguments must be an object.`);
     }
+    const callers = this.callers.get(pluginId) ?? new Set();
+    this.callers.set(pluginId, callers.add(session.chatId));
     const signal = session.signal ? AbortSignal.any([callSignal, session.signal]) : callSignal;
     const call: PluginToolCall = {
       chatId: session.chatId,

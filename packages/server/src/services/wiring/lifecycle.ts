@@ -166,6 +166,7 @@ export function createLifecycle(d: LifecycleDeps): Pick<Services, "start" | "war
     prRegistry,
     runner,
     plugins,
+    pause,
     isDisposed: () => disposed,
     armTerminalSweep: () => {
       terminalSweep = setInterval(() => {
