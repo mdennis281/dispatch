@@ -60,7 +60,6 @@ import {
   grantedPluginCapabilities,
   type PluginDependencyNode,
 } from "@dispatch/shared";
-import { KeyedMutex } from "../store/fsq.js";
 import type { Store } from "../store/index.js";
 import { createRunnerView, dispatchPorts } from "./runner-view.js";
 import { recordFault } from "../crash-log.js";
@@ -85,7 +84,9 @@ import {
 import { PluginProcessHost, type PluginProcessRunner } from "./processes.js";
 import type { PluginCleanupQueue } from "./cleanup.js";
 import { logger } from "../log.js";
-import { withBudget } from "./service/budget.js";
+import { clientVersion } from "./service/client-files.js";
+import { askInUse } from "./service/in-use.js";
+import { PluginSwitching } from "./service/switching.js";
 import { PluginActivator } from "./service/activation.js";
 import { PluginCode, type ImportPluginModule } from "./service/code.js";
 import { PluginsContributed } from "./service/contributed.js";
@@ -157,9 +158,6 @@ export interface PluginServiceOptions {
   log?: (line: string) => void;
 }
 
-/** Answered from memory, and asked while somebody waits for the dialog. */
-const IN_USE_BUDGET_MS = 2_000;
-
 const canStart = (rec: PluginRecord): boolean => rec.enabled && !!rec.manifest && !rec.incompatible;
 
 export class PluginService implements PluginContributionSource {
@@ -205,12 +203,7 @@ export class PluginService implements PluginContributionSource {
   get goingDown(): boolean {
     return this.disposed;
   }
-  /**
-   * One switch of a plugin at a time. Switched on while its switch-off was still
-   * running, it found the plugin "active" and asked for no restart, and the row
-   * went on saying "active" when the switch-off had stopped it.
-   */
-  private readonly switching = new KeyedMutex();
+  private readonly switching = new PluginSwitching(() => this.announce());
 
   constructor(opts: PluginServiceOptions) {
     let settle!: () => void;
@@ -402,6 +395,7 @@ export class PluginService implements PluginContributionSource {
       ...(entry?.source ? { source: entry.source } : {}),
       ...(entry?.autoUpdate ? { autoUpdate: entry.autoUpdate } : {}),
       contributions,
+      clientVersion: await clientVersion(found.dir, found.manifest),
     };
     if (contributions.processes.length) {
       this.processHost?.register(found.id, found.dir, contributions.processes);
@@ -410,6 +404,11 @@ export class PluginService implements PluginContributionSource {
       this.processHost?.unregister(found.id);
     }
     return rec;
+  }
+
+  /** Open tabs load and unload browser halves by it. Not while the server goes down: the next one says what it has. */
+  private announce(): void {
+    if (!this.disposed) this.ctxDeps.bus.publish({ type: "plugins-changed" });
   }
 
   /** See `PluginDependencies.dependencyNodes`. */
@@ -487,6 +486,7 @@ export class PluginService implements PluginContributionSource {
       })().finally(() => {
         this.activationDone = true;
         this.providersSettled.resolve();
+        this.announce();
       });
     }
     return this.activating;
@@ -755,23 +755,9 @@ export class PluginService implements PluginContributionSource {
     return [...(this.records.get(id)?.owned?.providers ?? [])];
   }
 
-  /**
-   * What a running plugin says it is busy with (`inUse`), or undefined when it does not
-   * say: it has no such hook, or the hook failed or took too long. One without server
-   * code has nothing to be busy with.
-   */
-  async inUse(id: string): Promise<PluginUse[] | undefined> {
-    const rec = this.records.get(id);
-    if (!rec?.manifest?.server) return [];
-    const ask = rec.module?.inUse;
-    if (!ask) return undefined;
-    try {
-      const said = await withBudget(Promise.resolve().then(() => ask.call(rec.module)), IN_USE_BUDGET_MS, "inUse()");
-      return said.map(({ what, chatId }) => ({ what: String(what), ...(typeof chatId === "string" ? { chatId } : {}) }));
-    } catch (err) {
-      this.log(`[dispatch] plugin "${id}" inUse failed: ${errorMessage(err)}`);
-      return undefined;
-    }
+  /** What a running plugin says it is busy with, or undefined when it does not say. */
+  inUse(id: string): Promise<PluginUse[] | undefined> {
+    return askInUse(this.records.get(id), this.log);
   }
 
   /**

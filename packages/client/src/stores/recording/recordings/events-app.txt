@@ -130,6 +130,11 @@ Unlike "the first connect":
 * plugin-event
   eventTap.publishServerEvent({type: "plugin-event", plugin: "x", payload: {a: 1}})
 
+## plugins-changed
+
+* plugins-changed
+  eventTap.publishServerEvent({type: "plugins-changed"})
+
 ## plugin-settings
 
 * plugin-settings

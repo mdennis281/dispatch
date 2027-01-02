@@ -429,6 +429,13 @@ export interface ClientHost {
 /** What `client/index.js` exports. */
 export interface ClientPluginModule {
   activate(host: ClientHost): Promise<void> | void;
+  /**
+   * The plugin was switched off, removed or updated while this tab is open. What it
+   * registered through `host` is gone by then. Left for it is what the host cannot see:
+   * timers, listeners on `window`, elements it added to the page. Not waited for. Not
+   * called when the tab closes, nor by a host before it.
+   */
+  deactivate?(): void;
 }
 
 /**

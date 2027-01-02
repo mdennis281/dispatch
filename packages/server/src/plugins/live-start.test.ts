@@ -31,7 +31,7 @@ async function host({ boot = true, tools }: { boot?: boolean; tools?: object } =
   cleanups.push(() => svc.dispose());
   await svc.load();
   if (boot) await svc.activateAll();
-  return { configDir, svc, said };
+  return { configDir, svc, said, bus };
 }
 
 /** A plugin that says its version when it starts, and how often this module of it did. */
@@ -136,6 +136,14 @@ describe("an update of a running plugin", () => {
     const h = await updated((dir) => write(dir, "one", "2.0.0", "provides:\n  x: [1]\n"), tools);
     await h.svc.reload("one");
     expect(away).toEqual(["user true", "one true", "user false", "one false"]);
+  });
+
+  it("is announced to open tabs once, when everything that restarts is back", async () => {
+    const h = await updated((dir) => write(dir, "one", "2.0.0", "provides:\n  x: [1]\n"));
+    const seen: unknown[] = [];
+    h.bus.on("plugins-changed", () => seen.push(h.svc.list().map((p) => `${p.id} ${p.status} ${p.version}`)));
+    await h.svc.reload("one");
+    expect(seen).toEqual([["one active 2.0.0", "user active 1.0.0"]]);
   });
 
   it("is taken back when it does not start", async () => {

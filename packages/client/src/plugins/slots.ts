@@ -35,6 +35,17 @@ export const useSlots = create<SlotsStore>(() => ({
   pages: [],
 }));
 
+/**
+ * How many times a plugin's code was replaced in this tab. What draws it is keyed by this:
+ * the new version's `render` in the place of the old one's would be handed its hooks'
+ * state, and React throws when it does not call the same ones.
+ */
+export const useVersions = create<Record<string, number>>(() => ({}));
+
+export function newVersion(pluginId: string): void {
+  useVersions.setState((s) => ({ [pluginId]: (s[pluginId] ?? 0) + 1 }));
+}
+
 /** The key a plugin's slot entry is filed under. */
 export function slotKey(pluginId: string, id: string): string {
   return `${pluginId}:${id}`;

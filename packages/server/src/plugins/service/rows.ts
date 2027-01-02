@@ -1,4 +1,5 @@
 /** What `GET /api/plugins` says about a plugin: the owner's view of one record. */
+import { clientUrl } from "./client-files.js";
 import { basename } from "node:path";
 import {
   DEFAULT_PLUGIN_AUTO_UPDATE,
@@ -93,7 +94,7 @@ export class PluginRows {
       // (`client/main.js` is as valid as `client/index.js`).
       // Not advertised while the files on disk are newer than the loaded code
       // (see `filesReplaced`): the loader would import a bundle that 404s.
-      ...(m?.client && !rec.filesReplaced ? { clientUrl: `/plugins/${rec.id}/${basename(m.client)}` } : {}),
+      ...(m?.client && !rec.filesReplaced ? { clientUrl: clientUrl(rec.id, basename(m.client), rec.clientVersion) } : {}),
       ...(rec.settingsSchema !== undefined ? { settingsSchema: rec.settingsSchema } : {}),
       settings: rec.settings,
       ...(settingsErrors.length ? { settingsErrors } : {}),

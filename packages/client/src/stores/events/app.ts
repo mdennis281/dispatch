@@ -94,4 +94,8 @@ export const appEvents = {
   // Same route: `plugins/settings.ts` (host.settings) and the Settings pane
   // each tap it; no store holds plugin settings.
   "plugin-settings": () => {},
+
+  // Same route: `plugins/start.ts` loads and unloads browser halves by it, and
+  // the Settings pane reads its rows again.
+  "plugins-changed": () => {},
 } satisfies Partial<Handlers>;

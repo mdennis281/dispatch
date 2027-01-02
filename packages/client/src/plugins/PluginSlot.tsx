@@ -20,6 +20,7 @@
  */
 import type { ReactNode } from "react";
 import { SlotErrorBoundary, type SlotFallback } from "../components/ErrorBoundary.js";
+import { useVersions } from "./slots.js";
 
 interface SlotBodyProps<A extends unknown[]> {
   render: (...args: A) => ReactNode;
@@ -41,8 +42,9 @@ export interface PluginSlotProps<A extends unknown[]> extends SlotBodyProps<A> {
 }
 
 export function PluginSlot<A extends unknown[]>({ pluginId, slot, resetKey, fallback, render, args }: PluginSlotProps<A>) {
+  const version = useVersions((s) => s[pluginId] ?? 0);
   return (
-    <SlotErrorBoundary pluginId={pluginId} slot={slot} resetKey={resetKey} fallback={fallback}>
+    <SlotErrorBoundary key={version} pluginId={pluginId} slot={slot} resetKey={resetKey} fallback={fallback}>
       <SlotBody render={render} args={args} />
     </SlotErrorBoundary>
   );

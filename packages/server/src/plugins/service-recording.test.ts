@@ -40,6 +40,11 @@ vi.mock("./contributions.js", async (original) => {
   const { pluginFiles } = await import("./service-recording.testkit.js");
   return { ...(await original<typeof import("./contributions.js")>()), readPluginContributions: pluginFiles.readPluginContributions };
 });
+// Its plugins have no files to take a hash of, and real ones would take longer than a step waits.
+vi.mock("./service/client-files.js", async (original) => ({
+  ...(await original<typeof import("./service/client-files.js")>()),
+  clientVersion: async () => undefined,
+}));
 vi.mock("./service/previous.js", async () => {
   const { previousVersions } = await import("./service-recording.testkit.js");
   return { PreviousVersions: previousVersions };

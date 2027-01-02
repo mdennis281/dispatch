@@ -17,8 +17,9 @@ import { useSlots } from "./slots.js";
 export function PluginPage({ view }: { view: PluginView }) {
   const entry = useSlots((s) => s.pages.find((p) => pluginView(p.key) === view));
   const project = useProjectRef();
-  // Not reached: `registerPage` leaves a page before it takes it away.
-  if (!entry) return null;
+  // Only while its plugin is being replaced: otherwise `registerPage` leaves a page before
+  // it takes it away.
+  if (!entry) return <div className="flex min-w-0 flex-1 bg-app" />;
   const { def, pluginId, key } = entry;
   const { icon: Icon, label } = pageControl(entry);
   // The same words the built-in pages have for it (CiView).

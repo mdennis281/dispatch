@@ -86,8 +86,8 @@ export class PluginsContributed {
    * The absolute directory served publicly at `/plugins/<id>/`, or undefined
    * when nothing should be: no such plugin, no `client` entry, invalid or
    * incompatible manifest, or the toggle is off. Deactivation (`setEnabled`
-   * false) therefore also pulls the client bundle, which is the only "undo"
-   * the browser half has — there is no deactivate hook on that side.
+   * false) therefore also pulls the client bundle. Open tabs unload what they
+   * have of it on the `plugins-changed` that follows.
    *
    * Belt and braces over the schema: `PluginManifestSchema` already refuses a
    * `client` at the plugin root or beside the server module, but this is the
