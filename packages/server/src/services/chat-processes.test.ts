@@ -386,3 +386,78 @@ describe("release: attached", () => {
     expect(m.left()).not.toContain(71);
   });
 });
+
+describe("stopProcesses", () => {
+  it("stops exactly the one it is given, and leaves what it started running", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    expect(await m.svc.stopProcesses(["10:10000"])).toEqual({ stopped: ["10:10000"], failed: [] });
+    expect(m.left()).not.toContain(10);
+    expect(m.left()).toContain(11);
+  });
+
+  it("matches nothing once the pid is another process", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    expect(await m.svc.stopProcesses(["10:9000", "999:1"])).toEqual({
+      stopped: [],
+      failed: ["10:9000", "999:1"].map((id) => ({ id, error: "It is not running any more." })),
+    });
+    expect(m.left()).toContain(10);
+  });
+
+  it("never stops the server, the updater, a window, or what is under one", async () => {
+    const m = everything();
+    m.add({ pid: 70, ppid: 11, name: "Code.exe", startedAt: 70_000, windowed: true });
+    m.add({ pid: 71, ppid: 70, name: "node", startedAt: 71_000 });
+    await m.tracker.sweep();
+    const ids = ["1:1000", "70:70000", "71:71000", "50:50000"];
+    expect(await m.svc.stopProcesses(ids)).toEqual({ stopped: [], failed: [
+      { id: "1:1000", error: "It is part of Dispatch itself." },
+      { id: "70:70000", error: "It has a window open, or was started by something that does." },
+      { id: "71:71000", error: "It has a window open, or was started by something that does." },
+      { id: "50:50000", error: "It is updating Dispatch." },
+    ] });
+    expect(m.left()).toEqual(expect.arrayContaining([1, 50, 70, 71]));
+  });
+
+  it("spares what runs under a window or an update no chat owns", async () => {
+    const m = everything();
+    m.add({ pid: 80, ppid: 1, name: "node.exe", startedAt: 80_000, commandLine: "node tools/app/upgrade.mjs" });
+    m.add({ pid: 81, ppid: 80, name: "node.exe", startedAt: 81_000 });
+    m.add({ pid: 90, ppid: 1, name: "electron.exe", startedAt: 90_000, windowed: true });
+    m.add({ pid: 91, ppid: 90, name: "electron.exe", startedAt: 91_000 });
+    m.add({ pid: 95, ppid: 1, name: "node.exe", startedAt: 95_000 });
+    await m.tracker.sweep();
+    const res = await m.svc.stopProcesses(["80:80000", "81:81000", "90:90000", "91:91000", "95:95000"]);
+    expect(res.stopped).toEqual(["95:95000"]);
+    expect(m.left()).toEqual(expect.arrayContaining([80, 81, 90, 91]));
+  });
+
+  it("stops a leftover somebody picked where nothing says what has a window", async () => {
+    const m = everything({ 40: { windowed: undefined } });
+    await m.tracker.sweep();
+    expect(await m.svc.stopProcesses(["40:40000"])).toEqual({ stopped: ["40:40000"], failed: [] });
+  });
+
+  it("stops nothing when the process table cannot be read", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    m.failReads();
+    expect(await m.svc.stopProcesses(["10:10000"])).toEqual({
+      stopped: [],
+      failed: [{ id: "10:10000", error: "The process list could not be read, so nothing was stopped." }],
+    });
+    expect(m.left()).toContain(10);
+  });
+
+  it("refuses another chat's process when limited to one chat", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    expect(await m.svc.stopProcesses(["60:60000", "11:11000"], "a")).toEqual({
+      stopped: ["11:11000"],
+      failed: [{ id: "60:60000", error: "It does not belong to this chat." }],
+    });
+    expect(m.left()).toContain(60);
+  });
+});

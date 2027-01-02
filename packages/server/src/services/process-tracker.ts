@@ -18,15 +18,14 @@
  * per-pid CPU rate against the previous sweep. Everything reads that. Nothing
  * on a request path waits for a scan unless it explicitly asks for one.
  *
- * THE COST, AND WHY IT IS LOWER THAN BEFORE. A standing sampler was rejected
- * once (see the old note in `resources.ts`) because every read was a fresh
- * `powershell.exe` at ~3 s. Two things change that sum: the Windows read now
- * goes through a persistent PowerShell (`proc-table-reader.ts`, ~850 ms of
- * query and no start-up), and the cadence backs off — {@link
- * TrackerDeps.intervalMs} while someone is looking, {@link
- * TrackerDeps.idleIntervalMs} when nobody has asked in a while, and never more
- * often than four times the last sweep's own duration, so a box that is
- * struggling gets swept LESS, not more.
+ * THE COST. A standing sampler was rejected once (see the old note in
+ * `resources.ts`) because every read was a fresh `powershell.exe` at ~3 s. The
+ * native read behind a persistent one is ~60 ms (`proc-table-reader.ts`), and the
+ * cadence backs off: {@link TrackerDeps.intervalMs} while someone is looking,
+ * {@link TrackerDeps.idleIntervalMs} when nobody has asked in a while, and never
+ * more often than four times the last sweep's own duration, so a box that is
+ * struggling gets swept LESS, not more. The server sets both intervals the same,
+ * because `resource-history/` records what happened while nobody was looking.
  *
  * PID REUSE. A snapshot can be seconds old, and a pid in it can have been
  * handed to an unrelated process since. Nothing here kills by snapshot pid
@@ -460,15 +459,7 @@ export class ProcessTracker {
   /**
    * CPU % per pid between the previous sweep and this one.
    *
-   * Cumulative CPU counters only become a rate across two readings. A pid
-   * absent from the previous reading — or present with a different start time,
-   * i.e. a recycled pid — is new, and is charged only if it STARTED inside the
-   * window: then its whole counter was burned here. One with an older or
-   * unknown start is skipped, because its lifetime CPU is not this window's.
-   *
-   * Skipping every new process is what this used to do, and agent work is
-   * mostly new processes: on a 95%-busy box the tree read 12.5% of the machine
-   * over a minute in which finer sampling of the same tree found 27.1%.
+   * What counts as burned in between is {@link cpuBurned}.
    */
   private rates(rows: ProcRow[], read: ReadTime): Rates {
     const at = read.measuredAt;
@@ -485,19 +476,8 @@ export class ProcessTracker {
     }
     const cores = Math.max(1, this.logicalCores());
     const cpuByPid = new Map<number, number>();
-    for (const row of rows) {
-      if (row.cpuMs === undefined) continue;
-      const was = prev.byPid.get(row.pid);
-      const known = was !== undefined && sameStart(was, row);
-      // The tolerance is for POSIX, whose start times are whole seconds.
-      const born =
-        !known && row.startedAt !== undefined && row.startedAt >= prev.at - START_TOLERANCE_MS;
-      const base = known ? was.cpuMs : born ? 0 : undefined;
-      if (base === undefined) continue;
-      const delta = row.cpuMs - base;
-      // Backwards means a recycled pid the start time could not catch.
-      if (delta < 0) continue;
-      cpuByPid.set(row.pid, clampPct((100 * delta) / windowMs, 100 * cores));
+    for (const [pid, ms] of cpuBurned(prev, rows)) {
+      cpuByPid.set(pid, clampPct((100 * ms) / windowMs, 100 * cores));
     }
     if (cpuByPid.size === 0) return NO_RATES;
     let seen = 0;
@@ -609,6 +589,36 @@ export function sumCpuTicks(cores: os.CpuInfo[]): CpuTicks {
     }
   }
   return { idle, total };
+}
+
+/**
+ * CPU each process used between an earlier sweep and these rows, in ms. Absent = not measured.
+ *
+ * Cumulative CPU counters only become a rate across two readings. A pid
+ * absent from the previous reading — or present with a different start time,
+ * i.e. a recycled pid — is new, and is charged only if it STARTED inside the
+ * window: then its whole counter was burned here. One with an older or
+ * unknown start is skipped, because its lifetime CPU is not this window's.
+ *
+ * Skipping every new process is what this used to do, and agent work is
+ * mostly new processes: on a 95%-busy box the tree read 12.5% of the machine
+ * over a minute in which finer sampling of the same tree found 27.1%.
+ */
+export function cpuBurned(prev: Pick<ProcessSnapshot, "at" | "byPid">, rows: readonly ProcRow[]): Map<number, number> {
+  const burned = new Map<number, number>();
+  for (const row of rows) {
+    if (row.cpuMs === undefined) continue;
+    const was = prev.byPid.get(row.pid);
+    const known = was !== undefined && sameStart(was, row);
+    // The tolerance is for POSIX, whose start times are whole seconds.
+    const born = !known && row.startedAt !== undefined && row.startedAt >= prev.at - START_TOLERANCE_MS;
+    const base = known ? was.cpuMs : born ? 0 : undefined;
+    if (base === undefined) continue;
+    const delta = row.cpuMs - base;
+    // Backwards means a recycled pid the start time could not catch.
+    if (delta >= 0) burned.set(row.pid, delta);
+  }
+  return burned;
 }
 
 /**

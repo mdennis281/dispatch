@@ -224,29 +224,7 @@ export class ResourceService {
 
   /** Every process Dispatch started, each with its chat or with none. */
   async processes(fresh = false): Promise<ProcessOwnershipReading> {
-    const snap = await this.tracker.read(fresh);
-    const tree = descendantsOf([this.serverPid], snap.children);
-    const owned: OwnedProcess[] = [];
-    const unowned: TrackedProcess[] = [];
-    for (const row of snap.rows) {
-      const { chatId, match, heldBy, role, label } = snap.attributions.get(row.pid)!;
-      if (chatId === undefined && !tree.has(row.pid)) continue;
-      const process: TrackedProcess = {
-        id: `${row.pid}:${row.startedAt ?? ""}`,
-        pid: row.pid,
-        ppid: row.ppid,
-        name: row.name,
-        startedAt: row.startedAt,
-        role,
-        label,
-        windowed: row.windowed,
-        memBytes: memOf(row),
-        cpuPct: snap.cpuByPid.get(row.pid) ?? null,
-      };
-      if (chatId !== undefined && match) owned.push({ ...process, chatId, match, heldBy });
-      else unowned.push(process);
-    }
-    return { at: snap.at, memory: memoryKind(snap), windowMs: snap.windowMs, owned, unowned };
+    return readingOf(await this.tracker.read(fresh), this.serverPid);
   }
 
   /**
@@ -290,10 +268,39 @@ export class ResourceService {
   }
 }
 
+/** One sweep as every process Dispatch started, each with its chat or with none. */
+export function readingOf(snap: ProcessSnapshot, serverPid: number): ProcessOwnershipReading {
+  const tree = descendantsOf([serverPid], snap.children);
+  const owned: OwnedProcess[] = [];
+  const unowned: TrackedProcess[] = [];
+  for (const row of snap.rows) {
+    const { chatId, match, heldBy, role, label } = snap.attributions.get(row.pid)!;
+    if (chatId === undefined && !tree.has(row.pid)) continue;
+    const process: TrackedProcess = {
+      id: processId(row),
+      pid: row.pid,
+      ppid: row.ppid,
+      name: row.name,
+      startedAt: row.startedAt,
+      role,
+      label,
+      windowed: row.windowed,
+      memBytes: memOf(row),
+      cpuPct: snap.cpuByPid.get(row.pid) ?? null,
+    };
+    if (chatId !== undefined && match) owned.push({ ...process, chatId, match, heldBy });
+    else unowned.push(process);
+  }
+  return { at: snap.at, memory: memoryKind(snap), windowMs: snap.windowMs, owned, unowned };
+}
+
+/** See `TrackedProcess.id`. */
+export const processId = (row: Pick<ProcRow, "pid" | "startedAt">): string => `${row.pid}:${row.startedAt ?? ""}`;
+
 /* ------------------------------------------------------------------ helpers */
 
 /** One table comes from one source, so any row with private memory means all have it. */
-function memoryKind(snap: ProcessSnapshot): MemoryKind {
+export function memoryKind(snap: ProcessSnapshot): MemoryKind {
   return snap.rows.some((r) => r.privateBytes !== undefined) ? "private" : "resident";
 }
 

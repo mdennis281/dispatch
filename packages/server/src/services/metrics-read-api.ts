@@ -30,11 +30,14 @@ import type {
   PrFlowReport,
   TokenQueryInput,
   TokenReport,
+  UsageReport,
 } from "@dispatch/shared";
 import type { MetricsService } from "./metrics.js";
 import { tokenLabeller, type TokenLedger } from "./metrics-tokens.js";
 import type { HeldReading, LimitLedger } from "./limit-ledger.js";
 import type { PrFlowLedger } from "./pr-flow-ledger.js";
+import type { StateDb } from "../store/db.js";
+import { usageReport, type ReportRequest } from "./resource-history/report.js";
 
 type Settings = Parameters<typeof tokenLabeller>[0];
 type Scope = { from?: number; to?: number; filter?: MetricFilter };
@@ -61,6 +64,7 @@ export interface MetricsReadMethods {
   chatRuntime: [void, ChatRuntimeResponse];
   ledgerCounts: [void, { rows: number; spans: number }];
   prFlow: [PrFlowQueryInput, PrFlowReport];
+  resourceHistory: [ReportRequest, UsageReport];
   tokens: [{ query: TokenQueryInput; settings: Settings }, TokenReport];
   limits: [
     {
@@ -81,13 +85,14 @@ export interface MetricsReadDeps {
   tokens: TokenLedger;
   limits: LimitLedger;
   prFlow: PrFlowLedger;
+  db: StateDb;
 }
 
 export type MetricsReadTable = {
   [K in MetricsReadMethod]: (arg: MetricsReadMethods[K][0]) => MetricsReadMethods[K][1];
 };
 
-export function createReadMethods({ metrics, tokens, limits, prFlow }: MetricsReadDeps): MetricsReadTable {
+export function createReadMethods({ metrics, tokens, limits, prFlow, db }: MetricsReadDeps): MetricsReadTable {
   return {
     series: (q) => metrics.series(q),
     totals: (q) => metrics.totals(q),
@@ -104,6 +109,7 @@ export function createReadMethods({ metrics, tokens, limits, prFlow }: MetricsRe
       return { rows: s.rows, spans: s.spans };
     },
     prFlow: (q) => prFlow.report(q),
+    resourceHistory: (q) => usageReport(db, q),
     // Labels resolve against the settings AS THEY ARE NOW, so renaming an
     // account renames its history — the id is what the ledger stored.
     tokens: ({ query, settings }) => tokens.report(query, tokenLabeller(settings)),
