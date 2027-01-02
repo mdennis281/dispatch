@@ -156,6 +156,7 @@ describe("mcp-catalog — builder", () => {
         "chat_state",
         "chat_set_mode",
         "chat_set_persona",
+        "chat_set_terminal_location",
         "project_info",
         "issue_list",
         "issue_read",

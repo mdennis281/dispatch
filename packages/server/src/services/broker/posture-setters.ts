@@ -5,12 +5,14 @@
  * turn.
  */
 import {
+  LOCAL_TERMINAL_BACKEND,
   findSubscription,
   pinnedIdOf,
   providerAvailability,
   providerFor,
   subscriptionFor,
   type Chat,
+  type ChatMessage,
   type Effort,
   type HarnessKind,
   type PermissionMode,
@@ -25,7 +27,7 @@ import { configPathsFor } from "../config-location.js";
 import { PersonaRefused, resolvePersona } from "../personas.js";
 import { accountOf, chatSubscription } from "../subscriptions.js";
 import type { LiveSession } from "./live-session.js";
-import type { BrokerPluginContributions } from "./options.js";
+import type { BrokerPluginContributions, SessionServices } from "./options.js";
 import type { PostureLookup } from "./posture.js";
 import { BUILTIN_MODE_PERMISSION, toolPolicyKey } from "./session-policy.js";
 
@@ -39,8 +41,19 @@ const ACTIVE_STATUSES: ReadonlySet<string> = new Set([
   "awaiting-input",
 ]);
 
+/** Who moved a chat's terminals. The chat itself needs no telling. */
+export type TerminalMover = { kind: "self" } | { kind: "user" } | { kind: "chat"; chatId: string; title?: string };
+
+export interface TerminalMove {
+  id: string;
+  label: string;
+  changed: boolean;
+  /** When the runtime picks it up. `none` when it has not started, or nothing changed. */
+  restart: "none" | "done" | "after-turn";
+}
+
 export interface PostureSettersDeps {
-  store: Pick<Store, "getChat" | "saveChat" | "patchChat" | "settingsOrNull" | "projectOrNull" | "projectConfigDir">;
+  store: Pick<Store, "getChat" | "chatOrNull" | "saveChat" | "patchChat" | "settingsOrNull" | "projectOrNull" | "projectConfigDir">;
   bus: Pick<EventBus, "publish">;
   /** Every live session. A move to another provider or account takes the old one out. */
   sessions: Pick<Map<string, LiveSession>, "get" | "delete">;
@@ -59,6 +72,10 @@ export interface PostureSettersDeps {
   /** End the provider's thread and keep the chat, for a change it cannot take in place. */
   retireNativeSession: (session: LiveSession, why: string) => void;
   projectForChat: (chatId: string) => Promise<Project | null>;
+  terminals: () => SessionServices["terminalBackends"];
+  genId: () => string;
+  /** Write a row to the chat's transcript. */
+  emit: (session: LiveSession, message: ChatMessage) => Promise<void>;
   /** Save and publish. Reports a failed write itself and never rejects. */
   patchChat: (chatId: string, patch: Partial<Chat>) => Promise<void>;
 }
@@ -87,6 +104,9 @@ export class PostureSetters {
   private readonly retireNativeSession: PostureSettersDeps["retireNativeSession"];
   private readonly projectForChat: PostureSettersDeps["projectForChat"];
   private readonly patchChat: PostureSettersDeps["patchChat"];
+  private readonly terminals: PostureSettersDeps["terminals"];
+  private readonly genId: PostureSettersDeps["genId"];
+  private readonly emit: PostureSettersDeps["emit"];
 
   constructor(deps: PostureSettersDeps) {
     this.store = deps.store;
@@ -104,6 +124,9 @@ export class PostureSetters {
     this.retireNativeSession = deps.retireNativeSession;
     this.projectForChat = deps.projectForChat;
     this.patchChat = deps.patchChat;
+    this.terminals = deps.terminals;
+    this.genId = deps.genId;
+    this.emit = deps.emit;
   }
 
   private get harnesses(): ReturnType<PostureSettersDeps["harnesses"]> {
@@ -243,6 +266,85 @@ export class PostureSetters {
     session.personaChange = change;
     try { await change; }
     finally { session.personaChange = undefined; }
+  }
+
+  /**
+   * Point the chat's new terminals at a location; `null` clears the pin.
+   * Shells already open stay where they are.
+   */
+  async setTerminalLocation(chatId: string, location: string | null, by: TerminalMover): Promise<TerminalMove> {
+    const session = this.mustGet(chatId);
+    const before = await this.terminalHome(session);
+    const saved = await this.store.patchChat(chatId, { terminalBackend: location ?? undefined });
+    if (!saved) throw new Error(`chat "${chatId}" not found`);
+    this.bus.publish({ type: "chat-update", chat: saved });
+    return this.terminalLocationChanged(chatId, before, by);
+  }
+
+  /**
+   * The chat's pin was saved; `before` is where its terminals went until then.
+   *
+   * A runtime is given its prompt, its terminal tool and the machine its browser
+   * servers run on when it starts. Only saving the pin moved the shells and left
+   * an open chat's browser on the old machine until something else restarted it.
+   * So the runtime is retired as {@link setMode} does it, and for the same
+   * reasons never in the middle of a turn.
+   */
+  async terminalLocationChanged(chatId: string, before: string, by: TerminalMover): Promise<TerminalMove> {
+    const session = this.mustGet(chatId);
+    const id = await this.terminalHome(session);
+    const label = this.terminals()?.labelOf?.(id) ?? id;
+    if (id === before) return { id, label, changed: false, restart: "none" };
+    // The rebuilt prompt does not tell it: a move back to this machine only
+    // REMOVES the section about where terminals run. A self move still clears an
+    // earlier note, which would now name the wrong place.
+    let note: string | undefined;
+    if (by.kind !== "self") {
+      const who = by.kind === "user" ? "The user" : `Another chat (${by.title ? `"${by.title}", ` : ""}${by.chatId})`;
+      note =
+        `<system-reminder>\n${who} changed where this chat's terminals run: new terminals now open on ` +
+        `${label} (\`${id}\`), not \`${before}\`. Terminals already open stay where they are; use a new ` +
+        `name to get one there. Browser tools set to follow the terminal move with it.\n</system-reminder>`;
+      if (by.kind === "chat") {
+        await this.emit(session, {
+          kind: "notice", id: this.genId(), chatId, ts: this.now(), level: "info",
+          text: `${who} moved this chat's new terminals to ${label}.`,
+        });
+      }
+    }
+    await this.patchChat(chatId, { terminalMoved: note });
+    if (!session.started) return { id, label, changed: true, restart: "none" };
+    if (session.turnOpen || ACTIVE_STATUSES.has(session.status)) {
+      session.pendingPolicyRestart = true;
+      return { id, label, changed: true, restart: "after-turn" };
+    }
+    session.switching = true;
+    // Held where a message waits for it: picking a location and then sending
+    // would otherwise hand the message to the runtime being retired.
+    const stopping = this.stop(chatId).catch((err: unknown) => {
+      session.switching = false;
+      session.pendingPolicyRestart = true;
+      log.warn("terminal location restart failed", { chatId, err });
+    });
+    session.personaChange = stopping;
+    try { await stopping; }
+    finally { if (session.personaChange === stopping) session.personaChange = undefined; }
+    return { id, label, changed: true, restart: "done" };
+  }
+
+  /** The runtime has these messages, and with them what they said about a move. A newer note stays. */
+  async moveTold(chatId: string, items: readonly { moveContext?: string }[]): Promise<void> {
+    const told = items.findLast((item) => item.moveContext)?.moveContext;
+    if (!told || (await this.store.chatOrNull(chatId))?.terminalMoved !== told) return;
+    await this.patchChat(chatId, { terminalMoved: undefined });
+  }
+
+  /** Where the chat's new terminals go right now: its pin, else the project's default, else this machine. */
+  async terminalHome(session: Pick<LiveSession, "chatId" | "projectId">): Promise<string> {
+    const chat = await this.store.getChat(session.chatId);
+    return this.terminals()?.defaultBackendOf?.({
+      terminalBackend: chat?.terminalBackend, projectId: session.projectId,
+    }) ?? LOCAL_TERMINAL_BACKEND;
   }
 
   /** Switch the active agent (applies to the next turn / restart). */
@@ -511,11 +613,16 @@ export class PostureSetters {
     if (session.turnOpen || ACTIVE_STATUSES.has(session.status)) return;
     session.pendingPolicyRestart = false;
     session.switching = true;
-    void this.stop(session.chatId).catch((err: unknown) => {
+    const stopping = this.stop(session.chatId).catch((err: unknown) => {
       // The transcript is resumed on the next send either way, so a failed
       // teardown costs the catalogue refresh and nothing else.
       log.warn("policy restart stop failed", { chatId: session.chatId, err });
       session.switching = false;
+    }).finally(() => {
+      if (session.personaChange === stopping) session.personaChange = undefined;
     });
+    // A message that was queued behind the turn is being prepared right now, and
+    // must wait for the new runtime rather than go into the one being stopped.
+    session.personaChange = stopping;
   }
 }

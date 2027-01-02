@@ -137,7 +137,7 @@ memory_history memory_similar` · `issue_list issue_read issue_create issue_comm
 issue_update` · `config_list config_read mode_list`.
 
 Not external: everything in github / confirm / workspace / mcp / session / secrets,
-`chat_set_mode`, `chat_set_persona`, `mode_read`, every `*_write` / `*_delete`.
+`chat_set_mode`, `chat_set_persona`, `chat_set_terminal_location`, `mode_read`, every `*_write` / `*_delete`.
 `spawn_chat` is offered only to a token holding `chats:create` (the grant is the
 consent): the chat runs in the project's default mode, a bypass mode is refused, and
 its brief is attributed to the token. `chat_summarize` is cached per chat and

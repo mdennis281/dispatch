@@ -69,9 +69,12 @@ import {
 } from "@dispatch/shared";
 import type { EventBus } from "../bus.js";
 import type { CleanupKey, CleanupOutcome } from "../plugins/cleanup.js";
-import type { StateDb } from "../store/db.js";
 import { readFault } from "../store/read-fault.js";
+import type { KnownTerminalBackend, TerminalBackendMemory } from "./terminal/backend-memory.js";
+import type { AllowedLocationLayers, ChatTerminalLocation } from "./terminal/locations.js";
 import type { TerminalBackendResolution, TerminalBackendSource } from "./terminal.js";
+
+export { stateDbBackendMemory, type KnownTerminalBackend, type TerminalBackendMemory } from "./terminal/backend-memory.js";
 
 export interface TerminalBackendRegistryOptions {
   bus: EventBus;
@@ -90,7 +93,7 @@ export interface TerminalBackendRegistryOptions {
    */
   allowedLocations?: (
     projectId: string | undefined,
-  ) => Promise<{ project?: string[]; app?: string[] }> | { project?: string[]; app?: string[] };
+  ) => Promise<AllowedLocationLayers> | AllowedLocationLayers;
   /** The project's primary checkout. */
   repoPath?: (projectId: string) => Promise<string | undefined>;
   /** The branch checked out in a directory, for a backend's spawn info. */
@@ -119,49 +122,6 @@ export interface TerminalBackendRegistryOptions {
   hookTimeoutMs?: number;
   log?: (message: string, err?: unknown) => void;
   now?: () => number;
-}
-
-/** What the registry knows about a backend it has seen registered — kept after the plugin goes. */
-export interface KnownTerminalBackend {
-  id: string;
-  label: string;
-  pluginId?: string;
-  fallback: TerminalBackendFallback;
-  /** When it was last registered. */
-  seenAt: number;
-}
-
-/** Durable {@link KnownTerminalBackend}s. Synchronous, because the state database is. */
-export interface TerminalBackendMemory {
-  remember(b: KnownTerminalBackend): void;
-  recall(id: string): KnownTerminalBackend | undefined;
-}
-
-/** {@link TerminalBackendMemory} over the instance's `terminal_backend` table. */
-export function stateDbBackendMemory(db: StateDb): TerminalBackendMemory {
-  return {
-    remember: (b) => {
-      db.prepare(
-        "INSERT INTO terminal_backend (id, label, plugin, fallback, seen_at) VALUES (?, ?, ?, ?, ?) " +
-          "ON CONFLICT(id) DO UPDATE SET label = excluded.label, plugin = excluded.plugin, " +
-          "fallback = excluded.fallback, seen_at = excluded.seen_at",
-      ).run(b.id, b.label, b.pluginId ?? null, b.fallback, b.seenAt);
-    },
-    recall: (id) => {
-      const r = db.prepare("SELECT * FROM terminal_backend WHERE id = ?").get(id) as
-        | { id: string; label: string; plugin: string | null; fallback: string; seen_at: number }
-        | undefined;
-      if (!r) return undefined;
-      return {
-        id: r.id,
-        label: r.label,
-        ...(r.plugin ? { pluginId: r.plugin } : {}),
-        // A value this build does not know is read as the safer one.
-        fallback: r.fallback === "local" ? "local" : "refuse",
-        seenAt: r.seen_at,
-      };
-    },
-  };
 }
 
 interface Entry {
@@ -631,6 +591,37 @@ export class TerminalBackendRegistry implements TerminalBackendSource {
       allowed: named,
       offered: named.length > 1,
       enabled: options.length > 1,
+    };
+  }
+
+  /**
+   * Everywhere a chat's DEFAULT can be pointed, for `chat_set_terminal_location`.
+   * Every registered backend while no `terminalLocations` list is set, which is
+   * most installs. A list that IS set (`[]` included) is the owner's limit on
+   * where the agent may go, and holds here too: a new pin is always pickable per
+   * terminal, so it would otherwise be a way around the list. One that cannot
+   * be read may be such a list, so then only where the chat already is is offered.
+   */
+  async chatLocation(ident: { chatId: string; projectId?: string }): Promise<ChatTerminalLocation> {
+    await this.opts.settled?.().catch(() => {});
+    const chat = await this.opts.chat(ident.chatId);
+    const projectId = ident.projectId ?? chat?.projectId;
+    const project = projectId ? this.opts.projectDefault(projectId) : undefined;
+    const current = resolveTerminalBackend({ chat: chat?.terminalBackend, project }).id;
+    const inherited = resolveTerminalBackend({ project }).id;
+    const layers = (await this.opts.allowedLocations?.(projectId)) ?? {};
+    const limit = (layers.project ?? layers.app ?? layers.unreadable) && new Set([current, inherited, ...resolveTerminalLocations(layers).effective]);
+    return {
+      current,
+      inherited,
+      pinned: chat?.terminalBackend !== undefined,
+      options: [
+        { id: LOCAL_TERMINAL_BACKEND, label: LOCAL_LABEL },
+        ...[...this.entries.values()].map((entry) => {
+          const unavailable = this.offlineReason(entry);
+          return { id: entry.backend.id, label: entry.label, ...(unavailable ? { unavailable } : {}) };
+        }),
+      ].filter((o) => !limit || limit.has(o.id)),
     };
   }
 

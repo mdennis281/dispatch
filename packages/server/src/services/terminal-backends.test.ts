@@ -1239,6 +1239,35 @@ describe("per-terminal location (the agent's choice)", () => {
   });
 });
 
+describe("where a chat's default may be pointed (chat_set_terminal_location)", () => {
+  const registry = (chat: { terminalBackend?: string }, layers?: { project?: string[]; app?: string[]; unreadable?: boolean }) => {
+    const r = new TerminalBackendRegistry({
+      bus: new EventBus(), chat: async () => ({ projectId: "p", ...chat }), projectDefault: () => undefined,
+      ...(layers ? { allowedLocations: () => layers } : {}),
+    });
+    for (const id of ["box", "mac"]) r.register({ id, label: id, shell: "bash", spawn: () => { throw new Error("unused"); } });
+    r.setStatus("mac", { state: "offline", detail: "asleep" });
+    return r;
+  };
+  const ids = async (r: TerminalBackendRegistry) => (await r.chatLocation({ chatId: "c" })).options.map((o) => o.id);
+
+  it("offers every registered place while no list is set, and says which are down", async () => {
+    const r = registry({});
+    expect(await ids(r)).toEqual(["local", "box", "mac"]);
+    const at = await r.chatLocation({ chatId: "c" });
+    expect(at).toMatchObject({ current: "local", inherited: "local", pinned: false });
+    expect(at.options[2]!.unavailable).toContain("asleep");
+  });
+
+  it("keeps to a list the owner set, an empty one included", async () => {
+    expect(await ids(registry({ terminalBackend: "box" }, { project: [], app: ["mac"] }))).toEqual(["local", "box"]);
+    expect(await ids(registry({}, { app: ["mac"] }))).toEqual(["local", "mac"]);
+    expect(await ids(registry({}, { app: [] }))).toEqual(["local"]);
+    // A list that cannot be read may be one of these.
+    expect(await ids(registry({ terminalBackend: "box" }, { unreadable: true }))).toEqual(["local", "box"]);
+  });
+});
+
 describe("per-run hooks (beforeRun / afterRun)", () => {
   /** A backend with hooks, its shell answering every probe. */
   function hooked(over: Partial<TerminalBackend> = {}) {

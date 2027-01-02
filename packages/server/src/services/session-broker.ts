@@ -158,7 +158,7 @@ import { addCompactFocus, addStandingBlocks, leadWithToolMap, PromptBlocks } fro
 import { OpenCards, type CardHost } from "./broker/open-cards.js";
 import { PluginApprovals } from "./broker/plugin-approvals.js";
 import { PostureLookup } from "./broker/posture.js";
-import { PostureSetters } from "./broker/posture-setters.js";
+import { PostureSetters, type TerminalMove, type TerminalMover } from "./broker/posture-setters.js";
 import { sessionDirs } from "./broker/repo-resolver.js";
 import { SecretCards } from "./broker/secret-cards.js";
 import { SentContexts } from "./broker/sent-context.js";
@@ -425,6 +425,9 @@ export class SessionBroker {
       retireNativeSession: (session, why) => this.context.retireNativeSession(session, why),
       projectForChat: (chatId) => this.projectForChat(chatId),
       patchChat: (chatId, patch) => this.patchChat(chatId, patch),
+      terminals: () => this.terminalBackends,
+      genId: () => this.genId(),
+      emit: (session, message) => this.emit(session, message),
     });
     this.slots = new SlotRules({
       sessions: this.sessions,
@@ -675,6 +678,25 @@ export class SessionBroker {
   /** Put a persona on an idle chat, or take it off. See {@link PostureSetters.setPersona}. */
   setPersona(chatId: string, personaId: string | null): Promise<void> {
     return this.setters.setPersona(chatId, personaId);
+  }
+
+  /** Point the chat's new terminals somewhere; `null` clears the pin. See {@link PostureSetters.setTerminalLocation}. */
+  setTerminalLocation(chatId: string, location: string | null, by: TerminalMover): Promise<TerminalMove> {
+    return this.setters.setTerminalLocation(chatId, location, by);
+  }
+
+  /**
+   * A person saved another `terminalBackend` on the chat record. A chat with a
+   * conversation is registered for it even when dormant: its history may say
+   * where terminals ran, and the note that corrects it is kept on the session.
+   */
+  async terminalPinSaved(chatId: string, previousPin: string | undefined): Promise<void> {
+    if ((await this.store.getChat(chatId))?.sessionId) await this.ensureRegistered(chatId);
+    const session = this.sessions.get(chatId);
+    if (!session) return;
+    const before =
+      this.terminalBackends?.defaultBackendOf?.({ terminalBackend: previousPin, projectId: session.projectId }) ?? "local";
+    await this.setters.terminalLocationChanged(chatId, before, { kind: "user" });
   }
 
   /** Switch the active agent. See {@link PostureSetters.setAgent}. */
@@ -1499,7 +1521,7 @@ export class SessionBroker {
           effort: session.effort,
         });
       }
-      noteSent(session);
+      void this.setters.moveTold(session.chatId, noteSent(session));
       session.outbox = [];
     }
   }
@@ -1990,7 +2012,7 @@ export class SessionBroker {
 
   /** Neutral provider events → Dispatch's persisted transcript and live wire. */
   private async handleHarnessEvent(session: LiveSession, event: HarnessEvent): Promise<void> {
-    noteEvent(session, event);
+    void this.setters.moveTold(session.chatId, noteEvent(session, event));
     const base = {
       id: this.genId(),
       chatId: session.chatId,

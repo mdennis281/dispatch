@@ -289,6 +289,7 @@ const DISPATCH_COPY: Record<string, { title: string; activity: string; category:
   mode_delete: { title: "Mode delete", activity: "Removing a mode", category: "config" },
   chat_set_mode: { title: "Set chat mode", activity: "Switching mode", category: "chat" },
   chat_set_persona: { title: "Set chat persona", activity: "Switching persona", category: "chat" },
+  chat_set_terminal_location: { title: "Set terminal location", activity: "Moving terminals", category: "chat" },
   create_worktree: { title: "Create worktree", activity: "Creating worktree", category: "general" },
 };
 

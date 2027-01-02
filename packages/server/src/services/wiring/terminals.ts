@@ -64,10 +64,16 @@ export function wireTerminals(
       },
       projectDefault: (projectId) => projectConfig().getDefaults(projectId)?.terminalBackend,
       // Both layers raw; `resolveTerminalLocations` decides which one speaks.
-      allowedLocations: async (projectId) => ({
-        project: projectId ? projectConfig().getDefaults(projectId)?.terminalLocations : undefined,
-        app: (await store.settingsOrNull())?.terminalLocations,
-      }),
+      allowedLocations: async (projectId) => {
+        const loaded = projectId ? projectConfig().get(projectId) : undefined;
+        const app = await store.settingsOrNull();
+        return {
+          project: loaded?.config?.defaults?.terminalLocations,
+          app: app?.terminalLocations,
+          // A file that is there and cannot be read may hold a list.
+          unreadable: !app || Boolean(loaded && !loaded.config && loaded.errors.length),
+        };
+      },
       repoPath: async (projectId) => (await store.projectOrNull(projectId))?.repoPath,
       // `git` is built later; only called once a backend shell opens.
       branchOf: async (dir) => git().currentBranch(dir),

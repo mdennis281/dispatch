@@ -17,7 +17,7 @@ import type { TranscriptMedia } from "./transcript-media.js";
 import type { UsageLedger } from "./usage-ledger.js";
 
 export interface IncomingMessagesDeps {
-  store: Pick<Store, "patchChat">;
+  store: Pick<Store, "patchChat" | "chatOrNull">;
   slots: Pick<SlotRules, "isTurnLive">;
   posture: Pick<PostureLookup, "refreshInheritedPosture">;
   setters: Pick<PostureSetters, "applyEffort">;
@@ -193,6 +193,8 @@ export class IncomingMessages {
     const fileContext = files.length
       ? await this.media.describeAttachedFiles(chatId, files)
       : undefined;
+    // Cleared when the runtime has it, not here: a Stop can still drop this message.
+    const moveContext = (await this.store.chatOrNull(chatId))?.terminalMoved;
     const peerContext = o.peer
       ? peerReminder(o.peer)
       : o.channel
@@ -207,6 +209,7 @@ export class IncomingMessages {
         ? [{ label: o.peer ? "Sender attribution — another chat" : "Sender attribution — integration", text: peerContext }]
         : []),
       ...(fileContext ? [{ label: "Attachment paths", text: fileContext }] : []),
+      ...(moveContext ? [{ label: "Terminal location changed", text: moveContext }] : []),
     ]);
 
     await this.emit(session, {
@@ -241,6 +244,7 @@ export class IncomingMessages {
       fileContext,
       memoryContext: memory?.block,
       peerContext,
+      moveContext,
       peer: o.peer,
       channel: o.channel,
       parts: o.parts,
