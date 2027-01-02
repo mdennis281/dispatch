@@ -10,6 +10,7 @@
  * showing the row. Each step below exists because one of those happened.
  */
 import type { Services } from "./container.js";
+import type { ReleaseScope } from "./chat-processes.js";
 import { logger } from "../log.js";
 
 /** What deleting a chat reaches into. */
@@ -27,8 +28,14 @@ export type ChatDeletionDeps = Pick<
   // compiling; absent is "no backend could own anything for this chat".
   Partial<Pick<Services, "terminalBackends">>;
 
-/** Stop, reap and forget a chat, then delete it and tell every client. */
-export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<void> {
+/**
+ * Stop, reap and forget a chat, then delete it and tell every client.
+ *
+ * `scope` is how far the reap goes: `everything` when a person asked, since no
+ * row is left afterwards to kill a leftover from, and no further than it ever
+ * did for the retention sweep.
+ */
+export async function deleteChat(deps: ChatDeletionDeps, id: string, scope: ReleaseScope = "attached"): Promise<void> {
   const { store, bus, broker, attention, checkpoints } = deps;
   const existing = await store.getChat(id);
   // Read strictly, and before anything is torn down. `forget` below needs the project's
@@ -41,7 +48,7 @@ export async function deleteChat(deps: ChatDeletionDeps, id: string): Promise<vo
   // outlived both — a browser shim can outlive the provider that launched it,
   // and after deletion the UI has no row from which a human could recover the
   // orphan. Its own `stop` sees the session still registered; `drop` follows.
-  await deps.chatProcesses.release([id], (chatId) => broker.stop(chatId)).catch(logger("chat-deletion").swallow("processes of a deleted chat not released", { chatId: id }));
+  await deps.chatProcesses.release([id], (chatId) => broker.stop(chatId), scope).catch(logger("chat-deletion").swallow("processes of a deleted chat not released", { chatId: id }));
   // After the shells are killed, so a backend destroying the machine they ran
   // on is not racing its own live channels. Not awaited: a hypervisor that
   // takes a minute to destroy a container must not hold the delete open. Not

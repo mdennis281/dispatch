@@ -45,8 +45,11 @@ import type {
   DispatchResources,
   HotProcess,
   MemoryKind,
+  OwnedProcess,
+  ProcessOwnershipReading,
   ResourceSnapshot,
   SystemResources,
+  TrackedProcess,
 } from "@dispatch/shared";
 import type { ProcRow } from "./processes.js";
 import {
@@ -60,14 +63,6 @@ import {
 export interface ResourceDeps {
   /** The shared background sweep. See {@link ProcessTracker}. */
   tracker: ProcessTracker;
-  /** The server's own pid — the root of the Dispatch tree. */
-  serverPid?: number;
-  /**
-   * Pids that are Dispatch's own machinery rather than anybody's work — the
-   * tracker's persistent PowerShell reader — so they don't surface as an
-   * "unattributed" leak in the tree.
-   */
-  infraPids?: () => Iterable<number | undefined>;
   /** Injectable clock (tests). */
   now?: () => number;
   /** Injectable `os` reads (tests). */
@@ -94,7 +89,6 @@ interface SysSample {
 export class ResourceService {
   private readonly tracker: ProcessTracker;
   private readonly serverPid: number;
-  private readonly infraPids: () => Iterable<number | undefined>;
   private readonly now: () => number;
   private readonly cpus: () => os.CpuInfo[];
   private readonly freemem: () => number;
@@ -106,8 +100,7 @@ export class ResourceService {
 
   constructor(deps: ResourceDeps) {
     this.tracker = deps.tracker;
-    this.serverPid = deps.serverPid ?? process.pid;
-    this.infraPids = deps.infraPids ?? (() => []);
+    this.serverPid = deps.tracker.serverPid;
     this.now = deps.now ?? (() => Date.now());
     this.cpus = deps.cpus ?? (() => os.cpus());
     this.freemem = deps.freemem ?? (() => os.freemem());
@@ -229,13 +222,39 @@ export class ResourceService {
     return { chatId, memory: memoryKind(snap), procs, at: this.now(), windowMs: snap.windowMs };
   }
 
+  /** Every process Dispatch started, each with its chat or with none. */
+  async processes(fresh = false): Promise<ProcessOwnershipReading> {
+    const snap = await this.tracker.read(fresh);
+    const tree = descendantsOf([this.serverPid], snap.children);
+    const owned: OwnedProcess[] = [];
+    const unowned: TrackedProcess[] = [];
+    for (const row of snap.rows) {
+      const { chatId, match, heldBy, role, label } = snap.attributions.get(row.pid)!;
+      if (chatId === undefined && !tree.has(row.pid)) continue;
+      const process: TrackedProcess = {
+        id: `${row.pid}:${row.startedAt ?? ""}`,
+        pid: row.pid,
+        ppid: row.ppid,
+        name: row.name,
+        startedAt: row.startedAt,
+        role,
+        label,
+        windowed: row.windowed,
+        memBytes: memOf(row),
+        cpuPct: snap.cpuByPid.get(row.pid) ?? null,
+      };
+      if (chatId !== undefined && match) owned.push({ ...process, chatId, match, heldBy });
+      else unowned.push(process);
+    }
+    return { at: snap.at, memory: memoryKind(snap), windowMs: snap.windowMs, owned, unowned };
+  }
+
   /**
-   * Dispatch's whole footprint, rooted at the server process.
+   * Dispatch's whole footprint: the server's tree, and every process a chat owns
+   * outside it. A detached process leaves the tree when its parent exits, and
+   * leaving it out would let the chats add up to more than the total.
    *
-   * One subtree walk covers everything, because every session and every
-   * background shell is spawned as a descendant of the server — verified on a
-   * live install, where the server's tree held all 12 live `claude.exe` sessions
-   * and all 32 shells. The DB needs no separate accounting: `node:sqlite` is
+   * The DB needs no separate accounting: `node:sqlite` is
    * IN-PROCESS, so it is already inside the server's own resident set.
    */
   private dispatchTree(
@@ -246,23 +265,16 @@ export class ResourceService {
     // a scan that failed must not render as "Dispatch is using nothing".
     if (!snap.byPid.has(this.serverPid)) return null;
     const treePids = descendantsOf([this.serverPid], snap.children);
+    for (const [pid, { chatId }] of snap.attributions) if (chatId !== undefined) treePids.add(pid);
     const tree = tally(treePids, snap.byPid, cpuOf);
     const server = snap.byPid.get(this.serverPid);
 
-    // Which pids in the tree some chat already claims — an INTERSECTION,
-    // because a chat can hold processes outside the tree (a session adopted
-    // across a restart), and subtracting those would drive `unattributed`
-    // negative. Its own machinery (the table reader) is not a leak either.
-    const claimed = new Set<number>();
-    for (const own of snap.owners.values()) {
-      for (const pid of own.session) if (treePids.has(pid)) claimed.add(pid);
-      for (const pid of own.shells) if (treePids.has(pid)) claimed.add(pid);
-    }
-    for (const pid of this.infraPids()) {
-      if (pid === undefined) continue;
-      for (const p of descendantsOf([pid], snap.children)) claimed.add(p);
-    }
-    const leftover = [...treePids].filter((pid) => !claimed.has(pid));
+    // What no chat claims. Dispatch's own helpers are not a leak either, but the
+    // server itself is counted, as it always was.
+    const leftover = [...treePids].filter((pid) => {
+      const { chatId, role } = snap.attributions.get(pid)!;
+      return chatId === undefined && (role !== "dispatch" || pid === this.serverPid);
+    });
     const unattributed = tally(leftover, snap.byPid, cpuOf);
 
     return {

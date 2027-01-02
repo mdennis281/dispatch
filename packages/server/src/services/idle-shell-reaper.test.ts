@@ -16,6 +16,7 @@ function snapshot(rows: ProcRow[]): ProcessSnapshot {
     ticks: { idle: 0, total: 0 },
     unseenCpuPct: null,
     owners: new Map(),
+    attributions: new Map(),
   };
 }
 

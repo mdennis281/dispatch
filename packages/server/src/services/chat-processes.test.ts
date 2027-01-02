@@ -119,7 +119,7 @@ describe("ChatProcessService.release", () => {
     const before = m.reads();
     const res = await m.svc.release(["chat-a"], m.stop);
     expect(m.stop).toHaveBeenCalledWith("chat-a");
-    expect(res).toEqual({ freed: 5, orphans: 0 });
+    expect(res).toEqual({ freed: 5, orphans: 0, spared: 0 });
     // The whole point: no process-table read on the happy path.
     expect(m.reads()).toBe(before);
     expect(m.killPids).not.toHaveBeenCalled();
@@ -140,7 +140,7 @@ describe("ChatProcessService.release", () => {
     const res = await m.svc.release(["chat-a"], m.stop);
     expect(m.reads()).toBe(before + 1);
     expect(m.killPids).toHaveBeenCalledWith([11]);
-    expect(res).toEqual({ freed: 5, orphans: 1 });
+    expect(res).toEqual({ freed: 5, orphans: 1, spared: 0 });
   });
 
   it("never kills a pid that was recycled onto another process since the snapshot", async () => {
@@ -179,5 +179,148 @@ describe("ChatProcessService.release", () => {
     const m = machine();
     const res = await m.svc.release(["chat-b"], m.stop);
     expect(res.freed).toBe(2);
+  });
+});
+
+/**
+ * A chat holding one of everything: a session, a terminal that opened an editor,
+ * a sub-app, a detached leftover, and an update it started.
+ *
+ * Kills go through fakes that do what the real ones do: a handle kill takes the
+ * whole tree unless it is handed another way, `killEach` takes exactly its pids.
+ */
+function everything(over: Partial<Record<number, Partial<ProcRow>>> = {}) {
+  const owner = (origin?: string) => ({ chatId: "a", instanceId: "me", origin });
+  const base: ProcRow[] = [
+    { pid: 1, ppid: 0, name: "node.exe" },
+    { pid: 10, ppid: 1, name: "claude.exe" },
+    { pid: 11, ppid: 10, name: "node.exe" },
+    { pid: 20, ppid: 1, name: "powershell.exe" },
+    { pid: 21, ppid: 20, name: "conhost.exe" },
+    { pid: 22, ppid: 20, name: "node.exe" },
+    { pid: 23, ppid: 20, name: "Code.exe", windowed: true },
+    { pid: 24, ppid: 23, name: "Code.exe" },
+    { pid: 30, ppid: 1, name: "cmd.exe" },
+    { pid: 31, ppid: 30, name: "node.exe" },
+    { pid: 40, ppid: 999, name: "node.exe", owner: owner("terminal:web") },
+    { pid: 50, ppid: 998, name: "node.exe", owner: owner(), commandLine: "node tools/app/upgrade.mjs --swap" },
+    { pid: 51, ppid: 50, name: "python.exe" },
+    { pid: 60, ppid: 1, name: "claude.exe" },
+  ];
+  let table = base.map((r): ProcRow => ({ startedAt: r.pid * 1_000, windowed: false, ...r, ...over[r.pid] }));
+  let failing = false;
+  let sessions = new Map([["a", 10], ["b", 60]]);
+  let shells = [{ chatId: "a", pid: 20, name: "web", terminalId: "t" }];
+  let apps = [{ chatId: "a", pid: 30, name: "api" }];
+  const alive = (pid: number) => table.some((r) => r.pid === pid);
+  const kill = (pids: number[]) => (table = table.filter((r) => !pids.includes(r.pid)));
+  const killTree = (root: number): void => {
+    for (const r of table.filter((r) => r.ppid === root)) killTree(r.pid);
+    kill([root]);
+  };
+  const tracker = new ProcessTracker({
+    read: async () => (failing ? [] : [...table]),
+    sessionPids: () => sessions,
+    terminals: { livePids: () => shells },
+    subApps: { livePids: () => apps },
+    instanceId: () => "me",
+    serverPid: 1,
+    intervalMs: 0,
+  });
+  const svc = new ChatProcessService({
+    tracker,
+    killShells: async (_id, killTreeFor) => {
+      shells = [];
+      await (killTreeFor?.(20) ?? (async (pid: number) => killTree(pid)))(20);
+      kill([20]); // the handle's own kill, which always follows
+    },
+    stopSubApps: async (_id, killTreeFor) => {
+      apps = [];
+      await (killTreeFor?.(30) ?? (async (pid: number) => killTree(pid)))(30);
+    },
+    killPids: async (pids) => pids.map((pid) => (killTree(pid), { pid, ok: true })),
+    killEach: async (pids) => void kill(pids),
+    alive,
+  });
+  // A runtime that exits without taking its children with it.
+  const stop = async () => {
+    kill([10]);
+    sessions = new Map([["b", 60]]);
+  };
+  return {
+    tracker,
+    svc,
+    stop,
+    left: () => table.map((r) => r.pid),
+    failReads: () => (failing = true),
+    add: (r: ProcRow) => table.push(r),
+    reopen: (pid: number) => (sessions = new Map([["a", pid], ["b", 60]])),
+  };
+}
+
+describe("release: everything", () => {
+  it("stops all of it, and spares the program with a window, what is under it, and the updater", async () => {
+    const m = everything();
+    const res = await m.svc.release(["a"], m.stop, "everything");
+    // conhost (21) goes by itself once the last program on its console does.
+    expect(m.left()).toEqual([1, 21, 23, 24, 50, 51, 60]);
+    expect(res.spared).toBe(4);
+    expect(res.orphans).toBe(2); // the MCP server and the leftover
+  });
+
+  it("takes the terminal down through its handle when there is nothing under it to spare", async () => {
+    const m = everything({ 23: { windowed: false } });
+    await m.svc.release(["a"], m.stop, "everything");
+    expect(m.left()).toEqual([1, 50, 51, 60]);
+  });
+
+  it("sees a window opened since the last sweep", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    m.add({ pid: 25, ppid: 20, name: "notepad.exe", startedAt: 25_000, windowed: true });
+    await m.svc.release(["a"], m.stop, "everything");
+    expect(m.left()).toContain(25);
+  });
+
+  it("kills a child started while it ran, but not a session the chat has opened since", async () => {
+    const m = everything();
+    await m.svc.release(
+      ["a"],
+      async () => {
+        await m.stop();
+        m.add({ pid: 70, ppid: 11, name: "node.exe", startedAt: 70_000, windowed: false });
+        m.add({ pid: 80, ppid: 1, name: "claude.exe", startedAt: 80_000, windowed: false });
+        m.reopen(80);
+      },
+      "everything",
+    );
+    expect(m.left()).not.toContain(70);
+    expect(m.left()).toContain(80);
+  });
+
+  it("leaves a leftover alone where windows cannot be seen", async () => {
+    const m = everything({ 40: { windowed: undefined }, 11: { windowed: undefined } });
+    await m.svc.release(["a"], m.stop, "everything");
+    expect(m.left()).toContain(40);
+    expect(m.left()).not.toContain(11);
+  });
+
+  it("kills nothing by number when the table cannot be read again", async () => {
+    const m = everything();
+    await m.tracker.sweep();
+    m.failReads();
+    await m.svc.release(["a"], m.stop, "everything");
+    // The shell, by handle; its dev server and the leftover wait for a good read.
+    expect(m.left()).toEqual(expect.arrayContaining([11, 22, 23, 40, 50]));
+    expect(m.left()).not.toContain(20);
+  });
+});
+
+describe("release: attached", () => {
+  it("leaves sub-apps and detached leftovers running", async () => {
+    const m = everything();
+    await m.svc.release(["a"], m.stop);
+    expect(m.left()).toEqual(expect.arrayContaining([30, 31, 40, 50, 51, 60]));
+    for (const pid of [10, 11, 20, 22]) expect(m.left()).not.toContain(pid);
   });
 });

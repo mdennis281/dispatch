@@ -79,6 +79,7 @@
  * background endings (`background.ts`). Each is handed the functions it needs
  * and never the service.
  */
+import type { KillTreeFor } from "./processes.js";
 import { nanoid } from "nanoid";
 import {
   LOCAL_TERMINAL_BACKEND,
@@ -188,7 +189,7 @@ export class TerminalService {
     this.commands = new CommandRunner({ terminals, inFlight, background, backends, now, genId, stallPauseMaxMs, record, publishUpdate });
     this.connector = new ShellConnector({
       terminals, backends, bus, flavour, record, publishUpdate,
-      spawnLocal: (cwd, chatId, projectId) => this.spawnLocal(cwd, chatId, projectId),
+      spawnLocal: (cwd, term) => this.spawnLocal(cwd, term),
       onData: (term, stream, chunk) => this.onData(term, stream, chunk),
       onExit: (term, reason) => this.onExit(term, reason),
       onStall: (term, info) => this.onStall(term, info),
@@ -382,8 +383,8 @@ export class TerminalService {
   }
 
   /** A local shell, with the chat's env overlay when there is one. */
-  private spawnLocal(cwd: string, chatId: string, projectId: string | undefined): ShellProcess {
-    const env = this.envFor?.(chatId, projectId);
+  private spawnLocal(cwd: string, term: Pick<Terminal, "chatId" | "projectId" | "name">): ShellProcess {
+    const env = this.envFor?.(term.chatId, term.projectId, term.name);
     return env && Object.keys(env).length ? this.spawn(cwd, env) : this.spawn(cwd);
   }
 
@@ -414,7 +415,7 @@ export class TerminalService {
     let proc: ShellProcess;
     let failed: { err: unknown } | undefined;
     try {
-      proc = connecting ?? this.spawnLocal(cwd, ident.chatId, ident.projectId);
+      proc = connecting ?? this.spawnLocal(cwd, { ...ident, name });
     } catch (err) {
       // Not thrown on: the panel ignores a create that fails, so a human saw nothing
       // happen. The terminal opens and ends below, saying why.
@@ -683,7 +684,7 @@ export class TerminalService {
    * it: what it does next is check which processes survived, and asking that
    * while `taskkill /T` is still walking the tree reports every one of them.
    */
-  killAndWait(terminalId: string): Promise<void> | undefined {
+  killAndWait(terminalId: string, killTreeFor?: KillTreeFor): Promise<void> | undefined {
     const term = this.terminals.get(terminalId);
     if (!term) return undefined;
     this.terminals.delete(terminalId);
@@ -706,7 +707,7 @@ export class TerminalService {
     // ever drain. Waiting means those lines are in the batch instead — and
     // they are the interesting ones, since they are what it said on the way
     // out.
-    const killed = this.killProc(term);
+    const killed = this.killProc(term, killTreeFor);
     this.closing.add(term);
     this.trackKill(killed.then(() => this.transcripts.archiveOnClose(term)).finally(() => this.closing.delete(term)));
     this.bus.publish({ type: "terminal-closed", terminalId: term.id, chatId: term.chatId });
@@ -727,12 +728,15 @@ export class TerminalService {
    * Kill + forget every terminal owned by a chat (chat deleted / teardown).
    * Resolves once every tree-kill has finished; callers that don't care can
    * ignore the promise, exactly as they ignored the old `void`.
+   *
+   * `killTreeFor` swaps the tree-kill for a shell with something under it that
+   * has to survive.
    */
-  killChat(chatId: string): Promise<void> {
+  killChat(chatId: string, killTreeFor?: KillTreeFor): Promise<void> {
     const waits: Promise<void>[] = [];
     for (const [key, term] of [...this.terminals.entries()]) {
       if (term.chatId !== chatId) continue;
-      const killed = this.killAndWait(key);
+      const killed = this.killAndWait(key, killTreeFor);
       if (killed) waits.push(killed);
     }
     return Promise.all(waits).then(() => undefined);
@@ -821,7 +825,7 @@ export class TerminalService {
    * listening on 4455. So the direct kill now waits for the tree walk to
    * finish, and is belt-and-braces rather than a race against it.
    */
-  private killProc(term: Terminal): Promise<void> {
+  private killProc(term: Terminal, killTreeFor?: KillTreeFor): Promise<void> {
     const hardKill = (): void => {
       try {
         term.proc.kill();
@@ -835,7 +839,7 @@ export class TerminalService {
         // Never rejects: both arms of `then` are `hardKill`, so a killTree that
         // fails still gets the direct kill and still settles. Callers can
         // therefore chain onto it without a second error path.
-        return Promise.resolve(this.killTree(pid)).then(hardKill, hardKill);
+        return Promise.resolve((killTreeFor?.(pid) ?? this.killTree)(pid)).then(hardKill, hardKill);
       } catch {
         /* a killTree that threw synchronously — fall through */
       }

@@ -15,6 +15,7 @@ import { installCrashNet, attachCrashBus } from "./crash-log.js";
 import { configureLogging, logger } from "./log.js";
 import { startLoopWatchdog } from "./loop-watchdog.js";
 import { startExecHost } from "./services/exec-host.js";
+import { dropInheritedTags } from "./services/owner-tags.js";
 
 const log = logger("dispatch");
 
@@ -45,6 +46,8 @@ function lanUrls(): string[] {
 }
 
 export async function start({ dev = false }: { dev?: boolean } = {}): Promise<void> {
+  // Before anything here can start a process.
+  dropInheritedTags();
   // The log before the crash net, so the net's very first record also reaches
   // server.log. Here and only here: buildApp() never configures it, which is
   // what keeps the test suite's many apps from writing log files (see log.ts).

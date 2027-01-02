@@ -16,6 +16,10 @@
  * pid 80, parent pid 88, working set 144. PEB+0x20 is ProcessParameters, whose
  * CommandLine is at +0x70, Environment at +0x80, EnvironmentSize at +0x3F0.
  *
+ * WINDOWS. A process has one when Windows shows it: visible, not cloaked, and
+ * bigger than the tiny ones background programs keep to receive messages.
+ * Headless Chrome creates windows and never shows them, so it has none.
+ *
  * WHAT IT CANNOT READ. Elevated and system processes refuse to open (about 200
  * of 970). They still get a row; they just have no command line and no tag.
  *
@@ -52,6 +56,20 @@ public static class DispatchProcTable {
   static extern bool ReadProcessMemory(IntPtr h, IntPtr addr, byte[] buf, IntPtr size, out IntPtr read);
   [DllImport("kernel32.dll")]
   static extern bool CloseHandle(IntPtr h);
+
+  delegate bool OnWindow(IntPtr w, IntPtr arg);
+  [StructLayout(LayoutKind.Sequential)]
+  struct Rect { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")]
+  static extern bool EnumWindows(OnWindow each, IntPtr arg);
+  [DllImport("user32.dll")]
+  static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")]
+  static extern bool GetWindowRect(IntPtr w, out Rect r);
+  [DllImport("user32.dll")]
+  static extern int GetWindowThreadProcessId(IntPtr w, out int pid);
+  [DllImport("dwmapi.dll")]
+  static extern int DwmGetWindowAttribute(IntPtr w, int attribute, out int value, int size);
 
   const long Epoch = 116444736000000000L;
   const long SettledTicks = 100000000L;
@@ -124,6 +142,23 @@ public static class DispatchProcTable {
     sb.Append('"');
   }
 
+  static HashSet<int> Windowed() {
+    HashSet<int> found = new HashSet<int>();
+    EnumWindows(delegate(IntPtr w, IntPtr arg) {
+      if (!IsWindowVisible(w)) return true;
+      int cloaked = 0;
+      DwmGetWindowAttribute(w, 14, out cloaked, 4);
+      Rect r;
+      if (cloaked != 0 || !GetWindowRect(w, out r)) return true;
+      if (r.Right - r.Left <= 16 || r.Bottom - r.Top <= 16) return true;
+      int pid;
+      GetWindowThreadProcessId(w, out pid);
+      found.Add(pid);
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+
   static IntPtr Table() {
     for (int tries = 0; tries < 8; tries++) {
       IntPtr p = Marshal.AllocHGlobal(tableSize);
@@ -142,9 +177,10 @@ public static class DispatchProcTable {
     IntPtr table = Table();
     try {
       long now = DateTime.UtcNow.ToFileTimeUtc();
+      HashSet<int> windowed = Windowed();
       Dictionary<int, Info> live = new Dictionary<int, Info>();
       StringBuilder sb = new StringBuilder(1 << 19);
-      sb.Append("ProcessId,ParentProcessId,WorkingSetSize,WorkingSetPrivate,KernelModeTime,UserModeTime,StartedAt,Name,CommandLine,OwnerChat,OwnerInstance,OwnerOrigin\\n");
+      sb.Append("ProcessId,ParentProcessId,WorkingSetSize,WorkingSetPrivate,KernelModeTime,UserModeTime,StartedAt,Name,CommandLine,OwnerChat,OwnerInstance,OwnerOrigin,Window\\n");
       IntPtr p = table;
       while (true) {
         int pid = (int)Marshal.ReadInt64(p, 80);
@@ -170,7 +206,7 @@ public static class DispatchProcTable {
           Cell(sb, info.Chat);
           Cell(sb, info.Instance);
           Cell(sb, info.Origin);
-          sb.Append('\\n');
+          sb.Append(windowed.Contains(pid) ? ",1\\n" : ",0\\n");
         }
         int next = Marshal.ReadInt32(p, 0);
         if (next == 0) break;

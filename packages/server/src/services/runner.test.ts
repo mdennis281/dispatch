@@ -1,3 +1,4 @@
+import { ownerEnvFor } from "./owner-tags.js";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -454,6 +455,30 @@ describe("RunnerService — manager env quarantine", () => {
     expect(env.cm_home).toBeUndefined();
     expect(loadConfig(env).dataDir).not.toBe(resolve("C:/prod/data"));
     expect(env.PATH).toBe("/usr/bin");
+  });
+
+  it("tags a sub-app with the chat it was started for, never one it inherited or declared", async () => {
+    let seen: Record<string, string> = {};
+    service = new RunnerService({
+      store,
+      bus,
+      parentEnv: { PATH: "/usr/bin", DISPATCH_OWNER_CHAT: "outer", DISPATCH_OWNER_ORIGIN: "terminal:x" },
+      ownerEnv: ownerEnvFor(() => "me"),
+      spawn: (_command, opts) => {
+        seen = opts.env;
+        return new MockChild();
+      },
+      getPort: async (p) => p ?? 0,
+    });
+    await service.start(WT, { ...DEV_SERVER, env: { DISPATCH_OWNER_CHAT: "declared" } }, { chatId: "c1" });
+    expect(seen).toMatchObject({
+      DISPATCH_OWNER_CHAT: "c1",
+      DISPATCH_OWNER_INSTANCE: "me",
+      DISPATCH_OWNER_ORIGIN: "subapp:dev-server",
+    });
+    // Started by a person, for no chat.
+    await service.start(WT, DEV_SERVER);
+    expect(Object.keys(seen).filter((k) => k.startsWith("DISPATCH_OWNER_"))).toEqual([]);
   });
 
   it("lets an explicit manifest env value win over the scrub", async () => {

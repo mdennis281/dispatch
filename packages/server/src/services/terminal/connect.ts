@@ -28,7 +28,7 @@ export interface ConnectDeps {
   bus: EventBus;
   /** What a local shell speaks. */
   flavour: ShellFlavour;
-  spawnLocal(cwd: string, chatId: string, projectId: string | undefined): ShellProcess;
+  spawnLocal(cwd: string, term: Pick<Terminal, "chatId" | "projectId" | "name">): ShellProcess;
   record(term: Terminal, stream: TerminalLine["stream"], chunk: string): void;
   publishUpdate(term: Terminal): void;
   onData(term: Terminal, stream: "stdout" | "stderr", chunk: string): void;
@@ -251,7 +251,7 @@ export class ShellConnector {
    */
   private startLocal(term: Terminal, cwd: string, insteadOf?: UnavailableBackend): ShellProcess | undefined {
     try {
-      return this.deps.spawnLocal(cwd, term.chatId, term.projectId);
+      return this.deps.spawnLocal(cwd, term);
     } catch (err) {
       this.localFailed(term, err, insteadOf);
       return undefined;

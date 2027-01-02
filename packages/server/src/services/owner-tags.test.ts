@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseEnviron, withLinuxTags } from "./owner-tags.js";
+import { dropInheritedTags, ownerEnvFor, parseEnviron, withLinuxTags } from "./owner-tags.js";
 
 describe("parseEnviron", () => {
   it("finds the tag wherever it sits in the block", () => {
@@ -23,5 +23,21 @@ describe("withLinuxTags", () => {
       return "DISPATCH_OWNER_CHAT=c1\0";
     });
     expect(rows).toEqual([{ pid: 1 }, { pid: 2, owner: { chatId: "c1" } }]);
+  });
+});
+
+describe("ownerEnvFor", () => {
+  it("is empty without a chat, or without an instance to qualify it", () => {
+    expect(ownerEnvFor(() => "i1")(undefined, "subapp:web")).toEqual({});
+    expect(ownerEnvFor(() => undefined)("c1")).toEqual({});
+    expect(ownerEnvFor(() => "i1")("c1")).toEqual({ DISPATCH_OWNER_CHAT: "c1", DISPATCH_OWNER_INSTANCE: "i1" });
+  });
+});
+
+describe("dropInheritedTags", () => {
+  it("removes every owner tag and nothing else", () => {
+    const env = { DISPATCH_OWNER_CHAT: "c1", dispatch_owner_origin: "x", DISPATCH_PORT: "4318" };
+    dropInheritedTags(env);
+    expect(env).toEqual({ DISPATCH_PORT: "4318" });
   });
 });

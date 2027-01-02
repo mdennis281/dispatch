@@ -901,7 +901,7 @@ describe("routes — REST CRUD", () => {
       .mockImplementation(async (ids) => {
         expect(ids).toEqual([chatId]);
         existedDuringReap = Boolean(await store.getChat(chatId));
-        return { freed: 1, orphans: 1 };
+        return { freed: 1, orphans: 1, spared: 0 };
       });
 
     const del = await app.inject({ method: "DELETE", url: `/api/chats/${chatId}` });

@@ -180,7 +180,7 @@ export function registerChatRoutes(app: FastifyInstance): void {
   // Through `deleteChat` — the same path the retention sweep uses — because
   // `store.deleteChat` alone strands the session, its processes and its refs.
   app.delete<OneChat>("/api/chats/:id", async (req, reply) => {
-    await deleteChat({ ...app.services, store, bus }, req.params.id);
+    await deleteChat({ ...app.services, store, bus }, req.params.id, "everything");
     return reply.code(204).send();
   });
 
@@ -316,10 +316,9 @@ export function registerChatRoutes(app: FastifyInstance): void {
    */
   app.post("/api/chats/processes/kill", async (req) => {
     const ids = [...new Set(parseBody(req, KillBody).chatIds)];
-    // See `ChatProcessService.release`: no process-table scan unless
-    // something outlived the stop, and the dead pids leave the tracker's
-    // snapshot before this returns — so the client's re-read shows the reap.
-    const { freed, orphans } = await chatProcesses.release(ids, (id) => broker.stop(id));
-    return { chatIds: ids, freed, orphans };
+    // See `ChatProcessService.release`. The dead pids leave the tracker's
+    // snapshot before this returns, so the client's re-read shows the reap.
+    const { freed, orphans, spared } = await chatProcesses.release(ids, (id) => broker.stop(id), "everything");
+    return { chatIds: ids, freed, orphans, spared };
   });
 }

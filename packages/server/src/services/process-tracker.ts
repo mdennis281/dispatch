@@ -34,14 +34,15 @@
  * against a fresh row first. See `ChatProcessService.release`.
  */
 import os from "node:os";
+import { attribute, couldBeParent, type Attribution, type ProcessRoot } from "./process-ownership.js";
 import type { ProcRow, ProcTableFn, TerminalRoots } from "./processes.js";
 import { logger } from "../log.js";
 
-/** Which pids one chat holds, split by who reaps them. */
+/** Which pids one chat holds, split by what started them. */
 export interface ChatOwnership {
-  /** Its runtime subprocess and everything under it (MCP servers included). */
+  /** Its runtime subprocess and everything that started (MCP servers included). */
   session: Set<number>;
-  /** Its background shells and their descendants, minus anything in `session`. */
+  /** Everything else: its terminals, its sub-apps, and what they started. */
   shells: Set<number>;
 }
 
@@ -86,6 +87,8 @@ export interface ProcessSnapshot {
   windowMs: number;
   /** chatId → what it holds. A chat holding nothing is absent. */
   owners: Map<string, ChatOwnership>;
+  /** pid → what is known about it, for every row. See `process-ownership.ts`. */
+  attributions: Map<number, Attribution>;
 }
 
 /** Cumulative tick counts summed over every core. */
@@ -113,6 +116,14 @@ export interface TrackerDeps {
   sessionPids: () => Map<string, number>;
   /** Live shells and who owns them. */
   terminals?: TerminalRoots;
+  /** Live sub-apps, and the chat each was started for, if any. */
+  subApps?: { livePids(): { pid: number; chatId?: string; name: string }[] };
+  /** This instance's id, which its processes carry in `DISPATCH_OWNER_INSTANCE`. */
+  instanceId?: () => string | undefined;
+  /** The server's own pid: never a chat's, nor anything above it. */
+  serverPid?: number;
+  /** Dispatch's own helper processes, likewise. */
+  infraPids?: () => Iterable<number | undefined>;
   /**
    * Is this chat one of THIS instance's? Gates the browser-MCP marker below.
    *
@@ -173,6 +184,11 @@ export class ProcessTracker {
   private readonly readTable: ProcTableFn;
   private readonly sessionPids: () => Map<string, number>;
   private readonly terminals?: TerminalRoots;
+  private readonly subApps: TrackerDeps["subApps"];
+  private readonly instanceId: () => string | undefined;
+  private readonly infraPids: () => Iterable<number | undefined>;
+  /** The server's own pid. */
+  readonly serverPid: number;
   private readonly ownsChat: (chatId: string) => boolean;
   private readonly cpus: () => os.CpuInfo[];
   private readonly now: () => number;
@@ -204,6 +220,10 @@ export class ProcessTracker {
     this.readTable = deps.read;
     this.sessionPids = deps.sessionPids;
     this.terminals = deps.terminals;
+    this.subApps = deps.subApps;
+    this.instanceId = deps.instanceId ?? (() => undefined);
+    this.infraPids = deps.infraPids ?? (() => []);
+    this.serverPid = deps.serverPid ?? process.pid;
     this.ownsChat = deps.ownsChat ?? (() => true);
     this.cpus = deps.cpus ?? (() => os.cpus());
     this.now = deps.now ?? (() => Date.now());
@@ -354,7 +374,7 @@ export class ProcessTracker {
       if (at >= startedAt) skip.add(pid);
       else this.forgotten.delete(pid);
     }
-    const live = skip.size ? rows.filter((r) => !skip.has(r.pid)) : rows;
+    const live = this.settle(skip.size ? rows.filter((r) => !skip.has(r.pid)) : rows);
     const rates = this.rates(live, read);
     let snap: ProcessSnapshot;
     try {
@@ -376,6 +396,21 @@ export class ProcessTracker {
         .catch(logger("processes").swallow("process sweep consumer failed", undefined, { every: 10 * 60_000 }));
     }
     return snap;
+  }
+
+  /**
+   * Keep the first start time read for each process. On POSIX it is worked out
+   * from `etime`, so it wobbles by a second between reads, and an identity that
+   * changes while the process runs is not one.
+   */
+  private settle(rows: ProcRow[]): ProcRow[] {
+    const before = this.current?.byPid;
+    if (!before) return rows;
+    return rows.map((row) => {
+      const was = before.get(row.pid);
+      if (was?.startedAt === undefined || was.startedAt === row.startedAt) return row;
+      return row.startedAt !== undefined && sameProcess(was, row) ? { ...row, startedAt: was.startedAt } : row;
+    });
   }
 
   private schedule(): void {
@@ -487,43 +522,47 @@ export class ProcessTracker {
     const byPid = new Map(rows.map((r) => [r.pid, r]));
     const children = childMap(rows);
 
-    const sessionRoots = new Map<string, number[]>();
-    const allRoots = new Map<string, number[]>();
-    const add = (map: Map<string, number[]>, chatId: string, pid: number): void => {
-      if (!Number.isInteger(pid) || pid <= 0) return;
-      const list = map.get(chatId);
-      if (list) list.push(pid);
-      else map.set(chatId, [pid]);
-    };
-    for (const [chatId, pid] of safely(() => this.sessionPids(), new Map<string, number>())) {
-      add(sessionRoots, chatId, pid);
-      add(allRoots, chatId, pid);
-    }
-    // Codex launches MCP servers from its SHARED app-server, so those are not
-    // descendants of any per-chat runtime pid. The browser shim's per-chat
-    // output directory in its command line is the ownership marker; it is
-    // what lets a stopped chat still show — and reap — that orphan.
-    for (const row of rows) {
-      const chatId = browserMcpOwner(row.commandLine);
-      if (chatId && this.ownsChat(chatId)) {
-        add(sessionRoots, chatId, row.pid);
-        add(allRoots, chatId, row.pid);
-      }
-    }
-    for (const shell of safely(() => this.terminals?.livePids() ?? [], [])) {
-      add(allRoots, shell.chatId, shell.pid);
-    }
+    const roots: ProcessRoot[] = [
+      // Sub-apps and terminals first: where one pid is listed twice the later wins,
+      // and a session is the more exact answer.
+      ...safely(() => this.subApps?.livePids() ?? [], []).map(
+        ({ pid, chatId, name }): ProcessRoot => ({ pid, chatId, kind: "subapp", label: name }),
+      ),
+      ...safely(() => this.terminals?.livePids() ?? [], []).map(
+        ({ pid, chatId, name }): ProcessRoot => ({ pid, chatId, kind: "terminal", label: name }),
+      ),
+      ...[...safely(() => this.sessionPids(), new Map<string, number>())].map(
+        ([chatId, pid]): ProcessRoot => ({ pid, chatId, kind: "session" }),
+      ),
+    ];
+    const before = this.current;
+    const attributions = attribute({
+      rows,
+      byPid,
+      roots,
+      // Resolving it can write the instance file, so only once there is a tag to check.
+      instanceId: rows.some((r) => r.owner) ? safely(() => this.instanceId(), undefined) : undefined,
+      serverPid: this.serverPid,
+      infraPids: this.infraPids(),
+      ownsChat: this.ownsChat,
+      // The previous reading is enough: each one carries its answers into the
+      // next for as long as the process lives. A start time is required, because
+      // without one a recycled pid would inherit its predecessor's chat.
+      remembered: (row) => {
+        const was = before?.byPid.get(row.pid);
+        if (was?.startedAt === undefined || row.startedAt === undefined) return undefined;
+        return sameProcess(was, row) ? before!.attributions.get(row.pid) : undefined;
+      },
+    });
 
+    // A chat holding nothing is absent rather than empty: "0" would claim we
+    // looked and found nothing, which is what a failed read also produces.
     const owners = new Map<string, ChatOwnership>();
-    for (const [chatId, roots] of allRoots) {
-      // Session first, so a shell the session itself started counts once, there.
-      const session = present(descendantsOf(sessionRoots.get(chatId) ?? [], children), byPid);
-      const shells = new Set(
-        [...present(descendantsOf(roots, children), byPid)].filter((p) => !session.has(p)),
-      );
-      // Absent rather than empty: "0" would claim we looked and found nothing,
-      // which is what a failed read also produces.
-      if (session.size || shells.size) owners.set(chatId, { session, shells });
+    for (const [pid, { chatId, bySession }] of attributions) {
+      if (chatId === undefined) continue;
+      let own = owners.get(chatId);
+      if (!own) owners.set(chatId, (own = { session: new Set(), shells: new Set() }));
+      (bySession ? own.session : own.shells).add(pid);
     }
     return {
       rows,
@@ -537,6 +576,7 @@ export class ProcessTracker {
       windowMs,
       unseenCpuPct,
       owners,
+      attributions,
     };
   }
 }
@@ -581,18 +621,17 @@ function sameStart(a: ProcRow, b: ProcRow): boolean {
   return Math.abs(a.startedAt - b.startedAt) <= START_TOLERANCE_MS;
 }
 
-/** Chat id embedded by `lazy-browser-shim` in its per-chat owner directory. */
-export function browserMcpOwner(commandLine: string | undefined): string | undefined {
-  if (!commandLine) return undefined;
-  const normalized = commandLine.replace(/\\/g, "/");
-  return /(?:^|\/)dispatch-browser-mcp\/([^/\s"']+)/i.exec(normalized)?.[1];
-}
-
-/** pid → its children. Self-parented rows are dropped so walks terminate. */
+/**
+ * pid → its children. Self-parented rows are dropped so walks terminate, and so
+ * is a child older than its "parent", whose real parent's pid was handed out again.
+ */
 export function childMap(rows: readonly ProcRow[]): Map<number, number[]> {
+  const byPid = new Map(rows.map((r) => [r.pid, r]));
   const children = new Map<number, number[]>();
   for (const row of rows) {
     if (row.ppid === row.pid) continue;
+    const parent = byPid.get(row.ppid);
+    if (parent && !couldBeParent(parent, row)) continue;
     const list = children.get(row.ppid);
     if (list) list.push(row.pid);
     else children.set(row.ppid, [row.pid]);
@@ -617,15 +656,6 @@ export function descendantsOf(
     for (const child of children.get(pid) ?? []) stack.push(child);
   }
   return seen;
-}
-
-/**
- * Only the pids the table actually lists. A root that is not in the table has
- * exited (or the table predates it) and holds nothing — counting it anyway
- * reported "1" for chats whose session was long gone.
- */
-function present(pids: Set<number>, byPid: Map<number, ProcRow>): Set<number> {
-  return new Set([...pids].filter((p) => byPid.has(p)));
 }
 
 /** Keep a computed percentage inside the range it can physically occupy. */

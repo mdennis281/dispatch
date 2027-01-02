@@ -58,13 +58,13 @@ function harness(
     },
     sessionPids: () => opts.sessionPids ?? new Map(),
     terminals: opts.terminals ? { livePids: () => opts.terminals! } : undefined,
+    serverPid: opts.serverPid ?? 1,
+    infraPids: () => opts.infraPids ?? [],
     now: c.now,
     intervalMs: 0,
   });
   const real = new ResourceService({
     tracker,
-    serverPid: opts.serverPid ?? 1,
-    infraPids: () => opts.infraPids ?? [],
     now: c.now,
     cpus: () => cores(4, idle, busy),
     freemem: () => 4_000,

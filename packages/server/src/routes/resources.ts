@@ -6,11 +6,13 @@
  *
  *   GET /api/resources/system   ~0.2 ms  — no subprocess at all. The header
  *                                          widget, every few seconds.
- *   GET /api/resources          ~800 ms  — needs the process table (shared and
+ *   GET /api/resources           ~50 ms  — needs the process table (shared and
  *                                          cached, so usually free). The
  *                                          Resources page, while it is open.
  *   GET /api/resources/chat/:id            — the per-process drill-down, only
  *                                          when a row is expanded.
+ *   GET /api/resources/processes           — every process Dispatch started,
+ *                                          with its chat or with none.
  *
  * Folding the first into the second would make the cheap glance pay the
  * expensive scan's price, which is the specific mistake this feature exists to
@@ -36,6 +38,9 @@ export function registerResourceRoutes(app: FastifyInstance): void {
   // click inside the 10 s TTL returns a byte-identical answer, which reads as
   // a broken button. The automatic poll deliberately does NOT send it.
   app.get("/api/resources", async (req) => resources.snapshot(parseQuery(req, SnapshotQuery).fresh));
+
+  // The same sweep as the snapshot, one entry per process.
+  app.get("/api/resources/processes", async (req) => resources.processes(parseQuery(req, SnapshotQuery).fresh));
 
   // Every process one chat holds. Separate from the snapshot because it is
   // per-row detail nobody needs until they open a row, and returning it for

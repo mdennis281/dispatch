@@ -148,6 +148,8 @@ describe("the real table read", () => {
         });
         // Same process by either route, or a kill across a fallback would refuse.
         expect(Math.abs(a.startedAt! - b.startedAt!)).toBeLessThanOrEqual(1);
+        // Both can say whether it has a window. Vitest's worker has none.
+        expect([a.windowed, b.windowed]).toEqual([false, false]);
         expect(off).toEqual(["blocked by test"]);
       } finally {
         native.dispose();
@@ -187,6 +189,39 @@ describe("ProcessTracker on the real process table", () => {
       // A spinning loop over a second and a half: comfortably above zero on
       // any runner, however contended.
       expect(second.cpuByPid.get(childPid) ?? 0).toBeGreaterThan(5);
+    },
+    90_000,
+  );
+
+  it.skipIf(process.platform === "darwin")(
+    "credits a detached process to its chat after a restart, and a kill frees it",
+    async () => {
+      const { parent, childPid } = await startTree({
+        ...process.env,
+        [OWNER_CHAT_ENV]: "chat-it",
+        [OWNER_INSTANCE_ENV]: "inst-1",
+      });
+      parent.kill("SIGKILL");
+      await waitDead(parent.pid!);
+      reader = createProcTableReader();
+      // A tracker that never saw the parent, as after a server restart.
+      const tracker = new ProcessTracker({
+        read: reader.read,
+        sessionPids: () => new Map(),
+        instanceId: () => "inst-1",
+        intervalMs: 0,
+      });
+      const snap = await tracker.sweep();
+      expect(snap.attributions.get(childPid)).toMatchObject({ chatId: "chat-it", match: "tag" });
+
+      const svc = new ChatProcessService({ tracker, killShells: () => {}, killPids: async () => [] });
+      expect((await svc.release(["chat-it"], async () => {})).freed).toBe(0);
+      expect(pidAlive(childPid)).toBe(true);
+      const res = await svc.release(["chat-it"], async () => {}, "everything");
+      // A Linux desktop cannot show that it has no window, so there it is kept.
+      if (snap.byPid.get(childPid)!.windowed === undefined) return;
+      expect(res).toMatchObject({ freed: expect.any(Number), spared: 0 });
+      expect(await waitDead(childPid)).toBe(true);
     },
     90_000,
   );

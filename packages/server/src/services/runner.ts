@@ -20,6 +20,8 @@
  * All process/port/kill/docker primitives are injectable so tests never touch a
  * real docker daemon; the default wiring uses execa + get-port + tree-kill.
  */
+import { isOwnerEnv, type OwnerEnvFor } from "./owner-tags.js";
+import type { KillTreeFor } from "./processes.js";
 import { dirname, basename, resolve } from "node:path";
 import { execa } from "execa";
 import { execBinary } from "./exec-binary.js";
@@ -120,6 +122,7 @@ export function scrubManagerEnv(parent: NodeJS.ProcessEnv): Record<string, strin
   for (const [key, value] of Object.entries(parent)) {
     if (value === undefined) continue; // an unset var, not an empty one
     if (MANAGER_ENV_KEYS.has(key.toLowerCase())) continue;
+    if (isOwnerEnv(key)) continue; // a sub-app gets its own, for its own chat
     out[key] = value;
   }
   return out;
@@ -226,6 +229,8 @@ export interface RunnerDeps {
    * works on its next `ssh`, a revoke stops the next signature.
    */
   sshEnv?: (projectId: string, base: Record<string, string>) => Promise<Record<string, string>>;
+  /** Tags the sub-app with the chat it was started for. */
+  ownerEnv?: OwnerEnvFor;
 }
 
 /* -------------------------------------------------------------- default wiring */
@@ -378,6 +383,7 @@ export class RunnerService {
   private readonly parentEnv: NodeJS.ProcessEnv;
   private readonly expandSecrets: RunnerDeps["expandSecrets"];
   private readonly sshEnv: RunnerDeps["sshEnv"];
+  private readonly ownerEnv: OwnerEnvFor;
 
   private readonly live = new Map<string, LiveRunner>();
 
@@ -395,6 +401,7 @@ export class RunnerService {
     this.parentEnv = deps.parentEnv ?? process.env;
     this.expandSecrets = deps.expandSecrets;
     this.sshEnv = deps.sshEnv;
+    this.ownerEnv = deps.ownerEnv ?? (() => ({}));
   }
 
   /* --------------------------------------------------------------- lifecycle */
@@ -527,6 +534,8 @@ export class RunnerService {
       ...scrubbed,
       ...ssh,
       ...overlay,
+      // Last: which chat this is for is not the manifest's to say.
+      ...this.ownerEnv(ctx.chatId, `subapp:${subApp.id}`),
     };
 
     // 1) docker compose up -d (in the compose file's directory), if declared.
@@ -652,8 +661,11 @@ export class RunnerService {
     return this.saveAndEmit(runner);
   }
 
-  /** Stop a runner: tree-kill its process, `docker compose down` if it used docker. */
-  async stop(instanceId: string): Promise<void> {
+  /**
+   * Stop a runner: tree-kill its process, `docker compose down` if it used
+   * docker. `killTreeFor` swaps the tree-kill, as in `TerminalService.killChat`.
+   */
+  async stop(instanceId: string, killTreeFor?: KillTreeFor): Promise<void> {
     const live = this.live.get(instanceId);
     const runner = await this.store.getRunner(instanceId);
     if (!runner) return;
@@ -667,7 +679,7 @@ export class RunnerService {
     // runner to `stopped`; for docker-only runners we finalize below.
     const pid = runner.pid ?? live?.child?.pid;
     if (pid !== undefined) {
-      await this.killTree(pid);
+      await (killTreeFor?.(pid) ?? this.killTree)(pid);
     } else if (live?.child) {
       live.child.kill();
     }
@@ -720,6 +732,21 @@ export class RunnerService {
   isLive(instanceId: string): boolean {
     const live = this.live.get(instanceId);
     return !!live && !live.stopping;
+  }
+
+  /** Stop every sub-app running for one chat. */
+  async stopChat(chatId: string, killTreeFor?: KillTreeFor): Promise<void> {
+    const ids = [...this.live].filter(([, l]) => l.launch?.ctx.chatId === chatId).map(([id]) => id);
+    await Promise.all(
+      ids.map((id) => this.stop(id, killTreeFor).catch(log.swallow("sub-app did not stop", { runnerId: id }))),
+    );
+  }
+
+  /** The sub-apps this process holds, as roots for the process tracker. */
+  livePids(): { pid: number; chatId?: string; name: string }[] {
+    return [...this.live.values()].flatMap(({ child, launch }) =>
+      child?.pid !== undefined && launch ? [{ pid: child.pid, chatId: launch.ctx.chatId, name: launch.subApp.id }] : [],
+    );
   }
 
   /** Instances this process is running that were launched from a given subApp. */

@@ -3,6 +3,7 @@
  * around them, the pages it publishes, and the dev servers it runs. All of it is
  * built before the broker, whose tools reach for these.
  */
+import type { OwnerEnvFor } from "../owner-tags.js";
 import { expandSecretsOnly, latestArtifactVersion, resolveRetention, summarizeArtifactMeta, type ArtifactMeta } from "@dispatch/shared";
 import { logger } from "../../log.js";
 import { ArtifactService } from "../artifacts.js";
@@ -33,6 +34,7 @@ export type WorkspaceWiringDeps =
     overrides: Pick<ServiceOverrides, Overridable>;
     /** Built after the broker; only read when a process table is asked for. */
     processTracker: () => Services["processTracker"];
+    ownerEnv: OwnerEnvFor;
   };
 
 export type WorkspaceWiring = Pick<Services, Overridable | "artifacts">;
@@ -62,7 +64,7 @@ export function announceArtifact(
 }
 
 export function wireWorkspace(
-  { store, bus, harnesses, projectConfig, secrets, sshKeys, terminals, overrides, processTracker }: WorkspaceWiringDeps,
+  { store, bus, harnesses, projectConfig, secrets, sshKeys, terminals, overrides, ownerEnv, processTracker }: WorkspaceWiringDeps,
 ): WorkspaceWiring {
   // A merged PR means the trunk moved. Under the `review` profile the primary
   // checkout is never worked in, so nothing else would ever advance it — and the
@@ -131,6 +133,7 @@ export function wireWorkspace(
       bus,
       expandSecrets: (projectId, value) => expandSecretsOnly(value, secrets.resolverFor(projectId)),
       sshEnv: (projectId, base) => sshKeys.projectEnv(projectId, base),
+      ownerEnv,
     });
   // OS-level port/pid inspector + bulk kill: reaps orphaned dev-server
   // grandchildren the runner records lost track of (server restart, half-killed

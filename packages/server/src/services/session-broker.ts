@@ -26,6 +26,7 @@
  * The harness registry, id generator, and clock are injectable so tests can
  * script a runtime without the real subprocess or network.
  */
+import type { OwnerEnvFor } from "./owner-tags.js";
 import { McpPortLeaseService } from "./mcp-session.js";
 import { placedMcpNote } from "./mcp/placement-session.js";
 import { McpPrewarmService } from "./mcp-prewarm.js";
@@ -236,6 +237,7 @@ export class SessionBroker {
   private readonly memory?: MemoryService;
   private readonly secrets?: SecretsService;
   private readonly sshKeys?: SshKeysService;
+  private readonly ownerEnv?: OwnerEnvFor;
   private readonly issues?: IssueService;
   private readonly artifacts?: ArtifactService;
   private readonly memoryHistory?: MemoryHistoryService;
@@ -343,6 +345,7 @@ export class SessionBroker {
     this.memory = opts.memory;
     this.secrets = opts.secrets;
     this.sshKeys = opts.sshKeys;
+    this.ownerEnv = opts.ownerEnv;
     this.issues = opts.issues;
     this.artifacts = opts.artifacts;
     this.memoryHistory = opts.memoryHistory;
@@ -1649,6 +1652,7 @@ export class SessionBroker {
       session.compactLimit = contextTokenLimit;
       session.compactWindowHint = appSettings?.autoCompact?.window;
       const sshEnv = await this.sshKeys?.envFor(session.chatId, session.projectId).catch(() => undefined);
+      const env = { ...sshEnv, ...this.ownerEnv?.(session.chatId) };
       const spec: HarnessSessionSpec = {
         cwd: setup.cwd,
         permissionMode: setup.permissionMode,
@@ -1675,9 +1679,10 @@ export class SessionBroker {
         contextWindow: session.contextWindow,
         abortSignal: session.abortController.signal,
         account: session.account,
-        // The chat's own ssh-agent. Resolved per spawn but stable per chat, so a
-        // retired-and-resumed session keeps pointing at the same listener.
-        ...(sshEnv && Object.keys(sshEnv).length ? { env: sshEnv } : {}),
+        // The chat's owner tag, and its own ssh-agent. Resolved per spawn but
+        // stable per chat, so a retired-and-resumed session keeps pointing at
+        // the same listener.
+        ...(Object.keys(env).length ? { env } : {}),
         // Every Dispatch guard, composed — see `buildToolGuard`. Its refusals
         // come back from the adapter as `guard-blocked`, which becomes the
         // persisted "Blocked: …" notice and drives restart-turn recovery.
@@ -2923,6 +2928,7 @@ export class SessionBroker {
       memoryHistory: this.memoryHistory,
       secrets: this.secrets,
       sshKeys: this.sshKeys,
+      ownerEnv: this.ownerEnv,
       issues: this.issues,
       artifacts: this.artifacts,
       authored: this.authored,
