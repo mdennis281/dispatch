@@ -27,8 +27,9 @@
 import { clampPct } from "../lib/format.js";
 import { create } from "zustand";
 import {
-  SHARED_PAGE_FACTOR,
+  privateEstimate,
   type ChatProcessDetail,
+  type MemoryKind,
   type DispatchResources,
   type ResourceSnapshot,
   type SystemResources,
@@ -288,14 +289,14 @@ export interface ResourceSplit {
 export function memorySplit(
   system: SystemResources,
   dispatch: DispatchResources | null,
+  kind: MemoryKind,
 ): ResourceSplit {
   const used = system.usedBytes;
-  // Shared pages are counted once per process, which runs the raw tree sum
-  // ~1.9x high — high enough that on a live install it EXCEEDED installed RAM.
-  // Corrected, it is a quantity that can sit inside a real machine total
-  // without the bright segment overflowing the fill it is drawn inside.
-  // See SHARED_PAGE_FACTOR; the UI marks every figure derived from it "≈".
-  const ours = dispatch ? Math.min(dispatch.rssBytes / SHARED_PAGE_FACTOR, used) : null;
+  // A resident tree sum counts shared pages once per process and runs ~1.9x
+  // high — on a live install it EXCEEDED installed RAM. Corrected, it can sit
+  // inside a real machine total without the bright segment overflowing the fill
+  // it is drawn inside. A private sum is exact and is left alone.
+  const ours = dispatch ? Math.min(privateEstimate(dispatch.memBytes, kind), used) : null;
   return {
     dispatchPct: share(ours ?? 0, system.totalBytes),
     usedPct: share(used, system.totalBytes),
@@ -368,7 +369,7 @@ export const SNAPSHOT_STALE_MS = 3 * SNAPSHOT_POLL_MS;
  * because the two halves now age at different rates — `system` polls every 2 s
  * — and {@link memorySplit} clamps our slice to what the machine says is in
  * use. Hover the pill after that build finished and the live `usedBytes` has
- * fallen below the stale `rssBytes`; the clamp then pins Dispatch's slice to
+ * fallen below the stale `memBytes`; the clamp then pins Dispatch's slice to
  * the WHOLE of it, and the panel confidently reads "Dispatch ≈12 GB · other
  * 0 B" for a tree that is nearly idle.
  *

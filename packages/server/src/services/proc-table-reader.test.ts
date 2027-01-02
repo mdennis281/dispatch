@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
+import { NATIVE_OFF } from "./proc-table-native.js";
 import { PowerShellTableReader, type WorkerProcess } from "./proc-table-reader.js";
 
 const CSV = [
@@ -13,14 +14,18 @@ const CSV = [
  * A fake persistent PowerShell: answers each query written to stdin with the
  * CSV and the sentinel the query asked for — or stays silent, or dies.
  */
-function fakeWorker(mode: "answer" | "silent" | "die" = "answer") {
+function fakeWorker(mode: "answer" | "silent" | "die" | "native-off" = "answer", sent: string[] = []) {
   const events = new EventEmitter();
   const stdin = new PassThrough();
   const stdout = new PassThrough();
   let killed = false;
   stdin.on("data", (chunk: Buffer) => {
+    sent.push(String(chunk));
     const sentinel = /Write-Output '([^']+)'/.exec(String(chunk))?.[1];
     if (mode === "answer" && sentinel) stdout.write(`${CSV}\r\n${sentinel}\r\n`);
+    if (mode === "native-off" && sentinel) {
+      stdout.write(`${NATIVE_OFF} blocked by antivirus\r\n${CSV}\r\n${sentinel}\r\n`);
+    }
     if (mode === "die") events.emit("exit");
   });
   const worker: WorkerProcess & { killed: () => boolean } = {
@@ -70,6 +75,30 @@ describe("PowerShellTableReader", () => {
       timeoutMs: 60_000,
     });
     expect(await reader.read()).toEqual([]);
+    reader.dispose();
+  });
+
+  it("still serves the table when native is off, and says why once", async () => {
+    const onNativeOff = vi.fn();
+    const reader = new PowerShellTableReader({ spawn: () => fakeWorker("native-off"), onNativeOff });
+    expect((await reader.read()).map((r) => r.pid)).toEqual([10, 11]);
+    expect(await reader.read()).toHaveLength(2);
+    expect(onNativeOff.mock.calls).toEqual([["blocked by antivirus"]]);
+    reader.dispose();
+  });
+
+  it("stops trying native once two workers die on it, instead of losing the worker for good", async () => {
+    const sent: string[] = [];
+    const workers = [fakeWorker("die"), fakeWorker("die"), fakeWorker("answer", sent)];
+    const fallback = vi.fn(async () => []);
+    const onNativeOff = vi.fn();
+    const reader = new PowerShellTableReader({ spawn: () => workers.shift()!, fallback, onNativeOff });
+    await reader.read();
+    await reader.read();
+    expect(await reader.read()).toHaveLength(2);
+    expect(sent.join("")).not.toContain("DispatchProcTable");
+    expect(onNativeOff).toHaveBeenCalledTimes(1);
+    expect(fallback).not.toHaveBeenCalled();
     reader.dispose();
   });
 

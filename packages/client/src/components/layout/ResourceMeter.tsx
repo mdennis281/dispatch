@@ -188,7 +188,8 @@ export function ResourceMeter({ layout }: { layout: GaugeLayout }) {
   // about the whole. See `freshDispatch`. Either way the splits carry it
   // through as "measuring" rather than as zero.
   const dispatch = freshDispatch(snapshot);
-  const mem = memorySplit(system, dispatch);
+  const kind = snapshot?.memory ?? "resident";
+  const mem = memorySplit(system, dispatch, kind);
   const cpu = cpuSplit(system, dispatch);
 
   return (
@@ -216,9 +217,8 @@ export function ResourceMeter({ layout }: { layout: GaugeLayout }) {
               split={mem}
               barTone={t.bar}
               fmt={bytes}
-              // Marked because the tree sum counts shared pages once per
-              // process; corrected by SHARED_PAGE_FACTOR, never exact.
-              approx
+              // A resident sum is corrected for shared pages, never exact.
+              approx={kind === "resident"}
               freeWord="free"
             />
             <Meter

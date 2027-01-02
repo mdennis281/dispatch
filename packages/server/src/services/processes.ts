@@ -34,6 +34,7 @@ import { pidAlive } from "@dispatch/cli/core";
 import { isRunnerActive } from "@dispatch/shared";
 import type { Store } from "../store/index.js";
 import { PORT_SCAN_RANGE } from "./runner.js";
+import { ownerTag, withLinuxTags, type OwnerTag } from "./owner-tags.js";
 import { readFault } from "../store/read-fault.js";
 
 /** A port and the pid LISTENING on it (as reported by the OS). */
@@ -84,6 +85,8 @@ export interface ProcRow {
   commandLine?: string;
   /** Resident bytes (Windows working set / POSIX RSS). Counts SHARED pages. */
   rssBytes?: number;
+  /** Resident bytes nobody else shares. Only the native Windows read has it. */
+  privateBytes?: number;
   /** CUMULATIVE CPU time since the process started, ms. A rate needs two. */
   cpuMs?: number;
   /**
@@ -96,6 +99,8 @@ export interface ProcRow {
    * whole-second on POSIX (derived from `etime`), absent where unknown.
    */
   startedAt?: number;
+  /** Who its environment says it was started for. See `owner-tags.ts`. */
+  owner?: OwnerTag;
 }
 
 /** Result of a bulk kill: one entry per requested pid. */
@@ -288,20 +293,36 @@ function splitCsvLine(line: string): string[] {
 /** Column names this understands, mapped to where they land on a {@link ProcRow}. */
 const PROC_CSV_COLUMNS: Record<
   string,
-  "pid" | "ppid" | "name" | "commandLine" | "rss" | "kernel" | "user" | "startedAt"
+  | "pid"
+  | "ppid"
+  | "name"
+  | "commandLine"
+  | "rss"
+  | "private"
+  | "kernel"
+  | "user"
+  | "startedAt"
+  | "ownerChat"
+  | "ownerInstance"
+  | "ownerOrigin"
 > = {
   processid: "pid",
   parentprocessid: "ppid",
   name: "name",
   commandline: "commandLine",
   workingsetsize: "rss",
+  workingsetprivate: "private",
   kernelmodetime: "kernel",
   usermodetime: "user",
   startedat: "startedAt",
+  ownerchat: "ownerChat",
+  ownerinstance: "ownerInstance",
+  ownerorigin: "ownerOrigin",
 };
 
 /**
- * Parse `ConvertTo-Csv` output from `Get-CimInstance Win32_Process`.
+ * Parse a Windows table: `ConvertTo-Csv` output from `Get-CimInstance
+ * Win32_Process`, or the same shape from the native read (`proc-table-native.ts`).
  *
  * HEADER-DRIVEN rather than positional. The query asks for six columns now and
  * asked for three before; binding by name means neither the column ORDER nor a
@@ -340,6 +361,8 @@ export function parseProcCsv(output: string): ProcRow[] {
     if (commandLine) row.commandLine = commandLine;
     const rss = Number(at("rss"));
     if (Number.isFinite(rss) && at("rss") !== undefined) row.rssBytes = rss;
+    const priv = at("private");
+    if (priv && Number.isFinite(Number(priv))) row.privateBytes = Number(priv);
     // 100 ns ticks → ms. Absent columns give NaN, which must not become a 0:
     // a real 0 means "this process has used no CPU", and a missing column means
     // "we did not ask", and a delta against a fabricated 0 would report the
@@ -354,6 +377,8 @@ export function parseProcCsv(output: string): ProcRow[] {
     // locale ("04/11/2026 15:21:07" vs "11/4/2026 3:21:07 PM").
     const startedAt = Number(at("startedAt"));
     if (at("startedAt") && Number.isFinite(startedAt) && startedAt > 0) row.startedAt = startedAt;
+    const owner = ownerTag(at("ownerChat"), at("ownerInstance"), at("ownerOrigin"));
+    if (owner) row.owner = owner;
     rows.push(row);
   }
   return rows;
@@ -435,9 +460,9 @@ function parsePsTime(t: string): number {
 }
 
 /**
- * The process table. Windows has no `ps`, and `wmic` is gone from current
- * Windows 11 images, so this goes through CIM — the same source Task Manager
- * reads. `-NoProfile` because a user profile that prints anything would land in
+ * The process table through CIM: what the persistent reader falls back to when
+ * the native read (`proc-table-native.ts`) cannot run. Windows has no `ps`, and
+ * `wmic` is gone from current Windows 11 images. `-NoProfile` because a user profile that prints anything would land in
  * the CSV.
  *
  * THE MEMORY AND CPU COLUMNS ARE FREE. Measured against 888 processes on a real
@@ -503,7 +528,10 @@ export async function posixProcTable(): Promise<ProcRow[]> {
     ["-ww", "-e", "-o", "pid=,ppid=,etime=,rss=,time=,comm=,args="],
     { reject: false, buffer: true, timeout: PROC_TABLE_TIMEOUT_MS },
   );
-  return parsePsTable(res.stdout ?? "", true, Date.now());
+  const rows = parsePsTable(res.stdout ?? "", true, Date.now());
+  // macOS has no cheap, unambiguous way to read another process's environment
+  // (`ps -E` runs it into the arguments), so there ownership is ancestry only.
+  return process.platform === "linux" ? withLinuxTags(rows) : rows;
 }
 
 const defaultKillTree: KillTreeFn = (pid) =>

@@ -35,11 +35,11 @@ function dispatch(over: Partial<DispatchResources> = {}): DispatchResources {
   return {
     pid: 1,
     procs: 100,
-    rssBytes: 19 * GB,
+    memBytes: 19 * GB,
     cpuPct: 160,
-    serverRssBytes: 340 * 1024 ** 2,
+    serverMemBytes: 340 * 1024 ** 2,
     serverCpuPct: 2,
-    unattributed: { procs: 3, rssBytes: 0, cpuPct: 0 },
+    unattributed: { procs: 3, memBytes: 0, cpuPct: 0 },
     unseenCpuPct: null,
     ...over,
   };
@@ -47,15 +47,20 @@ function dispatch(over: Partial<DispatchResources> = {}): DispatchResources {
 
 describe("memorySplit", () => {
   it("corrects the tree sum for shared pages before nesting it", () => {
-    const s = memorySplit(system(), dispatch({ rssBytes: 19 * GB }));
+    const s = memorySplit(system(), dispatch({ memBytes: 19 * GB }), "resident");
     expect(s.dispatch).toBeCloseTo((19 * GB) / SHARED_PAGE_FACTOR, -6);
     // 10 GB of 64 GB.
     expect(s.dispatchPct).toBeCloseTo(15.6, 1);
     expect(s.usedPct).toBeCloseTo(75, 1);
   });
 
+  it("leaves an exact private sum alone", () => {
+    const s = memorySplit(system(), dispatch({ memBytes: 19 * GB }), "private");
+    expect(s.dispatch).toBe(19 * GB);
+  });
+
   it("splits used into ours and everything else, with free left over", () => {
-    const s = memorySplit(system(), dispatch());
+    const s = memorySplit(system(), dispatch(), "resident");
     expect(s.dispatch! + s.other).toBeCloseTo(48 * GB, -6);
     expect(s.free).toBe(16 * GB);
   });
@@ -64,13 +69,13 @@ describe("memorySplit", () => {
     // The raw sum can exceed installed RAM outright; corrected it can still
     // land above `usedBytes` on a machine the OS considers mostly free. Left
     // uncapped that draws a bright segment past the end of the dim one.
-    const s = memorySplit(system({ usedBytes: 4 * GB, freeBytes: 60 * GB }), dispatch());
+    const s = memorySplit(system({ usedBytes: 4 * GB, freeBytes: 60 * GB }), dispatch(), "resident");
     expect(s.dispatch).toBe(4 * GB);
     expect(s.other).toBe(0);
   });
 
   it("reports no slice at all — not a zero one — before the first scan", () => {
-    const s = memorySplit(system(), null);
+    const s = memorySplit(system(), null, "resident");
     expect(s.dispatch).toBeNull();
     expect(s.dispatchPct).toBe(0);
     // Everything in use is still known; it just cannot be attributed yet.
@@ -131,6 +136,7 @@ describe("cpuSplit", () => {
 describe("freshDispatch", () => {
   const snap = (at: number): ResourceSnapshot => ({
     system: system(),
+    memory: "resident",
     dispatch: dispatch(),
     chats: [],
     at,
@@ -167,12 +173,12 @@ describe("freshDispatch", () => {
     const live = system({ usedBytes: 8 * GB, freeBytes: 56 * GB });
     const stale = snap(now - SNAPSHOT_STALE_MS - 1);
 
-    const ungated = memorySplit(live, stale.dispatch);
+    const ungated = memorySplit(live, stale.dispatch, "resident");
     expect(ungated.dispatch).toBe(8 * GB);
     expect(ungated.other).toBe(0);
     expect(ungated.dispatchPct).toBe(ungated.usedPct);
 
-    const gated = memorySplit(live, freshDispatch(stale, now));
+    const gated = memorySplit(live, freshDispatch(stale, now), "resident");
     expect(gated.dispatch).toBeNull();
     expect(gated.other).toBe(8 * GB);
   });

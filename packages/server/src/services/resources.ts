@@ -44,6 +44,7 @@ import type {
   ChatResources,
   DispatchResources,
   HotProcess,
+  MemoryKind,
   ResourceSnapshot,
   SystemResources,
 } from "@dispatch/shared";
@@ -182,7 +183,7 @@ export class ResourceService {
       chats.push({
         chatId,
         procs: session.procs + shells.procs,
-        rssBytes: session.rssBytes + shells.rssBytes,
+        memBytes: session.memBytes + shells.memBytes,
         cpuPct: addRates(session.cpuPct, shells.cpuPct),
         session,
         shells,
@@ -191,10 +192,11 @@ export class ResourceService {
     }
     // Memory is the default ORDER on the wire; the client re-sorts by whichever
     // column the reader picked.
-    chats.sort((a, b) => b.rssBytes - a.rssBytes || b.procs - a.procs);
+    chats.sort((a, b) => b.memBytes - a.memBytes || b.procs - a.procs);
 
     return {
       system,
+      memory: memoryKind(snap),
       dispatch: this.dispatchTree(snap, cpuOf),
       chats,
       at: this.now(),
@@ -216,15 +218,15 @@ export class ResourceService {
               pid,
               ppid: row.ppid,
               name: row.name,
-              rssBytes: row.rssBytes ?? 0,
+              memBytes: memOf(row),
               cpuPct: cpuOf(pid),
               kind: own.session.has(pid) ? ("session" as const) : ("shell" as const),
             },
           ];
         })
       : [];
-    procs.sort((a, b) => b.rssBytes - a.rssBytes || a.pid - b.pid);
-    return { chatId, procs, at: this.now(), windowMs: snap.windowMs };
+    procs.sort((a, b) => b.memBytes - a.memBytes || a.pid - b.pid);
+    return { chatId, memory: memoryKind(snap), procs, at: this.now(), windowMs: snap.windowMs };
   }
 
   /**
@@ -266,9 +268,9 @@ export class ResourceService {
     return {
       pid: this.serverPid,
       procs: tree.procs,
-      rssBytes: tree.rssBytes,
+      memBytes: tree.memBytes,
       cpuPct: tree.cpuPct,
-      serverRssBytes: server?.rssBytes ?? 0,
+      serverMemBytes: server ? memOf(server) : 0,
       serverCpuPct: cpuOf(this.serverPid),
       unattributed,
       unseenCpuPct: snap.unseenCpuPct,
@@ -278,14 +280,22 @@ export class ResourceService {
 
 /* ------------------------------------------------------------------ helpers */
 
+/** One table comes from one source, so any row with private memory means all have it. */
+function memoryKind(snap: ProcessSnapshot): MemoryKind {
+  return snap.rows.some((r) => r.privateBytes !== undefined) ? "private" : "resident";
+}
+
+/** A row's memory, in whichever kind its table carries. */
+const memOf = (row: ProcRow): number => row.privateBytes ?? row.rssBytes ?? 0;
+
 /** Sum memory and CPU over a set of pids. */
 function tally(
   pids: Iterable<number>,
   byPid: Map<number, ProcRow>,
   cpuOf: (pid: number) => number | null,
-): { procs: number; rssBytes: number; cpuPct: number | null } {
+): { procs: number; memBytes: number; cpuPct: number | null } {
   let procs = 0;
-  let rssBytes = 0;
+  let memBytes = 0;
   let cpu: number | null = null;
   for (const pid of pids) {
     const row = byPid.get(pid);
@@ -293,10 +303,10 @@ function tally(
     // listed and the scan landing. Not counted — it costs nothing now.
     if (!row) continue;
     procs += 1;
-    rssBytes += row.rssBytes ?? 0;
+    memBytes += memOf(row);
     cpu = addRates(cpu, cpuOf(pid));
   }
-  return { procs, rssBytes, cpuPct: cpu };
+  return { procs, memBytes, cpuPct: cpu };
 }
 
 /**
@@ -326,9 +336,9 @@ function hottestOf(
     // Unnamed rows are grouped together rather than dropped: they still cost
     // something, and a tree of them should not report "nothing here".
     const name = row.name || "unknown";
-    const g = groups.get(name) ?? { name, count: 0, cpuPct: null, rssBytes: 0 };
+    const g = groups.get(name) ?? { name, count: 0, cpuPct: null, memBytes: 0 };
     g.count += 1;
-    g.rssBytes += row.rssBytes ?? 0;
+    g.memBytes += memOf(row);
     g.cpuPct = addRates(g.cpuPct, cpuOf(pid));
     groups.set(name, g);
   }
@@ -361,7 +371,7 @@ function hotter(a: HotProcess, b: HotProcess): boolean {
   const ac = a.cpuPct ?? 0;
   const bc = b.cpuPct ?? 0;
   if (ac !== bc) return ac > bc;
-  if (a.rssBytes !== b.rssBytes) return a.rssBytes > b.rssBytes;
+  if (a.memBytes !== b.memBytes) return a.memBytes > b.memBytes;
   // Genuinely indistinguishable: order by name so the row is at least stable
   // across polls rather than reflecting process-table iteration order.
   return a.name < b.name;
