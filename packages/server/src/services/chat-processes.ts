@@ -173,6 +173,9 @@ export class ChatProcessService {
       if (targets.length > 0) {
         orphans = targets.length;
         await this.killPids(targets).catch(() => []);
+        // A signal is delivered before the process is gone. Counted too early it
+        // is not forgotten, and the row goes on showing what was just killed.
+        await waitGone(targets, this.alive);
       }
     }
 
@@ -300,8 +303,12 @@ async function killEachPid(pids: number[], alive: (pid: number) => boolean): Pro
         // Gone already, or not ours to signal. The caller counts what is left.
       }
     }
-    for (const until = Date.now() + KILL_WAIT_MS; Date.now() < until && left.some(alive); ) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await waitGone(left, alive);
+  }
+}
+
+async function waitGone(pids: number[], alive: (pid: number) => boolean): Promise<void> {
+  for (const until = Date.now() + KILL_WAIT_MS; Date.now() < until && pids.some(alive); ) {
+    await new Promise((r) => setTimeout(r, 25));
   }
 }

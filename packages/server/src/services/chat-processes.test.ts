@@ -317,6 +317,38 @@ describe("release: everything", () => {
 });
 
 describe("release: attached", () => {
+  it("waits for a kill to land before counting, so nothing it killed is still shown", async () => {
+    const rows: ProcRow[] = [
+      { pid: 1, ppid: 0, name: "node" },
+      { pid: 10, ppid: 1, name: "claude", startedAt: 10 },
+      { pid: 11, ppid: 10, name: "node", startedAt: 11 },
+    ];
+    let dead = new Set<number>();
+    let sessions = new Map([["a", 10]]);
+    const tracker = new ProcessTracker({
+      read: async () => rows.filter((r) => !dead.has(r.pid)),
+      sessionPids: () => sessions,
+      intervalMs: 0,
+    });
+    await tracker.sweep();
+    const svc = new ChatProcessService({
+      tracker,
+      killShells: () => {},
+      // SIGTERM: accepted now, acted on shortly.
+      killPids: async (pids) => {
+        setTimeout(() => (dead = new Set([...dead, ...pids])), 60);
+        return pids.map((pid) => ({ pid, ok: true }));
+      },
+      alive: (pid) => !dead.has(pid),
+    });
+    const res = await svc.release(["a"], async () => {
+      dead = new Set([10]);
+      sessions = new Map();
+    });
+    expect(res).toEqual({ freed: 2, orphans: 1, spared: 0 });
+    expect((await svc.counts()).byChat).toEqual({});
+  });
+
   it("leaves sub-apps and detached leftovers running", async () => {
     const m = everything();
     await m.svc.release(["a"], m.stop);
