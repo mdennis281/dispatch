@@ -2,15 +2,23 @@
  * What `resource_usage` and `stop_processes` reach. The one thing of its own is
  * the family: which chats count as one chat's children is the sidebar's answer.
  */
-import type {
-  ProcessOwnershipReading, StopProcessesResult, SystemResources, UsageQuery, UsageReport,
-} from "@dispatch/shared";
+import os from "node:os";
+import type { ProcessOwnershipReading, StopProcessesResult, UsageQuery, UsageReport } from "@dispatch/shared";
 import { chatTree, type ChatTreeDeps, type ChatTreeNode } from "./chat-tree.js";
 import type { Services } from "./container.js";
 
+/** The whole machine, whoever is using it. */
+export interface MachineUse {
+  /** Over the same stretch as the reading's figures. Null until there are two sweeps. */
+  busyCores: number | null;
+  cores: number;
+  usedBytes: number;
+  totalBytes: number;
+}
+
 export interface AgentResources {
   reading(): Promise<ProcessOwnershipReading>;
-  system(): SystemResources;
+  machine(): MachineUse;
   history(query: UsageQuery, signal?: AbortSignal): Promise<UsageReport>;
   chats(): Promise<{ id: string; title: string; projectId: string }[]>;
   projects(): Promise<{ id: string; name: string }[]>;
@@ -24,7 +32,9 @@ export interface AgentResources {
 const ALL_LEVELS = 16;
 
 export function createAgentResources(
-  { store, resources, resourceHistory, chatProcesses }: Pick<Services, "store" | "resources" | "resourceHistory" | "chatProcesses">,
+  { store, processTracker, resources, resourceHistory, chatProcesses }: Pick<
+    Services, "store" | "processTracker" | "resources" | "resourceHistory" | "chatProcesses"
+  >,
 ): AgentResources {
   const tree: ChatTreeDeps = {
     getChat: (chatId) => store.chatOrNull(chatId),
@@ -33,7 +43,18 @@ export function createAgentResources(
   };
   return {
     reading: () => resources.processes(),
-    system: () => resources.system(),
+    // Not `resources.system()`, which measures since whoever asked last: with no
+    // page open that was hours ago, and asking would move the header's own window.
+    machine: () => {
+      const { unseenCpuPct: unseen = null, cpuByPid } = processTracker.latest() ?? {};
+      const cores = os.cpus().length;
+      const seen = [...(cpuByPid?.values() ?? [])].reduce((n, pct) => n + pct, 0);
+      const totalBytes = os.totalmem();
+      return {
+        busyCores: unseen === null ? null : Math.min(cores, (seen + unseen) / 100),
+        cores, totalBytes, usedBytes: totalBytes - os.freemem(),
+      };
+    },
     history: (query, signal) => resourceHistory.report(query, signal),
     chats: () => store.listChats(),
     projects: () => store.listProjects(),

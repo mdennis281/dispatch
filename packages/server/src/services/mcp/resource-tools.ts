@@ -8,13 +8,13 @@
  */
 import * as z from "zod";
 import {
-  formatLocalTime,
   type MemoryKind,
   type OwnedProcess,
   type TrackedProcess,
   type UsageGroup,
   type UsageQuery,
   type UsageReport,
+  isoLocalTime,
 } from "@dispatch/shared";
 import type { AgentResources } from "../agent-resources.js";
 import { formatDuration } from "../terminal-exit-notice.js";
@@ -38,7 +38,7 @@ const MAX_PROCESSES = 12;
 const HOUR = 3_600_000;
 
 const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const when = (ms: number | null): string => (ms === null ? "?" : formatLocalTime(ms, undefined, { seconds: false }));
+const when = (ms: number | null): string => (ms === null ? "?" : isoLocalTime(ms).slice(0, 16).replace("T", " "));
 
 export function createResourceTools(ctx: ManagerMcpContext) {
   const resourceUsage = tool(
@@ -145,10 +145,10 @@ interface Sum {
 
 async function nowText(resources: ManagerMcpResources, target: Target): Promise<string> {
   const reading = await resources.reading();
-  const all: (TrackedProcess & Partial<Pick<OwnedProcess, "chatId">>)[] = [...reading.owned, ...reading.unowned];
-  const mine = all.filter(target.holds);
-  const { cpuPct, logicalCores, usedBytes, totalBytes } = resources.system();
-  const machine = `Machine: ${cpuPct === null ? "CPU not measured yet" : `${Math.round(cpuPct)}% of ${logicalCores} cores busy`}, ` +
+  const everything: (TrackedProcess & Partial<Pick<OwnedProcess, "chatId">>)[] = [...reading.owned, ...reading.unowned];
+  const mine = everything.filter(target.holds);
+  const { busyCores, cores: all, usedBytes, totalBytes } = resources.machine();
+  const machine = `Machine: ${busyCores === null ? "CPU not measured yet" : `${busyCores.toFixed(1)} of ${all} cores busy`}, ` +
     `${bytes(usedBytes)} of ${bytes(totalBytes)} in use.`;
   const head = target.scope === "machine" ? "Everything Dispatch started" : target.title;
   const lines = [
@@ -213,7 +213,7 @@ async function pastText(
   const since = whole.recordedSince > window.from ? ` (recorded since ${when(whole.recordedSince)})` : "";
   if (!whole.groups.length) return `${span}${since}: no usage recorded.`;
 
-  const lines = [`${span}${since}: ${target.scope === "machine" ? machineText(whole) : whole.groups.map(totalsText).join("; ")}.`];
+  const lines = [`${span}${since}: ${target.scope === "machine" ? machineText(whole) : whole.groups.map((g) => totalsText(g, true)).join("; ")}.`];
   const section = (title: string, groups: readonly UsageGroup[], name: (g: UsageGroup) => string, omitted = 0): void => {
     lines.push(`${title}, most core time first:`, ...groups.slice(0, MAX_GROUPS).map((g) => `- ${name(g)}: ${totalsText(g)}`), ...more(groups.length + omitted));
   };
@@ -226,10 +226,12 @@ async function pastText(
   return lines.join("\n");
 }
 
-function totalsText({ totals: t }: UsageGroup): string {
-  const parked = t.parkedCoreMs >= 1_000 ? ` (${coreTime(t.parkedCoreMs)} with no turn running)` : "";
+/** Times only where asked for: on every line of a ranking they would be most of it. */
+function totalsText({ totals: t }: UsageGroup, times = false): string {
+  const at = (ms: number | null): string => (times ? ` at ${when(ms)}` : "");
+  const parked = t.parkedCoreMs >= 1_000 ? ` (${coreTime(t.parkedCoreMs)} ${times ? "with no turn running" : "with no turn"})` : "";
   return `${coreTime(t.coreMs)}${parked}, ${t.avgCores.toFixed(2)} cores on average over ${formatDuration(t.observedMs)}, ` +
-    `peak ${t.peakCores.toFixed(2)} cores at ${when(t.peakCoresAt)}, peak ${bytes(t.peakMemBytes)} at ${when(t.peakMemAt)}`;
+    `peak ${t.peakCores.toFixed(2)} cores${at(t.peakCoresAt)}, peak ${bytes(t.peakMemBytes)}${at(t.peakMemAt)}`;
 }
 
 /** The cores' own counters against what Dispatch's processes used. */

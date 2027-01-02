@@ -18,7 +18,7 @@ const log = logger("services");
 export type BrokerAttachDeps = Pick<
   Services,
   "store" | "broker" | "resume" | "prRegistry" | "prReviewWatcher" | "chatMessenger" | "plugins" | "browserPreview"
-  | "projectConfig" | "scheduleRunner" | "resources" | "resourceHistory" | "chatProcesses"
+  | "projectConfig" | "scheduleRunner" | "processTracker" | "resources" | "resourceHistory" | "chatProcesses"
 > & {
   chatCompletionNotices: ChatCompletionNotices;
   chatWakes: ChatWakes;
@@ -29,7 +29,7 @@ export type BrokerAttachDeps = Pick<
 export function attachToBroker(
   {
     store, broker, resume, prRegistry, prReviewWatcher, chatMessenger, plugins, browserPreview,
-    projectConfig, scheduleRunner, resources, resourceHistory, chatProcesses, chatCompletionNotices, chatWakes, createChat, ensureSession,
+    projectConfig, scheduleRunner, processTracker, resources, resourceHistory, chatProcesses, chatCompletionNotices, chatWakes, createChat, ensureSession,
   }: BrokerAttachDeps,
 ): void {
   broker.attach({
@@ -42,7 +42,7 @@ export function attachToBroker(
     messenger: chatMessenger,
     wakes: chatWakes,
     schedules: createScheduleEditor({ store, projectConfig, scheduleRunner }),
-    resources: createAgentResources({ store, resources, resourceHistory, chatProcesses }),
+    resources: createAgentResources({ store, processTracker, resources, resourceHistory, chatProcesses }),
     // Read live, so a toggle in Settings takes effect on the next session
     // without a restart.
     plugins,

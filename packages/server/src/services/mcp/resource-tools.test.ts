@@ -34,7 +34,7 @@ function setup(over: Partial<ManagerMcpResources> & { owned?: OwnedProcess[]; un
         proc(30, { chatId: "other", cpuPct: 300 }),
       ],
     }),
-    system: () => ({ cpuPct: 42, logicalCores: 28, totalBytes: 64 * 1024 * MB, freeBytes: 0, usedBytes: 32 * 1024 * MB }),
+    machine: () => ({ busyCores: 11.8, cores: 28, totalBytes: 64 * 1024 * MB, usedBytes: 32 * 1024 * MB }),
     history: async (q) => {
       queries.push(q);
       return {
@@ -67,7 +67,7 @@ describe("resource_usage", () => {
     const { text, isError } = await t.call("resourceUsage", {});
     expect(isError).toBe(false);
     expect(text).toContain('Chat "Mine" (me), now: 1.55 cores, 1000 MB, 2 processes.');
-    expect(text).toContain("Machine: 42% of 28 cores busy, 32.0 GB of 64.0 GB in use.");
+    expect(text).toContain("Machine: 11.8 of 28 cores busy, 32.0 GB of 64.0 GB in use.");
     expect(text).toContain("- 11:1 chrome.exe [browser playwright]: 1.50 cores, 900 MB, up 1m 30s");
     expect(text.indexOf("11:1")).toBeLessThan(text.indexOf("10:1"));
     expect(text).not.toContain("kid");
@@ -99,6 +99,7 @@ describe("resource_usage", () => {
     expect(text).toContain("Last 24h: 3.0 core-hours, 1.50 cores on average over 2h, peak 3.00 cores at ");
     expect(text).toContain("peak 2.0 GB at ");
     expect(text).toContain("- chrome.exe [browser playwright], ");
+    expect(text).toMatch(/- browser: 3\.0 core-hours, 1\.50 cores on average over 2h, peak 3\.00 cores, peak 2\.0 GB$/m);
   });
 
   it("ranks projects and chats for the machine, next to what the whole machine did", async () => {

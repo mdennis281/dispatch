@@ -557,7 +557,7 @@ export function createServices(
   });
   attachToBroker({
     store, broker, resume, prRegistry, prReviewWatcher, chatMessenger, plugins, browserPreview,
-    projectConfig, scheduleRunner, resources, resourceHistory, chatProcesses, chatCompletionNotices, chatWakes,
+    projectConfig, scheduleRunner, processTracker, resources, resourceHistory, chatProcesses, chatCompletionNotices, chatWakes,
     createChat: startChat,
     ensureSession: openSession,
   });
