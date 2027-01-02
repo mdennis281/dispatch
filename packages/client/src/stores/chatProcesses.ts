@@ -34,6 +34,13 @@ export interface ChatProcessTally {
   shells: number;
 }
 
+/** What a kill did. */
+export interface KillOutcome {
+  freed: number;
+  /** Left running because they have a window open. */
+  spared: number;
+}
+
 const NONE: ChatProcessTally = { session: 0, shells: 0 };
 
 interface ChatProcessStore {
@@ -42,8 +49,8 @@ interface ChatProcessStore {
   /** When the server measured it; 0 = never loaded. */
   at: number;
   refresh: () => Promise<void>;
-  /** Reap a branch's processes, then re-read so the row settles on the truth. */
-  kill: (chatIds: string[]) => Promise<number>;
+  /** Reap a branch's processes, then re-read so the row settles on the truth. Null when it failed. */
+  kill: (chatIds: string[], keepQueued?: boolean) => Promise<KillOutcome | null>;
 }
 
 export const useChatProcesses = create<ChatProcessStore>((set, get) => ({
@@ -57,13 +64,13 @@ export const useChatProcesses = create<ChatProcessStore>((set, get) => ({
     const res = await api.chats.processes().catch(() => null);
     if (res) set({ byChat: res.byChat, at: res.at });
   },
-  kill: async (chatIds) => {
-    const res = await api.chats.killProcesses(chatIds).catch(() => null);
+  kill: async (chatIds, keepQueued) => {
+    const res = await api.chats.killProcesses(chatIds, keepQueued).catch(() => null);
     // Re-read rather than subtracting locally: `stop()` tears down a tree whose
     // exact size we only learn by looking again, and a chat that failed to stop
     // must go back to showing its real number rather than an optimistic zero.
     await get().refresh();
-    return res?.freed ?? 0;
+    return res && { freed: res.freed, spared: res.spared };
   },
 }));
 

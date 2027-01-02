@@ -7,12 +7,13 @@ import type {
   TerminalInfo,
   ResourceSnapshot,
   SystemResources,
-  ChatProcessDetail,
+  ProcessOwnershipReading,
   TerminalBackendInfo,
   TerminalPortForward,
 } from "@dispatch/shared";
 import { RunnerInstanceSchema, RunnerLogLineSchema, TerminalInfoSchema } from "@dispatch/shared";
-import { get, post, del, qs, route } from "./http.js";
+import type { StopProcessesResult, UsageQuery, UsageReport } from "@dispatch/shared";
+import { get, post, del, qs, request, route } from "./http.js";
 
 /** An OS process LISTENING on a project's port (mirrors server ProjectProcess). */
 export interface ProjectProcess {
@@ -126,17 +127,27 @@ export const terminals = {
 /**
  * What Dispatch is costing this machine.
  *
- * THREE ENDPOINTS BECAUSE THEY COST DIFFERENT AMOUNTS. `system` is ~0.2 ms of
- * in-process `os` reads and is safe to poll on a human cadence; `snapshot`
- * needs the process table (~800 ms of `powershell.exe`, shared and cached
- * server-side) and should only run while the Resources page is open;
- * `chatDetail` is per-row and only when a row is expanded. Folding the cheap
- * one into the expensive one would make the header widget pay the scan.
+ * SEPARATE CALLS BECAUSE THEY COST DIFFERENT AMOUNTS. `system` is ~0.2 ms of
+ * in-process `os` reads and is safe to poll on a human cadence. `snapshot` and
+ * `processes` need the process table (one reading, shared and cached
+ * server-side), and `history` reads the recorded samples, so all three run only
+ * while something that shows them is open.
  */
 export const resources = {
   system: () => get<SystemResources>("/api/resources/system"),
   /** `fresh` forces a new process-table scan — for an explicit Reload only. */
   snapshot: (fresh = false) =>
     get<ResourceSnapshot>(`/api/resources${fresh ? "?fresh=1" : ""}`),
-  chatDetail: (chatId: string) => get<ChatProcessDetail>(`/api/resources/chat/${chatId}`),
+  /** Every process Dispatch started, with its chat or with none. */
+  processes: (fresh = false) =>
+    get<ProcessOwnershipReading>(`/api/resources/processes${fresh ? "?fresh=1" : ""}`),
+  history: ({ chatIds, ...query }: UsageQuery, signal?: AbortSignal) =>
+    request<UsageReport>(
+      "GET",
+      `/api/resources/history${qs({ ...query, chatIds: chatIds?.join(",") })}`,
+      undefined,
+      { signal },
+    ),
+  /** Stop these processes, by {@link TrackedProcess.id}. */
+  stop: (ids: string[]) => post<StopProcessesResult>("/api/resources/processes/stop", { ids }),
 };

@@ -28,7 +28,7 @@ import { clampPct } from "../lib/format.js";
 import { create } from "zustand";
 import {
   privateEstimate,
-  type ChatProcessDetail,
+  type ProcessOwnershipReading,
   type MemoryKind,
   type DispatchResources,
   type ResourceSnapshot,
@@ -77,8 +77,8 @@ interface ResourceStore {
   memHistory: number[];
   /** Everything, including per-chat. `null` until the page asks for it. */
   snapshot: ResourceSnapshot | null;
-  /** A row's per-process drill-down, keyed by chat. */
-  details: Record<string, ChatProcessDetail>;
+  /** Every process and its chat, from the same scan. `null` until the page asks. */
+  processes: ProcessOwnershipReading | null;
   /** True while the first snapshot is in flight, so the page can say so. */
   loading: boolean;
   /**
@@ -93,9 +93,11 @@ interface ResourceStore {
   refreshSystem: () => Promise<void>;
   /** `fresh` forces a server-side rescan — for an explicit Reload only. */
   refreshSnapshot: (fresh?: boolean) => Promise<void>;
-  loadDetail: (chatId: string) => Promise<void>;
+  refreshProcesses: () => Promise<void>;
   /** Start the expensive poll; call the disposer when the view goes away. */
   subscribeSnapshot: () => () => void;
+  /** The same, for the page that also lists single processes. */
+  subscribeProcesses: () => () => void;
 }
 
 export const useResources = create<ResourceStore>((set, get) => {
@@ -106,13 +108,14 @@ export const useResources = create<ResourceStore>((set, get) => {
   /** Forced rescans still out; `refetching` stays up until this is zero. */
   let forcedInFlight = 0;
   let systemInFlight = false;
+  let processesInFlight = false;
 
   return {
     system: null,
     cpuHistory: [],
     memHistory: [],
     snapshot: null,
-    details: {},
+    processes: null,
     loading: false,
     refetching: false,
 
@@ -176,9 +179,12 @@ export const useResources = create<ResourceStore>((set, get) => {
       return req;
     },
 
-    loadDetail: async (chatId) => {
-      const res = await api.resources.chatDetail(chatId).catch(() => null);
-      if (res) set((s) => ({ details: { ...s.details, [chatId]: res } }));
+    refreshProcesses: async () => {
+      if (processesInFlight) return;
+      processesInFlight = true;
+      const res = await api.resources.processes().catch(() => null);
+      processesInFlight = false;
+      if (res) set({ processes: res });
     },
 
     subscribeSnapshot: () => {
@@ -201,6 +207,15 @@ export const useResources = create<ResourceStore>((set, get) => {
           snapshotTimer = undefined;
         }
       };
+    },
+
+    // Its own timer rather than a third read on the snapshot's: the header's
+    // card subscribes to that one, and it has no use for the process list.
+    subscribeProcesses: () => {
+      const tick = () => void get().refreshProcesses();
+      tick();
+      const timer = setInterval(tick, SNAPSHOT_POLL_MS);
+      return () => clearInterval(timer);
     },
   };
 });

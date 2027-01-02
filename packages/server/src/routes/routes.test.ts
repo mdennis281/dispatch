@@ -912,6 +912,21 @@ describe("routes — REST CRUD", () => {
     expect(await store.getChat(chatId)).toBeNull();
   });
 
+  it("keeps a chat's queued message through a kill only when asked to", async () => {
+    vi.spyOn(app.services.chatProcesses, "release").mockImplementation(async (ids, stopSession) => {
+      for (const id of ids) await stopSession(id);
+      return { freed: 0, orphans: 0, spared: 0 };
+    });
+    const stop = vi.spyOn(app.services.broker, "stop").mockResolvedValue();
+    const keep = vi.spyOn(app.services.broker, "stopKeepingQueued").mockResolvedValue();
+    const kill = (payload: object) => app.inject({ method: "POST", url: "/api/chats/processes/kill", payload });
+
+    expect((await kill({ chatIds: ["a"] })).statusCode).toBe(200);
+    expect([stop.mock.calls.length, keep.mock.calls.length]).toEqual([1, 0]);
+    expect((await kill({ chatIds: ["a"], keepQueued: true })).statusCode).toBe(200);
+    expect([stop.mock.calls.length, keep.mock.calls.length]).toEqual([1, 1]);
+  });
+
   it("DELETE broadcasts chat-deleted + resolves the 'Session ended' attention of an interacted chat", async () => {
     const projectId = await makeProject();
     const chatId = (

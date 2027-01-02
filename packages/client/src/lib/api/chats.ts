@@ -241,9 +241,10 @@ export const chats = {
    * Reap those processes for a BRANCH — a chat plus the reviewer chats folded
    * under it, which is what the row's number counts. The session records
    * survive; each chat simply starts a fresh subprocess on its next message.
+   * `keepQueued` also keeps a message that is still waiting for its turn to start.
    */
-  killProcesses: (chatIds: string[]) =>
-    post<{ chatIds: string[]; freed: number }>("/api/chats/processes/kill", { chatIds }),
+  killProcesses: (chatIds: string[], keepQueued = false) =>
+    post<{ chatIds: string[]; freed: number; spared: number }>("/api/chats/processes/kill", { chatIds, keepQueued }),
   checkpoints: (id: string) => get<Checkpoint[]>(route`/api/chats/${id}/checkpoints`, CheckpointSchema.array()),
   /**
    * Human-approved guard lifts live on this chat's session. Live-session
