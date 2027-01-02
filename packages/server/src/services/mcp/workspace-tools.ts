@@ -135,13 +135,16 @@ export interface ManagerMcpWorktrees {
  * chained after it along.
  */
 function howToRunIn(path: string, away: { label: string; startsIn?: string } | undefined, canPickLocal: boolean): string {
-  if (!away) return `Run commands there with terminal({ name: "…", command: "cd '${path}' && …" }).`;
+  // On its own, not `cd … && …`: Windows PowerShell 5.1 has no `&&` and runs none of such a line.
+  const cdFirst = (more = ""): string =>
+    `terminal({ name: "…", ${more}command: "cd '${path}'" }), then run the rest in that same terminal.`;
+  if (!away) return `To run commands there, first ${cdFirst()}`;
   const lead = `This chat's terminals run on ${away.label}, which has its own copy of the files, so do not \`cd\` to that path in one. `;
   if (away.startsIn !== path) {
     return (
       lead +
       `A new terminal there starts in ${away.startsIn ? `the copy of ${away.startsIn}` : "the project's own checkout"}, NOT in this worktree` +
-      (canPickLocal ? `; to run commands in this one, open a terminal with \`location: "local"\`.` : ".")
+      (canPickLocal ? `. To run commands in this one, use a new terminal on this machine: first ${cdFirst(`location: "local", `)}` : ".")
     );
   }
   return (

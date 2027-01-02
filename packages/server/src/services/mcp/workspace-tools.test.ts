@@ -37,7 +37,9 @@ async function advice(current: string | Error, worktrees: string[], locations?: 
 
 describe("how to run something in a new worktree", () => {
   it("is a cd to its path where the terminals run on this machine", async () => {
-    expect(await advice("local", [TREE])).toContain(`cd '${TREE}' &&`);
+    const text = await advice("local", [TREE]);
+    expect(text).toContain(`command: "cd '${TREE}'" })`);
+    expect(text).not.toContain("&&"); // Windows PowerShell 5.1 cannot parse it
   });
 
   it("is a new terminal, and no cd, where they run on another", async () => {
@@ -51,7 +53,8 @@ describe("how to run something in a new worktree", () => {
   it("says so when a new terminal there would start in another worktree", async () => {
     const other = await advice("rh/mac", ["C:\\trees\\older", TREE], ["local", "rh/mac"]);
     expect(other).toContain("the copy of C:\\trees\\older, NOT in this worktree");
-    expect(other).toContain('location: "local"');
+    // A local terminal starts where the session did, which is not this worktree either.
+    expect(other).toContain(`location: "local", command: "cd '${TREE}'" })`);
     expect(await advice("rh/mac", ["C:\\trees\\older", TREE])).not.toContain("location:");
   });
 
