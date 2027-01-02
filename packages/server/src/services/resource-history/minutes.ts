@@ -205,9 +205,9 @@ export function joinHour(a: Tally, b: Tally, hour: number): void {
   a.coreMs += b.coreMs;
   a.parkedMs += b.parkedMs;
   a.memKbMs += b.memKbMs;
-  a.procs += b.procs;
   // The peaks came at different minutes, so they cannot be added. What is certain
   // is the biggest member's own peak, and that least average of the sum.
+  a.procs = Math.max(a.procs, b.procs);
   for (const [mem, at] of [[b.peakMemKb, b.peakMemAt], [a.memKbMs / a.ms, hour]] as const) {
     if (mem > a.peakMemKb) [a.peakMemKb, a.peakMemAt] = [mem, at];
   }

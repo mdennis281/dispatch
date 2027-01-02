@@ -295,7 +295,7 @@ function processGroups(
   for (const record of [...held, ...stored.filter((r) => !known.has(r.id)).map(processRecord)]) {
     if (query.projectId !== undefined && record.projectId !== query.projectId) continue;
     if (chats && !chats.has(record.chatId)) continue;
-    const stretches = decodeStretches(record.series, record.startedAt)
+    const stretches = decodeStretches(record.series, record.firstSeen)
       .flatMap((s) => clip(s, window.from, window.to) ?? []);
     if (stretches.length > 0) found.push({ record, stretches, tally: tallyOf(stretches) });
   }
@@ -323,7 +323,7 @@ function biggest<T extends { tally: Tally }>(all: T[]): T[] {
   if (all.length <= MAX_USAGE_PROCESSES) return all;
   const byCpu = Math.ceil(MAX_USAGE_PROCESSES * 0.75);
   const rest = all.slice(byCpu).sort((a, b) => b.tally.peakMemKb - a.tally.peakMemKb);
-  return [...all.slice(0, byCpu), ...rest.slice(0, MAX_USAGE_PROCESSES - byCpu)];
+  return [...all.slice(0, byCpu), ...rest.slice(0, MAX_USAGE_PROCESSES - byCpu).sort((a, b) => b.tally.coreMs - a.tally.coreMs)];
 }
 
 function tallyOf(stretches: readonly Stretch[]): Tally {

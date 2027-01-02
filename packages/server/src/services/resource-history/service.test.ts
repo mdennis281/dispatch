@@ -48,6 +48,7 @@ function machine(start = T0) {
   let busy = 0;
   let total = 0;
   let failing = false;
+  let during: (() => void) | undefined;
   const add = (pid: number, p: Proc = {}): void => void table.set(pid, {
     pid, ppid: p.ppid ?? 1, name: p.name ?? "node.exe", startedAt: now, cpuMs: 0, load: p.load ?? 0,
     privateBytes: p.mem ?? 100 * MB,
@@ -55,7 +56,7 @@ function machine(start = T0) {
   });
   add(1, { ppid: 0 });
   const tracker = new ProcessTracker({
-    read: async () => (failing ? [] : [...table.values()].map((r) => ({ ...r }))),
+    read: async () => (during?.(), failing ? [] : [...table.values()].map((r) => ({ ...r }))),
     sessionPids: () => new Map(),
     instanceId: () => "me",
     serverPid: 1,
@@ -93,6 +94,8 @@ function machine(start = T0) {
     set: (pid: number, over: Partial<ProcRow & { load: number }>) => Object.assign(table.get(pid)!, over),
     exit: (pid: number) => table.delete(pid),
     fail: (v: boolean) => (failing = v),
+    /** What happens while the table is being read, before it is taken. */
+    whileReading: (f?: () => void) => (during = f),
     /** Let time go by, swept every ten seconds. */
     run: async (ms: number) => {
       for (const end = now + ms; now < end; ) {
@@ -175,6 +178,23 @@ describe("a known load", () => {
     await m.sweep();
     expect(find(await m.report({ groupBy: "chat" }), "a").totals).toMatchObject({ coreMs: 4_000, observedMs: 4_000, avgCores: 1 });
   });
+});
+
+it("does not make a burst of cores out of a process that started while the table was being read", async () => {
+  const m = machine();
+  await m.sweep();
+  m.pass(10_000);
+  m.whileReading(() => {
+    m.pass(1_500); // past the middle of a two-second read
+    m.add(10, { chatId: "a", load: 1, mem: 300 * MB });
+    m.pass(500);
+  });
+  await m.sweep();
+  m.whileReading();
+  const chat = find(await m.report({ groupBy: "chat" }), "a").totals;
+  expect(chat).toMatchObject({ coreMs: 500, peakCores: 1, avgCores: 1 });
+  const [process] = (await m.report({ groupBy: "process", chatIds: ["a"] })).groups;
+  expect(process!.totals).toMatchObject({ coreMs: 500, peakCores: 1 });
 });
 
 it("adds up short commands in different chats as the time they took, not as if they ran at once", async () => {
@@ -373,6 +393,7 @@ describe("the hourly totals", () => {
     const { totals } = find(await m.report(inTurn), "p1");
     expect(totals).toMatchObject({ coreMs: 90 * MINUTE, observedMs: 90 * MINUTE, avgCores: 1, peakMemBytes: 1_000 * MB });
     expect(totals.peakCores).toBeCloseTo(1);
+    expect(totals.peakProcs).toBe(1);
   });
 
   it("stay when the minutes are pruned", async () => {
@@ -400,4 +421,17 @@ it("stores nothing a command line could have put there", async () => {
   const stored = db.prepare("SELECT * FROM resource_process").all();
   expect(stored.length).toBeGreaterThan(0);
   expect(JSON.stringify([r, stored])).not.toContain("xxxxxxxx");
+});
+
+it("lists the biggest processes by core time, with room for the ones that only held memory", async () => {
+  const m = machine();
+  for (let i = 0; i < 230; i++) m.add(1_000 + i, { chatId: "a", load: 0.001 * (i + 1), mem: (i < 10 ? 900 : 10) * MB });
+  await m.sweep();
+  await m.run(MINUTE);
+  const r = await m.report({ groupBy: "process", chatIds: ["a"] });
+  expect(r.groups).toHaveLength(200);
+  expect(r.omitted).toBe(30);
+  const used = r.groups.map((g) => g.totals.coreMs);
+  expect(used).toEqual([...used].sort((a, b) => b - a));
+  expect(r.groups.filter((g) => g.totals.peakMemBytes > 500 * MB)).toHaveLength(10);
 });

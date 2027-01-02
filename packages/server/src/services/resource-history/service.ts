@@ -152,6 +152,9 @@ export class ResourceHistory {
     // The middle of a read can fall on half a millisecond, and the tables hold whole ones.
     const from = Math.round(previous.snap.measuredAt);
     const to = Math.round(snap.measuredAt);
+    // `to` is the middle of the read, and the counters are from some moment in it. Up
+    // to its end is the longest a new process can have lived to use what it has.
+    const readEnd = 2 * to - snap.at;
     const burned = cpuBurned(previous.snap, snap.rows);
     const limit = ms * this.deps.cores();
     const reading = readingOf(snap, this.deps.serverPid);
@@ -165,7 +168,10 @@ export class ResourceHistory {
       // in between may well be what the CPU went on.
       const parked = chatId !== "" && !turns.has(chatId) && !previous.turns.has(chatId);
       const parkedMs = parked ? coreMs : 0;
-      const since = Math.min(Math.max(from, p.startedAt ?? from), to - 1);
+      // One started during the read would otherwise have no time at all to have used
+      // its CPU in, and a few ms of it would stand as a peak of a dozen cores.
+      const lived = p.startedAt === undefined ? ms : Math.max(MIN_GAP_MS, readEnd - p.startedAt);
+      const since = Math.round(Math.max(from, to - lived));
       const projectId = chatId === "" ? "" : this.projectOf(chatId);
       const id = `${projectId}\n${chatId}\n${p.role}`;
       const key = keys.get(id);
@@ -247,7 +253,7 @@ export class ResourceHistory {
     for (const hour of ledger.unfinished(hourOf(now))) ledger.finish(hour, ledger.load(hour));
     return new Map(ledger.openProcesses().map(({ series, ...r }) => [
       r.id,
-      { ...r, role: r.role as ProcessRole, stretches: decodeStretches(series, r.startedAt) },
+      { ...r, role: r.role as ProcessRole, stretches: decodeStretches(series, r.firstSeen) },
     ]));
   }
 
@@ -316,5 +322,5 @@ function isNotable({ stretches }: Track): boolean {
 }
 
 function toRecord({ stretches, ...track }: Track): ProcessRecord {
-  return { ...track, series: encodeStretches(stretches, track.startedAt) };
+  return { ...track, series: encodeStretches(stretches, track.firstSeen) };
 }

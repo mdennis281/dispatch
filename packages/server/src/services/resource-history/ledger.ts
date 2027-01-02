@@ -46,7 +46,7 @@ export interface ProcessRecord extends ResourceKey {
   lastSeen: number;
   /** Set once it has exited. */
   endedAt?: number;
-  /** See `encodeStretches`; its times count from `startedAt`. */
+  /** See `encodeStretches`; its times count from `firstSeen`. */
   series: Uint8Array;
 }
 
