@@ -156,7 +156,7 @@ export class PluginLinks {
    * start throwing `revoked`, everything else that crossed goes inert, and
    * the provider's `caller.signal` aborts so it can end what it made for
    * that caller. Never undone; a later `get` opens a fresh link if both are
-   * up again (they cannot be in this process — there is no hot reload).
+   * up again.
    */
   closeLinks(rec: PluginRecord): void {
     rec.lostListeners = undefined;

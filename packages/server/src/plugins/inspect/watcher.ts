@@ -201,7 +201,7 @@ export class PluginUpdateWatcher {
           };
           delete this.checks[p.id];
           const to = check.target!.version ? `v${check.target!.version}` : res.sha.slice(0, 7);
-          this.opts.notice("info", `Updated plugin ${p.name} to ${to}. Restart Dispatch to load it.`);
+          this.opts.notice("info", `Updated plugin ${p.name} to ${to}.${res.needsRestart ? " Switch it off and on in Settings → Plugins to load it." : ""}`);
           continue;
         } catch (err) {
           // Refused (the ref moved since the check, a concurrent install…):

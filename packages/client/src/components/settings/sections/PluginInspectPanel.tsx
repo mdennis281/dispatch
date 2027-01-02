@@ -15,6 +15,7 @@ import {
   type PluginCollectionInspection,
   type PluginHook,
   type PluginInspectResult,
+  type PluginInfo,
   type PluginInspection,
 } from "@dispatch/shared";
 import { InlineError, TextInput } from "../../sidebar/Modal.js";
@@ -26,6 +27,7 @@ import { StatusDot } from "../../ui/StatusDot.js";
 import { api } from "../../../lib/api.js";
 import { fieldsFromSchema } from "./pluginSettingsForm.js";
 import { BreakingConfirm, ReportDependencies } from "./PluginDependencies.js";
+import { afterInstall } from "./pluginStatus.js";
 import { breakingPicks, collectionPicks, skippedFor, type CollectionPick } from "./pluginDependencyPlan.js";
 
 /**
@@ -433,11 +435,13 @@ function InstallBar({
     setError(null);
     try {
       const also: string[] = [];
+      const rows: Array<PluginInfo | undefined> = [];
       for (const d of withIt) {
         // replace: the report already said when this replaces an older copy.
         try {
           const dep = await api.plugins.install(r.source.url, r.source.sha, true, d.subdir, allowedProviders.has(d.subdir!));
           also.push(dep.id);
+          rows.push(dep.plugin);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           // Opened without its siblings (a catalog member): the break was not
@@ -453,7 +457,7 @@ function InstallBar({
       // and only this says which of its plugins was being read.
       const res = await api.plugins.install(r.source.url, r.source.sha, replace, r.source.subdir, allowBreaking);
       setDone(
-        `${res.outcome === "replaced" ? "Updated" : "Installed"} ${[...also, res.id].join(" and ")} at ${short}. Restart Dispatch to load ${also.length ? "them" : "it"} — plugins are not hot-reloaded.`,
+        `${res.outcome === "replaced" ? "Updated" : "Installed"} ${[...also, res.id].join(" and ")} at ${short}. ${afterInstall([...rows, res.plugin])}`.trim(),
       );
       setConfirming(null);
       onInstalled();
@@ -562,7 +566,7 @@ function InstallBar({
 
 /* ------------------------------------------------------------ collection */
 
-type RowState = { phase: "installing" } | { phase: "done"; message: string } | { phase: "failed"; message: string };
+type RowState = { phase: "installing" } | { phase: "done"; message: string; plugin?: PluginInfo } | { phase: "failed"; message: string };
 
 /**
  * A URL holding several plugins: one row per plugin to tick, each row's FULL
@@ -641,7 +645,7 @@ function CollectionReport({ report: c, onInstalled }: { report: PluginCollection
       try {
         const res = await api.plugins.install(c.source.url, c.source.sha, p.replace, e.subdir, allowed.has(e.subdir));
         any = true;
-        setRows((r) => ({ ...r, [e.subdir]: { phase: "done", message: `${res.outcome === "replaced" ? "Replaced" : "Installed"} ${res.id}` } }));
+        setRows((r) => ({ ...r, [e.subdir]: { phase: "done", message: `${res.outcome === "replaced" ? "Replaced" : "Installed"} ${res.id}`, plugin: res.plugin } }));
       } catch (err) {
         failed.add(e.subdir);
         setRows((r) => ({ ...r, [e.subdir]: { phase: "failed", message: err instanceof Error ? err.message : String(err) } }));
@@ -654,7 +658,7 @@ function CollectionReport({ report: c, onInstalled }: { report: PluginCollection
     if (any) onInstalled();
   };
 
-  const installedCount = Object.values(rows).filter((r) => r.phase === "done").length;
+  const installed = Object.values(rows).filter((r) => r.phase === "done");
 
   return (
     <div className="space-y-2 rounded-md bg-inset/40 px-2.5 py-2" data-testid="plugin-collection">
@@ -736,8 +740,8 @@ function CollectionReport({ report: c, onInstalled }: { report: PluginCollection
             ? grants.length
               ? `Grants ${grants.join(", ")} across ${chosen.length} plugin${chosen.length === 1 ? "" : "s"} — open a row to read what each asks for.`
               : `${chosen.length} plugin${chosen.length === 1 ? "" : "s"}, declaring no capabilities.`
-            : installedCount
-              ? `Installed ${installedCount}. Restart Dispatch to load ${installedCount === 1 ? "it" : "them"} — plugins are not hot-reloaded.`
+            : installed.length
+              ? `Installed ${installed.length}. ${afterInstall(installed.map((r) => r.plugin))}`.trim()
               : `Tick the plugins to install. Each installs exactly commit ${short}.`}
         </p>
         <Button
@@ -882,7 +886,7 @@ function CollectionRow({
           <InspectionReport
             report={
               state?.phase === "done"
-                ? { ...r, installed: { ...(r.version ? { version: r.version } : {}), comparison: "same", needsRestart: true } }
+                ? { ...r, installed: { ...(r.version ? { version: r.version } : {}), comparison: "same", status: state.plugin?.status, needsRestart: state.plugin?.needsRestart } }
                 : r
             }
             onInstalled={onInstalled}

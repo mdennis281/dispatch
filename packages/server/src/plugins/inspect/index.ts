@@ -81,7 +81,7 @@ export interface PluginInstallOutcome {
   id: string;
   outcome: "copied" | "replaced";
   sha: string;
-  needsRestart: true;
+  needsRestart: boolean;
   plugin?: PluginInfo;
 }
 
@@ -386,7 +386,7 @@ export class PluginInspector {
         id,
         outcome: result.outcome === "replaced" ? "replaced" : "copied",
         sha: f.sha,
-        needsRestart: true,
+        needsRestart: !!plugin?.needsRestart,
         ...(plugin ? { plugin } : {}),
       };
     } finally {
@@ -404,7 +404,7 @@ export class PluginInspector {
       info.origin === "builtin"
         ? "Built-in — it updates with Dispatch."
         : info.origin === "linked"
-          ? "Linked to a working directory — update it there and restart."
+          ? "Linked to a working directory — update it there, then switch it off and on."
           : info.origin === "local"
             ? `Copied from ${info.source?.type === "local" ? info.source.path : "a local path"} — there is no remote to check. Add it again to update it.`
             : info.source?.type !== "git"
@@ -554,7 +554,7 @@ export class PluginInspector {
         fromSha: source.sha,
         sha: res.sha,
         ref: f.ref,
-        needsRestart: true,
+        needsRestart: res.needsRestart,
         ...(res.plugin ? { plugin: res.plugin } : {}),
       };
     } finally {

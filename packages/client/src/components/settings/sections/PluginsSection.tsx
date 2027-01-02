@@ -602,6 +602,12 @@ export function PluginCard({
   const gone = plugin.status === "uninstalled";
   const toggleable = !gone && plugin.status !== "invalid" && plugin.status !== "incompatible";
 
+  /** It went down or came up, and what depends on it did so with it: their rows have to be read again. */
+  const changed = (row: PluginInfo) => {
+    onChange(row);
+    if (reach.stops.length || reach.degrades.length) onStale?.();
+  };
+
   const toggle = async (enabled: boolean, confirmed = false) => {
     // Switching off a plugin others use is allowed, never silent: the confirm
     // names who stops and who carries on with less.
@@ -612,9 +618,8 @@ export function PluginCard({
     setBusy(true);
     setError(null);
     try {
-      onChange(await api.plugins.setEnabled(plugin.id, enabled));
+      changed(await api.plugins.setEnabled(plugin.id, enabled));
       setConfirmOff(false);
-      if (!enabled && (reach.stops.length || reach.degrades.length)) onStale?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setConfirmOff(false);
@@ -676,8 +681,9 @@ export function PluginCard({
       )}
       {plugin.needsRestart && (
         <p className="text-xs text-warn">
-          {plugin.status === "active" ? "Updated" : "Not loaded yet"} — restart Dispatch to load it. Plugins are not
-          hot-reloaded.
+          {plugin.status === "active"
+            ? "Updated, but the old version is still running. Switch it off and on to load the new one."
+            : "Not running. Restart Dispatch to load it."}
         </p>
       )}
       <InlineError message={error} />
@@ -714,7 +720,7 @@ export function PluginCard({
         {canManage && plugin.origin === "url" && plugin.autoUpdate && (
           <span
             className="contents"
-            title="Background checks: Notify tells you about an update and installs nothing. Auto-update installs one that asks for nothing new (it loads on the next restart) and tells you about the rest. Off leaves it to Check for updates."
+            title="Background checks: Notify tells you about an update and installs nothing. Auto-update installs one that asks for nothing new (a running plugin keeps its old version until it is switched off and on) and tells you about the rest. Off leaves it to Check for updates."
           >
           <Select
             label="Updates"
@@ -728,7 +734,7 @@ export function PluginCard({
         )}
       </div>
       <CardDependencies plugin={plugin} all={all} />
-      {check && <PluginUpdatePanel plugin={plugin} check={check} all={all} onRecheck={onCheck} onUpdated={(row) => row && onChange(row)} />}
+      {check && <PluginUpdatePanel plugin={plugin} check={check} all={all} onRecheck={onCheck} onUpdated={(row) => row && changed(row)} />}
 
       {plugin.settingsSchema !== undefined && plugin.status !== "invalid" && (
         <PluginSettingsForm plugin={plugin} onChange={onChange} readOnly={!canManage} />

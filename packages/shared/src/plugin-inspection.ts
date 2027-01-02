@@ -309,7 +309,7 @@ export const PluginInstallResultSchema = z.object({
   id: z.string(),
   outcome: z.enum(["copied", "replaced"]),
   sha: z.string(),
-  /** Always true: plugins are not hot-loaded. */
-  needsRestart: z.literal(true),
+  /** It replaced a plugin that was running, whose old code runs until a restart. */
+  needsRestart: z.boolean(),
 });
 export type PluginInstallResult = z.infer<typeof PluginInstallResultSchema>;

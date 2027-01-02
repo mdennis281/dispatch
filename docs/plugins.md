@@ -49,8 +49,10 @@ Settled with the owner on 2026-10-21; the implementation kept every one:
   Dispatch as an OAuth 2.1 authorization server for remote-MCP connectors, and a
   host-run OAuth *client* flow plugins declare in their manifest. OAuth as a way
   to log in to Dispatch is a later adapter.
-- **Hot reload is out of scope.** Changing a plugin means restarting the server.
-  The one live edge: switching a plugin off in Settings deactivates it now.
+- **Installing a plugin and switching one on or off need no restart.** Updating
+  one that is running does not swap its code: the old version runs until the
+  plugin is switched off and on, or the server restarts. Browser code loads when
+  a page opens, so an open tab shows what a plugin adds to it after a reload.
 - **Workstreams landed on green** under the project's normal review workflow.
 
 ## Anatomy of a plugin
@@ -230,7 +232,15 @@ service container.
    prefix answers 404 from then on), stops its processes and stops serving its
    client directory. Fastify cannot remove a route from a listening instance,
    which is why plugin routes are a table and not registrations — see "Server
-   API". Flipping the toggle on requires a restart; the pane says so.
+   API".
+6. **On.** Flipping the toggle on reads the plugin's folder again and activates
+   what is there, then every plugin that was `blocked` for want of it. Node never
+   forgets a module it has imported, so from the second start on `plugins/service/code.ts`
+   has every file of the plugin imported anew, under a URL with the number of the
+   start in it (`import.meta.url` ends in `?dispatch-start=2`). Module-level state
+   starts afresh. What is in `node_modules` is not imported again, and neither is a
+   built-in. What `deactivate` leaves behind, a
+   timer or a socket, keeps running beside the new start: clean up there.
 
 `GET /api/plugins` returns, per plugin (`PluginInfo`): manifest summary, `dir`,
 `status` (`active | disabled | error | invalid | incompatible | blocked`), `error`,
@@ -312,7 +322,7 @@ says what is missing.
    and nothing is being uninstalled. Each one's teardown is awaited, including
    the `dispose()` of a terminal backend it registered, before the next goes.
    They become `blocked`; their own toggles are left alone.
-3. Then the provider goes down. Switching it back on is a restart, as always.
+3. Then the provider goes down. Switching it back on starts it, and then them.
 
 **Uninstall is refused (409) for a plugin any installed plugin depends on**,
 required or optional, and the message names them. Nothing cascades: removing
@@ -654,7 +664,7 @@ export default definePlugin({
 |---|---|---|
 | `restart` | Settings → System → Restart; this process exits 75 and the supervisor starts a new one | stop what costs money while nobody is driving it, or leave it for the next process's `reconcile` |
 | `stop` | Stop, `pnpm app:stop`, Ctrl-C, the desktop shell closing — no restart promised | same |
-| `disable` | the owner switched the plugin off | keep what you made; switching back on (after a restart) reconciles it |
+| `disable` | the owner switched the plugin off | keep what you made; switching back on reconciles it |
 | `uninstall` | Settings → Plugins → Uninstall | destroy EVERYTHING — nothing will ever reconcile it again |
 
 On a server shutdown every active plugin's hook runs **in parallel** on one
@@ -676,11 +686,10 @@ moving on without it`, and teardown carries on. A Restart waits on this, so:
 After `onShutdown`, `deactivate()` runs as before. A plugin that is not active
 (switched off, failed to activate) gets no `onShutdown` — including on
 uninstall, so uninstalling a plugin while it is switched off cannot run its
-cleanup. Switch it on and restart first if it holds anything remote.
+cleanup. Switch it on first if it holds anything remote.
 
 **`reconcile({ chats, deadline, signal })`** — after every successful
-`activate` (every boot, and the first boot after a re-enable — re-enabling
-needs a restart anyway), detached: boot and the next plugin's activation do
+`activate` (every boot, every install and every re-enable), detached: boot and the next plugin's activation do
 not wait. Budget `PLUGIN_RECONCILE_BUDGET_MS` (120 s); `signal` aborts at the
 deadline or when the plugin goes down first, and a reconcile is never started
 on a plugin that has already had its `onShutdown`. `chats` is every chat in
@@ -796,11 +805,11 @@ scan, no model.
 ref's current tip), re-runs the same report, refuses unless it is installable, and
 hands the extracted directory to the CLI's `addPlugin` — the same validate / claim /
 copy-without-`.git`-and-`node_modules` / rename path `dispatch plugin add` takes. Replacing
-an installed copy needs `replace: true` (the card's "Update to x.y.z"). The plugin is
-not loaded: `PluginService.noteInstalled` lists a new id as inert, or flags an
-existing (enabled) one, with `needsRestart`. An active plugin whose files were
-replaced keeps its loaded server code but stops serving its client bundle until
-the restart, so a new client never talks to the old server half. Both routes are owner-only (403 for a non-owner
+an installed copy needs `replace: true` (the card's "Update to x.y.z"). `PluginService.noteInstalled`
+then starts it, unless it is switched off; one that was blocked, or had failed to
+start, is started from the new files. A plugin that is running is flagged with
+`needsRestart` instead: it keeps its loaded server code but stops serving its client
+bundle until it is switched off and on or the server restarts, so a new client never talks to the old server half. Both routes are owner-only (403 for a non-owner
 session or an integration token; auth off means the single local user).
 
 ### Several plugins in one repository

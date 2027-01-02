@@ -7,6 +7,7 @@ import { Chip } from "../../ui/Chip.js";
 import { Spinner } from "../../ui/Spinner.js";
 import { api } from "../../../lib/api.js";
 import { BreakingConfirm } from "./PluginDependencies.js";
+import { afterInstall } from "./pluginStatus.js";
 
 /**
  * Settings → Plugins, after install (#409): where a plugin came from, Check
@@ -45,7 +46,7 @@ export function PluginSourceLine({ plugin }: { plugin: PluginInfo }) {
       body = (
         <>
           <Chip tone="agent">Linked</Chip>
-          <span className="text-2xs text-muted">A working directory — edits load on restart; update it there.</span>
+          <span className="text-2xs text-muted">A working directory — switch it off and on to load edits; update it there.</span>
         </>
       );
       break;
@@ -207,7 +208,7 @@ export function PluginUpdatePanel({
     setError(null);
     try {
       const res = await api.plugins.update(plugin.id, t.sha, allowBreaking);
-      setDone(`Updated to ${t.version ? `v${t.version} at ` : ""}${shortSha(res.sha)}. Restart Dispatch to load it — plugins are not hot-reloaded.`);
+      setDone(`Updated to ${t.version ? `v${t.version} at ` : ""}${shortSha(res.sha)}. ${afterInstall([res.plugin])}`.trim());
       setConfirmingBreak(false);
       onUpdated(res.plugin);
     } catch (e) {

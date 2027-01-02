@@ -564,9 +564,10 @@ async function app(fetchDeps: FetchDeps, seed?: (configDir: string) => Promise<v
 describe("POST /api/plugins/inspect + /install", () => {
   const url = "https://github.com/mdennis281/dispatch/tree/main/examples/plugins/hello-server";
 
-  it("inspects, then installs exactly the inspected sha and flags the row for restart", async () => {
+  it("inspects, then installs exactly the inspected sha and starts it", async () => {
     const seen: string[] = [];
     const { instance, configDir } = await app(fakeDeps(exampleRepoTar, seen));
+    await instance.services.plugins.activateAll();
     const res = await instance.inject({ method: "POST", url: "/api/plugins/inspect", payload: { url } });
     expect(res.statusCode).toBe(200);
     const report = res.json() as PluginInspection;
@@ -574,22 +575,23 @@ describe("POST /api/plugins/inspect + /install", () => {
 
     const inst = await instance.inject({ method: "POST", url: "/api/plugins/install", payload: { url, sha: SHA_FEAT } });
     expect(inst.statusCode).toBe(200);
-    expect(inst.json()).toMatchObject({ id: "hello-server", outcome: "copied", sha: SHA_FEAT, needsRestart: true, plugin: { id: "hello-server", needsRestart: true } });
+    expect(inst.json()).toMatchObject({ id: "hello-server", outcome: "copied", sha: SHA_FEAT, needsRestart: false, plugin: { id: "hello-server", status: "active" } });
     // The pin wins over the ref: `main` resolves to SHA_MAIN, but SHA_FEAT is what was fetched.
     expect(seen).toEqual([SHA_MAIN, SHA_FEAT]);
     expect(existsSync(join(configDir, "plugins", "hello-server", "server", "index.js"))).toBe(true);
 
     const rows = (await instance.inject({ url: "/api/plugins" })).json() as PluginInfo[];
-    expect(rows.find((p) => p.id === "hello-server")).toMatchObject({ needsRestart: true });
+    expect(rows.find((p) => p.id === "hello-server")).toMatchObject({ status: "active" });
+    expect((await instance.inject({ url: "/api/plugins/hello-server/hello" })).statusCode).toBe(200);
 
     // Now present: the report says so, and a second install without `replace` is refused.
     const again = (await instance.inject({ method: "POST", url: "/api/plugins/inspect", payload: { url } })).json() as PluginInspection;
-    expect(again.installed).toMatchObject({ version: "0.1.0", comparison: "same", needsRestart: true });
+    expect(again.installed).toMatchObject({ version: "0.1.0", comparison: "same", status: "active" });
     const dup = await instance.inject({ method: "POST", url: "/api/plugins/install", payload: { url, sha: SHA_MAIN } });
     expect(dup.statusCode).toBe(409);
     expect(dup.json().error).toMatch(/already installed/);
     const upd = await instance.inject({ method: "POST", url: "/api/plugins/install", payload: { url, sha: SHA_MAIN, replace: true } });
-    expect(upd.json()).toMatchObject({ outcome: "replaced" });
+    expect(upd.json()).toMatchObject({ outcome: "replaced", needsRestart: true });
   });
 
   it("refuses malformed input and an invalid plugin", async () => {
